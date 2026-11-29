@@ -197,7 +197,8 @@ describe('桌面 Agent 页面的虚拟 CDP 端点', () => {
     const unknown = await client.call('Target.createBrowserContextX')
     expect((unknown.error as { message: string }).message).toContain('unsupported browser method')
     const missing = await client.call('Runtime.evaluate', { expression: '1' }, 'a'.repeat(32))
-    expect((missing.error as { message: string }).message).toBe('unknown session id')
+    // 与 Chromium 同措辞：ego 运行时靠它识别「会话已失效」并重新 attach。
+    expect((missing.error as { message: string }).message).toBe('Session with given id not found')
     const created = await client.call('Target.createTarget', { url: 'javascript:alert(1)' })
     expect((created.error as { message: string }).message).toBe('unsupported target url')
     const missingTarget = await client.call('Target.attachToTarget', { targetId: 'nope' })
@@ -286,5 +287,53 @@ describe('桌面下载', () => {
       state: 'progressing', receivedBytes: 0, totalBytes: 1, startedAt: 1 } })
     await new Promise((resolve) => { setTimeout(resolve, 30) })
     expect(client.messages.some(message => message.method === 'Page.downloadWillBegin')).toBe(false)
+  })
+})
+
+describe('会话回收', () => {
+  it('同一页面重复 attach 时回收被抛弃的会话，而不是让连接触顶', async () => {
+    const host = createFakeHost()
+    const { client } = await start(host)
+    const created = await client.call('Target.createTarget', { url: 'about:blank' })
+    const targetId = (created.result as { targetId: string }).targetId
+    const page = host.pages.get(targetId)
+    if (page === undefined) throw new Error('page missing')
+    const sessions: string[] = []
+    // ego 运行时在 switchTab 后只丢引用、不 detach，这里模拟同样的使用方式。
+    for (let index = 0; index < 6; index++) {
+      const attached = await client.call('Target.attachToTarget', { targetId, flatten: true })
+      expect(attached.error).toBeUndefined()
+      sessions.push((attached.result as { sessionId: string }).sessionId)
+    }
+    // 单页只留最近 4 个会话，被回收的也解除了事件订阅。
+    expect(page.listenerCount()).toBe(4)
+    const reaped = await client.call('Runtime.evaluate', { expression: '1' }, sessions[0])
+    expect((reaped.error as { message: string }).message).toBe('Session with given id not found')
+    const alive = await client.call('Runtime.evaluate', { expression: '1' }, sessions.at(-1))
+    expect(alive.result).toEqual({ echoed: 'Runtime.evaluate' })
+  })
+
+  it('整条连接的会话上限按最久未用回收，连接不会永久失效', async () => {
+    const host = createFakeHost()
+    const { client } = await start(host)
+    const sessions: { sessionId: string; targetId: string }[] = []
+    for (let index = 0; index < 17; index++) {
+      const created = await client.call('Target.createTarget', { url: 'about:blank' })
+      const targetId = (created.result as { targetId: string }).targetId
+      for (let round = 0; round < 4; round++) {
+        const attached = await client.call('Target.attachToTarget', { targetId, flatten: true })
+        expect(attached.error).toBeUndefined()
+        sessions.push({ sessionId: (attached.result as { sessionId: string }).sessionId, targetId })
+      }
+    }
+    // 68 次 attach 之后整条连接仍只保留 64 个会话，最早的已被回收。
+    const retained = [...host.pages.values()].reduce((total, page) => total + page.listenerCount(), 0)
+    expect(retained).toBe(64)
+    const oldest = sessions[0]
+    if (oldest === undefined) throw new Error('no session recorded')
+    const reaped = await client.call('Runtime.evaluate', { expression: '1' }, oldest.sessionId)
+    expect((reaped.error as { message: string }).message).toBe('Session with given id not found')
+    const newest = await client.call('Runtime.evaluate', { expression: '1' }, sessions.at(-1)!.sessionId)
+    expect(newest.result).toEqual({ echoed: 'Runtime.evaluate' })
   })
 })

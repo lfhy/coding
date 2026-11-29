@@ -42,6 +42,58 @@ export async function connectCdp(wsUrl) {
   let navWatcher = null;
   let viewportWatcher = null;
   let downloadContextResolver = null;
+  /**
+   * Target id -> the session the harness most recently attached to it, and the
+   * request ids still waiting for their attach reply.
+   *
+   * The harness keeps one session per target in memory and drops the reference
+   * on switchTab/closeTab without detaching (`invalidateSession()`). Chrome keeps
+   * every attach alive, so a long-lived connection — the desktop resident
+   * `--serve` process — would pile up one dead session per tool call until the
+   * endpoint refuses new ones. The shim already knows which attaches belong to
+   * the harness (ids below INTERNAL_ID_BASE), so it releases the superseded one
+   * on the way back. Sessions the shim opens itself are untouched.
+   */
+  const harnessSessions = new Map();
+  const harnessAttaches = new Map();
+
+  /** Remember a harness attach so its reply can release the session it replaced. */
+  function noteHarnessAttach(payload) {
+    if (!payload.includes("Target.attachToTarget")) return;
+    try {
+      const message = JSON.parse(payload);
+      if (message.method !== "Target.attachToTarget") return;
+      const targetId = message.params?.targetId;
+      if (typeof message.id !== "number" || typeof targetId !== "string") return;
+      harnessAttaches.set(message.id, targetId);
+    } catch {
+      // A payload we cannot parse is one we have no business following up on.
+    }
+  }
+
+  /**
+   * Drop the harness's previous session for the target it just re-attached to.
+   *
+   * The reply is the only place the new session id appears, so this runs before
+   * the message reaches the harness and never blocks it: the detach is a
+   * fire-and-forget call on a shim id, and a browser that already forgot the old
+   * session answers with an error that is swallowed.
+   */
+  function releaseSupersededSession(message) {
+    const targetId = harnessAttaches.get(message.id);
+    if (targetId === undefined) return;
+    harnessAttaches.delete(message.id);
+    const sessionId = message.result?.sessionId;
+    if (typeof sessionId !== "string" || sessionId === "") return;
+    const previous = harnessSessions.get(targetId);
+    harnessSessions.set(targetId, sessionId);
+    if (previous === undefined || previous === sessionId) return;
+    try {
+      callInternal("Target.detachFromTarget", { sessionId: previous }).catch(() => {});
+    } catch {
+      // Channel already gone; nothing left to release.
+    }
+  }
 
   /** Track which tab the harness last brought to the front, and which it drives. */
   function noteActivation(payload) {
@@ -150,11 +202,14 @@ export async function connectCdp(wsUrl) {
       return;
     }
 
+    releaseSupersededSession(data);
     runtime?.onCDPMessage?.(text);
   });
 
   socket.addEventListener("close", () => {
     closed = true;
+    harnessAttaches.clear();
+    harnessSessions.clear();
     for (const entry of internalPending.values()) {
       clearTimeout(entry.timer);
       entry.reject(new Error("browser connection closed"));
@@ -206,6 +261,31 @@ export async function connectCdp(wsUrl) {
     }
   }
 
+  /** Send one shim-owned request (id above INTERNAL_ID_BASE) and resolve with its result. */
+  function callInternal(method, params = {}, sessionId = undefined) {
+    const id = ++nextInternalId;
+    const payload = JSON.stringify({
+      id,
+      method,
+      params,
+      ...(sessionId ? { sessionId } : {}),
+    });
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        internalPending.delete(id);
+        reject(new Error(`CDP request timed out: ${method}`));
+      }, CALL_TIMEOUT_MS);
+      internalPending.set(id, { resolve, reject, timer });
+      try {
+        socket.send(payload);
+      } catch (error) {
+        clearTimeout(timer);
+        internalPending.delete(id);
+        reject(error);
+      }
+    });
+  }
+
   return {
     /**
      * Is the CDP socket still usable?
@@ -223,6 +303,7 @@ export async function connectCdp(wsUrl) {
     sendRaw(payload) {
       assertOpen();
       noteActivation(payload);
+      noteHarnessAttach(payload);
       socket.send(aimDownloadsAtCurrentSpace(payload));
     },
 
@@ -293,27 +374,7 @@ export async function connectCdp(wsUrl) {
       if (method === "Target.activateTarget" && params.targetId) {
         activeTargetId = params.targetId;
       }
-      const id = ++nextInternalId;
-      const payload = JSON.stringify({
-        id,
-        method,
-        params,
-        ...(sessionId ? { sessionId } : {}),
-      });
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          internalPending.delete(id);
-          reject(new Error(`CDP request timed out: ${method}`));
-        }, CALL_TIMEOUT_MS);
-        internalPending.set(id, { resolve, reject, timer });
-        try {
-          socket.send(payload);
-        } catch (error) {
-          clearTimeout(timer);
-          internalPending.delete(id);
-          reject(error);
-        }
-      });
+      return callInternal(method, params, sessionId);
     },
 
     /** Route protocol traffic into the harness once its callbacks are installed. */

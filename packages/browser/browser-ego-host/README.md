@@ -29,6 +29,7 @@
 - **页面光标标签**：`cursorName` 默认 `Agent`，通过 `EGO_LINUX_CURSOR_NAME` 传给运行时；模型渠道是逐会话选择的，因此默认标签只描述角色，不写具体厂商。面板的窗口入口复用同一份环境（由上游按当前设置计算），因此换成可见窗口后光标标签与启动模式仍与配置一致。
 - **CSS 选择器范围**：`ego_click`、`ego_hover` 对 CSS 目标先在顶层文档定位；找不到时回退到穿透 open shadow root 与同源 iframe 的查找，再按元素中心发真实鼠标事件。多匹配、无效选择器与不可见目标仍以原错误失败，不会改点别的元素。
 - **标签页错误**：`ego_tabs` 的 `switch`/`close` 先读取当前任务空间实际存在的 id；目标不属于该空间时返回可操作的说明与现存 id 列表，`open` 失败返回底层原因。脚本只声明一次空间变量，避免整条工具调用因重复声明而失败。
+- **常驻执行器的 CDP 会话**：桌面端用一条常驻 `ego-browser --serve` 进程跑完整个桌面会话，而 harness 每次 `switchTab` 只丢掉旧会话引用、不发 `Target.detachFromTarget`；长期连接因此会一次调用泄漏一个会话。运行时在 attach 回包时释放同一标签上被取代的会话，桌面端点也只按页面与连接上限回收最久未用的会话，不再让整条连接以 `too many CDP sessions` 永久失效。
 - **响应式与移动端验证**：`emulateViewport`（模型侧 `browser_viewport`）把当前页固定成给定 CSS 视口，或清除覆盖回到窗口尺寸；结果回报页面自己读回的实测宽高与 `devicePixelRatio`，请求值与实测不符时以实测为准。本组装的常驻执行器持有跨调用的 CDP 会话，覆盖因此在后续工具调用之间保持，直到 `reset`、页面关闭或下一次设置。一次性 `ego-browser nodejs` 进程下 CDP 会话随调用结束失效，`ego_cdp` 单独设置 `Emulation.setDeviceMetricsOverride` 对后续调用与截图都不生效，那时只能在同一次 `ego_script`／`ego_js` 调用里设置覆盖再取测量或 `page.screenshot`。`deviceScaleFactor` 只改变渲染精度与 `devicePixelRatio`，截图尺寸仍是 CSS 像素。桌面壳的原生视图尺寸不随覆盖变化，页面按新视口渲染在视图左上角；Web/CLI 的右侧单帧由另一个 worker 的采集会话设置面板视口，模型侧的覆盖不会带到那一帧。设置卡的 `viewportWidth`／`viewportHeight` 相反：非 0 时每次工具调用都会在切换标签后重放固定视口，并覆盖 `browser_viewport` 的效果——需要按模型给的尺寸看布局时保持这两个设置为 0。
 
 ## Host 生命周期与页面保留

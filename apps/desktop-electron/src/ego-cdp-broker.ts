@@ -74,7 +74,17 @@ export interface EgoCdpBroker {
 
 const MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
 const MAX_PAGES = 32
+/**
+ * 单条连接的会话上限。
+ *
+ * ego 运行时只在内存里保留一个会话，`switchTab` 之后直接丢掉旧引用而不 detach，
+ * 桌面端又用一条常驻连接跑完整个会话，所以每个页面都会慢慢堆积已废弃的会话。
+ * 上限只作为内存与事件扇出的护栏：到达上限时回收最久没用过的会话，而不是让
+ * 整条连接永久报 “too many CDP sessions”。
+ */
 const MAX_SESSIONS = 64
+/** 同一页面在同一条连接上的会话上限；正常运行只用到 2 个（运行时与运行时的读取层各一个）。 */
+const MAX_PAGE_SESSIONS = 4
 const MAX_COOKIES = 512
 const SEND_TIMEOUT_MS = 30_000
 /** CDP 协议错误码：参数错误、方法不存在、执行失败。 */
@@ -146,8 +156,8 @@ function requiredString(params: Record<string, unknown>, key: string): string {
 
 /** 单条连接的 CDP 会话表：命令路由、上下文映射与页面事件回传。 */
 function createConnection(host: EgoPageHost, send: (text: string) => void, close: () => void) {
-  /** CDP sessionId → 页面及其事件退订函数。 */
-  const sessions = new Map<string, { page: EgoHostedPage; unsubscribe: () => void }>()
+  /** CDP sessionId → 页面、事件退订函数与最近一次收到命令的时间。 */
+  const sessions = new Map<string, { page: EgoHostedPage; unsubscribe: () => void; usedAt: number }>()
   /** 上下文是否由本连接创建；ego 只在同一进程里用 createBrowserContext 的返回值。 */
   const contexts = new Set<string>()
   let disposed = false
@@ -158,11 +168,33 @@ function createConnection(host: EgoPageHost, send: (text: string) => void, close
   }
 
   const bind = (page: EgoHostedPage): string => {
+    // 先按页面回收被抛弃的会话，再按整条连接回收；两条上限都只淘汰最久没用的，
+    // 正在干活的会话因为一直在刷新时间戳而不会被选中。
+    while ([...sessions.values()].filter(entry => entry.page === page).length >= MAX_PAGE_SESSIONS) {
+      if (!reapOldest(entry => entry.page === page)) break
+    }
+    while (sessions.size >= MAX_SESSIONS) {
+      if (!reapOldest(() => true)) break
+    }
     if (sessions.size >= MAX_SESSIONS) throw new CdpError(INTERNAL_ERROR, 'too many CDP sessions')
     const sessionId = randomBytes(16).toString('hex')
     const unsubscribe = page.onEvent((method, params) => { emitEvent(sessionId, method, params) })
-    sessions.set(sessionId, { page, unsubscribe })
+    sessions.set(sessionId, { page, unsubscribe, usedAt: Date.now() })
     return sessionId
+  }
+
+  /** 退订并移除最久没有命令的会话；没有可回收的会话时返回 false。 */
+  const reapOldest = (eligible: (entry: { page: EgoHostedPage }) => boolean): boolean => {
+    let oldest: string | undefined
+    let oldestAt = Number.POSITIVE_INFINITY
+    for (const [sessionId, entry] of sessions) {
+      if (!eligible(entry) || entry.usedAt >= oldestAt) continue
+      oldest = sessionId
+      oldestAt = entry.usedAt
+    }
+    if (oldest === undefined) return false
+    unbind(oldest)
+    return true
   }
 
   const unbind = (sessionId: string): boolean => {
@@ -291,7 +323,10 @@ function createConnection(host: EgoPageHost, send: (text: string) => void, close
   /** 页面方法：必须带本连接建立过的 sessionId。 */
   async function sessionMethod(command: Command): Promise<unknown> {
     const entry = command.sessionId === undefined ? undefined : sessions.get(command.sessionId)
-    if (!entry) throw new CdpError(INVALID_PARAMS, 'unknown session id')
+    // 措辞与 Chromium 一致：ego 运行时按 /Session (?:with given id )?not found/i
+    // 认这条错误，会丢掉缓存并重新 attach，所以被回收的会话能自愈。
+    if (!entry) throw new CdpError(INVALID_PARAMS, 'Session with given id not found')
+    entry.usedAt = Date.now()
     // 旧版回退路径：页面级下载设置没有 browserContextId，用该页面的上下文代替。
     if (command.method === 'Page.setDownloadBehavior') {
       const behavior = downloadBehavior(command.params.behavior)
