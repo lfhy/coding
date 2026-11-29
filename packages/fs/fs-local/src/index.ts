@@ -17,6 +17,8 @@ import type {
   FsEditOutcome,
   FsEditRequest,
   FsInfo,
+  FsMoveOutcome,
+  FsMoveRequest,
   FsPathInfo,
   FsRemoveOptions,
   FsRemoveOutcome,
@@ -27,6 +29,7 @@ import type {
 import {
   applyLiteralEdit,
   listDirectory,
+  moveLocalTarget,
   normalizeLineEndings,
   probe,
   probeNoFollow,
@@ -331,6 +334,36 @@ export class LocalFileSystemBackend implements FsProvider {
     })
   }
 
+  /**
+   * 移动或改名：源与目标目录都必须在同一执行世界，目标已存在时拒绝覆盖。
+   *
+   * 只锁源目标：两端同时被互逆移动时，两次调用各自串行在源上，仍不会交错成半成品状态。
+   * 远端工作区把整次移动交给 bridge，本地文件与目标目录的包含关系由 provider 自己维护。
+   */
+  async move(
+    target: FsTarget,
+    request: FsMoveRequest,
+    signal?: AbortSignal,
+  ): Promise<FsMoveOutcome> {
+    return this.withLock(target.targetKey, async () => {
+      if (this.remoteRouter.owns(String(target.targetKey))) {
+        if (signal?.aborted) throw new FsError('move aborted', 'FS_ABORTED')
+        return await this.remoteRouter.move(target, request, signal)
+      }
+      const moved = await moveLocalTarget(
+        { displayPath: target.displayPath, targetKey: target.targetKey },
+        { displayPath: request.directory.displayPath, targetKey: request.directory.targetKey },
+        request.name,
+        signal,
+      )
+      return {
+        from: target,
+        to: { targetKey: moved.targetKey, displayPath: moved.displayPath },
+        type: moved.type,
+      }
+    })
+  }
+
   /* v8 ignore next 5 -- the post-write probe finding the file absent requires a
    * concurrent unlink between rename and stat; fall back to a sentinel version. */
   private versionAfterWrite(after: { version: FsVersion } | null, target: FsTarget): FsVersion {
@@ -437,6 +470,14 @@ export class LocalFileSystem extends FileSystem {
     signal?: AbortSignal,
   ): Promise<FsRemoveOutcome> {
     return this.backend.remove(target, options, signal)
+  }
+
+  move(
+    target: FsTarget,
+    request: FsMoveRequest,
+    signal?: AbortSignal,
+  ): Promise<FsMoveOutcome> {
+    return this.backend.move(target, request, signal)
   }
 }
 

@@ -36,6 +36,8 @@ import type { Config as LocalConfig } from 'coding-fs-local'
 import type {
   FsEditOutcome,
   FsEditRequest,
+  FsMoveOutcome,
+  FsMoveRequest,
   FsRemoveOptions,
   FsRemoveOutcome,
   FsTarget,
@@ -137,6 +139,28 @@ export class SandboxedFileSystem extends LocalFileSystem {
     sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsRemoveOutcome> {
     return super.remove(await this.checkedTarget(target, sandboxPolicy), options, signal)
+  }
+
+  /**
+   * 按调用策略围栏移动的两端：源条目与目标目录都必须可写，否则跨目录移动会把内容
+   * 搬出允许范围。
+   * @param target - 已解析的待移动条目。
+   * @param request - 目标目录与可选新名称。
+   * @param signal - 在进入移动前中止。
+   * @param sandboxPolicy - 本次调用的模式与工作区根；省略时用部署默认值。
+   * @returns 移动前后的目标身份与被移动条目类型。
+   */
+  override async move(
+    target: FsTarget,
+    request: FsMoveRequest,
+    signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsMoveOutcome> {
+    return super.move(
+      await this.checkedTarget(target, sandboxPolicy),
+      { ...request, directory: await this.checkedTarget(request.directory, sandboxPolicy) },
+      signal,
+    )
   }
 
   /**

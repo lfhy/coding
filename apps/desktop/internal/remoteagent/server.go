@@ -186,6 +186,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/v1/update_file", s.handleUpdate)
 	mux.HandleFunc("/v1/edit_file", s.handleEdit)
 	mux.HandleFunc("/v1/remove_file", s.handleRemove)
+	mux.HandleFunc("/v1/move_file", s.handleMove)
 	mux.HandleFunc("/v1/exec", s.handleExec)
 	mux.HandleFunc("/v1/search", s.handleSearch)
 	mux.HandleFunc("/v1/code/start", s.handleCodeStart)
@@ -223,7 +224,7 @@ func allowedAgentRoute(method, path string) bool {
 	switch path {
 	case "/v1/health":
 		return method == http.MethodGet
-	case "/v1/resolve", "/v1/stat", "/v1/directories", "/v1/read_file", "/v1/read_bytes", "/v1/update_file", "/v1/edit_file", "/v1/remove_file", "/v1/exec", "/v1/search", "/v1/code/start", "/v1/code/next", "/v1/code/reply", "/v1/code/cancel", "/v1/terminals/start", "/v1/terminals/read", "/v1/terminals/write", "/v1/terminals/resize", "/v1/terminals/foreground", "/v1/terminals/signal", "/v1/terminals/terminate", "/v1/processes/resolve", "/v1/processes/start", "/v1/processes/read", "/v1/processes/write", "/v1/processes/wait", "/v1/processes/kill", "/v1/shutdown":
+	case "/v1/resolve", "/v1/stat", "/v1/directories", "/v1/read_file", "/v1/read_bytes", "/v1/update_file", "/v1/edit_file", "/v1/remove_file", "/v1/move_file", "/v1/exec", "/v1/search", "/v1/code/start", "/v1/code/next", "/v1/code/reply", "/v1/code/cancel", "/v1/terminals/start", "/v1/terminals/read", "/v1/terminals/write", "/v1/terminals/resize", "/v1/terminals/foreground", "/v1/terminals/signal", "/v1/terminals/terminate", "/v1/processes/resolve", "/v1/processes/start", "/v1/processes/read", "/v1/processes/write", "/v1/processes/wait", "/v1/processes/kill", "/v1/shutdown":
 		return method == http.MethodPost
 	default:
 		return false
@@ -430,6 +431,35 @@ func (s *Server) handleRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := removePath(path, request.Recursive)
+	if err != nil {
+		writeAgentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// handleMove 移动或改名一个远端条目：源按 noFollow 解析，目标目录必须已存在，
+// 目标已有同名条目时拒绝覆盖。
+func (s *Server) handleMove(w http.ResponseWriter, r *http.Request) {
+	var request MoveRequest
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	source, err := resolveScopedPath(request.Root, request.Path, true)
+	if err != nil {
+		writeAgentError(w, err)
+		return
+	}
+	directory, err := resolveScopedPath(request.Root, request.Directory, false)
+	if err != nil {
+		writeAgentError(w, err)
+		return
+	}
+	if err := activeRequest(r.Context()); err != nil {
+		writeAgentError(w, err)
+		return
+	}
+	result, err := movePath(source, directory, request.Name)
 	if err != nil {
 		writeAgentError(w, err)
 		return
@@ -906,6 +936,41 @@ func removePath(path string, recursive bool) (RemoveResponse, error) {
 		return RemoveResponse{}, err
 	}
 	return RemoveResponse{Type: kind}, nil
+}
+
+// movePath 在同一次 rename 里改名或换目录。目标存在时拒绝覆盖，目录不允许移进
+// 自身或后代，名称必须是单个路径段。
+func movePath(source, directory, name string) (MoveResponse, error) {
+	info, err := os.Lstat(source)
+	if err != nil {
+		return MoveResponse{}, err
+	}
+	kind := "other"
+	switch {
+	case info.IsDir():
+		kind = "directory"
+	case info.Mode().IsRegular():
+		kind = "file"
+	}
+	if name == "" {
+		name = filepath.Base(source)
+	}
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
+		return MoveResponse{}, fail(http.StatusBadRequest, "invalid-name", "target name must be a single path segment")
+	}
+	destination := filepath.Join(directory, name)
+	if kind == "directory" && (destination == source || strings.HasPrefix(destination, source+string(os.PathSeparator))) {
+		return MoveResponse{}, fail(http.StatusBadRequest, "move-into-itself", "target directory is inside the source directory")
+	}
+	if _, statErr := os.Lstat(destination); statErr == nil {
+		return MoveResponse{}, fail(http.StatusConflict, "already-exists", "destination already exists")
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return MoveResponse{}, statErr
+	}
+	if err := os.Rename(source, destination); err != nil {
+		return MoveResponse{}, err
+	}
+	return MoveResponse{Path: destination, Type: kind}, nil
 }
 
 func resolveScopedPath(root, raw string, noFollow bool) (string, error) {

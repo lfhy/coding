@@ -154,6 +154,11 @@ class RecordingFileSystem extends FileSystem {
   override async remove(_target: FsTarget): Promise<{ type: 'file' | 'directory' | 'other' }> {
     throw new Error('delete is not needed in agent-instructions tests')
   }
+
+  override async move(_target: FsTarget, _request: { directory: FsTarget; name?: string }):
+  Promise<{ from: FsTarget; to: FsTarget; type: 'file' | 'directory' | 'other' }> {
+    throw new Error('move is not needed in agent-instructions tests')
+  }
 }
 
 /** 记录 stat 并发度的替身：并发探测会叠加 in-flight，串行实现始终停在 1。 */

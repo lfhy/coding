@@ -140,6 +140,11 @@ class TestFileSystem extends FileSystem {
   override async remove(_target: FsTarget): Promise<{ type: 'file' | 'directory' | 'other' }> {
     throw new Error('not needed in skill tests')
   }
+
+  override async move(_target: FsTarget, _request: { directory: FsTarget; name?: string }):
+  Promise<{ from: FsTarget; to: FsTarget; type: 'file' | 'directory' | 'other' }> {
+    throw new Error('not needed in skill tests')
+  }
 }
 
 async function setupLocal(home: string, config: Partial<SkillFileSystem.Config> = {}): Promise<Context> {

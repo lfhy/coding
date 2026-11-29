@@ -15,6 +15,8 @@ import { FsError, FsTargetKey, FsVersion } from 'coding-fs'
 import { copyFileDaclWin32, replaceFileWin32 } from './win32.ts'
 
 const BINARY_SAMPLE_BYTES = 8192
+/** 目录项名称里不可能出现的字符，用来拒绝把 NUL 拼进磁盘路径的请求。 */
+const NUL_SEGMENT = String.fromCharCode(0)
 // Bound one non-abortable FileHandle.read so cancellation is observed between chunks.
 const DIFF_BASIS_READ_CHUNK_BYTES = 64 * 1024
 
@@ -299,6 +301,90 @@ export async function removeLocalTarget(
     throw removalIoError(target.displayPath, error)
   }
   return type
+}
+
+// --- Move / rename ---
+
+function moveIoError(displayPath: string, error: unknown): FsError {
+  if (error instanceof FsError) return error
+  if (isENOENT(error) || isENOTDIR(error)) return new FsError(`cannot move "${displayPath}": not found`, 'FS_NOT_FOUND', { cause: error })
+  if (isEEXIST(error)) return new FsError(`cannot move "${displayPath}": destination already exists`, 'FS_IO_ERROR', { cause: error })
+  if (isPermissionError(error)) return new FsError(`cannot move "${displayPath}": permission denied`, 'FS_PERMISSION_DENIED', { cause: error })
+  return new FsError(`cannot move "${displayPath}": ${errorMessage(error)}`, 'FS_IO_ERROR', { cause: error })
+}
+
+/**
+ * 校验新的条目名称：必须是单个名称段，不能是空串、`.`、`..` 或含分隔符。
+ * @param name - 调用方给出的目标名称。
+ * @returns 通过校验的名称。
+ * @throws {FsError} 名称无法表示一个目录项时以 `FS_IO_ERROR` 拒绝。
+ */
+export function checkedEntryName(name: string): string {
+  if (name.length === 0 || name === '.' || name === '..' || name.includes(NUL_SEGMENT)) {
+    throw new FsError(`invalid target name "${name}"`, 'FS_IO_ERROR')
+  }
+  if (name.includes('/') || name.includes('\\')) throw new FsError(`invalid target name "${name}"`, 'FS_IO_ERROR')
+  return name
+}
+
+/**
+ * 在同一次移动里把条目改名或换目录。目标存在时拒绝而不是覆盖，因此调用方必须先处理
+ * 同名条目；目录连同整棵子树一起移动，符号链接移动的是链接目标本身。
+ *
+ * 检查与 `rename(2)` 在同一个每目标锁内完成，但仍不是与外部进程的原子事务：外部进程在
+ * 检查之后创建同名条目的窗口由 `rename` 的 EEXIST/EISDIR 兜底为 `FS_IO_ERROR`；POSIX 的
+ * rename 会静默替换同名文件，因此这里的预检查是唯一的防覆盖环节。
+ * @param target - 源条目的已解析目标。
+ * @param directory - 目标目录的已解析目标。
+ * @param name - 目标名称；省略时沿用源名称。
+ * @param signal - 在磁盘操作前中止。
+ * @returns 移动后条目的 realpath 身份、展示路径与类型。
+ */
+export async function moveLocalTarget(
+  target: LocalTarget,
+  directory: LocalTarget,
+  name: string | undefined,
+  signal?: AbortSignal,
+): Promise<{ targetKey: FsTargetKey; displayPath: string; type: 'file' | 'directory' | 'other' }> {
+  throwIfAborted(signal, 'move')
+  let directoryInfo: PathInfo | null
+  try {
+    directoryInfo = await probe(directory.targetKey)
+  } catch (error: unknown) {
+    throw moveIoError(directory.displayPath, error)
+  }
+  if (directoryInfo === null) throw new FsError(`cannot move into "${directory.displayPath}": not found`, 'FS_NOT_FOUND')
+  if (directoryInfo.type !== 'directory') {
+    throw new FsError(`cannot move into "${directory.displayPath}": not a directory`, 'FS_NOT_DIRECTORY')
+  }
+  let info: PathLinkInfo | null
+  try {
+    info = await probeNoFollow(target.targetKey)
+  } catch (error: unknown) {
+    throw moveIoError(target.displayPath, error)
+  }
+  if (info === null) throw new FsError(`cannot move "${target.displayPath}": not found`, 'FS_NOT_FOUND')
+  const type = info.type === 'symlink' ? 'other' : info.type
+  const finalName = checkedEntryName(name ?? basename(target.targetKey))
+  const destinationPath = join(directory.targetKey, finalName)
+  // 目录不能移入自身或其后代：那样的 rename 会失败，且失败原因对用户没有意义。
+  if (type === 'directory' && (destinationPath === target.targetKey || destinationPath.startsWith(`${target.targetKey}/`))) {
+    throw new FsError(`cannot move "${target.displayPath}" into itself`, 'FS_IO_ERROR')
+  }
+  try {
+    if (await probeNoFollow(destinationPath) !== null) {
+      throw new FsError(`cannot move "${target.displayPath}": destination already exists`, 'FS_IO_ERROR')
+    }
+  } catch (error: unknown) {
+    throw moveIoError(target.displayPath, error)
+  }
+  throwIfAborted(signal, 'move')
+  try {
+    await rename(target.targetKey, destinationPath)
+  } catch (error: unknown) {
+    throw moveIoError(target.displayPath, error)
+  }
+  return { targetKey: FsTargetKey(destinationPath), displayPath: join(directory.displayPath, finalName), type }
 }
 
 // --- Directory listing ---

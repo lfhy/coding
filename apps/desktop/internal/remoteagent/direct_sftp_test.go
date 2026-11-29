@@ -566,6 +566,31 @@ func TestDirectSFTPRemove(t *testing.T) {
 		t.Fatalf("tree still exists: %v", err)
 	}
 
+	// 改名与移动：目标已存在时拒绝覆盖，目录不允许搬进自身。
+	renamed := filepath.Join(root, "renamed.txt")
+	if err := os.WriteFile(renamed, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "into"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var movedFile MoveResponse
+	call("/v1/move_file", MoveRequest{Root: root, Path: "renamed.txt", Directory: "into"}, http.StatusOK, &movedFile)
+	if movedFile.Type != "file" {
+		t.Fatalf("moved file = %+v", movedFile)
+	}
+	if _, err := os.Stat(filepath.Join(root, "into", "renamed.txt")); err != nil {
+		t.Fatalf("moved file missing at destination: %v", err)
+	}
+	if _, err := os.Stat(renamed); !os.IsNotExist(err) {
+		t.Fatalf("source still exists: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "other.txt"), []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	call("/v1/move_file", MoveRequest{Root: root, Path: "other.txt", Directory: "into", Name: "renamed.txt"}, http.StatusConflict, nil)
+	call("/v1/move_file", MoveRequest{Root: root, Path: "into", Directory: "into"}, http.StatusBadRequest, nil)
+
 	// 符号链接作为条目本身删除，绝不跟随到目标。
 	target := filepath.Join(root, "link-target.txt")
 	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {

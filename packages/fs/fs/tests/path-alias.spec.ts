@@ -46,6 +46,9 @@ function recordingBackend(id: string): RecordingBackend {
     async remove() {
       return { type: 'file' as const }
     },
+    async move(target: FsTarget) {
+      return { from: target, to: target, type: 'file' as const }
+    },
   }
 }
 

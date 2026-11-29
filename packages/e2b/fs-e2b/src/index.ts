@@ -13,6 +13,8 @@ import type {
   FsEditOutcome,
   FsEditRequest,
   FsInfo,
+  FsMoveOutcome,
+  FsMoveRequest,
   FsPathInfo,
   FsRemoveOptions,
   FsRemoveOutcome,
@@ -463,6 +465,50 @@ export class E2BFileSystem extends FileSystem {
         throw mapError(error, 'delete', target.displayPath, signal)
       }
       return { type }
+    })
+  }
+
+  /**
+   * 移动或改名远端条目。E2B 的 `files.rename` 会直接替换同名目标，因此这里先在锁内
+   * 确认目标不存在，再让 SDK 执行重命名；目标目录与源必须同属一个沙箱。
+   * @param target - 已解析的源目标。
+   * @param request - 已解析的目标目录与可选新名称。
+   * @param signal - 取消 SDK 往返。
+   * @returns 移动前后的目标身份与被移动条目类型。
+   */
+  override async move(
+    target: FsTarget,
+    request: FsMoveRequest,
+    signal?: AbortSignal,
+  ): Promise<FsMoveOutcome> {
+    return this.withLock(String(target.targetKey), async () => {
+      const existing = await this.probe(String(target.targetKey), target.displayPath, signal)
+      if (existing === undefined) {
+        throw new FsError(`cannot move "${target.displayPath}": not found`, 'FS_NOT_FOUND')
+      }
+      const type = existing.symlinkTarget === undefined ? entryType(existing) : 'other'
+      const name = request.name ?? String(target.targetKey).split('/').at(-1) ?? ''
+      if (name.length === 0 || name === '.' || name === '..' || name.includes('/')) {
+        throw new FsError(`invalid target name "${name}"`, 'FS_IO_ERROR')
+      }
+      const destination = `${String(request.directory.targetKey).replace(/\/$/u, '')}/${name}`
+      if (type === 'directory' && (destination === String(target.targetKey)
+        || destination.startsWith(`${String(target.targetKey)}/`))) {
+        throw new FsError(`cannot move "${target.displayPath}" into itself`, 'FS_IO_ERROR')
+      }
+      const occupied = await this.probe(destination, `${request.directory.displayPath}/${name}`, signal)
+      if (occupied !== undefined) {
+        throw new FsError(`cannot move "${target.displayPath}": destination already exists`, 'FS_IO_ERROR')
+      }
+      assertNotAborted(signal, 'move')
+      const sandbox = await this.ctx.e2b.getSandbox()
+      try {
+        const renamed = await sandbox.files.rename(String(target.targetKey), destination, signalOpts(signal))
+        const finalPath = renamed.path === '' ? destination : renamed.path
+        return { from: target, to: { targetKey: FsTargetKey(finalPath), displayPath: finalPath }, type }
+      } catch (error: unknown) {
+        throw mapError(error, 'move', target.displayPath, signal)
+      }
     })
   }
 

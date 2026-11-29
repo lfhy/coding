@@ -25,6 +25,8 @@ import type {
   FsEditOutcome,
   FsEditRequest,
   FsInfo,
+  FsMoveOutcome,
+  FsMoveRequest,
   FsPathInfo,
   FsProvider,
   FsRemoveOptions,
@@ -59,6 +61,17 @@ export function bridgeString(record: Record<string, unknown>, key: string): stri
     throw new RemoteWorkspaceError('REMOTE_BRIDGE_RESPONSE_INVALID', 'remote workspace bridge returned an invalid response')
   }
   return value
+}
+
+/**
+ * 校验桥接器返回的条目类型：只接受 file／directory／other 三个值。
+ * @param value - 响应里的原始类型字符串。
+ * @returns 封闭的条目类型。
+ * @throws {RemoteWorkspaceError} 不属于这三个值时按无效响应拒绝。
+ */
+export function bridgeEntryType(value: string): 'file' | 'directory' | 'other' {
+  if (value === 'file' || value === 'directory' || value === 'other') return value
+  throw new RemoteWorkspaceError('REMOTE_BRIDGE_RESPONSE_INVALID', 'remote workspace bridge returned an invalid response')
 }
 
 export function bridgeInfo(value: unknown): RemoteFileInfo
@@ -634,6 +647,48 @@ export class RemoteWorkspaceRouter implements FsProvider {
       }, signal, true)
     } catch (error: unknown) {
       throw fsRemoteError(error, 'delete', target.displayPath)
+    }
+  }
+
+  /**
+   * 经桥接器移动或改名远端条目。源与目标目录必须属于同一个远端工作区，否则两次
+   * 往返会落在不同连接上；同名覆盖由远端执行世界拒绝，这里只校验响应形状。
+   * @param target - 已解析的远端源目标。
+   * @param request - 已解析的远端目标目录与可选新名称。
+   * @param signal - 取消桥接往返。
+   * @returns 移动前后的目标身份与被移动条目类型。
+   */
+  async move(
+    target: FsTarget,
+    request: FsMoveRequest,
+    signal?: AbortSignal,
+  ): Promise<FsMoveOutcome> {
+    const remote = await this.verified(target, signal, 'move')
+    const directory = await this.verified(request.directory, signal, 'move')
+    if (directory.markerRoot !== remote.markerRoot || directory.remoteRoot !== remote.remoteRoot
+      || directory.connectionId !== remote.connectionId || directory.markerGeneration !== remote.markerGeneration) {
+      throw new FsError(`cannot move "${target.displayPath}": destination is outside the remote workspace`, 'FS_IO_ERROR')
+    }
+    try {
+      const moved = await callRemoteWorkspaceBridge(remote, '/v1/move_file', 'POST', {
+        path: remote.remotePath,
+        directory: directory.remotePath,
+        ...request.name === undefined ? {} : { name: request.name },
+      }, (value) => {
+        const record = bridgeRecord(value)
+        const path = bridgeRemotePath(bridgeString(record, 'path'))
+        return { path, type: bridgeEntryType(bridgeString(record, 'type')) }
+      }, signal, true)
+      return {
+        from: target,
+        to: {
+          targetKey: FsTargetKey(remoteWorkspaceTargetKey({ ...remote, remotePath: moved.path })),
+          displayPath: moved.path,
+        },
+        type: moved.type,
+      }
+    } catch (error: unknown) {
+      throw fsRemoteError(error, 'move', target.displayPath)
     }
   }
 

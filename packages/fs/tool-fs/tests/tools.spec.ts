@@ -97,6 +97,10 @@ class FakeFs extends FileSystem {
     this.files.set(target.targetKey, after)
     return { version: FsVersion('v3'), before: content, after }
   }
+  override async move(_target: FsTarget, _request: { directory: FsTarget; name?: string }):
+  Promise<{ from: FsTarget; to: FsTarget; type: 'file' | 'directory' | 'other' }> {
+    throw new Error('move is not needed in tool tests')
+  }
   override async remove(target: FsTarget, options?: { recursive?: boolean }): Promise<{ type: 'file' | 'directory' | 'other' }> {
     this.throwIfArmed()
     this.removeRequests.push(options?.recursive === true)

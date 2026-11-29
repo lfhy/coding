@@ -61,6 +61,10 @@ function backend(id: string, prefix: string, options: { matches?: (cwd: string) 
       calls.push('remove')
       return { type: 'file' as const }
     },
+    async move(target: FsTarget) {
+      calls.push('move')
+      return { from: target, to: target, type: 'file' as const }
+    },
   }
 }
 

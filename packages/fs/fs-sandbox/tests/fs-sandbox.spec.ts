@@ -81,6 +81,14 @@ describe('read-only', () => {
     expect(await readFile(path, 'utf8')).toBe('original')
   })
 
+  it('denies move, leaving the file on disk', async () => {
+    const path = join(workspace, 'keep.txt')
+    await writeFile(path, 'original')
+    await expect(fs.move(await target(path), { directory: await target(workspace) }))
+      .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+    expect(await readFile(path, 'utf8')).toBe('original')
+  })
+
   it('denies delete, leaving the file on disk', async () => {
     const path = join(workspace, 'keep.txt')
     await writeFile(path, 'original')
@@ -111,6 +119,28 @@ describe('workspace-write containment', () => {
     await writeFile(join(path, 'bundle.js'), 'x')
     await expect(fs.remove(await target(join(workspace, 'dist')), { recursive: true })).resolves.toEqual({ type: 'directory' })
     expect(existsSync(join(workspace, 'dist'))).toBe(false)
+  })
+
+  it('a move of a file into an inner directory lands and reports the new identity', async () => {
+    await mkdir(join(workspace, 'inner'), { recursive: true })
+    await writeFile(join(workspace, 'a.txt'), 'a')
+    const moved = await fs.move(await target(join(workspace, 'a.txt')), { directory: await target(join(workspace, 'inner')) })
+    expect(moved.type).toBe('file')
+    expect(await readFile(join(workspace, 'inner', 'a.txt'), 'utf8')).toBe('a')
+  })
+
+  it('a move whose destination directory is outside the workspace is denied', async () => {
+    await writeFile(join(workspace, 'a.txt'), 'a')
+    await expect(fs.move(await target(join(workspace, 'a.txt')), { directory: await target(outside) }))
+      .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+    expect(await readFile(join(workspace, 'a.txt'), 'utf8')).toBe('a')
+  })
+
+  it('a move whose source is outside the workspace is denied', async () => {
+    await writeFile(join(outside, 'secret.txt'), 's')
+    await expect(fs.move(await target(join(outside, 'secret.txt')), { directory: await target(workspace) }))
+      .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+    expect(await readFile(join(outside, 'secret.txt'), 'utf8')).toBe('s')
   })
 
   it('a delete outside the workspace is denied, leaving the file in place', async () => {

@@ -107,7 +107,7 @@ func (backend *directSFTPBackend) ListDirectories(ctx context.Context, raw strin
 
 // Proxy 对受 bridge 绑定的 root 再执行路径约束；其他 agent 路由不可用。
 func (backend *directSFTPBackend) Proxy(ctx context.Context, method, route string, body []byte) (ProxyResponse, error) {
-	if method != http.MethodPost || (route != "/v1/resolve" && route != "/v1/stat" && route != "/v1/directories" && route != "/v1/read_file" && route != "/v1/read_bytes" && route != "/v1/update_file" && route != "/v1/edit_file" && route != "/v1/remove_file") {
+	if method != http.MethodPost || (route != "/v1/resolve" && route != "/v1/stat" && route != "/v1/directories" && route != "/v1/read_file" && route != "/v1/read_bytes" && route != "/v1/update_file" && route != "/v1/edit_file" && route != "/v1/remove_file" && route != "/v1/move_file") {
 		return ProxyResponse{}, errors.New("unsupported direct SFTP route")
 	}
 	if len(body) > maxRequestBytes {
@@ -128,6 +128,8 @@ func (backend *directSFTPBackend) Proxy(ctx context.Context, method, route strin
 		target = &EditRequest{}
 	case "/v1/remove_file":
 		target = &RemoveRequest{}
+	case "/v1/move_file":
+		target = &MoveRequest{}
 	default:
 		target = &request
 	}
@@ -154,6 +156,9 @@ func (backend *directSFTPBackend) Proxy(ctx context.Context, method, route strin
 	case *EditRequest:
 		request.Root, request.Path = value.Root, value.Path
 	case *RemoveRequest:
+		request.Root, request.Path = value.Root, value.Path
+	case *MoveRequest:
+		// 目标目录由 backend.move 自己解析，这里只带来源路径做边界校验。
 		request.Root, request.Path = value.Root, value.Path
 	}
 	if !path.IsAbs(request.Root) || strings.IndexByte(request.Root, 0) >= 0 {
@@ -229,6 +234,8 @@ func (backend *directSFTPBackend) Proxy(ctx context.Context, method, route strin
 		result, err = backend.edit(ctx, request.Root, name, *target.(*EditRequest))
 	case "/v1/remove_file":
 		result, err = backend.remove(ctx, name, *target.(*RemoveRequest))
+	case "/v1/move_file":
+		result, err = backend.move(ctx, name, *target.(*MoveRequest))
 	}
 	if err != nil {
 		return directError(err), nil
@@ -926,6 +933,52 @@ func (backend *directSFTPBackend) remove(ctx context.Context, name string, reque
 		return RemoveResponse{}, directRemoteError(err)
 	}
 	return RemoveResponse{Type: kind}, nil
+}
+
+// move 经 SFTP 重命名一个条目。目标已存在时先拒绝：SFTP 的 Rename 会直接覆盖
+// 远端同名文件，因此这里的预检查是唯一的防覆盖环节。
+func (backend *directSFTPBackend) move(ctx context.Context, name string, request MoveRequest) (MoveResponse, error) {
+	if err := backend.check(ctx); err != nil {
+		return MoveResponse{}, err
+	}
+	directory, err := backend.resolve(ctx, request.Root, request.Directory, false)
+	if err != nil {
+		return MoveResponse{}, err
+	}
+	info, err := backend.sftp.Lstat(name)
+	if err != nil {
+		return MoveResponse{}, directRemoteError(err)
+	}
+	kind := "other"
+	switch {
+	case info.IsDir():
+		kind = "directory"
+	case info.Mode().IsRegular():
+		kind = "file"
+	}
+	target := request.Name
+	if target == "" {
+		target = path.Base(name)
+	}
+	if target == "" || target == "." || target == ".." || strings.ContainsAny(target, "/\\") {
+		return MoveResponse{}, fail(http.StatusBadRequest, "invalid-name", "target name must be a single path segment")
+	}
+	destination := path.Join(directory, target)
+	if kind == "directory" && (destination == name || strings.HasPrefix(destination, name+"/")) {
+		return MoveResponse{}, fail(http.StatusBadRequest, "move-into-itself", "target directory is inside the source directory")
+	}
+	if _, statErr := backend.sftp.Lstat(destination); statErr == nil {
+		return MoveResponse{}, fail(http.StatusConflict, "already-exists", "destination already exists")
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return MoveResponse{}, directRemoteError(statErr)
+	}
+	if err := backend.check(ctx); err != nil {
+		return MoveResponse{}, err
+	}
+	if err := backend.sftp.Rename(name, destination); err != nil {
+		return MoveResponse{}, directRemoteError(err)
+	}
+	return MoveResponse{Path: destination, Type: kind}, nil
 }
 
 // removeTree 深度优先删除一棵远端目录树，先删子项再删目录本身。

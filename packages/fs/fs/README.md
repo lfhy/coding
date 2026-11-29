@@ -15,7 +15,7 @@
 
 `FsRegistry` 按显式绑定、后端 `matches(cwd)`、显式回退标记和最近注册顺序选择异步后端；无 `cwd` 时跳过 `matches`，使用标记的回退后端。同步原语按 `owns(targetKey)` 找回拥有目标的后端。多后端装配必须为无会话调用明确注册一个回退后端。
 
-后端继承 `FileSystem` 并实现十三个原语。
+后端继承 `FileSystem` 并实现十四个原语。
 
 | 成员 | 语义 |
 |---|---|
@@ -32,6 +32,7 @@
 | `writeText(target, content, expected?, signal?)` | 原子创建/替换。`expected` 是可选的：省略 ⇒ 无条件创建或覆盖；提供 `FsWriteIntent`（`createIfAbsent`/`replaceIfVersion`）⇒ 添加防护。`createIfAbsent` 必须以不替换的方式发布，使初始探测后抢先创建的文件得到保留。 |
 | `editText(target, edit, expected?, signal?)` | 字面量编辑。`expected` 是可选的：省略 ⇒ 无条件编辑当前内容；提供 `{ version }` ⇒ 添加防护，并在匹配之前校验。无论哪种情况，目标缺失都报告 `FS_STALE_VERSION`。应用和写入以原子方式完成，使用同一个变更临界区。 |
 | `remove(target, options?, signal?)` | 删除已解析目标。普通文件直接删除；目录只有 `options.recursive` 为 true 时连同后代删除，否则以 `FS_IS_DIRECTORY` 拒绝，避免误清空整棵子树。目标缺失报 `FS_NOT_FOUND`，权限失败报 `FS_PERMISSION_DENIED`，其他后端故障报 `FS_IO_ERROR`。删除作用于 `target` 的解析身份（与写入/编辑一致），因此在符号链接路径上删除的是链接目标；面向模型的 `delete_file` 先用 `lstat` 拒绝链接本身。 |
+| `move(target, request, signal?)` | 移动或改名已解析条目：`request.directory` 是已解析的目标目录，`request.name` 省略时沿用原条目名，因此同目录改名与跨目录移动是同一原语。文件与目录（连同整棵子树）都可以移动；目标已有同名条目时拒绝而不是覆盖，目标目录缺失报 `FS_NOT_FOUND`，非目录报 `FS_NOT_DIRECTORY`，目录移入自身或后代报 `FS_IO_ERROR`。名称必须是单个路径段（非空、非 `.`/`..`、不含分隔符）。 |
 
 无论是否有版本防护，变更都在后端的每目标锁内运行，因此无条件写入/编辑仍是原子的；「无条件」只移除*版本*前置条件，不移除原子性。`remove` 同样在该锁内运行，因此一次删除与同目标的写入/编辑不会交错。
 
@@ -69,7 +70,7 @@
 ## 已知限制与延期工作
 
 - **变更操作约定只支持文本**：文本读取和两个变更操作都以 `FS_NOT_TEXT` 拒绝二进制/非 UTF-8 内容；`readBytes` 是唯一的原始字节原语，二进制安全的变更操作仍是工具 schema 设计记录有意延期的工作。
-- **只有十三个原语**：`remove` 删除文件或（显式 `recursive` 时）整棵目录子树，仍没有重命名/移动、复制或监视；`listDir` 只支持一层，递归、glob、分页和搜索不在范围内，见目录列出 设计记录。
+- **原语边界**：`remove` 删除文件或（显式 `recursive` 时）整棵目录子树，`move` 覆盖改名与移动；复制与监视仍不在范围内；`listDir` 只支持一层，递归、glob、分页和搜索不在范围内，见目录列出 设计记录。
 - **没有 I/O deadline**：该 seam 不启动超时；取消只是每个原语上尽力而为的可选 `AbortSignal`（见有意采用的 [fs 能力族立场](../README.md)）。
 - **虚拟前缀只在本地世界展开**：`FsRegistry` 与 `fs-local` 展开注册过的前缀，远端与 E2B 后端不展开；把内置技能资源改由远端读取时需要新的展开点。
 - **先解析后操作使远程后端每次工具调用需要两次往返**：折叠或缓存解析由这种后端自行决定。

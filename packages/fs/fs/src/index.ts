@@ -17,6 +17,8 @@ import type {
   FsEditOutcome,
   FsEditRequest,
   FsInfo,
+  FsMoveOutcome,
+  FsMoveRequest,
   FsPathAliasExpansion,
   FsPathInfo,
   FsObservation,
@@ -39,6 +41,8 @@ export type {
   FsDirEntry,
   FsErrorCode,
   FsInfo,
+  FsMoveOutcome,
+  FsMoveRequest,
   FsObservation,
   FsPathAlias,
   FsPathAliasExpansion,
@@ -365,6 +369,25 @@ export abstract class FileSystem extends Service {
     signal?: AbortSignal,
     sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsRemoveOutcome>
+
+  /**
+   * 把一个已解析条目移动或改名到目标目录下的另一个名称。文件与目录（连同整棵子树）
+   * 都按同一语义移动；`name` 省略时保留原名，因此跨目录移动与同目录改名是同一个操作。
+   *
+   * 目标已存在时以 `FS_IO_ERROR` 拒绝：本原语绝不静默覆盖已有条目，需要覆盖的调用方
+   * 先删除或改名旧条目。目标目录必须属于同一执行世界，且必须在移动前就存在。
+   * @param target - 已解析的待移动目标。
+   * @param request - 目标目录与可选的新名称。
+   * @param signal - 在进入移动临界区前中止。
+   * @param sandboxPolicy - 本次调用的模式与工作区根；施加沙箱的后端按它围栏两端，裸后端忽略。
+   * @returns 移动前后的目标身份与被移动条目的类型。
+   */
+  abstract move(
+    target: FsTarget,
+    request: FsMoveRequest,
+    signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsMoveOutcome>
 }
 
 /**
@@ -424,6 +447,12 @@ export interface FsProvider {
     signal?: AbortSignal,
     sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsRemoveOutcome>
+  move(
+    target: FsTarget,
+    request: FsMoveRequest,
+    signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsMoveOutcome>
 }
 
 /** 已注册后端；dispose 后注册表不再选择它。 */
@@ -630,6 +659,16 @@ export class FsRegistry extends FileSystem {
     sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsRemoveOutcome> {
     return this.backendForTarget(String(target.targetKey)).remove(target, options, signal, sandboxPolicy)
+  }
+
+  /** 移动按源目标归属分派；目标目录由同一后端解析，跨执行世界的移动不是本原语的语义。 */
+  override move(
+    target: FsTarget,
+    request: FsMoveRequest,
+    signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsMoveOutcome> {
+    return this.backendForTarget(String(target.targetKey)).move(target, request, signal, sandboxPolicy)
   }
 }
 

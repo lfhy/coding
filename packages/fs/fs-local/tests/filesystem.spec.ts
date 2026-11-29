@@ -797,6 +797,63 @@ describe('remove', () => {
   })
 })
 
+describe('move', () => {
+  it('renames within a directory and reports the new identity', async () => {
+    await writeFile(join(dir, 'a.txt'), 'body')
+    const moved = await fs.move(await fs.resolve('a.txt'), { directory: await fs.resolve('.'), name: 'b.txt' })
+    expect(moved.type).toBe('file')
+    expect(moved.to.displayPath).toBe(join(dir, 'b.txt'))
+    expect(await readFile(join(dir, 'b.txt'), 'utf8')).toBe('body')
+    await expect(stat(join(dir, 'a.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('moves a whole directory subtree into another directory keeping its name', async () => {
+    await mkdir(join(dir, 'inner', 'deep'), { recursive: true })
+    await writeFile(join(dir, 'inner', 'deep', 'leaf.txt'), 'leaf')
+    await mkdir(join(dir, 'target'))
+    const moved = await fs.move(await fs.resolve('inner'), { directory: await fs.resolve('target') })
+    expect(moved.type).toBe('directory')
+    expect(await readFile(join(dir, 'target', 'inner', 'deep', 'leaf.txt'), 'utf8')).toBe('leaf')
+  })
+
+  it('refuses to overwrite an existing destination', async () => {
+    await writeFile(join(dir, 'a.txt'), 'a')
+    await writeFile(join(dir, 'b.txt'), 'b')
+    await expect(fs.move(await fs.resolve('a.txt'), { directory: await fs.resolve('.'), name: 'b.txt' }))
+      .rejects.toMatchObject({ code: 'FS_IO_ERROR' })
+    expect(await readFile(join(dir, 'b.txt'), 'utf8')).toBe('b')
+  })
+
+  it('refuses to move a directory into itself or a descendant', async () => {
+    await mkdir(join(dir, 'outer', 'inner'), { recursive: true })
+    await expect(fs.move(await fs.resolve('outer'), { directory: await fs.resolve('outer', { cwd: dir }) }))
+      .rejects.toMatchObject({ code: 'FS_IO_ERROR' })
+    await expect(fs.move(await fs.resolve('outer'), { directory: await fs.resolve('outer/inner', { cwd: dir }) }))
+      .rejects.toMatchObject({ code: 'FS_IO_ERROR' })
+  })
+
+  it('rejects invalid names and non-directory destinations', async () => {
+    await writeFile(join(dir, 'a.txt'), 'a')
+    const target = await fs.resolve('a.txt')
+    for (const name of ['', '.', '..', 'x/y', `x${String.fromCharCode(0)}y`]) {
+      await expect(fs.move(target, { directory: await fs.resolve('.'), name }))
+        .rejects.toMatchObject({ code: 'FS_IO_ERROR' })
+    }
+    await writeFile(join(dir, 'file.txt'), 'f')
+    await expect(fs.move(target, { directory: await fs.resolve('file.txt') }))
+      .rejects.toMatchObject({ code: 'FS_NOT_DIRECTORY' })
+    await expect(fs.move(target, { directory: await fs.resolve('missing') }))
+      .rejects.toMatchObject({ code: 'FS_NOT_FOUND' })
+  })
+
+  it('honours cancellation before touching the filesystem', async () => {
+    await writeFile(join(dir, 'a.txt'), 'keep')
+    await expect(fs.move(await fs.resolve('a.txt'), { directory: await fs.resolve('.') }, AbortSignal.abort()))
+      .rejects.toMatchObject({ code: 'FS_ABORTED' })
+    expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('keep')
+  })
+})
+
 describe('symlink targetKey identity', () => {
   it('two paths to the same file via a symlink share one version and write the real target', async () => {
     await writeFile(join(dir, 'real.txt'), 'hello')

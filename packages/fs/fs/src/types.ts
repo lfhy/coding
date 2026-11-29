@@ -193,6 +193,29 @@ export interface FsRemoveOutcome {
   type: 'file' | 'directory' | 'other'
 }
 
+/**
+ * 移动或改名请求：目录必须已解析，名称可选。
+ *
+ * 同目录换名与跨目录移动是同一操作，后端不需要两套语义；目标已存在时调用方
+ * 必须先自行确认，后端绝不静默覆盖已有条目。
+ */
+export interface FsMoveRequest {
+  /** 目标目录的已解析目标；与源父目录相同时就是一次改名。 */
+  readonly directory: FsTarget
+  /** 目标名称；省略时沿用源条目名称，即跨目录移动。 */
+  readonly name?: string
+}
+
+/** Outcome of a move: 源与目标身份，以及被移动条目的类型。 */
+export interface FsMoveOutcome {
+  /** 移动前的目标身份。 */
+  readonly from: FsTarget
+  /** 移动后的目标身份。 */
+  readonly to: FsTarget
+  /** 被移动条目的类型；目录整棵子树随条目一起移动。 */
+  readonly type: 'file' | 'directory' | 'other'
+}
+
 /** Outcome of a literal edit. */
 export interface FsEditOutcome {
   /** Opaque version of the file after the edit. */

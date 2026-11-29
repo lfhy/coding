@@ -42,6 +42,9 @@ function provider(): FsProvider & { writes: string[]; edits: string[]; removes: 
       removes.push(String(target.targetKey))
       return { type: 'file' as const }
     },
+    async move(target, request) {
+      return { from: target, to: request.directory, type: 'file' as const }
+    },
   }
 }
 

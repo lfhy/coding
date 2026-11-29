@@ -204,3 +204,17 @@ type RemoveRequest struct {
 type RemoveResponse struct {
 	Type string `json:"type"`
 }
+
+// MoveRequest 请求在远端改名或换目录；Name 缺省时沿用源条目名称。
+type MoveRequest struct {
+	Root      string `json:"root,omitempty"`
+	Path      string `json:"path"`
+	Directory string `json:"directory"`
+	Name      string `json:"name,omitempty"`
+}
+
+// MoveResponse 返回移动后的远端绝对路径与被移动条目的类型。
+type MoveResponse struct {
+	Path string `json:"path"`
+	Type string `json:"type"`
+}

@@ -85,6 +85,17 @@ class FakeFileSystem extends FileSystem {
     if (!this.files.delete(target.targetKey)) throw new FsError(`not found: ${target.displayPath}`, 'FS_NOT_FOUND')
     return { type: 'file' }
   }
+
+  override async move(target: FsTarget, request: { directory: FsTarget; name?: string }):
+  Promise<{ from: FsTarget; to: FsTarget; type: 'file' | 'directory' | 'other' }> {
+    const content = this.files.get(target.targetKey)
+    if (content === undefined) throw new FsError(`not found: ${target.displayPath}`, 'FS_NOT_FOUND')
+    const name = request.name ?? String(target.targetKey).split('/').at(-1) as string
+    const to = { targetKey: FsTargetKey(`${request.directory.targetKey}/${name}`), displayPath: `${request.directory.displayPath}/${name}` }
+    this.files.delete(target.targetKey)
+    this.files.set(to.targetKey, content)
+    return { from: target, to, type: 'file' }
+  }
 }
 
 describe('FileSystem provider seam', () => {

@@ -11,6 +11,8 @@ import type {
   FsEditOutcome,
   FsEditRequest,
   FsInfo,
+  FsMoveOutcome,
+  FsMoveRequest,
   FsPathInfo,
   FsProvider,
   FsRemoveOptions,
@@ -198,5 +200,21 @@ export class SandboxedBackend implements FsProvider {
       ctx: this.ctx, resolve: path => this.inner.resolve(path), target, policy: sandboxPolicy,
     })
     return this.inner.remove(fenced, options, signal)
+  }
+
+  /** 移动要围栏两端：源可写是必要条件，目标目录也必须落在同一个可写范围内。 */
+  async move(
+    target: FsTarget,
+    request: FsMoveRequest,
+    signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsMoveOutcome> {
+    const fenced = await fencedTarget({
+      ctx: this.ctx, resolve: path => this.inner.resolve(path), target, policy: sandboxPolicy,
+    })
+    const directory = await fencedTarget({
+      ctx: this.ctx, resolve: path => this.inner.resolve(path), target: request.directory, policy: sandboxPolicy,
+    })
+    return this.inner.move(fenced, { ...request, directory }, signal)
   }
 }

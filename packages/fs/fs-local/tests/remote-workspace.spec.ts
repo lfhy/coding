@@ -116,6 +116,11 @@ describe('LocalFileSystem Remote-SSH marker routing', () => {
         case '/v1/remove_file':
           mutations.push(body)
           return { type: body.recursive === true ? 'directory' : 'file' }
+        case '/v1/move_file': {
+          mutations.push(body)
+          const name = typeof body.name === 'string' ? body.name : 'source.ts'
+          return { path: `${String(body.directory)}/${name}`, type: 'file' }
+        }
         default:
           throw new Error(`unexpected bridge path ${path}`)
       }
@@ -145,12 +150,16 @@ describe('LocalFileSystem Remote-SSH marker routing', () => {
         .resolves.toMatchObject({ version: 'v3', before: 'new', after: 'edited' })
       await expect(fs.remove(target, { recursive: false })).resolves.toEqual({ type: 'file' })
       await expect(fs.remove(target, { recursive: true })).resolves.toEqual({ type: 'directory' })
-      expect(calls.slice(-4)).toEqual(['/v1/update_file', '/v1/edit_file', '/v1/remove_file', '/v1/remove_file'])
+      const moved = await fs.move(target, { directory: await fs.resolve('.'), name: 'renamed.ts' })
+      expect(moved).toMatchObject({ type: 'file', to: { displayPath: '/srv/project/renamed.ts' } })
+      expect(calls.at(-1)).toBe('/v1/move_file')
+      expect(calls).toContain('/v1/update_file')
       expect(mutations).toMatchObject([
         { path: '/srv/project/source.ts', content: 'new', expected: { kind: 'replaceIfVersion', version: 'v1' } },
         { path: '/srv/project/source.ts', oldString: 'new', newString: 'edited', expected: { kind: 'replaceIfVersion', version: 'v2' } },
         { path: '/srv/project/source.ts', recursive: false },
         { path: '/srv/project/source.ts', recursive: true },
+        { path: '/srv/project/source.ts', directory: '/srv/project', name: 'renamed.ts' },
       ])
       expect(localFsAccess).not.toHaveBeenCalled()
     } finally {
