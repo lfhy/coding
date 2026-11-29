@@ -49,7 +49,10 @@ import {
   OPEN_IN_APP_ICON_PREFIX,
   OPEN_IN_APP_LOCATE_ROUTE,
   OPEN_IN_APP_OPEN_ROUTE,
+  OPEN_IN_APP_DELETE_ROUTE,
+  OPEN_IN_APP_MOVE_ROUTE,
   OPEN_IN_APP_READ_ROUTE,
+  OPEN_IN_APP_RENAME_ROUTE,
   OPEN_IN_APP_SAVE_ROUTE,
   OPEN_IN_APP_TARGET_ROUTE,
   OPEN_IN_APP_TERMINAL_ROUTE,
@@ -59,13 +62,19 @@ import {
   type OpenInAppTargetRequest,
 } from './shared.ts'
 import {
+  deleteWorkspaceEntry,
   listWorkspaceFiles,
   locateWorkspaceFile,
+  moveWorkspaceEntry,
+  parseDeleteRequest,
   parseFilesRequest,
   parseLocateRequest,
+  parseMoveRequest,
   parseReadRequest,
+  parseRenameRequest,
   parseSaveRequest,
   readWorkspaceFile,
+  renameWorkspaceEntry,
   saveWorkspaceFile,
   WorkspaceProtocolError,
 } from './workspace.ts'
@@ -505,6 +514,78 @@ export function apply(ctx: Context, config: Config): void {
       }
     },
   }), `open-in-app: POST ${OPEN_IN_APP_SAVE_ROUTE}`)
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: OPEN_IN_APP_RENAME_ROUTE,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const raw = await acceptedJson(req, res)
+      if (raw === undefined) return
+      try {
+        const body = parseRenameRequest(raw)
+        if (body === undefined) {
+          sendJson(res, 400, { code: 'bad-request', message: 'invalid session workspace rename request' })
+          return
+        }
+        sendJson(res, 200, await renameWorkspaceEntry(ctx, body))
+      } catch (error) {
+        sendWorkspaceError(res, error)
+      }
+    },
+  }), `open-in-app: POST ${OPEN_IN_APP_RENAME_ROUTE}`)
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: OPEN_IN_APP_MOVE_ROUTE,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const raw = await acceptedJson(req, res)
+      if (raw === undefined) return
+      try {
+        const body = parseMoveRequest(raw)
+        if (body === undefined) {
+          sendJson(res, 400, { code: 'bad-request', message: 'invalid session workspace move request' })
+          return
+        }
+        sendJson(res, 200, await moveWorkspaceEntry(ctx, body))
+      } catch (error) {
+        sendWorkspaceError(res, error)
+      }
+    },
+  }), `open-in-app: POST ${OPEN_IN_APP_MOVE_ROUTE}`)
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: OPEN_IN_APP_DELETE_ROUTE,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const raw = await acceptedJson(req, res)
+      if (raw === undefined) return
+      try {
+        const body = parseDeleteRequest(raw)
+        if (body === undefined) {
+          sendJson(res, 400, { code: 'bad-request', message: 'invalid session workspace delete request' })
+          return
+        }
+        sendJson(res, 200, await deleteWorkspaceEntry(ctx, body))
+      } catch (error) {
+        sendWorkspaceError(res, error)
+      }
+    },
+  }), `open-in-app: POST ${OPEN_IN_APP_DELETE_ROUTE}`)
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',

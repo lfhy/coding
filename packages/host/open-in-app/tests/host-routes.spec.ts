@@ -1,6 +1,6 @@
 /** 通过真实 Loader 与 WebServer 组合覆盖认证路由、缓存、远端分流和 HMR 释放。 */
 
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -413,6 +413,50 @@ describe('open-in-app host routes (real Loader composition)', () => {
       expect((await locate('missing', 'README.md')).status).toBe(404)
       setSession(undefined, 'no-cwd')
       expect((await locate('no-cwd', 'README.md')).status).toBe(409)
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('renames, moves and deletes workspace entries inside the bound workspace', async () => {
+    internals.catalog = { platform: 'aix', resolveExecutable: pathTable() }
+    const base = await boot()
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-open-in-app-mutate-'))
+    try {
+      await mkdir(join(workspace, 'src'))
+      await writeFile(join(workspace, 'README.md'), 'readme')
+      await writeFile(join(workspace, 'src', 'index.ts'), 'source')
+      setSession(workspace)
+      const post = (route: string, body: unknown): Promise<Response> => fetch(`${base}${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+
+      const renamed = await post('/open-in-app/rename', { sessionId: 'session', segments: ['README.md'], name: 'NOTES.md' })
+      expect(renamed.status).toBe(200)
+      expect(await renamed.json()).toEqual({ segments: ['NOTES.md'], name: 'NOTES.md', type: 'file' })
+      expect(await readFile(join(workspace, 'NOTES.md'), 'utf8')).toBe('readme')
+      expect((await post('/open-in-app/rename', { sessionId: 'session', segments: ['NOTES.md'], name: 'src' })).status).toBe(409)
+      expect((await post('/open-in-app/rename', { sessionId: 'session', segments: ['NOTES.md'], name: 'a/b' })).status).toBe(400)
+
+      const moved = await post('/open-in-app/move', { sessionId: 'session', segments: ['NOTES.md'], directory: ['src'] })
+      expect(moved.status).toBe(200)
+      expect(await moved.json()).toEqual({ segments: ['src', 'NOTES.md'], name: 'NOTES.md', type: 'file' })
+      expect(await readFile(join(workspace, 'src', 'NOTES.md'), 'utf8')).toBe('readme')
+      expect((await post('/open-in-app/move', { sessionId: 'session', segments: ['src'], directory: ['src'] })).status).toBe(400)
+      expect((await post('/open-in-app/move', { sessionId: 'session', segments: ['src', 'NOTES.md'], directory: ['missing'] })).status).toBe(404)
+
+      // 目录未声明递归时拒绝，声明后整棵删除。
+      expect((await post('/open-in-app/delete', { sessionId: 'session', segments: ['src'] })).status).toBe(400)
+      const deletedFile = await post('/open-in-app/delete', { sessionId: 'session', segments: ['src', 'NOTES.md'] })
+      expect(deletedFile.status).toBe(200)
+      expect(await deletedFile.json()).toEqual({ type: 'file' })
+      const deletedTree = await post('/open-in-app/delete', { sessionId: 'session', segments: ['src'], recursive: true })
+      expect(deletedTree.status).toBe(200)
+      expect(await deletedTree.json()).toEqual({ type: 'directory' })
+      expect(await readdir(workspace)).toEqual([])
+      expect((await post('/open-in-app/delete', { sessionId: 'session', segments: ['src'], recursive: true })).status).toBe(404)
     } finally {
       await rm(workspace, { recursive: true, force: true })
     }

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent } from 'react'
 import {
-  Button, IconCheckOutline14, IconCodeOutline16, IconFolderOpenOutline16, IconSparkle16, Menu, Modal,
+  Button, IconCheckOutline14, IconCodeOutline16, IconFolderOpenOutline16, IconSparkle16, Input, Menu, Modal, Toast,
   type MenuEntry,
 } from 'coding-client-ui-primitives'
 import type { PropsLocale } from 'coding-client-ui-slots'
@@ -10,7 +10,7 @@ import type { SessionId, WorkspaceId, WorkspaceView } from 'coding-client-runtim
 import type { WorkspaceFilesService } from 'coding-client-ui-open-in-app/client'
 import { dropSideOf, dropTabSideOf } from './ide-drag.ts'
 import { IdeEditor } from './IdeEditor.tsx'
-import { IdeFileTree } from './IdeFileTree.tsx'
+import { IdeFileTree, type IdeEntryTarget } from './IdeFileTree.tsx'
 import { IdeLayoutTree } from './IdeLayoutTree.tsx'
 import type { IdeOpenEditorRow } from './IdeOpenEditors.tsx'
 import { IdeTabs, type IdeTabDocument } from './IdeTabs.tsx'
@@ -98,6 +98,11 @@ export function IdeWorkspace({
   const [savingPath, setSavingPath] = useState<string | null>(null)
   const [closePending, setClosePending] = useState<string | null>(null)
   const [reloadPending, setReloadPending] = useState<string | null>(null)
+  const [renameTarget, setRenameTarget] = useState<IdeEntryTarget | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<IdeEntryTarget | null>(null)
+  const [entryName, setEntryName] = useState('')
+  const [entryBusy, setEntryBusy] = useState(false)
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [dragging, setDragging] = useState<DragState | null>(null)
   const [dropHint, setDropHint] = useState<{ paneId: string; side: IdeSplitSide } | null>(null)
@@ -196,6 +201,98 @@ export function IdeWorkspace({
     const existing = viewRef.current.documents[path]
     actions.openTab(workspaceId, path, name, segments, 'preview')
     if (existing === undefined) void readDocument({ path, name, segments })
+  }
+
+  /** 条目所在目录的路径键：目录缓存的键就是父段链拼接结果。 */
+  const parentOf = (segments: readonly string[]): string => segments.slice(0, -1).join('/')
+  /** 树内路径由父目录路径与名称拼接，与 provider 段链无关。 */
+  const childPath = (parentPath: string, name: string): string => parentPath === '' ? name : `${parentPath}/${name}`
+  const parentPathOf = (path: string): string => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
+  const notify = (text: string): void => {
+    setToast(previous => ({ id: (previous?.id ?? 0) + 1, text }))
+  }
+  const failureCopy = (code: string): string => code === 'file-conflict' ? t('entryConflict') : t('entryFailed')
+
+  /** 重命名：Host 返回新段链后重写本地标签与目录缓存。 */
+  const submitRename = async (): Promise<void> => {
+    const target = renameTarget
+    const name = entryName.trim()
+    if (target === null || entryBusy) return
+    if (name === '' || name === target.name) {
+      setRenameTarget(null)
+      return
+    }
+    setEntryBusy(true)
+    try {
+      const result = await workspaceFiles.rename(fileSessionId, target.segments, name)
+      if (!result.ok) {
+        notify(failureCopy(result.error.code))
+        return
+      }
+      actions.renamePath(workspaceId,
+        { path: target.path, name: target.name, segments: target.segments },
+        { path: childPath(parentPathOf(target.path), result.value.name), name: result.value.name, segments: result.value.segments })
+      setRenameTarget(null)
+      notify(t('renamedEntry', { name: result.value.name }))
+      void loadDirectory(parentOf(target.segments))
+    } catch {
+      notify(t('entryFailed'))
+    } finally {
+      if (alive.current) setEntryBusy(false)
+    }
+  }
+
+  /** 删除：目录连同后代一起删除，确认弹窗已经说明不可撤销。 */
+  const submitDelete = async (): Promise<void> => {
+    const target = deleteTarget
+    if (target === null || entryBusy) return
+    setEntryBusy(true)
+    try {
+      const result = await workspaceFiles.remove(fileSessionId, target.segments, target.type === 'directory')
+      if (!result.ok) {
+        notify(failureCopy(result.error.code))
+        return
+      }
+      actions.dropPath(workspaceId, target.path)
+      setDeleteTarget(null)
+      notify(t('deletedEntry', { name: target.name }))
+      void loadDirectory(parentOf(target.segments))
+    } catch {
+      notify(t('entryFailed'))
+    } finally {
+      if (alive.current) setEntryBusy(false)
+    }
+  }
+
+  /** 拖到另一个目录：源与目标父目录都要重新读取，标签路径整体跟着搬。 */
+  const moveEntry = (target: IdeEntryTarget, directory: IdeEntryTarget): void => {
+    void (async () => {
+      try {
+        const result = await workspaceFiles.move(fileSessionId, target.segments, directory.segments)
+        if (!result.ok) {
+          notify(failureCopy(result.error.code))
+          return
+        }
+        actions.renamePath(workspaceId,
+          { path: target.path, name: target.name, segments: target.segments },
+          { path: childPath(directory.path, result.value.name), name: result.value.name, segments: result.value.segments })
+        notify(t('movedEntry', { name: result.value.name }))
+        void loadDirectory(parentOf(target.segments))
+        void loadDirectory(directory.path)
+      } catch {
+        notify(t('entryFailed'))
+      }
+    })()
+  }
+
+  /** 打开右键菜单的重命名／删除弹窗，并带入当前名称；触发器焦点由菜单关闭逻辑恢复。 */
+  const editEntry = (kind: 'rename' | 'delete', target: IdeEntryTarget, _trigger: HTMLButtonElement): void => {
+    if (kind === 'rename') {
+      setEntryName(target.name)
+      setRenameTarget(target)
+      return
+    }
+    setDeleteTarget(target)
   }
 
   /** 拖拽文件始终固定打开；目标已有标签时新建相邻分组，空分组则直接打开。 */
@@ -364,6 +461,7 @@ export function IdeWorkspace({
       onDragFileEnd={() => { setDragging(null); setDropHint(null); setFileDropHint(null) }}
       onActivateEditor={(paneId, path) => { actions.activateTab(workspaceId, paneId, path) }}
       onPinEditor={(paneId, path) => { actions.pinTab(workspaceId, paneId, path) }}
+      onEditEntry={editEntry} onMoveEntry={moveEntry}
       onRetry={() => { void loadDirectory('') }} t={t} />
     <section className={css.work} aria-label={t('editor')}>
       <header className={css.header}>
@@ -506,6 +604,34 @@ export function IdeWorkspace({
         }} />
       </div>
     </section>
+    {renameTarget !== null && <Modal open title={t('renameTitle')} closeLabel={t('close')} trapFocus
+      description={t('renameDescription', { name: renameTarget.name })}
+      onClose={() => { if (!entryBusy) setRenameTarget(null) }}
+      footer={<>
+        <Button variant="outline" disabled={entryBusy} onClick={() => { setRenameTarget(null) }}>{t('cancel')}</Button>
+        <Button disabled={entryBusy || entryName.trim() === ''}
+          onClick={() => { void submitRename() }}>{entryBusy ? t('entryBusy') : t('renameConfirm')}</Button>
+      </>}>
+      <form className={css.entryField} onSubmit={(event) => { event.preventDefault(); void submitRename() }}>
+        <label className={css.entryFieldLabel}>
+          <span>{t('renameLabel')}</span>
+          <Input value={entryName} autoFocus aria-label={t('renameLabel')}
+            onChange={(event) => { setEntryName(event.target.value) }} />
+        </label>
+      </form>
+    </Modal>}
+    {deleteTarget !== null && <Modal open title={t('deleteTitle')} closeLabel={t('close')} trapFocus
+      description={deleteTarget.type === 'directory'
+        ? t('deleteFolderDescription', { name: deleteTarget.name })
+        : t('deleteFileDescription', { name: deleteTarget.name })}
+      onClose={() => { if (!entryBusy) setDeleteTarget(null) }}
+      footer={<>
+        <Button variant="outline" disabled={entryBusy} onClick={() => { setDeleteTarget(null) }}>{t('cancel')}</Button>
+        <Button disabled={entryBusy} onClick={() => { void submitDelete() }}>
+          {entryBusy ? t('entryBusy') : t('deleteConfirm')}
+        </Button>
+      </>} />}
+    {toast !== null && <Toast key={toast.id} text={toast.text} onDone={() => { setToast(null) }} />}
     {closeTab !== undefined && <Modal open title={t('discardTitle')} closeLabel={t('close')} trapFocus
       description={t('discardDescription', { name: closeTab.name })} onClose={() => { setClosePending(null) }}
       footer={<>

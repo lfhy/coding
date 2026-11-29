@@ -55,6 +55,9 @@ function setup(options: {
   read?: WorkspaceFilesService['read']
   save?: WorkspaceFilesService['save']
   list?: WorkspaceFilesService['list']
+  rename?: WorkspaceFilesService['rename']
+  move?: WorkspaceFilesService['move']
+  remove?: WorkspaceFilesService['remove']
   enter?: boolean
   workspaces?: readonly WorkspaceView[]
 } = {}) {
@@ -86,8 +89,17 @@ function setup(options: {
     instance.actions.bindSession(workspaceId, (workspaceId === WORKSPACE_ID ? SESSION : 'session-other') as never)
     instance.actions.enter(workspaceId)
   })
+  const rename = vi.fn(options.rename ?? (async (_sessionId, segments, name) => ({
+    ok: true as const,
+    value: { segments: [...segments.slice(0, -1), name], name, type: 'file' as const },
+  })))
+  const move = vi.fn(options.move ?? (async (_sessionId, segments, directory) => ({
+    ok: true as const,
+    value: { segments: [...directory, segments.at(-1) as string], name: segments.at(-1) as string, type: 'file' as const },
+  })))
+  const remove = vi.fn(options.remove ?? (async () => ({ ok: true as const, value: { type: 'file' as const } })))
   const workspaceFiles: WorkspaceFilesService = {
-    list, read, save,
+    list, read, save, rename, move, remove,
     locate: vi.fn(async () => ({ segments: ['src', 'index.ts'] })),
   }
   const props = {
@@ -116,7 +128,7 @@ function setup(options: {
     },
   }
   const view = render(<IdePage {...(props as unknown as IdePageProps)} />)
-  return { view, instance, list, read, save, closePage, toggleAssistant, openWorkspace }
+  return { view, instance, list, read, save, rename, move, remove, closePage, toggleAssistant, openWorkspace }
 }
 
 async function openIndex(_fixture: ReturnType<typeof setup>): Promise<void> {
@@ -398,6 +410,79 @@ describe('IDE 工作区三栏', () => {
     ])
     expect(document.querySelector('[data-orientation="row"]')).toBeTruthy()
     expect(document.querySelectorAll('[data-orientation="column"]')).toHaveLength(1)
+  })
+
+  it('右键文件可重命名，标签与段链跟着更新', async () => {
+    const fixture = setup()
+    await openIndex(fixture)
+    const row = document.querySelector('button[role="listitem"][title="index.ts"]') as HTMLElement
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh.renameEntry }))
+    const field = await screen.findByRole('textbox', { name: zh.renameLabel })
+    fireEvent.change(field, { target: { value: 'main.ts' } })
+    fireEvent.click(screen.getByRole('button', { name: zh.renameConfirm }))
+    await waitFor(() => {
+      expect(fixture.rename).toHaveBeenCalledWith(SESSION, ['src', 'index.ts'], 'main.ts')
+    })
+    await waitFor(() => {
+      expect(fixture.instance.getSnapshot().views[WORKSPACE_ID]?.panes[0]?.paths).toEqual(['src/main.ts'])
+    })
+    expect(screen.getByRole('tab', { name: /main\.ts/u })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: /index\.ts/u })).toBeNull()
+  })
+
+  it('重命名冲突时保留弹窗并提示同名条目', async () => {
+    const fixture = setup({
+      rename: async () => ({ ok: false, error: { status: 409, code: 'file-conflict' } }),
+    })
+    fireEvent.click(await screen.findByText('README.md'))
+    const row = document.querySelector('button[role="listitem"][title="README.md"]') as HTMLElement
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh.renameEntry }))
+    const field = await screen.findByRole('textbox', { name: zh.renameLabel })
+    fireEvent.change(field, { target: { value: 'NOTES.md' } })
+    fireEvent.click(screen.getByRole('button', { name: zh.renameConfirm }))
+    await screen.findByText(zh.entryConflict)
+    expect(screen.getByRole('textbox', { name: zh.renameLabel })).toBeTruthy()
+    expect(fixture.instance.getSnapshot().views[WORKSPACE_ID]?.panes[0]?.paths).toEqual(['README.md'])
+  })
+
+  it('右键删除需要确认，目录按递归删除并关闭对应标签', async () => {
+    const fixture = setup()
+    await openIndex(fixture)
+    const folder = document.querySelector('button[role="listitem"][title="src"]') as HTMLElement
+    fireEvent.contextMenu(folder)
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh.deleteEntry }))
+    await screen.findByText(zh.deleteFolderDescription.replace('{name}', 'src'))
+    fireEvent.click(screen.getByRole('button', { name: zh.deleteConfirm }))
+    await waitFor(() => { expect(fixture.remove).toHaveBeenCalledWith(SESSION, ['src'], true) })
+    await waitFor(() => {
+      expect(fixture.instance.getSnapshot().views[WORKSPACE_ID]?.panes[0]?.paths).toEqual([])
+    })
+    expect(fixture.instance.getSnapshot().views[WORKSPACE_ID]?.documents['src/index.ts']).toBeUndefined()
+  })
+
+  it('把文件拖到目录行即移动，路径与标签一起搬过去', async () => {
+    const fixture = setup({
+      list: async (_sessionId, segments) => ({
+        path: segments.length === 0 ? '/repo' : `/repo/${segments.join('/')}`,
+        entries: segments.length === 0 ? ROOT_ENTRIES : SRC_ENTRIES,
+        truncated: false,
+      }),
+    })
+    fireEvent.click(await screen.findByText('src'))
+    await screen.findByTitle('index.ts')
+    const file = document.querySelector('button[role="listitem"][title="README.md"]') as HTMLElement
+    const folder = document.querySelector('button[role="listitem"][title="src"]') as HTMLElement
+    const transfer = { effectAllowed: 'none', dropEffect: 'none', setData: () => {} }
+    fireEvent.dragStart(file, { dataTransfer: transfer })
+    fireEvent.dragOver(folder, { dataTransfer: transfer })
+    expect(folder.getAttribute('data-drop-position')).toBe('inside')
+    fireEvent.drop(folder, { dataTransfer: transfer })
+    await waitFor(() => { expect(fixture.move).toHaveBeenCalledWith(SESSION, ['README.md'], ['src']) })
+    await waitFor(() => {
+      expect(fixture.instance.getSnapshot().views[WORKSPACE_ID]?.panes[0]?.paths).toEqual([])
+    })
   })
 
   it('空分组拖拽文件直接固定打开，不创建额外分组', async () => {
@@ -746,6 +831,9 @@ describe('IDE 编辑器分组交互', () => {
       list: async () => ({ path: '/repo', entries: ROOT_ENTRIES, truncated: false }),
       read,
       save: vi.fn(),
+      rename: vi.fn(),
+      move: vi.fn(),
+      remove: vi.fn(),
       locate: vi.fn(),
     }
     const props = {

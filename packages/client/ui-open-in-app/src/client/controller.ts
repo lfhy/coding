@@ -16,6 +16,9 @@ import {
   type WorkspaceFileContent,
   type WorkspaceFileEntry,
   type WorkspaceFilePayload,
+  type WorkspaceEntryMutationPayload,
+  type WorkspaceEntryMutationResult,
+  type WorkspaceEntryRemovalResult,
   type WorkspaceFileSavePayload,
   type WorkspaceFileSaveResult,
   type WorkspaceFilesPayload,
@@ -336,6 +339,109 @@ export class OpenInAppController {
       operation: value.operation,
     }
     return { ok: true, value: saved }
+  }
+
+  /**
+   * 在同一目录内给一个工作区条目改名。
+   * @param sessionId - 当前工作台 Session。
+   * @param pathSegments - provider 返回的条目 segment 链。
+   * @param name - 新的条目名称，不含路径分隔符。
+   * @param signal - 取消当前请求。
+   * @returns 新段链与条目类型，或可恢复的 Host 拒绝。
+   */
+  async renameEntry(
+    sessionId: SessionId,
+    pathSegments: readonly string[],
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceEntryMutationResult> {
+    return await this.mutate(this.routes.rename, 'entry rename route', { sessionId, segments: pathSegments, name }, signal)
+  }
+
+  /**
+   * 把一个工作区条目移动到另一个目录；名称省略时保留原名。
+   * @param sessionId - 当前工作台 Session。
+   * @param pathSegments - provider 返回的源条目 segment 链。
+   * @param directory - 目标目录的 segment 链，空数组表示工作区根。
+   * @param signal - 取消当前请求。
+   * @returns 新段链与条目类型，或可恢复的 Host 拒绝。
+   */
+  async moveEntry(
+    sessionId: SessionId,
+    pathSegments: readonly string[],
+    directory: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<WorkspaceEntryMutationResult> {
+    return await this.mutate(this.routes.move, 'entry move route', { sessionId, segments: pathSegments, directory }, signal)
+  }
+
+  /**
+   * 删除一个工作区条目；目录连同后代一起删除，界面须先向用户确认。
+   * @param sessionId - 当前工作台 Session。
+   * @param pathSegments - provider 返回的条目 segment 链。
+   * @param recursive - 删除目录时必须为 true。
+   * @param signal - 取消当前请求。
+   * @returns 被删除条目的类型，或可恢复的 Host 拒绝。
+   */
+  async deleteEntry(
+    sessionId: SessionId,
+    pathSegments: readonly string[],
+    recursive: boolean,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceEntryRemovalResult> {
+    const response = await this.fetcher(new URL(requiredRoute(this.routes.remove, 'entry delete route'), hostBase()), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId, segments: pathSegments, recursive }),
+      ...signal === undefined ? {} : { signal },
+    })
+    if (!response.ok) {
+      const body = await responseRecord(response).catch((): Record<string, unknown> => ({}))
+      return {
+        ok: false,
+        error: { status: response.status, code: typeof body.code === 'string' ? body.code : 'workspace-delete-failed' },
+      }
+    }
+    const value = await responseRecord(response)
+    if (value.type !== 'file' && value.type !== 'directory' && value.type !== 'other') {
+      throw new Error('open-in-app host returned an invalid delete response')
+    }
+    return { ok: true, value: { type: value.type } }
+  }
+
+  /** 改名／移动共用的请求与响应校验。 */
+  private async mutate(
+    route: string,
+    label: string,
+    body: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceEntryMutationResult> {
+    const response = await this.fetcher(new URL(requiredRoute(route, label), hostBase()), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      ...signal === undefined ? {} : { signal },
+    })
+    if (!response.ok) {
+      const rejected = await responseRecord(response).catch((): Record<string, unknown> => ({}))
+      return {
+        ok: false,
+        error: { status: response.status, code: typeof rejected.code === 'string' ? rejected.code : 'workspace-move-failed' },
+      }
+    }
+    const value = await responseRecord(response)
+    if (!Array.isArray(value.segments) || value.segments.length === 0
+      || value.segments.some(segment => typeof segment !== 'string' || segment === '')
+      || typeof value.name !== 'string' || value.name === ''
+      || (value.type !== 'file' && value.type !== 'directory' && value.type !== 'other')) {
+      throw new Error('open-in-app host returned an invalid entry mutation response')
+    }
+    const payload: WorkspaceEntryMutationPayload = {
+      segments: value.segments as string[],
+      name: value.name,
+      type: value.type,
+    }
+    return { ok: true, value: payload }
   }
 
   /**

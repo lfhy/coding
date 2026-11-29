@@ -27,6 +27,15 @@ export const OPEN_IN_APP_READ_ROUTE = '/open-in-app/read'
 /** 按读取版本保存一个 Session 工作区文本文件的 POST 路由。 */
 export const OPEN_IN_APP_SAVE_ROUTE = '/open-in-app/save'
 
+/** 在同一目录内给一个 Session 工作区条目改名的 POST 路由。 */
+export const OPEN_IN_APP_RENAME_ROUTE = '/open-in-app/rename'
+
+/** 把一个 Session 工作区条目移动到另一个目录的 POST 路由。 */
+export const OPEN_IN_APP_MOVE_ROUTE = '/open-in-app/move'
+
+/** 删除一个 Session 工作区条目（目录需显式递归）的 POST 路由。 */
+export const OPEN_IN_APP_DELETE_ROUTE = '/open-in-app/delete'
+
 /** 将本地拖放文件保存到全局文件库的 POST 路由。 */
 export const OPEN_IN_APP_ATTACH_ROUTE = '/open-in-app/attach'
 
@@ -171,3 +180,37 @@ export type OpenInAppTerminalServerFrame =
     readonly code: 'bad-frame' | 'terminal-unavailable' | 'terminal-failed'
     readonly message: string
   }
+
+/** 在同一目录内改名；`name` 是新名称，不含路径分隔符。 */
+export interface OpenInAppRenameRequest {
+  readonly sessionId: string
+  readonly segments: readonly string[]
+  readonly name: string
+}
+
+/** 移动到另一个目录；`directory` 是目标目录段链，`name` 省略时保留原名。 */
+export interface OpenInAppMoveRequest {
+  readonly sessionId: string
+  readonly segments: readonly string[]
+  readonly directory: readonly string[]
+  readonly name?: string
+}
+
+/** 删除请求；目录必须显式 `recursive`，避免一次调用静默清空整棵子树。 */
+export interface OpenInAppDeleteRequest {
+  readonly sessionId: string
+  readonly segments: readonly string[]
+  readonly recursive?: boolean
+}
+
+/** 改名或移动后的条目身份；`segments` 可直接用于后续读取与保存。 */
+export interface OpenInAppMutatePayload {
+  readonly segments: readonly string[]
+  readonly name: string
+  readonly type: 'file' | 'directory' | 'other'
+}
+
+/** 删除结果：被删除条目的类型。 */
+export interface OpenInAppDeletePayload {
+  readonly type: 'file' | 'directory' | 'other'
+}

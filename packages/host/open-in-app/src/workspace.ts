@@ -7,13 +7,18 @@ import { SessionId } from 'coding-session'
 import type {} from 'coding-session-persistence'
 import type {} from 'coding-sandbox-policy'
 import type {
+  OpenInAppDeletePayload,
+  OpenInAppDeleteRequest,
   OpenInAppFileEntry,
   OpenInAppFilesPayload,
   OpenInAppFilesRequest,
   OpenInAppLocatePayload,
   OpenInAppLocateRequest,
+  OpenInAppMoveRequest,
+  OpenInAppMutatePayload,
   OpenInAppReadPayload,
   OpenInAppReadRequest,
+  OpenInAppRenameRequest,
   OpenInAppSavePayload,
   OpenInAppSaveRequest,
 } from './shared.ts'
@@ -152,6 +157,83 @@ export function parseLocateRequest(value: unknown): OpenInAppLocateRequest | und
     || body.path.includes(NUL)
     || Buffer.byteLength(body.path, 'utf8') > MAX_FILE_PATH_BYTES) return undefined
   return { sessionId: body.sessionId, path: body.path }
+}
+
+/** 一个目录项名称最多占用的字节数；与常见文件系统的单段上限一致。 */
+const MAX_NAME_BYTES = 255
+
+/**
+ * 校验一个目录项名称：必须是单个名称段，不能为空、`.`、`..` 或含分隔符与 NUL。
+ * @param value - 请求里的候选名称。
+ * @returns 通过校验时为 true。
+ */
+function validName(value: unknown): value is string {
+  return typeof value === 'string'
+    && value.length > 0
+    && value !== '.'
+    && value !== '..'
+    && !value.includes(NUL)
+    && !value.includes('/')
+    && !value.includes('\\')
+    && Buffer.byteLength(value, 'utf8') <= MAX_NAME_BYTES
+}
+
+/**
+ * 解析一条目录段链（可为空，表示工作区根）。
+ * @param value - 请求里的候选段链。
+ * @returns 通过校验的段链；畸形时返回 undefined。
+ */
+function parseSegments(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_FILE_SEGMENTS) return undefined
+  const segments: string[] = []
+  let bytes = 0
+  for (const segment of value) {
+    if (typeof segment !== 'string' || segment.length === 0 || segment.includes(NUL)) return undefined
+    bytes += Buffer.byteLength(segment, 'utf8')
+    if (bytes > MAX_FILE_PATH_BYTES) return undefined
+    segments.push(segment)
+  }
+  return segments
+}
+
+/**
+ * 解析封闭的同目录改名请求。
+ * @param value - JSON 请求体。
+ * @returns 通过校验的 Session、路径段与新名称；畸形时返回 undefined。
+ */
+export function parseRenameRequest(value: unknown): OpenInAppRenameRequest | undefined {
+  const path = parseRequest(value, true, ['name'])
+  const body = recordOf(value)
+  if (path === undefined || body === undefined || !validName(body.name)) return undefined
+  return { ...path, name: body.name }
+}
+
+/**
+ * 解析封闭的移动请求；`directory` 为空数组表示工作区根。
+ * @param value - JSON 请求体。
+ * @returns 通过校验的 Session、源路径段、目标目录与可选新名称。
+ */
+export function parseMoveRequest(value: unknown): OpenInAppMoveRequest | undefined {
+  const path = parseRequest(value, true, ['directory', 'name'])
+  const body = recordOf(value)
+  if (path === undefined || body === undefined) return undefined
+  const directory = parseSegments(body.directory)
+  if (directory === undefined) return undefined
+  if (body.name !== undefined && !validName(body.name)) return undefined
+  return { ...path, directory, ...body.name === undefined ? {} : { name: body.name } }
+}
+
+/**
+ * 解析封闭的删除请求。
+ * @param value - JSON 请求体。
+ * @returns 通过校验的 Session、路径段与递归标志；畸形时返回 undefined。
+ */
+export function parseDeleteRequest(value: unknown): OpenInAppDeleteRequest | undefined {
+  const path = parseRequest(value, true, ['recursive'])
+  const body = recordOf(value)
+  if (path === undefined || body === undefined) return undefined
+  if (body.recursive !== undefined && typeof body.recursive !== 'boolean') return undefined
+  return { ...path, ...body.recursive === undefined ? {} : { recursive: body.recursive } }
 }
 
 function workspaceUnavailable(message: string): WorkspaceProtocolError {
@@ -465,6 +547,151 @@ export async function saveWorkspaceFile(
     }
   } catch (error) {
     const failure = saveFailure(error)
+    if (failure !== undefined) throw failure
+    throw error
+  }
+}
+
+/** 本次变更按会话沙箱策略执行；冷会话退化为工作区根，与保存路径一致。 */
+function mutationPolicy(ctx: Context, sessionId: string) {
+  const session = ctx.sessions.get(SessionId(sessionId))
+  return session === undefined
+    ? ctx.get('sandboxPolicy')?.resolve({})
+    : ctx.get('sandboxPolicy')?.resolve({ session })
+}
+
+/**
+ * 取出一条工作区条目的已解析目标：父目录逐层下钻，末段必须仍在工作区根内。
+ * @param ctx - 携带 Session store 与组合文件系统的 Host 上下文。
+ * @param request - 已验证的 Session 与路径段。
+ * @returns 工作区根、父目录、条目目标与目录项。
+ */
+async function entryOf(
+  ctx: Context,
+  request: { readonly sessionId: string; readonly segments: readonly string[] },
+): Promise<{ readonly root: FsTarget; readonly parent: FsTarget; readonly target: FsTarget; readonly entry: FsDirEntry }> {
+  const root = await rootFor(ctx, request.sessionId)
+  const parent = await descendDirectories(ctx, root, request.segments.slice(0, -1))
+  const name = request.segments.at(-1) as string
+  const entry = (await ctx.fs.listDir(parent)).find(candidate => candidate.name === name)
+  if (entry === undefined || !ctx.fs.contains(root, entry.target)) {
+    throw workspaceUnavailable('workspace entry is unavailable')
+  }
+  return { root, parent, target: entry.target, entry }
+}
+
+/** 目标目录里已有同名条目时按冲突拒绝，避免覆盖用户的文件。 */
+async function assertNameFree(ctx: Context, directory: FsTarget, name: string): Promise<void> {
+  const entries = await ctx.fs.listDir(directory)
+  if (entries.some(entry => entry.name === name)) {
+    throw new WorkspaceProtocolError(409, 'file-conflict', 'workspace entry already exists')
+  }
+}
+
+/** 把移动/改名的失败映射为浏览器可恢复的稳定协议错误。 */
+function moveFailure(error: unknown): WorkspaceProtocolError | undefined {
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined
+  if (code === 'FS_NOT_FOUND') return workspaceUnavailable('workspace entry is unavailable')
+  if (code === 'FS_NOT_DIRECTORY') return new WorkspaceProtocolError(400, 'bad-request', 'workspace target must be a directory')
+  if (code === 'FS_IS_DIRECTORY') {
+    return new WorkspaceProtocolError(400, 'bad-request', 'workspace delete target is a directory; pass recursive')
+  }
+  if (code === 'FS_SANDBOX_DENIED' || code === 'FS_PERMISSION_DENIED') {
+    return new WorkspaceProtocolError(403, 'file-readonly', 'workspace entry is not writable')
+  }
+  return undefined
+}
+
+/**
+ * 在同一目录内给一个工作区条目改名；目录整棵子树跟随改名。
+ * @param ctx - 携带 Session store、组合文件系统与可选沙箱策略的 Host 上下文。
+ * @param request - 已验证的 Session、路径段与新名称。
+ * @returns 改名后的段链与条目类型。
+ */
+export async function renameWorkspaceEntry(
+  ctx: Context,
+  request: OpenInAppRenameRequest,
+): Promise<OpenInAppMutatePayload> {
+  const { parent, target, entry } = await entryOf(ctx, request)
+  if (entry.name === request.name) {
+    return { segments: [...request.segments.slice(0, -1), request.name], name: request.name, type: entry.type }
+  }
+  await assertNameFree(ctx, parent, request.name)
+  try {
+    const moved = await ctx.fs.move(
+      target,
+      { directory: parent, name: request.name },
+      undefined,
+      mutationPolicy(ctx, request.sessionId),
+    )
+    return { segments: [...request.segments.slice(0, -1), request.name], name: request.name, type: moved.type }
+  } catch (error) {
+    const failure = moveFailure(error)
+    if (failure !== undefined) throw failure
+    throw error
+  }
+}
+
+/**
+ * 把一个工作区条目移动到另一个目录；`name` 省略时保留原名，因此也是跨目录改名。
+ * 目标目录必须已存在且位于同一工作区内。
+ * @param ctx - 携带 Session store、组合文件系统与可选沙箱策略的 Host 上下文。
+ * @param request - 已验证的 Session、源路径段、目标目录与可选新名称。
+ * @returns 移动后的段链与条目类型。
+ */
+export async function moveWorkspaceEntry(
+  ctx: Context,
+  request: OpenInAppMoveRequest,
+): Promise<OpenInAppMutatePayload> {
+  const { root, target, entry } = await entryOf(ctx, request)
+  const inside = request.directory.length >= request.segments.length
+    && request.segments.every((segment, index) => request.directory[index] === segment)
+  // 目录搬进自身或后代只会破坏工作区结构，任何后端都不该被要求执行它。
+  if (entry.type === 'directory' && inside) {
+    throw new WorkspaceProtocolError(400, 'bad-request', 'workspace directory cannot move into itself')
+  }
+  const directory = await descendDirectories(ctx, root, request.directory)
+  const name = request.name ?? entry.name
+  const sameParent = [...request.segments.slice(0, -1)].join('/') === request.directory.join('/')
+  if (!(sameParent && name === entry.name)) await assertNameFree(ctx, directory, name)
+  try {
+    const moved = await ctx.fs.move(
+      target,
+      { directory, name },
+      undefined,
+      mutationPolicy(ctx, request.sessionId),
+    )
+    return { segments: [...request.directory, name], name, type: moved.type }
+  } catch (error) {
+    const failure = moveFailure(error)
+    if (failure !== undefined) throw failure
+    throw error
+  }
+}
+
+/**
+ * 删除一个工作区条目；目录只有显式 `recursive` 才连同后代删除。
+ * @param ctx - 携带 Session store、组合文件系统与可选沙箱策略的 Host 上下文。
+ * @param request - 已验证的 Session、路径段与递归标志。
+ * @returns 被删除条目的类型。
+ */
+export async function deleteWorkspaceEntry(
+  ctx: Context,
+  request: OpenInAppDeleteRequest,
+): Promise<OpenInAppDeletePayload> {
+  const { entry, target } = await entryOf(ctx, request)
+  try {
+    const removed = await ctx.fs.remove(
+      target,
+      { recursive: request.recursive === true },
+      undefined,
+      mutationPolicy(ctx, request.sessionId),
+    )
+    return { type: removed.type === 'file' ? entry.type : removed.type }
+  } catch (error) {
+    const failure = moveFailure(error)
     if (failure !== undefined) throw failure
     throw error
   }

@@ -19,6 +19,9 @@ const ROUTES: OpenInAppRoutes = {
   locate: '/open-in-app/locate',
   readFile: '/open-in-app/files/read',
   saveFile: '/open-in-app/files/save',
+  rename: '/open-in-app/rename',
+  move: '/open-in-app/move',
+  remove: '/open-in-app/delete',
   terminal: '/open-in-app/terminal',
 }
 
@@ -275,6 +278,52 @@ describe('OpenInAppController workspace files', () => {
     }
   })
 
+  it('renames, moves and deletes entries through the workspace routes', async () => {
+    const fetcher = vi.fn(async (_input: string | URL, _init?: RequestInit) => jsonResponse({
+      segments: ['src', 'main.ts'], name: 'main.ts', type: 'file',
+    }))
+    const controller = new OpenInAppController(fetcher, ROUTES)
+    await expect(controller.renameEntry(SESSION, ['src', 'index.ts'], 'main.ts')).resolves.toEqual({
+      ok: true, value: { segments: ['src', 'main.ts'], name: 'main.ts', type: 'file' },
+    })
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe('http://dsh.internal/open-in-app/rename')
+    expect(fetcher.mock.calls[0]?.[1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ sessionId: SESSION, segments: ['src', 'index.ts'], name: 'main.ts' }),
+    })
+    await expect(controller.moveEntry(SESSION, ['main.ts'], ['src'])).resolves.toEqual({
+      ok: true, value: { segments: ['src', 'main.ts'], name: 'main.ts', type: 'file' },
+    })
+    expect(String(fetcher.mock.calls[1]?.[0])).toBe('http://dsh.internal/open-in-app/move')
+    expect(fetcher.mock.calls[1]?.[1]).toMatchObject({
+      body: JSON.stringify({ sessionId: SESSION, segments: ['main.ts'], directory: ['src'] }),
+    })
+    const deleted = new OpenInAppController(async () => jsonResponse({ type: 'directory' }), ROUTES)
+    await expect(deleted.deleteEntry(SESSION, ['src'], true)).resolves.toEqual({
+      ok: true, value: { type: 'directory' },
+    })
+  })
+
+  it('keeps entry mutation rejections structured and validates malformed payloads', async () => {
+    const conflict = new OpenInAppController(async () => jsonResponse({ code: 'file-conflict' }, 409), ROUTES)
+    await expect(conflict.renameEntry(SESSION, ['a.ts'], 'b.ts')).resolves.toEqual({
+      ok: false, error: { status: 409, code: 'file-conflict' },
+    })
+    await expect(conflict.moveEntry(SESSION, ['a.ts'], ['src'])).resolves.toEqual({
+      ok: false, error: { status: 409, code: 'file-conflict' },
+    })
+    await expect(conflict.deleteEntry(SESSION, ['a.ts'], false)).resolves.toEqual({
+      ok: false, error: { status: 409, code: 'file-conflict' },
+    })
+    for (const payload of [{}, { segments: [] }, { segments: ['a.ts'], name: '', type: 'file' },
+      { segments: ['a.ts'], name: 'a.ts', type: 'nope' }]) {
+      await expect(new OpenInAppController(async () => jsonResponse(payload), ROUTES)
+        .renameEntry(SESSION, ['a.ts'], 'b.ts')).rejects.toThrow('invalid entry mutation response')
+    }
+    await expect(new OpenInAppController(async () => jsonResponse({ type: 'nope' }), ROUTES)
+      .deleteEntry(SESSION, ['a.ts'], false)).rejects.toThrow('invalid delete response')
+  })
+
   it('locates a raw path through the Host and rejects empty or malformed segment chains', async () => {
     const fetcher = vi.fn(async (_input: string | URL, _init?: RequestInit) => jsonResponse({
       segments: ['src', 'index.ts'],
@@ -309,7 +358,7 @@ describe('OpenInAppController terminal URL and shared routes', () => {
   })
 
   it('fails loudly when Host shared omits a required route', async () => {
-    const missing: OpenInAppRoutes = { files: '', locate: '', readFile: '', saveFile: '', terminal: '' }
+    const missing: OpenInAppRoutes = { files: '', locate: '', readFile: '', saveFile: '', rename: '', move: '', remove: '', terminal: '' }
     const controller = new OpenInAppController(async () => jsonResponse({}), missing)
     await expect(controller.listFiles(SESSION, [])).rejects.toThrow('files route')
     await expect(controller.locateFile(SESSION, '/w/a.ts')).rejects.toThrow('locate route')

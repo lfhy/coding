@@ -48,6 +48,13 @@ export type IdeLayoutNode =
   | { kind: 'pane'; paneId: string }
   | { kind: 'split'; orientation: 'row' | 'column'; children: [IdeLayoutNode, IdeLayoutNode] }
 
+/** 条目的稳定身份：树内路径与 provider 段链。 */
+export interface IdeEntryRef {
+  path: string
+  name: string
+  segments: readonly string[]
+}
+
 /** 一个工作区的视图状态。 */
 export interface IdeWorkspaceView {
   documents: Record<string, IdeDocument>
@@ -114,6 +121,13 @@ type IdeActions = {
    */
   splitTab: (draft: IdeState, workspaceId: WorkspaceId, path: string, paneId: string,
     side: IdeSplitSide, mode?: 'move' | 'copy') => void
+  /**
+   * 改名或移动后把该条目及其子树在本地状态里的身份整体重写。
+   * 树内路径与 provider 段链分别给出，二者没有可推导关系。
+   */
+  renamePath: (draft: IdeState, workspaceId: WorkspaceId, from: IdeEntryRef, to: IdeEntryRef) => void
+  /** 删除条目后清掉它及其子树的标签、目录缓存与展开状态。 */
+  dropPath: (draft: IdeState, workspaceId: WorkspaceId, path: string) => void
   /** 聚焦分组。 */
   focusPane: (draft: IdeState, workspaceId: WorkspaceId, paneId: string) => void
   /** 关闭分组并把它里面的标签并入相邻分组；只剩一个分组时忽略。 */
@@ -289,6 +303,27 @@ function ensureDocument(target: IdeWorkspaceView, path: string, name: string, se
   }
 }
 
+/** 把条目路径按一次改名／移动重写；子树跟随，其余路径原样保留。 */
+function remapPath(path: string, from: string, to: string): string {
+  if (path === from) return to
+  return path.startsWith(`${from}/`) ? `${to}${path.slice(from.length)}` : path
+}
+
+/** provider 段链按源条目的段数替换前缀：子条目沿用目标条目的新链。 */
+function remapSegments(segments: readonly string[], from: readonly string[], to: readonly string[]): string[] {
+  return [...to, ...segments.slice(from.length)]
+}
+
+/** 目录缓存里一条子项的树内路径：目录键就是父路径。 */
+function pathOfEntry(parent: string, name: string): string {
+  return parent === '' ? name : `${parent}/${name}`
+}
+
+/** 条目自身或其子树是否属于被删除、被移动的范围。 */
+function withinPath(path: string, root: string): boolean {
+  return path === root || path.startsWith(`${root}/`)
+}
+
 /**
  * 创建代码工作区状态；实例由插件持有，不随会话切换重建。
  * @returns 声明了 init 与 actions 的 store handle。
@@ -441,6 +476,63 @@ export function createIdeStore(): EngineStoreHandle<IdeState, IdeActions> {
         pane.previewPath = source.previewPath === path ? path : null
         if (mode === 'move') retirePath(source, path)
         target.activePaneId = pane.id
+        pruneEmptyPanes(target)
+      },
+      renamePath: (draft, workspaceId, from, to) => {
+        const target = view(draft, workspaceId)
+        if (from.path === to.path) return
+        const documents: Record<string, IdeDocument> = {}
+        for (const [path, document] of Object.entries(target.documents)) {
+          const next = remapPath(path, from.path, to.path)
+          const moved = path === from.path || path.startsWith(`${from.path}/`)
+          documents[next] = moved
+            ? {
+              ...document,
+              path: next,
+              name: path === from.path ? to.name : document.name,
+              segments: remapSegments(document.segments, from.segments, to.segments),
+            }
+            : document
+        }
+        target.documents = documents
+        const directories: Record<string, IdeDirectoryState> = {}
+        for (const [path, state] of Object.entries(target.directories)) {
+          const entries = state.entries.map((entry): WorkspaceFileEntry => {
+            const entryPath = pathOfEntry(path, entry.name)
+            const entrySegments = entry.segments
+            if (entryPath !== from.path && !entryPath.startsWith(`${from.path}/`)) return entry
+            return {
+              ...entry,
+              name: entryPath === from.path ? to.name : entry.name,
+              segments: remapSegments(entrySegments, from.segments, to.segments),
+            }
+          })
+          directories[remapPath(path, from.path, to.path)] = { ...state, entries }
+        }
+        target.directories = directories
+        target.expanded = target.expanded.map(path => remapPath(path, from.path, to.path))
+        for (const pane of target.panes) {
+          pane.paths = pane.paths.map(path => remapPath(path, from.path, to.path))
+          if (pane.activePath !== null) pane.activePath = remapPath(pane.activePath, from.path, to.path)
+          if (pane.previewPath !== null) pane.previewPath = remapPath(pane.previewPath, from.path, to.path)
+        }
+      },
+      dropPath: (draft, workspaceId, path) => {
+        const target = view(draft, workspaceId)
+        for (const key of Object.keys(target.documents)) {
+          if (withinPath(key, path)) Reflect.deleteProperty(target.documents, key)
+        }
+        for (const key of Object.keys(target.directories)) {
+          if (withinPath(key, path)) Reflect.deleteProperty(target.directories, key)
+        }
+        for (const pane of target.panes) {
+          pane.paths = pane.paths.filter(candidate => !withinPath(candidate, path))
+          if (pane.activePath !== null && withinPath(pane.activePath, path)) {
+            pane.activePath = pane.paths[0] ?? null
+          }
+          if (pane.previewPath !== null && withinPath(pane.previewPath, path)) pane.previewPath = null
+        }
+        target.expanded = target.expanded.filter(candidate => !withinPath(candidate, path))
         pruneEmptyPanes(target)
       },
       focusPane: (draft, workspaceId, paneId) => {

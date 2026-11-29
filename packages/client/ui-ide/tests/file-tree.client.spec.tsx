@@ -19,11 +19,14 @@ function setup(directories: Record<string, IdeDirectoryState>, expanded: string[
   const onActivateEditor = vi.fn()
   const onPinEditor = vi.fn()
   const onRetry = vi.fn()
+  const onEditEntry = vi.fn()
+  const onMoveEntry = vi.fn()
   render(<IdeFileTree title="项目" collapsed={collapsed} width={280} directories={directories} expanded={expanded}
     activePath="src/a.ts" openEditors={openEditors} onToggle={onToggle} onOpen={onOpen}
     onDragFile={onDragFile} onDragFileEnd={onDragFileEnd}
-    onActivateEditor={onActivateEditor} onPinEditor={onPinEditor} onRetry={onRetry} t={translate} />)
-  return { onToggle, onOpen, onDragFile, onDragFileEnd, onActivateEditor, onPinEditor, onRetry }
+    onActivateEditor={onActivateEditor} onPinEditor={onPinEditor}
+    onEditEntry={onEditEntry} onMoveEntry={onMoveEntry} onRetry={onRetry} t={translate} />)
+  return { onToggle, onOpen, onDragFile, onDragFileEnd, onActivateEditor, onPinEditor, onEditEntry, onMoveEntry, onRetry }
 }
 
 describe('IDE 文件树', () => {
@@ -92,7 +95,7 @@ describe('IDE 文件树', () => {
     const written = new Map<string, string>()
     const transfer = { effectAllowed: 'none', setData: (type: string, value: string) => { written.set(type, value) } }
     fireEvent.dragStart(row, { dataTransfer: transfer })
-    expect(transfer.effectAllowed).toBe('copy')
+    expect(transfer.effectAllowed).toBe('copyMove')
     expect(written.get('text/plain')).toBe('a.ts')
     expect(fixture.onDragFile).toHaveBeenCalledWith('a.ts', 'a.ts', ['opaque', 'a.ts'])
     fireEvent.dragEnd(row)

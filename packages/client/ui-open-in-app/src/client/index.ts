@@ -24,6 +24,8 @@ import { SidebarRightController } from './sidebar-tab-service.ts'
 import { tabInfoInject, type SidebarRightTabOwnerProps, type SidebarRightTabSlotInject } from './sidebar-tab-contract.ts'
 import { workspaceFileName, workspaceFileSegments } from './workspace-path.ts'
 import type {
+  WorkspaceEntryMutationResult,
+  WorkspaceEntryRemovalResult,
   WorkspaceFilePayload,
   WorkspaceFileSaveResult,
   WorkspaceFilesPayload,
@@ -39,6 +41,7 @@ export type {
   ISidebarRight, SidebarRightKindOptions, SidebarRightOpenOptions, SidebarRightUpdateOptions,
 } from './sidebar-tab-service.ts'
 export type {
+  WorkspaceEntryMutationPayload, WorkspaceEntryMutationResult, WorkspaceEntryRemovalResult,
   WorkspaceFileEntry, WorkspaceFilePayload, WorkspaceFileSaveResult, WorkspaceFilesPayload, WorkspaceLocatedPath,
 } from './wire.ts'
 
@@ -48,6 +51,15 @@ export interface WorkspaceFilesService {
   read(sessionId: SessionId, segments: readonly string[], signal?: AbortSignal): Promise<WorkspaceFilePayload>
   save(sessionId: SessionId, segments: readonly string[], baseVersion: string, content: string, signal?: AbortSignal):
   Promise<WorkspaceFileSaveResult>
+  /** 同一目录内改名；返回新段链，调用方据此改写已打开的标签。 */
+  rename(sessionId: SessionId, segments: readonly string[], name: string, signal?: AbortSignal):
+  Promise<WorkspaceEntryMutationResult>
+  /** 移动到另一个目录；`directory` 为空数组表示工作区根。 */
+  move(sessionId: SessionId, segments: readonly string[], directory: readonly string[], signal?: AbortSignal):
+  Promise<WorkspaceEntryMutationResult>
+  /** 删除条目；目录必须显式 `recursive`，界面先向用户确认。 */
+  remove(sessionId: SessionId, segments: readonly string[], recursive: boolean, signal?: AbortSignal):
+  Promise<WorkspaceEntryRemovalResult>
   locate(sessionId: SessionId, path: string, signal?: AbortSignal): Promise<WorkspaceLocatedPath>
 }
 
@@ -120,6 +132,9 @@ export function apply(ctx: ClientContext): void {
     read: (sessionId, segments, signal) => controller.readFile(sessionId, segments, signal),
     save: (sessionId, segments, baseVersion, content, signal) =>
       controller.saveFile(sessionId, segments, baseVersion, content, signal),
+    rename: (sessionId, segments, name, signal) => controller.renameEntry(sessionId, segments, name, signal),
+    move: (sessionId, segments, directory, signal) => controller.moveEntry(sessionId, segments, directory, signal),
+    remove: (sessionId, segments, recursive, signal) => controller.deleteEntry(sessionId, segments, recursive, signal),
     locate: (sessionId, path, signal) => controller.locateFile(sessionId, path, signal),
   }
   ctx.effect(() => ctx.reflect.provide('workspaceFiles', workspaceFiles), 'open-in-app: workspace files service')

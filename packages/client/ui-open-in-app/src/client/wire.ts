@@ -1,8 +1,11 @@
 /** 浏览器工作台对 Host shared 约定的展示投影。 */
 
 import {
+  OPEN_IN_APP_DELETE_ROUTE,
   OPEN_IN_APP_FILES_ROUTE,
   OPEN_IN_APP_LOCATE_ROUTE,
+  OPEN_IN_APP_MOVE_ROUTE,
+  OPEN_IN_APP_RENAME_ROUTE,
   OPEN_IN_APP_READ_ROUTE,
   OPEN_IN_APP_SAVE_ROUTE,
   OPEN_IN_APP_TERMINAL_ROUTE,
@@ -18,6 +21,9 @@ export interface OpenInAppRoutes {
   readonly locate: string
   readonly readFile: string
   readonly saveFile: string
+  readonly rename: string
+  readonly move: string
+  readonly remove: string
   readonly terminal: string
 }
 
@@ -27,6 +33,9 @@ export const OPEN_IN_APP_ROUTES: OpenInAppRoutes = {
   locate: OPEN_IN_APP_LOCATE_ROUTE,
   readFile: OPEN_IN_APP_READ_ROUTE,
   saveFile: OPEN_IN_APP_SAVE_ROUTE,
+  rename: OPEN_IN_APP_RENAME_ROUTE,
+  move: OPEN_IN_APP_MOVE_ROUTE,
+  remove: OPEN_IN_APP_DELETE_ROUTE,
   terminal: OPEN_IN_APP_TERMINAL_ROUTE,
 }
 
@@ -84,6 +93,23 @@ export interface WorkspaceFileSavePayload {
   readonly version: string
   readonly operation: 'create' | 'update'
 }
+
+/** 改名或移动的封闭结果；同名冲突与权限拒绝保留为可恢复的结构化失败。 */
+export type WorkspaceEntryMutationResult =
+  | { readonly ok: true; readonly value: WorkspaceEntryMutationPayload }
+  | { readonly ok: false; readonly error: WorkspaceFileFailure }
+
+/** 一次成功改名或移动的投影：新段链可直接用于后续读取与保存。 */
+export interface WorkspaceEntryMutationPayload {
+  readonly segments: readonly string[]
+  readonly name: string
+  readonly type: 'file' | 'directory' | 'other'
+}
+
+/** 删除的封闭结果。 */
+export type WorkspaceEntryRemovalResult =
+  | { readonly ok: true; readonly value: { readonly type: 'file' | 'directory' | 'other' } }
+  | { readonly ok: false; readonly error: WorkspaceFileFailure }
 
 /** 浏览器发往 Host 的终端帧。 */
 export type TerminalClientFrame = OpenInAppTerminalClientFrame

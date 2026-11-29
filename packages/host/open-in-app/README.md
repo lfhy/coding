@@ -62,6 +62,9 @@ kind: "package-reference"
 | `POST /open-in-app/locate` | 用 `{ sessionId, path }` 在 Session 的执行世界里把一条原始路径定位成工作区内的 `{ segments }`。 |
 | `POST /open-in-app/read` | 用 `{ sessionId, segments }` 返回有界文本、图片或 unsupported 预览，并附带不透明 `version`。 |
 | `POST /open-in-app/save` | 用 `{ sessionId, segments, baseVersion, content }` 条件保存已有文本文件，返回新 `version`。 |
+| `POST /open-in-app/rename` | 用 `{ sessionId, segments, name }` 在同一目录内改名，返回新 `segments` 与条目类型；同名冲突返回 409。 |
+| `POST /open-in-app/move` | 用 `{ sessionId, segments, directory, name? }` 移动到另一目录（`name` 省略保留原名），返回新 `segments`。 |
+| `POST /open-in-app/delete` | 用 `{ sessionId, segments, recursive? }` 删除条目；目录必须显式 `recursive`，返回被删除条目的类型。 |
 | `POST /open-in-app/attach` | 用 `x-session-id`、`x-file-name` 和原始字节保存文件到全局文件库，返回绝对 `{ path }`。 |
 | `WS /open-in-app/terminal` | 用唯一的 `sessionId`、`cols`、`rows` query 启动连接独占用户终端。 |
 

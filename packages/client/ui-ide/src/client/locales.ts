@@ -11,6 +11,11 @@ export type IdeLocaleKey =
   | 'workspaceHeadline' | 'workspaceDescription'
   | 'discardTitle' | 'discardDescription' | 'discard' | 'reloadTitle' | 'reloadDescription' | 'cancel'
   | 'switchWorkspace' | 'openOtherFolder' | 'split' | 'splitHint' | 'paneLabel' | 'closePane' | 'dropLeft' | 'dropRight' | 'dropTop' | 'dropBottom' | 'dropFile' | 'dropSplit' | 'dropExisting'
+  | 'openEntry' | 'expandEntry' | 'collapseEntry' | 'renameEntry' | 'deleteEntry'
+  | 'renameTitle' | 'renameDescription' | 'renameLabel' | 'renameConfirm'
+  | 'deleteTitle' | 'deleteFileDescription' | 'deleteFolderDescription' | 'deleteConfirm'
+  | 'entryBusy' | 'entryFailed' | 'entryConflict' | 'entryNameRequired'
+  | 'renamedEntry' | 'movedEntry' | 'deletedEntry'
 
 /** 简体中文文案。 */
 export const zh: Record<IdeLocaleKey, string> = {
@@ -34,6 +39,15 @@ export const zh: Record<IdeLocaleKey, string> = {
   closePane: '关闭编辑器分组 {index}', dropLeft: '在左侧新建分组', dropRight: '在右侧新建分组',
   dropTop: '在上方新建分组', dropBottom: '在下方新建分组', dropFile: '松开打开文件',
   dropSplit: '松开在新分组打开', dropExisting: '切换到已打开文件',
+  openEntry: '打开', expandEntry: '展开', collapseEntry: '收起',
+  renameEntry: '重命名…', deleteEntry: '删除',
+  renameTitle: '重命名', renameDescription: '给 {name} 起一个新名称，文件内容不受影响。',
+  renameLabel: '名称', renameConfirm: '重命名',
+  deleteTitle: '删除条目？', deleteFileDescription: '删除 {name}，此操作无法撤销。',
+  deleteFolderDescription: '删除 {name} 及其中全部内容，此操作无法撤销。', deleteConfirm: '删除',
+  entryBusy: '处理中…', entryFailed: '操作失败，请重试。', entryConflict: '同名条目已存在。',
+  entryNameRequired: '名称不能为空。', renamedEntry: '已重命名为 {name}', movedEntry: '已移动到 {name}',
+  deletedEntry: '已删除 {name}',
 }
 
 /** 英文文案。 */
@@ -58,4 +72,13 @@ export const en: Record<IdeLocaleKey, string> = {
   closePane: 'Close editor group {index}', dropLeft: 'New group on the left', dropRight: 'New group on the right',
   dropTop: 'New group above', dropBottom: 'New group below',
   dropFile: 'Drop to open file', dropSplit: 'Drop to open in new group', dropExisting: 'Switch to open file',
+  openEntry: 'Open', expandEntry: 'Expand', collapseEntry: 'Collapse',
+  renameEntry: 'Rename…', deleteEntry: 'Delete',
+  renameTitle: 'Rename', renameDescription: 'Give {name} a new name. File content is unchanged.',
+  renameLabel: 'Name', renameConfirm: 'Rename',
+  deleteTitle: 'Delete entry?', deleteFileDescription: 'Delete {name}. This cannot be undone.',
+  deleteFolderDescription: 'Delete {name} and everything inside. This cannot be undone.', deleteConfirm: 'Delete',
+  entryBusy: 'Working…', entryFailed: 'The operation failed. Try again.', entryConflict: 'An entry with that name already exists.',
+  entryNameRequired: 'Name must not be empty.', renamedEntry: 'Renamed to {name}', movedEntry: 'Moved to {name}',
+  deletedEntry: 'Deleted {name}',
 }

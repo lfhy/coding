@@ -238,3 +238,17 @@
 .fileDropHint[data-side='right'] { left: auto; width: 50%; }
 .fileDropHint[data-side='top'] { bottom: auto; height: 50%; }
 .fileDropHint[data-side='bottom'] { top: auto; height: 50%; }
+
+/* 改名弹窗只承载一个字段：标签与输入框同列，间距与共享表单一致。 */
+.entryField {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.entryFieldLabel {
+  display: grid;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+}
