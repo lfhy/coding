@@ -1,0 +1,125 @@
+/**
+ * 终端页的分屏布局树：叶子是一个终端分组，节点记录左右或上下拆分与可拖拽比例。
+ *
+ * 树只描述几何，不持有终端连接；终端进程仍属于各自的 WebSocket 会话。
+ */
+
+/** 分屏方向：同一容器内左右排列或上下排列。 */
+export type TerminalSplitOrientation = 'row' | 'column'
+
+/** 分屏节点：叶子指向终端分组，节点按比例放置两个子树。 */
+export type TerminalLayoutNode =
+  | { kind: 'pane'; paneId: string }
+  | {
+    kind: 'split'
+    orientation: TerminalSplitOrientation
+    /** 第一个子树占用的比例，拖动分隔条时更新。 */
+    ratio: number
+    children: [TerminalLayoutNode, TerminalLayoutNode]
+  }
+
+/** 单次拖拽允许的最小比例，保证两侧都留有可点击区域。 */
+export const MIN_SPLIT_RATIO = 0.2
+/** 单次拖拽允许的最大比例。 */
+export const MAX_SPLIT_RATIO = 0.8
+/** 新建分屏时的初始比例。 */
+export const DEFAULT_SPLIT_RATIO = 0.5
+
+/**
+ * 在指定分组旁插入一个新的终端分组。
+ *
+ * `targetPaneId` 不在树里（或树还为空）时，新分组追加到根节点：调用方只需保证
+ * 目标来自当前渲染，这一支只处理没有活动分组的情况。
+ * @param root - 当前分屏树；空页面为 null。
+ * @param targetPaneId - 新分组要并排的目标；缺省时追加到根节点。
+ * @param orientation - 新分组与原分组的分屏方向。
+ * @param paneId - 新分组的 id。
+ * @returns 新的分屏树。
+ */
+export function insertPane(
+  root: TerminalLayoutNode | null,
+  targetPaneId: string | null,
+  orientation: TerminalSplitOrientation,
+  paneId: string,
+): TerminalLayoutNode {
+  const leaf: TerminalLayoutNode = { kind: 'pane', paneId }
+  if (root === null) return leaf
+  if (targetPaneId === null) {
+    return { kind: 'split', orientation, ratio: DEFAULT_SPLIT_RATIO, children: [root, leaf] }
+  }
+  const replaced = replaceLeaf(root, targetPaneId, target => ({
+    kind: 'split', orientation, ratio: DEFAULT_SPLIT_RATIO, children: [target, leaf],
+  }))
+  return replaced ?? { kind: 'split', orientation, ratio: DEFAULT_SPLIT_RATIO, children: [root, leaf] }
+}
+
+/**
+ * 移除一个终端分组，并把它的父节点折叠成剩下的子树。
+ * @param root - 当前分屏树。
+ * @param paneId - 要移除的分组。
+ * @returns 新的分屏树；移除的是最后一个分组时为 null。
+ */
+export function removePane(root: TerminalLayoutNode | null, paneId: string): TerminalLayoutNode | null {
+  if (root === null) return null
+  if (root.kind === 'pane') return root.paneId === paneId ? null : root
+  const [first, second] = root.children
+  const left = removePane(first, paneId)
+  const right = removePane(second, paneId)
+  if (left === null) return right
+  if (right === null) return left
+  return { ...root, children: [left, right] }
+}
+
+/**
+ * 更新某个分屏节点的比例；路径由每层的子树下标组成。
+ * @param root - 当前分屏树。
+ * @param path - 从根到目标节点的子树下标序列。
+ * @param ratio - 新的第一子树比例，超出范围时夹到允许区间。
+ * @returns 新的分屏树；路径指向叶子或越界时原样返回。
+ */
+export function setSplitRatio(
+  root: TerminalLayoutNode | null,
+  path: readonly number[],
+  ratio: number,
+): TerminalLayoutNode | null {
+  if (root === null) return null
+  const [head, ...rest] = path
+  if (root.kind === 'pane') return root
+  if (head === undefined) {
+    return { ...root, ratio: clampRatio(ratio) }
+  }
+  const index = head === 0 ? 0 : 1
+  const children: [TerminalLayoutNode, TerminalLayoutNode] = [root.children[0], root.children[1]]
+  const next = setSplitRatio(children[index], rest, ratio)
+  /* v8 ignore next -- 子树非空，递归不会返回 null。 */
+  if (next === null) return root
+  children[index] = next
+  return { ...root, children }
+}
+
+/** 把比例夹到允许的拖拽区间。 */
+export function clampRatio(ratio: number): number {
+  if (!Number.isFinite(ratio)) return DEFAULT_SPLIT_RATIO
+  return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, ratio))
+}
+
+/** 按渲染顺序列出树中的终端分组 id。 */
+export function paneIdsOf(root: TerminalLayoutNode | null): string[] {
+  if (root === null) return []
+  if (root.kind === 'pane') return [root.paneId]
+  return [...paneIdsOf(root.children[0]), ...paneIdsOf(root.children[1])]
+}
+
+/** 用同一位置的替换结果重写目标叶子；找不到时返回 null。 */
+function replaceLeaf(
+  node: TerminalLayoutNode,
+  paneId: string,
+  replace: (target: TerminalLayoutNode) => TerminalLayoutNode,
+): TerminalLayoutNode | null {
+  if (node.kind === 'pane') return node.paneId === paneId ? replace(node) : null
+  const left = replaceLeaf(node.children[0], paneId, replace)
+  if (left !== null) return { ...node, children: [left, node.children[1]] }
+  const right = replaceLeaf(node.children[1], paneId, replace)
+  if (right !== null) return { ...node, children: [node.children[0], right] }
+  return null
+}

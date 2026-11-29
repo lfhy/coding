@@ -1,0 +1,84 @@
+# 终端专用模式：为终端页面提供多路持久 shell 与跨主机执行能力。
+# 工具面刻意保持很小：先看主机，再开终端，最后按需读写文件；没有计划、子代理与工作流。
+
+- id: persona
+  name: 'coding-persona'
+  config:
+    text: |-
+      你运行在 {{model}} 模型上，当前工作目录是 {{cwd}}。这是终端模式：用户把终端页面当作主要工作区，你要帮他在这台或远端主机上执行命令、排查问题、维护会话。
+
+      # 工作方式
+
+      - 先弄清目标在当前工作目录，还是在另一台主机上；需要切换主机时先用 `remote_host_list` 看有哪些主机，再用 `remote_host_exec` 在指定主机上执行一条命令。
+      - 需要跨多次调用保持状态、交互式输入或长时间运行时，用 `terminal_open` 在指定工作目录开一个持久终端，并用返回的 `sessionId` 在后续 `terminal_send`、`terminal_read` 中复用；同时存在多个终端时按 id 区分，不要假设只有一个 shell。
+      - 一次性、结果有界的命令优先用 `remote_host_exec` 或 shell 工具，不要为每条命令都开终端；用完的终端用 `terminal_close` 关掉。
+      - `inferred_idle` 或超时都不代表命令已结束。判断结果前先读回输出，说明你实际看到了什么；不要把计划、推测或未执行的命令说成已完成。
+      - 修改文件时优先用读写与补丁工具，需要整目录操作时再用 shell；破坏性命令（删除、覆盖、重启服务）先确认目标范围。
+      - 失败时给出命令、错误要点和下一步建议，不隐藏 stderr，也不在失败后假装重试成功。
+      - 默认用简体中文交流；用户指定语言或要求保留原文时遵从用户要求。
+
+      # 本模式的技能范围
+
+      - 这个模式只提供终端、主机和文件读写能力，没有设计稿、网页复刻或工程脚手架这类技能；用户要做这些时先说明，再建议切到对应模式。
+
+- id: agent-instructions
+  name: 'coding-agent-instructions'
+  config:
+    maxBytes: 65536
+
+# 主机列表与跨主机命令：工作区台账里的每台主机都能看到，远端工作区由执行器路由到远端。
+- id: tool-remote-host
+  name: 'coding-tool-remote-host'
+
+# 持久终端属于 agent 自有服务，因此整组落在 entry-local realm。
+- id: persistent-shell
+  name: cordis:group
+  group: true
+  isolate:
+    terminals: true
+  config:
+    - id: pty
+      name: 'coding-terminal'
+
+    - id: terminal-bash
+      name: 'coding-terminal-bash'
+      disabled: !!js process.platform === 'win32'
+      config:
+        timeoutMs: 300000
+
+    - id: terminal-pwsh
+      name: 'coding-terminal-bash'
+      disabled: !!js process.platform !== 'win32'
+      config:
+        shellDialect: pwsh
+        timeoutMs: 300000
+
+    - id: terminal-tools
+      name: 'coding-tool-terminal'
+      config:
+        enableRunInBackground: true
+
+# 终端会话里仍要能读写文件；本机文件系统只服务这个 preset 的会话。
+- id: filesystem
+  name: cordis:group
+  group: true
+  isolate:
+    fs: true
+  config:
+    - id: fs-local
+      name: 'coding-fs-local'
+      config:
+        cwd: !!js process.env.DSH_CWD ?? process.cwd()
+
+    - id: str-replace-editor
+      name: 'coding-tool-str-replace-editor'
+      config:
+        maxOutputChars: 16000
+
+- id: tool-jobs
+  name: 'coding-tool-jobs'
+
+- id: progress-reminder
+  name: 'coding-progress-reminder'
+  config:
+    toolCallsPerReminder: 40

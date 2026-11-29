@@ -12,3 +12,4 @@
   - 'menuitem "Website cloning mode All Standard mode capabilities plus bundled website-cloning skills: give it a URL and it rebuilds the real copy, fonts, assets, and interactions as a runnable local page; when a site needs a login you sign in yourself in the Agent browser panel on the right and cloning continues."'
   - menuitem "Notes mode Reads, writes, organizes, rewrites, and summarizes Markdown notes while preserving their structure and checking every change."
   - 'menuitem "Chat mode Q&A and discussion outside a project: the same tools as Standard mode, but the prompt asks for a web search of the latest information first instead of answering from memory or scanning your disk."'
+  - 'menuitem "Terminal mode Built for terminal work: several persistent shells plus tools that list hosts and run one command on any of them, so the assistant drives local or remote terminals directly."'

@@ -46,6 +46,13 @@
 - **不拥有**：右侧工作台与根底栏终端、模型工具调用联动、新建文件与新建目录、语法高亮与补全。文件重命名／移动／删除由本包的右键菜单与拖拽发起，实际磁盘变更归 `ctx.workspaceFiles`（`rename`／`move`／`remove`）与 `ctx.fs.move`／`ctx.fs.remove`。页内终端需要本包声明子 slot，由终端拥有包贡献，不能复用页面打开时隐藏的 `workbench.bottom`。
 - **连带与验证**：修改目录选择时同步 `ui-directory-picker-browse`、`ui-directory-picker-native` 与目录占用测试；修改文件协议时同步 `ui-open-in-app` 的 wire/controller/service 与 `host/open-in-app` 的 shared/workspace/routes；改 cwd 解析（live／持久化）要同步 `host/open-in-app` 的 workspace 测试，覆盖 Host 重启后的冷会话；修改页面座位时核对 `ui-layout` 的 `ShellPageOwnerProps`。定向运行 `pnpm exec vitest run packages/client/ui-ide/tests packages/client/ui-open-in-app/tests packages/host/open-in-app/tests packages/client/ui-directory-picker-browse/tests/client-flow.client.spec.tsx packages/client/ui-directory-picker-native/tests/client-flow.client.spec.tsx`，可见输出补充 `DSH_SNAPSHOT=replay pnpm run test:web`。
 
+## 终端页面
+
+- **拥有**：`packages/client/ui-terminal` 注册 `shell.navigation.entry` 与 keyed `shell.page`（`terminal`），以及插件级终端 store（`apply` 里创建一次，走 inject 的 `hooks` 面）。左栏是 `SidebarRoot` 的主机列表（本地终端 + 工作区，远端工作区由 `isRemoteWorkspacePath` 标记），中间在欢迎页与可拖拽分屏终端之间切换，每个分组一条 `@xterm/xterm` 连接。`shell.terminal.welcome.directoryFlow` 由已装配的浏览式或原生目录选择包占用。
+- **数据与边界**：目录注册、空白会话复用与工作区连接归 `coding-client-runtime`；右侧助手、页内栏宽与页头开关归 `ui-layout` 的 `shell.page` owner。本包不渲染助手内容，也不复制对话输入栈：欢迎页把输入留给页面助手，连接时用 `api.agentPresets.select` 把空白会话切到 `terminal` 预设，已有历史的会话不改模式。终端地址复用 Host 的 `/open-in-app/terminal` WebSocket 路由，帧校验在 `terminal-frame.ts`；分屏树在 `terminal-layout.ts`，按连接保存在 store 里。
+- **不拥有**：终端模式的工具面（`apps/cli/config/agent-presets/terminal/`）、跨主机命令工具（`packages/subprocess/tool-remote-host`）、PTY 后端与 Host 终端网关。桌面端的 SSH 连接档案仍由 `ui-workspace` 的远程向导管理，本页只把它们对应的工作区当作主机。
+- **连带与验证**：改主机列表或连接流程时同步 `ui-terminal` 的 store、页面与测试；改预设名单同步 `ui-agent-preset` 的词典与名单断言、`apps/cli/tests/web-agent-presets.e2e.ts` 与菜单快照；改跨主机工具同步 `tool-remote-host` 的工具 schema、包 README 与 `docs/tool-catalog.md`。定向运行 `pnpm exec vitest run packages/client/ui-terminal/tests packages/subprocess/tool-remote-host/tests packages/client/ui-agent-preset/tests packages/client/ui-directory-picker-browse/tests packages/client/ui-directory-picker-native/tests`，可见输出补充 `DSH_SNAPSHOT=replay pnpm run test:web`。
+
 ## Git seam 与克隆仓库
 
 - **路线**：能力定义在 `packages/git/git/src/index.ts`（`ctx.git`，`capability()` 报告 `cli`／`js` 与可执行操作），本机实现在 `packages/git/git-local/src/index.ts`：`cli-process.ts` 负责子进程环境与超时，`cli-repository.ts` 负责状态／分支／历史／切换／推送／拉取，`credentials.ts` 持有凭据优先级与 askpass，`clone.ts` 是两条克隆路径，`http-node.ts` 是内置实现自己的 `node:http(s)` 传输。消费方是 `packages/host/apiproxy/src/api-proxy.ts` 的 `workspace.git*` RPC；客户端入口在 `packages/client/ui-workspace/src/client/`（选择器菜单“打开仓库”、克隆向导与认证弹窗，保存路径可借用同一个目录流程槽位挑选），注入面见 `contract/slots.ts`。

@@ -65,6 +65,7 @@ import * as ToolFsSearch from 'coding-tool-fs-search'
 import * as ToolStrReplaceEditor from 'coding-tool-str-replace-editor'
 import TerminalSessionService from 'coding-terminal'
 import * as ToolPty from 'coding-tool-terminal'
+import * as ToolRemoteHost from 'coding-tool-remote-host'
 import * as ToolGoal from 'coding-tool-goal'
 import * as ToolImageGen from 'coding-tool-image-gen'
 import * as ToolNotesTabs from 'coding-tool-notes-tabs'
@@ -527,6 +528,23 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema.',
+  },
+  {
+    pkg: 'coding-tool-remote-host',
+    dir: 'tool-remote-host',
+    source: 'packages/subprocess/tool-remote-host/src/index.ts',
+    requires: ['ctx.tools', 'ctx.shell', 'ctx.workspaceRegistry for the host list'],
+    writes: ['tool/call', 'tool/result'],
+    async mount(ctx) {
+      // 目录采集只读 schema，不执行命令：执行器用替身满足 inject，主机列表在调用时才读台账。
+      ctx.provide('shell', {
+        resolve: () => ({ command: '', workdir: '/', timeoutMs: 1, stdoutMaxBytes: 1 }),
+        run: () => Promise.resolve({ exitCode: 0, signal: null, timedOut: false, aborted: false, timeoutMs: 1, stdout: { text: '', truncated: false }, stderr: { text: '', truncated: false } }),
+      } as never)
+      await ctx.plugin(ToolRemoteHost)
+    },
+    note:
+      'Both tools are host-scoped: `remote_host_list` reads the workspace registry, `remote_host_exec` runs one bounded command through ctx.shell, so a remote workspace marker routes the command to that host instead of the Node Host. The catalog collects schemas with an inert shell executor and no command runs.',
   },
   {
     pkg: 'coding-tool-goal',

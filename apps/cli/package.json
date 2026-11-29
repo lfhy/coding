@@ -83,6 +83,7 @@
     "coding-tool-subagent": "workspace:^",
     "coding-tool-subagent-control": "workspace:^",
     "coding-tool-jobs": "workspace:^",
+    "coding-tool-remote-host": "workspace:^",
     "coding-tool-todo": "workspace:^",
     "coding-tool-web": "workspace:^",
     "coding-tool-browser-ego": "workspace:^",

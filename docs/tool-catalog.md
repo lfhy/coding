@@ -32,6 +32,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `coding-tool-apply-patch` | `apply_patch` | `ctx.tools`, `ctx.fs`, `ctx.systemPrompt` | `tool/call`, `fs/write-intent or fs/edit-intent`, `fs/observed after successful mutation`, `tool/result` | - | Codex-style patch envelope over the filesystem seam. Add File and Update File are supported; Delete File and Move to are explicitly rejected because deletion belongs to `delete_file` and the filesystem service has no rename primitive. |
 | `coding-tool-fs-search` | `glob`, `grep` | `ctx.tools`, `ctx.subprocess`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments. |
 | `coding-tool-terminal` | `terminal_close`, `terminal_list`, `terminal_open`, `terminal_read`, `terminal_send`, `terminal_signal` | `ctx.tools`, `ctx.terminals`, `ctx.systemPrompt`, `ctx.jobs at call time for run_in_background` | `tool/call`, `tool/result` | - | The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema. |
+| `coding-tool-remote-host` | `remote_host_exec`, `remote_host_list` | `ctx.tools`, `ctx.shell`, `ctx.workspaceRegistry for the host list` | `tool/call`, `tool/result` | - | Both tools are host-scoped: `remote_host_list` reads the workspace registry, `remote_host_exec` runs one bounded command through ctx.shell, so a remote workspace marker routes the command to that host instead of the Node Host. The catalog collects schemas with an inert shell executor and no command runs. |
 | `coding-tool-goal` | `create_goal`, `get_goal`, `update_goal` | `ctx.tools`, `ctx.agents`, `ctx.goals`, `ctx.systemPrompt`, `a calling Agent in an authorized open turn` | `tool/call`, `goal/change for mutations`, `tool/result` | - | create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds. |
 | `coding-tool-image-gen` | `canvas_state`, `edit_image`, `generate_image`, `generate_images` | `ctx.tools`, `ctx.imageGeneration`, `a calling Agent session` | `tool/call`, `image-gen/created`, `durable image attachment`, `tool/result` | - | The catalog simulates an available image service to collect these schemas. The Codex preset selects variant=codex and exposes only image_gen; other non-minimal presets expose generate_image, generate_images, canvas_state, and edit_image. Unavailable deployments register none of these tools, and execution still rechecks service availability. |
 | `coding-tool-ppt` | `ppt_attach_gallery_image`, `ppt_check`, `ppt_create`, `ppt_create_from_template`, `ppt_delete_template`, `ppt_edit`, `ppt_export`, `ppt_import`, `ppt_import_evidence`, `ppt_import_template`, `ppt_open`, `ppt_prepare_template`, `ppt_read`, `ppt_redo`, `ppt_rename_template`, `ppt_render`, `ppt_save_template`, `ppt_templates`, `ppt_undo` | `ctx.tools`, `ctx.llm and ctx.attachments (AI review)`, `ctx.imageGeneration and ctx.pptProjects (gallery attachment at execution time)`, `a calling Agent session` | `tool/call`, `project deck, history or copied media`, `rendered PNG or exported .pptx/PDF on request`, `tool/result` | - | The PPT preset installs this package's tools only in its Agent scope; other presets do not receive their schemas. The catalog mounts the LLM and attachment services to harvest the schema without executing project operations, model review, rendering, or attachment I/O. At execution time the Host supplies ctx.pptProjects; gallery attachment reads only this session's image IDs through ctx.imageGeneration and copies media without editing a page. |
@@ -3642,6 +3643,68 @@ Send an allowed signal to the current foreground process group of a persistent t
 Source: [`packages/terminal/tool-terminal/src/index.ts`](../packages/terminal/tool-terminal/src/index.ts)
 
 The six terminal tools are opt-in and complement one-shot shell/filesystem tools. `terminal_send(run_in_background: true)` registers with `ctx.jobs`; TUI, named key sequences, BEL, resize, auto-start, and cross-agent sharing are absent from the schema.
+
+<a id="coding-tool-remote-host"></a>
+
+## `coding-tool-remote-host`
+
+### `remote_host_exec`
+
+Run one command on a chosen host and return its bounded output. The command runs through the deployment shell of that host; call remote_host_list first to get a host id.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "host": {
+      "type": "string",
+      "description": "Host id from remote_host_list, e.g. \"local\" or a workspace id."
+    },
+    "command": {
+      "type": "string",
+      "description": "Command line to run through the host shell."
+    },
+    "cwd": {
+      "type": "string",
+      "description": "Working directory inside the host root; relative paths resolve against it."
+    },
+    "timeoutMs": {
+      "type": "number",
+      "description": "Timeout in milliseconds; the executor caps it."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Optional short, user-friendly summary of what this call is doing now. Omit when the action is self-explanatory. Do not include secrets, raw JSON, or internal identifiers."
+    }
+  },
+  "required": [
+    "host",
+    "command"
+  ]
+}
+```
+
+Source: [`packages/subprocess/tool-remote-host/src/index.ts`](../packages/subprocess/tool-remote-host/src/index.ts)
+
+### `remote_host_list`
+
+List the hosts this deployment can run commands on: the local host plus every registered workspace. Use an id with remote_host_exec.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "Optional short, user-friendly summary of what this call is doing now. Omit when the action is self-explanatory. Do not include secrets, raw JSON, or internal identifiers."
+    }
+  }
+}
+```
+
+Source: [`packages/subprocess/tool-remote-host/src/index.ts`](../packages/subprocess/tool-remote-host/src/index.ts)
+
+Both tools are host-scoped: `remote_host_list` reads the workspace registry, `remote_host_exec` runs one bounded command through ctx.shell, so a remote workspace marker routes the command to that host instead of the Node Host. The catalog collects schemas with an inert shell executor and no command runs.
 
 <a id="coding-tool-goal"></a>
 

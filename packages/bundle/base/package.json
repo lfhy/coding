@@ -108,6 +108,7 @@
     "coding-tool-fs-search": "workspace:^",
     "coding-tool-goal": "workspace:^",
     "coding-tool-jobs": "workspace:^",
+    "coding-tool-remote-host": "workspace:^",
     "coding-tool-memory": "workspace:^",
     "coding-tool-pwsh": "workspace:^",
     "coding-tool-ralph": "workspace:^",

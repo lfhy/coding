@@ -728,7 +728,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/fs/fs-local/src/index.ts:46`](../packages/fs/fs-local/src/index.ts)
+Source: [`packages/fs/fs-local/src/index.ts:49`](../packages/fs/fs-local/src/index.ts)
 
 <a id="coding-fs-sandbox"></a>
 
@@ -748,7 +748,7 @@ export type Config = LocalConfig
 
 Depends on: [`LocalConfig`](#coding-fs-local)
 
-Source: [`packages/fs/fs-sandbox/src/index.ts:58`](../packages/fs/fs-sandbox/src/index.ts)
+Source: [`packages/fs/fs-sandbox/src/index.ts:60`](../packages/fs/fs-sandbox/src/index.ts)
 
 <a id="coding-fs-workspace"></a>
 
@@ -946,7 +946,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/host/open-in-app/src/index.ts:81`](../packages/host/open-in-app/src/index.ts)
+Source: [`packages/host/open-in-app/src/index.ts:90`](../packages/host/open-in-app/src/index.ts)
 
 <a id="coding-host-webserver"></a>
 
@@ -2988,6 +2988,24 @@ export interface Config {
 
 Source: [`packages/workflow/tool-ralph/src/index.ts:23`](../packages/workflow/tool-ralph/src/index.ts)
 
+<a id="coding-tool-remote-host"></a>
+
+## `coding-tool-remote-host`
+
+Requires: `tools` · `shell`
+
+```ts config-catalog
+/** 模型可见的配置。 */
+export interface Config {
+  /** 单次 `remote_host_exec` 结果（stdout、stderr 与状态行）的 UTF-8 上限。 */
+  maxResultBytes?: number
+  /** 未给出 `timeoutMs` 时的默认超时。 */
+  defaultTimeoutMs?: number
+}
+```
+
+Source: [`packages/subprocess/tool-remote-host/src/index.ts:29`](../packages/subprocess/tool-remote-host/src/index.ts)
+
 <a id="coding-tool-session-query"></a>
 
 ## `coding-tool-session-query`
@@ -3745,6 +3763,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `coding-client-ui-sidebar` ([`packages/client/ui-sidebar/src/index.ts`](../packages/client/ui-sidebar/src/index.ts))
 - `coding-client-ui-skill` ([`packages/client/ui-skill/src/index.ts`](../packages/client/ui-skill/src/index.ts))
 - `coding-client-ui-subagent` ([`packages/client/ui-subagent/src/index.ts`](../packages/client/ui-subagent/src/index.ts))
+- `coding-client-ui-terminal` ([`packages/client/ui-terminal/src/index.ts`](../packages/client/ui-terminal/src/index.ts))
 - `coding-client-ui-theme` ([`packages/client/ui-theme/src/index.ts`](../packages/client/ui-theme/src/index.ts))
 - `coding-client-ui-tool` ([`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts))
 - `coding-client-ui-trajectory` ([`packages/client/ui-trajectory/src/index.ts`](../packages/client/ui-trajectory/src/index.ts))

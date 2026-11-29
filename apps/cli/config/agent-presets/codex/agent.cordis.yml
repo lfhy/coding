@@ -341,6 +341,9 @@
   name: 'coding-tool-pwsh'
   disabled: !!js process.platform !== 'win32'
 
+- id: tool-remote-host
+  name: 'coding-tool-remote-host'
+
 - id: tool-jobs
   name: 'coding-tool-jobs'
   config:

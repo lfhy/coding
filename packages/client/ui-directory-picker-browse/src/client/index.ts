@@ -11,6 +11,8 @@ import type { ClientContext } from 'coding-client-runtime/client'
 // 仅类型引入：拉入欢迎页与既有工作区入口声明的目录流槽位。
 import type {} from 'coding-client-ui-workspace/client'
 import type {} from 'coding-client-ui-ide/client'
+// 仅类型引入：拉入终端页欢迎页声明的目录流槽位。
+import type {} from 'coding-client-ui-terminal/client'
 import type { BrowseFlowInjected } from './flow.ts'
 import { BrowseDirectoryFlow } from './flow.ts'
 
@@ -123,5 +125,9 @@ export function apply(ctx: ClientContext): void {
   // 欢迎页是可选入口；它的声明未装载时不能阻塞既有两处工作区入口。
   ctx.slots.inject('shell.ide.welcome.directoryFlow', () => ctx.slots.register({
     name: 'shell.ide.welcome.directoryFlow', inject: injected,
+  }, BrowseDirectoryFlow))
+  // 终端页的「新连接」是另一个可选入口；未装载终端页时不阻塞既有入口。
+  ctx.slots.inject('shell.terminal.welcome.directoryFlow', () => ctx.slots.register({
+    name: 'shell.terminal.welcome.directoryFlow', inject: injected,
   }, BrowseDirectoryFlow))
 }

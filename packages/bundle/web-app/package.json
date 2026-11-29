@@ -66,6 +66,7 @@
     "coding-client-ui-directory-picker-native": "workspace:^",
     "coding-client-ui-files": "workspace:^",
     "coding-client-ui-ide": "workspace:^",
+    "coding-client-ui-terminal": "workspace:^",
     "coding-client-ui-goal": "workspace:^",
     "coding-client-ui-image-gen": "workspace:^",
     "coding-client-ui-input-trigger": "workspace:^",

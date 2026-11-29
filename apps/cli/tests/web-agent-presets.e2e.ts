@@ -219,7 +219,7 @@ describe('the shipped Web composition', () => {
     const listed = await ctx.agentPresets.list()
 
     expect(listed.map(preset => preset.id).sort())
-      .toEqual(['chat', 'codex', 'cordis', 'image', 'longrun', 'minimal', 'notes', 'ppt', 'reverse', 'standard', 'webclone'])
+      .toEqual(['chat', 'codex', 'cordis', 'image', 'longrun', 'minimal', 'notes', 'ppt', 'reverse', 'standard', 'terminal', 'webclone'])
     expect(listed.every(preset => preset.trust === 'system')).toBe(true)
     expect(ctx.agentPresets.defaultId).toBe('standard')
   })
@@ -248,7 +248,7 @@ describe('the shipped Web composition', () => {
         'get_goal', 'interrupt_agent', 'job_kill', 'job_list',
         'job_output', 'list_agents', 'list_subagent_models', 'memory_compact', 'memory_delete',
         'memory_list', 'memory_read', 'memory_save', 'memory_update', 'ralph',
-        'read', 'read_image', 'render_ui', 'run_code', 'send_message', 'set_status', 'skill',
+        'read', 'read_image', 'remote_host_exec', 'remote_host_list', 'render_ui', 'run_code', 'send_message', 'set_status', 'skill',
         'skill_read', 'subagent', 'subagent_fork', 'todo_write', 'update_file', 'update_goal', 'validate_gen_ui',
         'web_search', 'workflow', 'write',
       ])
@@ -360,7 +360,7 @@ describe('the shipped Web composition', () => {
    * 挂这一行。codex／longrun／reverse 不适合在 keyless 测试里挂载（reverse 会拉起 MCP 进程，
    * 其余依赖可选提供方），因此这里对全部目录做静态断言，挂载验证放在下面按模式跑。
    */
-  it('declares the image tool row in every shipped preset except minimal', async () => {
+  it('declares the image tool row in every shipped preset except minimal and terminal', async () => {
     const presets = await readdir(PRESET_ROOT, { withFileTypes: true })
     const rows = await Promise.all(presets
       .filter(entry => entry.isDirectory())
@@ -369,7 +369,7 @@ describe('the shipped Web composition', () => {
         return [entry.name, source.includes("name: 'coding-tool-image-gen'")] as const
       }))
 
-    expect(rows.filter(([, declared]) => !declared).map(([id]) => id)).toEqual(['minimal'])
+    expect(rows.filter(([, declared]) => !declared).map(([id]) => id)).toEqual(['minimal', 'terminal'])
   })
 
   /**

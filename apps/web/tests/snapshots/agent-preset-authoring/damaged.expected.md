@@ -155,6 +155,16 @@
       - 'button "复制: 对话模式"':
         - img
         - text: 复制
+    - listitem:
+      - 'button "设为默认: 终端模式"':
+        - text: 终端模式 内置 面向终端工作台：提供多路持久 shell，以及列主机、在任意主机执行命令的工具，助手可以直接驱动本地或远端终端。
+        - code: terminal
+      - 'button "查看: 终端模式"':
+        - img
+        - text: 查看
+      - 'button "复制: 终端模式"':
+        - img
+        - text: 复制
   - heading "自定义" [level=3]
   - list:
     - listitem:

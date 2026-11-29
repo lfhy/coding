@@ -1,0 +1,44 @@
+.split {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.split[data-orientation='column'] { flex-direction: column; }
+
+.branch {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.divider {
+  position: relative;
+  flex: 0 0 5px;
+  background: var(--dsw-alias-bg-base);
+  cursor: col-resize;
+}
+
+.split[data-orientation='column'] > .divider { cursor: row-resize; }
+
+.divider:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+
+.handle {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--dsw-alias-border-l1);
+}
+
+.split[data-orientation='row'] > .divider > .handle { width: 1px; }
+
+.split[data-orientation='column'] > .divider > .handle { height: 1px; }
+
+.divider:hover > .handle,
+.split[data-dragging] > .divider > .handle {
+  background: var(--dsw-alias-state-business-primary);
+}

@@ -232,6 +232,10 @@
     - id: ui-ide
       name: 'coding-client-ui-ide'
 
+    # 终端页面：外侧入口、主机列表与可拖拽分屏的终端组。
+    - id: ui-terminal
+      name: 'coding-client-ui-terminal'
+
     - id: ui-notes
       name: 'coding-client-ui-notes'
 

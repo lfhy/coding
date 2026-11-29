@@ -95,6 +95,9 @@
   name: 'coding-tool-pwsh'
   disabled: !!js process.platform !== 'win32'
 
+- id: tool-remote-host
+  name: 'coding-tool-remote-host'
+
 # ── 文件系统 ────────────────────────────────────────────────────────────────
 
 - id: tool-fs

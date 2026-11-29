@@ -14,6 +14,7 @@ export type AgentPresetSettingsKey =
   | 'presetPptName' | 'presetPptDescription'
   | 'presetImageName' | 'presetImageDescription'
   | 'presetNotesName' | 'presetNotesDescription'
+  | 'presetTerminalName' | 'presetTerminalDescription'
   | 'presetWebcloneName' | 'presetWebcloneDescription'
   | 'duplicate' | 'duplicateUnavailable' | 'delete' | 'presetId' | 'presetIdPlaceholder' | 'copyOf'
   | 'displayName' | 'displayNamePlaceholder'
@@ -73,6 +74,10 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   presetNotesName: 'Notes mode',
   presetNotesDescription:
     'Reads, writes, organizes, rewrites, and summarizes Markdown notes while preserving their structure and checking every change.',
+  presetTerminalName: 'Terminal mode',
+  presetTerminalDescription:
+    'Built for terminal work: several persistent shells plus tools that list hosts and run one command on any of them, '
+    + 'so the assistant drives local or remote terminals directly.',
   presetWebcloneName: 'Website cloning mode',
   presetWebcloneDescription:
     'All Standard mode capabilities plus bundled website-cloning skills: give it a URL and it rebuilds the real copy, '
@@ -150,6 +155,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   presetImageDescription: '在对话中单张或批量生成图片、编辑已有图片，并在右侧画廊和 AI 画布查看与整理创作结果。',
   presetNotesName: '笔记专用模式',
   presetNotesDescription: '专注于笔记的读写、整理、改写与归纳，保留 Markdown 结构并核对每次修改。',
+  presetTerminalName: '终端模式',
+  presetTerminalDescription: '面向终端工作台：提供多路持久 shell，以及列主机、在任意主机执行命令的工具，助手可以直接驱动本地或远端终端。',
   presetWebcloneName: '网页复刻模式',
   presetWebcloneDescription: '具备标准模式的全部能力，并随模式分发网页复刻技能：给定网址就复刻真实文案、字体、资产与交互，产出本地可运行、可编辑的页面；需要登录时在右侧 Agent 浏览器面板由你本人登录后继续。',
   duplicate: '复制',
@@ -223,6 +230,7 @@ const BUILT_IN_PRESET_KEYS: Readonly<Partial<Record<string, PresetLocaleKeys>>> 
   ppt: { name: 'presetPptName', description: 'presetPptDescription' },
   image: { name: 'presetImageName', description: 'presetImageDescription' },
   notes: { name: 'presetNotesName', description: 'presetNotesDescription' },
+  terminal: { name: 'presetTerminalName', description: 'presetTerminalDescription' },
   webclone: { name: 'presetWebcloneName', description: 'presetWebcloneDescription' },
 }
 

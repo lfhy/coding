@@ -17,6 +17,7 @@ describe('preset display copy', () => {
     ['ppt', 'presetPptName', 'presetPptDescription'],
     ['image', 'presetImageName', 'presetImageDescription'],
     ['notes', 'presetNotesName', 'presetNotesDescription'],
+    ['terminal', 'presetTerminalName', 'presetTerminalDescription'],
     ['webclone', 'presetWebcloneName', 'presetWebcloneDescription'],
   ] as const)('localizes the shipped %s preset in English and Chinese', (id, nameKey, descriptionKey) => {
     const preset = { id, trust: 'system' as const, name: 'file name', description: 'file description' }

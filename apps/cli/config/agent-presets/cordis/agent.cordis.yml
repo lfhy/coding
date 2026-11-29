@@ -11,7 +11,6 @@
 # mount. Treat a session on this preset as shell access — the toolset's own
 # documentation makes the same statement.
 
-
 # The preset's own persona, shadowing the deployment default for this agent.
 # `{{model}}` and `{{cwd}}` resolve from the agent's own route and workspace.
 - id: persona
@@ -50,10 +49,14 @@
   name: 'coding-tool-pwsh'
   disabled: !!js process.platform !== 'win32'
 
+- id: tool-remote-host
+  name: 'coding-tool-remote-host'
+
 # ── filesystem ──────────────────────────────────────────────────────────────
 
 # Both register into the host `tools` registry and provide nothing, so
 # they need no realm. The `fs` service and its policy stay in the host.
+
 - id: tool-fs
   name: 'coding-tool-fs'
 

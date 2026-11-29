@@ -120,10 +120,14 @@
   name: 'coding-tool-pwsh'
   disabled: !!js process.platform !== 'win32'
 
+- id: tool-remote-host
+  name: 'coding-tool-remote-host'
+
 # ── 文件系统 ────────────────────────────────────────────────────────────────
 
 # 三行都只注册工具、不发布服务，因此不需要 realm；`fs` 服务与其策略留在宿主。
 # `sampleOverCapGlobResults: false` 与标准模式一致：结果被截断时不让模型以为匹配完整。
+
 - id: tool-fs
   name: 'coding-tool-fs'
 
