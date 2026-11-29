@@ -19,6 +19,14 @@ describe('IDE 标签栏几何', () => {
     expect(workspaceCss).toMatch(/\.fileDropHint\[data-side='top'\]\s*\{[^}]*height:\s*50%/)
   })
 
+  it('文件拖拽提示跟随落点半区，不被 inset 的第四条边拉回左上', () => {
+    expect(workspaceCss).toMatch(/\.fileDropHint\s*\{[^}]*inset:\s*0/)
+    expect(workspaceCss).toMatch(/\.fileDropHint\[data-side='left'\]\s*\{[^}]*right:\s*auto/)
+    expect(workspaceCss).toMatch(/\.fileDropHint\[data-side='right'\]\s*\{[^}]*left:\s*auto/)
+    expect(workspaceCss).toMatch(/\.fileDropHint\[data-side='top'\]\s*\{[^}]*bottom:\s*auto/)
+    expect(workspaceCss).toMatch(/\.fileDropHint\[data-side='bottom'\]\s*\{[^}]*top:\s*auto/)
+  })
+
   it('嵌套分组树支持左右与上下分隔', () => {
     expect(workspaceCss).toMatch(/\.layoutSplit\[data-orientation='row'\]\s*>\s*\.layoutBranch\s*\+\s*\.layoutBranch\s*\{[^}]*border-left/)
     expect(workspaceCss)

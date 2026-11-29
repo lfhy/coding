@@ -232,7 +232,9 @@
   font: var(--dsw-font-xs-strong-13);
 }
 
-.fileDropHint[data-side='left'] { left: 0; width: 50%; }
-.fileDropHint[data-side='right'] { right: 0; width: 50%; }
-.fileDropHint[data-side='top'] { top: 0; height: 50%; }
-.fileDropHint[data-side='bottom'] { bottom: 0; height: 50%; }
+/* `inset: 0` 已固定四条边，逐边规则必须把对侧边交回 auto；
+   否则 left/width/right 或 top/height/bottom 同时非 auto 会过度约束，提示永远落在左半（或上半）。 */
+.fileDropHint[data-side='left'] { right: auto; width: 50%; }
+.fileDropHint[data-side='right'] { left: auto; width: 50%; }
+.fileDropHint[data-side='top'] { bottom: auto; height: 50%; }
+.fileDropHint[data-side='bottom'] { top: auto; height: 50%; }
