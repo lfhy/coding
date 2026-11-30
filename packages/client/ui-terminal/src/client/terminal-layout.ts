@@ -209,3 +209,70 @@ function replaceLeaf(
   if (right !== null) return { ...node, children: [node.children[0], right] }
   return null
 }
+
+/** 一个终端分组在容器里的位置，单位为 0–1 的比例。 */
+export interface PaneRect {
+  paneId: string
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** 一条分隔条：它控制的分屏路径、方向、比例，以及该分屏节点自身占用的区域。 */
+export interface DividerSpec {
+  path: readonly number[]
+  orientation: TerminalSplitOrientation
+  ratio: number
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** 遍历布局树得到的平面几何。 */
+export interface LayoutRects {
+  panes: PaneRect[]
+  dividers: DividerSpec[]
+}
+
+/**
+ * 把分屏树摊平成按比例定位的矩形。
+ *
+ * 终端实例必须挂在固定父级下才能保住 PTY，所以渲染层不再递归包父节点，
+ * 而是用这里的比例把每个分组绝对定位；树只决定几何。
+ * @param root - 当前分屏树；空页面为 null。
+ * @returns 每个分组的位置，以及每条分隔条覆盖的分屏区域。
+ */
+export function layoutRects(root: TerminalLayoutNode | null): LayoutRects {
+  const rects: LayoutRects = { panes: [], dividers: [] }
+  if (root !== null) walk(root, [], { left: 0, top: 0, width: 1, height: 1 }, rects)
+  return rects
+}
+
+/** 递归摊平；`box` 是当前节点在容器里的比例矩形。 */
+function walk(
+  node: TerminalLayoutNode,
+  path: readonly number[],
+  box: PaneRect | Omit<PaneRect, 'paneId'>,
+  out: LayoutRects,
+): void {
+  if (node.kind === 'pane') {
+    out.panes.push({ paneId: node.paneId, ...box })
+    return
+  }
+  out.dividers.push({ path, orientation: node.orientation, ratio: node.ratio, ...box })
+  const first = { left: box.left, top: box.top, width: box.width, height: box.height }
+  const second = { left: box.left, top: box.top, width: box.width, height: box.height }
+  if (node.orientation === 'row') {
+    first.width = box.width * node.ratio
+    second.left = box.left + first.width
+    second.width = box.width - first.width
+  } else {
+    first.height = box.height * node.ratio
+    second.top = box.top + first.height
+    second.height = box.height - first.height
+  }
+  walk(node.children[0], [...path, 0], first, out)
+  walk(node.children[1], [...path, 1], second, out)
+}

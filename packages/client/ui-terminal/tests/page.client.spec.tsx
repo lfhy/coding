@@ -49,9 +49,12 @@ vi.mock('@xterm/addon-fit', () => ({
 }))
 
 class FakeSocket {
+  static OPEN = 1
+  static CONNECTING = 0
   static instances: FakeSocket[] = []
   readyState = 0
   listeners = new Map<string, ((event: { data?: string }) => void)[]>()
+  sent: string[] = []
   closed = false
 
   constructor(readonly url: string) {
@@ -72,8 +75,8 @@ class FakeSocket {
     for (const listener of this.listeners.get(name) ?? []) listener(event)
   }
 
-  send(): void {}
-  close(): void { this.closed = true }
+  send(data: string): void { this.sent.push(data) }
+  close(): void { this.closed = true; this.readyState = 3 }
 }
 
 class ResizeObserverStub {
@@ -222,7 +225,7 @@ describe('terminal page', () => {
     const { props, toggleAssistant } = setup({ enter: 'local' })
     render(<TerminalPage {...props as unknown as TerminalPageProps} />)
 
-    expect(screen.getByRole('tab', { name: '本地终端' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '本地终端' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '新建终端' })).toBeTruthy()
     await act(async () => { await Promise.resolve() })
     // 连接成功后不再叠提示，中间只剩终端本身。
@@ -260,17 +263,34 @@ describe('terminal page', () => {
     render(<TerminalPage {...props as unknown as TerminalPageProps} />)
 
     fireEvent.click(screen.getByRole('button', { name: '新建终端' }))
-    const tabs = screen.getAllByRole('tab')
-    if (tabs.length !== 2) throw new Error('expected two tabs')
     const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), getData: vi.fn(() => ''), types: [] }
-    fireEvent.dragStart(tabs[0] as HTMLElement, { dataTransfer })
-    const targets = screen.getAllByRole('tab')
-    fireEvent.dragOver(targets[1]?.parentElement as HTMLElement, { dataTransfer })
-    fireEvent.drop(targets[1]?.parentElement as HTMLElement, { dataTransfer })
+    fireEvent.dragStart(screen.getByRole('button', { name: '本地终端' }), { dataTransfer })
+    fireEvent.dragOver(screen.getByRole('button', { name: '本地终端 2' }).parentElement as HTMLElement, { dataTransfer })
+    fireEvent.drop(screen.getByRole('button', { name: '本地终端 2' }).parentElement as HTMLElement, { dataTransfer })
 
     await act(async () => { await Promise.resolve() })
     const view = instance.getSnapshot().view
     expect(paneIdsOf(view.layout)).toEqual([view.panes[1]?.id ?? '', view.panes[0]?.id ?? ''])
+    // 重排只换位置，两条连接都还活着。
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(FakeSocket.instances.every(socket => !socket.closed)).toBe(true)
+  })
+
+  it('keeps the existing terminal alive when a new pane is opened beside it', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { props } = setup({ enter: 'local' })
+    render(<TerminalPage {...props as unknown as TerminalPageProps} />)
+    await act(async () => { await Promise.resolve() })
+    const first = FakeSocket.instances[0]
+    const firstXterm = terminalMocks.instances[0]
+
+    fireEvent.click(screen.getByRole('button', { name: '新建终端' }))
+    await act(async () => { await Promise.resolve() })
+
+    expect(FakeSocket.instances).toHaveLength(2)
+    // 已有窗口不重挂：连接没关、xterm 没销毁。
+    expect(first?.closed).toBe(false)
+    expect(firstXterm?.dispose).not.toHaveBeenCalled()
   })
 
   it('opens a dropped host straight from the welcome page', async () => {

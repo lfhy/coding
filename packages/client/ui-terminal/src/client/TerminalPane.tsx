@@ -31,8 +31,13 @@ export interface TerminalPaneProps {
   active: boolean
   /** 按实测列宽行数生成 Host 终端地址。 */
   terminalUrl: (cols: number, rows: number) => string
-  /** 连接阶段变化时上报，供外层标签栏显示状态圆点。 */
+  /** 连接阶段变化时上报，供外层标签圆点显示状态。 */
   onPhase: (phase: TerminalPhase) => void
+  /**
+   * 自增即请求把键盘焦点交还给 xterm。拖动标签、点标签或新建分组后由外层递增：
+   * 拖拽会抢走焦点，但重排不该让用户再点一次终端才能继续输入。
+   */
+  focusRequest?: number
   t: PropsLocale<typeof NS>['t']
 }
 
@@ -57,7 +62,7 @@ function statusText(status: TerminalStatus, t: PropsLocale<typeof NS>['t']): str
  * @param props - 分组标题、连接地址工厂与阶段上报。
  * @returns 铺满分屏格子的 xterm 画面。
  */
-export function TerminalPane({ title, active, terminalUrl, onPhase, t }: TerminalPaneProps) {
+export function TerminalPane({ title, active, terminalUrl, onPhase, focusRequest = 0, t }: TerminalPaneProps) {
   const element = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal>()
   const socket = useRef<WebSocket>()
@@ -147,7 +152,7 @@ export function TerminalPane({ title, active, terminalUrl, onPhase, t }: Termina
   useLayoutEffect(() => {
     resize.current()
     if (active) terminal.current?.focus()
-  }, [active])
+  }, [active, focusRequest])
 
   useEffect(() => {
     let disposed = false

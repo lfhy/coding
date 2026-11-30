@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SPLIT_RATIO, clampRatio, dropSideOf, insertPane, paneIdsOf, removePane, setSplitRatio,
-  splitAtSide, swapPaneIds,
+  layoutRects, splitAtSide, swapPaneIds,
   type TerminalLayoutNode,
 } from '../src/client/terminal-layout.ts'
 
@@ -84,6 +84,36 @@ describe('terminal layout', () => {
     expect(splitAtSide('right')).toEqual({ orientation: 'row', placement: 'after' })
     expect(splitAtSide('top')).toEqual({ orientation: 'column', placement: 'before' })
     expect(splitAtSide('bottom')).toEqual({ orientation: 'column', placement: 'after' })
+  })
+
+  it('flattens the tree into proportional rectangles and dividers', () => {
+    expect(layoutRects(null)).toEqual({ panes: [], dividers: [] })
+    expect(layoutRects({ kind: 'pane', paneId: 'solo' })).toEqual({
+      panes: [{ paneId: 'solo', left: 0, top: 0, width: 1, height: 1 }],
+      dividers: [],
+    })
+
+    // 先上下切成 a 与「b／c」，再把右侧左右切开。
+    const column = insertPane(insertPane(null, null, 'row', 'a'), 'a', 'column', 'b')
+    const nested = insertPane(column, 'b', 'row', 'c')
+    const laid = layoutRects(nested)
+    expect(laid.dividers.map(divider => divider.path)).toEqual([[], [1]])
+    expect(laid.dividers[0]).toMatchObject({
+      orientation: 'column', ratio: DEFAULT_SPLIT_RATIO, left: 0, top: 0, width: 1, height: 1,
+    })
+    // 第二条分隔条落在下半区，占满该区宽度。
+    expect(laid.dividers[1]).toMatchObject({ orientation: 'row', left: 0, top: 0.5, width: 1 })
+    expect(laid.panes.find(pane => pane.paneId === 'a')).toMatchObject({ left: 0, top: 0, width: 1, height: 0.5 })
+    expect(laid.panes.find(pane => pane.paneId === 'b')).toMatchObject({ left: 0, top: 0.5, width: 0.5, height: 0.5 })
+    expect(laid.panes.find(pane => pane.paneId === 'c')).toMatchObject({ left: 0.5, top: 0.5, width: 0.5, height: 0.5 })
+  })
+
+  it('keeps the same rectangles when two panes swap places', () => {
+    const row = insertPane(insertPane(null, null, 'row', 'a'), 'a', 'row', 'b')
+    const before = layoutRects(row).panes.map(pane => `${pane.paneId}:${pane.left}`)
+    const after = layoutRects(swapPaneIds(row, 'a', 'b')).panes.map(pane => `${pane.paneId}:${pane.left}`)
+    expect(after).toEqual(['b:0', 'a:0.5'])
+    expect(before).toEqual(['a:0', 'b:0.5'])
   })
 
   it('clamps non-finite and out-of-range ratios', () => {

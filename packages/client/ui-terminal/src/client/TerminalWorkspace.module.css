@@ -1,4 +1,4 @@
-/** 终端标签栏与分屏容器；主机身份由左栏与标签标题表达，这里不留页头。 */
+/** 终端平面面板层：每个窗口自带标签，分隔条单独覆盖在上面。 */
 .work {
   display: flex;
   flex-direction: column;
@@ -8,51 +8,88 @@
   background: var(--dsw-alias-bg-base);
 }
 
-.tabs {
+.toolbar {
   display: flex;
   flex: 0 0 36px;
-  gap: 8px;
   align-items: center;
+  justify-content: flex-end;
   min-width: 0;
   padding: 0 8px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-base);
 }
 
-.tabList {
+.tools {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   gap: 4px;
   align-items: center;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
-.tabList::-webkit-scrollbar { display: none; }
+.tool {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.tool:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+
+.tool:focus-visible,
+.tabLabel:focus-visible,
+.tabClose:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
+
+.assistantLabel { white-space: nowrap; }
+
+/* 面板层：所有窗口共用一个固定父级，只用绝对定位摆放，重排不移动 DOM。 */
+.panes {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.paneBody {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 2px;
+}
+
+.paneBody[data-drop] { background: var(--dsw-alias-interactive-bg-hover); }
 
 .tab {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 0 26px;
   gap: 6px;
   align-items: center;
-  max-width: 220px;
-  height: 26px;
-  padding: 0 4px 0 10px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  min-width: 0;
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-secondary);
+}
+
+.tab[data-active] {
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
 }
 
 .tab[data-drop] {
   border-color: var(--dsw-alias-state-business-primary);
   background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.tab[data-active] {
-  border-color: var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
 }
 
 .dot {
@@ -83,13 +120,6 @@
   cursor: pointer;
 }
 
-.tabLabel:focus-visible,
-.tabClose:focus-visible,
-.tool:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 1px;
-}
-
 .tabClose {
   display: grid;
   flex: 0 0 18px;
@@ -105,39 +135,41 @@
 
 .tabClose:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 
-.tools {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 4px;
-  align-items: center;
+/* 分隔条覆盖在面板边界上，命中区 5px，可见线 1px。 */
+.divider {
+  position: absolute;
+  z-index: 2;
+  background: var(--dsw-alias-bg-base);
 }
 
-.tool {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
+.divider[data-orientation='row'] {
+  width: 5px;
+  cursor: col-resize;
+  transform: translateX(-50%);
 }
 
-.tool:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-
-.assistantLabel { white-space: nowrap; }
-
-.paneBody {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
+.divider[data-orientation='column'] {
+  height: 5px;
+  cursor: row-resize;
+  transform: translateY(-50%);
 }
 
-.paneBody[data-drop] { background: var(--dsw-alias-interactive-bg-hover); }
+.divider:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+
+.handle {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--dsw-alias-border-l1);
+}
+
+.divider[data-orientation='row'] > .handle { width: 1px; }
+.divider[data-orientation='column'] > .handle { height: 1px; }
+
+.divider:hover > .handle,
+.divider:focus-visible > .handle {
+  background: var(--dsw-alias-state-business-primary);
+}
 
 .dropHint {
   position: absolute;
@@ -176,14 +208,6 @@
 .dropHint[data-side='top']::before { top: 0; }
 .dropHint[data-side='bottom']::before { bottom: 0; }
 
-.panes {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
 .empty {
   display: grid;
   flex: 1 1 auto;
@@ -203,7 +227,6 @@
 }
 
 @media (max-width: 640px) {
-  .tabs { gap: 6px; padding: 0 6px; }
   .assistantLabel { display: none; }
   .empty { padding: 20px; }
 }
