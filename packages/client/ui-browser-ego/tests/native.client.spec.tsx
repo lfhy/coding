@@ -16,7 +16,7 @@ const TAB: WorkbenchExternalTab = { type: 'external', id: 'browser-first', defin
   kind: 'browser', name: 'Agent 浏览器', address: 'sidebar://browser', revision: 1, params: { targetId: 'first' } }
 const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.targetId,
   frame, relayOff: false, pending: false, closing: null,
-  status: { running: true, browserConnected: true }, video: { available: false, mime: null }, actions: [] }
+  status: { running: true, browserConnected: true, pointerVisible: true }, video: { available: false, mime: null }, actions: [] }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 

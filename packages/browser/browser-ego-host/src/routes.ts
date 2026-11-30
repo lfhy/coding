@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from 'coding-session/types'
 import { recentActions, replayActivity, subscribeActivity } from './activity.ts'
 import { parseNavigation } from './navigation.ts'
+import { readPointerState } from './pointer.ts'
 import { pendingRestoreForSession, targetIdsForSession, validId } from './session-space.ts'
 import { ensureWorker, workerGet, workerHover, workerInput, workerPost, workerResize } from './worker.ts'
 
@@ -452,6 +453,18 @@ export function installRoutes(ctx: Context): void {
       const accepted = await workerPost(port, '/api/close', { targetId: body.targetId })
       send(res, accepted ? 200 : 503, { ok: accepted })
     })
+    register('/api/ego/pointer', async (req, res) => {
+      if (req.method !== 'POST') { send(res, 405, { ok: false }); return }
+      const body = object(await readBody(req))
+      if (!body || Object.keys(body).some(key => key !== 'sessionId' && key !== 'visible')
+        || !validId(body.sessionId) || !webCtx.sessions.get(body.sessionId as SessionId)
+        || typeof body.visible !== 'boolean') { send(res, 400, { ok: false }); return }
+      const sessionId = body.sessionId as SessionId
+      const accepted = await webCtx.egoBrowser.setPointerVisible(sessionId, body.visible)
+      // 页面可能在脚本执行期间被关掉或会话结束；那时没有页面可处理，按失败回报。
+      if (!webCtx.sessions.get(sessionId)) { send(res, 404, { ok: false }); return }
+      send(res, accepted ? 200 : 503, { ok: accepted, visible: body.visible })
+    })
     // 用户主动要求时才换上有窗口的浏览器；这是唯一会把窗口带到前台的入口。
     // 路径避开上游的 /api/ego/raise：上游在同一 Host 上已注册那条全局路由，
     // 同名注册会抛错并连带撤销本文件其余会话路由。
@@ -464,15 +477,20 @@ export function installRoutes(ctx: Context): void {
       const raised = await webCtx.egoBrowser.raiseWindow()
       send(res, raised ? 200 : 503, { ok: raised })
     })
-    register('/api/ego/status', (req, res) => {
+    register('/api/ego/status', async (req, res) => {
       if (req.method !== 'GET') { send(res, 405, { ok: false }); return }
       const sessionId = getSession(webCtx, req, res)
       if (!sessionId) return
-      envCheck(webCtx, sessionId).then((result) => { send(res, 200, result) }).catch(() => {
+      // 指针开关由运行时状态文件持有，面板据此渲染按钮，重开工作台或换会话都不会走样。
+      const pointerVisible = await readPointerState()
+      try {
+        send(res, 200, { ...await envCheck(webCtx, sessionId), pointerVisible })
+      } catch {
         send(res, 200, {
-          ok: true, running: false, browserConnected: false, spaces: 0, actions: recentActions(sessionId),
+          ok: true, running: false, browserConnected: false, spaces: 0, pointerVisible,
+          actions: recentActions(sessionId),
         })
-      })
+      }
     })
     register('/api/ego/history', (req, res) => {
       if (req.method !== 'GET') { send(res, 405, { ok: false }); return }

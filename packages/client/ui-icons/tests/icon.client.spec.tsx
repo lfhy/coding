@@ -148,6 +148,18 @@ describe('语义图标适配', () => {
     expect(svg.querySelectorAll('path').length).toBeGreaterThan(0)
   })
 
+  it('页面指针开关用睁眼与闭眼两个语义区分可见性', () => {
+    const view = render(<><Icon name="pointer-shown" /><Icon name="pointer-hidden" size={18} /></>)
+    const [shown, hidden] = view.container.querySelectorAll<HTMLElement>('.semi-icon')
+    // 两个状态必须是不同图形，否则用户看不出指针到底开着还是关着。
+    const path = (node: HTMLElement | undefined): string => node?.querySelector('path')?.getAttribute('d') ?? ''
+    expect(path(shown)).not.toBe('')
+    expect(path(hidden)).not.toBe(path(shown))
+    expect(hidden?.style.fontSize).toBe('18px')
+    expect(shown?.getAttribute('aria-hidden')).toBe('true')
+    expect(hidden?.getAttribute('aria-hidden')).toBe('true')
+  })
+
   it('撤销与重做使用相向的回转箭头并传递默认/指定尺寸和类名', () => {
     const view = render(<><Icon name="undo" /><Icon name="redo" size={18} className="history-icon" /></>)
     const [undo, redo] = view.container.querySelectorAll<HTMLElement>('.semi-icon')

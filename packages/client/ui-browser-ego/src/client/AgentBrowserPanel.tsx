@@ -4,7 +4,7 @@ import {
   Icon, IconChevronLeftOutline14, IconChevronRightOutline14, IconCloseOutline16,
   IconDownloadOutline16, IconFolderOpenOutline16, IconRefreshOutline16, IconWarningOutline16,
 } from 'coding-client-ui-icons'
-import { Button, Input, Toast, Tooltip, useDismissOnOutsidePointer } from 'coding-client-ui-primitives'
+import { Button, Input, Toast, Tooltip } from 'coding-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, HostObservable } from 'coding-client-ui-slots'
 import type {} from 'coding-client-ui-open-in-app/client'
 import type { BrowserEgoController, BrowserEgoView } from './controller.ts'
@@ -36,12 +36,14 @@ export interface AgentBrowserInjected {
   surface: EgoNativeSurface | null | undefined
   /** 桌面端的下载列表；没有时面板不显示下载入口。 */
   downloads: EgoDownloadsBridge | null | undefined
+  /** 隐藏或显示页面上的 Agent 指针；返回 Host 是否接受这次切换。 */
+  setPointer: (visible: boolean) => Promise<boolean>
 }
 
 export type AgentBrowserProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<typeof NS>
   & InjectFace<AgentBrowserInjected>
 
-type Notice = { id: number; key: 'inputFailed' | 'navigateFailed' | 'raiseFailed' | 'downloadFailed' }
+type Notice = { id: number; key: 'inputFailed' | 'navigateFailed' | 'raiseFailed' | 'downloadFailed' | 'pointerFailed' }
 
 /** 页面给出的指针反馈；三项都来自 Host 的受限投影。 */
 type HoverState = { cursor: string; title: string | null; href: string | null }
@@ -94,7 +96,7 @@ function addressFromDraft(draft: string): string | null {
  */
 export function AgentBrowserPanel({
   sessionId, useTabInfo, useBrowserEgo, useBrowserEgoSettings,
-  show, refresh, navigate, raiseWindow, send, hover, resize, surface = null, downloads = null, t,
+  show, refresh, navigate, raiseWindow, send, hover, resize, surface = null, downloads = null, setPointer, t,
 }: AgentBrowserProps) {
   const { shown, tab } = useTabInfo()
   const targetId = tab.params !== null && typeof tab.params === 'object' && !Array.isArray(tab.params)
@@ -102,6 +104,8 @@ export function AgentBrowserPanel({
   const viewId = targetId ?? 'default'
   const view = useBrowserEgo(snapshot => snapshot)
   const settings = useBrowserEgoSettings(snapshot => snapshot)
+  // 指针开关是运行时状态，Host 在状态里回报；面板不自己存一份，免得和页面实际状态走样。
+  const pointerHidden = view.status?.pointerVisible === false
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
   const [address, setAddress] = useState('')
   const [addressEditing, setAddressEditing] = useState(false)
@@ -117,11 +121,9 @@ export function AgentBrowserPanel({
   const image = useRef<HTMLImageElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const stage = useRef<HTMLDivElement>(null)
-  const downloadsRoot = useRef<HTMLDivElement>(null)
   const [downloadItems, setDownloadItems] = useState<readonly EgoDownloadItem[]>([])
   const [downloadsOpen, setDownloadsOpen] = useState(false)
   const [downloadBusy, setDownloadBusy] = useState<string | null>(null)
-  useDismissOnOutsidePointer(downloadsRoot, downloadsOpen, setDownloadsOpen)
   useEffect(() => {
     if (downloads === null) return
     let active = true
@@ -133,6 +135,20 @@ export function AgentBrowserPanel({
     })
     return () => { active = false; stop() }
   }, [downloads])
+  /**
+   * 下载列表占着面板内容区，换了标签、隐藏面板或没有下载入口时都必须收起，
+   * 否则它会把一张已经看不到的页面留在那儿，用户也回不到网页。
+   */
+  useEffect(() => {
+    if (!shown || targetId === null || downloads === null) setDownloadsOpen(false)
+  }, [shown, targetId, downloads])
+  // 列表是自己占满内容区的视图，不是窗口浮层，Escape 在这里单独处理。
+  useEffect(() => {
+    if (!downloadsOpen) return
+    const onKeyDown = (event: KeyboardEvent): void => { if (event.key === 'Escape') setDownloadsOpen(false) }
+    document.addEventListener('keydown', onKeyDown)
+    return () => { document.removeEventListener('keydown', onKeyDown) }
+  }, [downloadsOpen])
 
   useEffect(() => { show(shown, viewId) }, [shown, viewId, show])
   useEffect(() => () => { show(false, viewId) }, [show, viewId])
@@ -303,6 +319,17 @@ export function AgentBrowserPanel({
   async function openWindow(): Promise<void> {
     if (!await raiseWindow()) notify('raiseFailed')
   }
+  /**
+   * 隐藏或显示页面上的 Agent 指针。
+   *
+   * 指针画在页面里而不是面板里，开关状态也由 Host 持有（对所有会话一致），因此这里
+   * 只发一次请求再回读状态；失败时按钮保持原样，不用本地乐观状态骗用户。
+   */
+  async function togglePointer(): Promise<void> {
+    // 点一下就是把当前状态反过来：可见时请求隐藏，隐藏时请求显示。
+    if (!await setPointer(pointerHidden)) { notify('pointerFailed'); return }
+    await refresh()
+  }
 
   const videoOffered = settings.backend === 'ffmpeg' && videoMime !== null
   // 类型、页面或后端变化时允许重新尝试一次；失败状态不因每秒时间刷新而复原。
@@ -444,14 +471,35 @@ export function AgentBrowserPanel({
       {surface === null && <Tooltip label={t('openWindow')} side="bottom"><button type="button" className={css.iconButton}
         aria-label={t('openWindow')} onClick={() => { void openWindow() }}>
         <Icon name="open-window" size={16} /></button></Tooltip>}
-      {downloads !== null && <div className={css.downloadsAnchor} ref={downloadsRoot}>
+      <Tooltip label={pointerHidden ? t('showPointer') : t('hidePointer')} side="bottom">
+        <button type="button" className={css.iconButton} data-pointer={pointerHidden ? 'hidden' : 'shown'}
+          aria-label={pointerHidden ? t('showPointer') : t('hidePointer')}
+          onClick={() => { void togglePointer() }}>
+          <Icon name={pointerHidden ? 'pointer-hidden' : 'pointer-shown'} size={16} />
+        </button>
+      </Tooltip>
+      {downloads !== null && <div className={css.downloadsAnchor}>
         <Tooltip label={t('downloads')} side="bottom"><button type="button" className={css.iconButton}
           aria-label={t('downloads')} aria-expanded={downloadsOpen}
           onClick={() => { setDownloadsOpen(open => !open) }}>
           <IconDownloadOutline16 size={16} />
           {activeDownloads > 0 && <span className={css.downloadBadge}>{activeDownloads}</span>}
         </button></Tooltip>
-        {downloadsOpen && <div className={css.downloads} role="dialog" aria-label={t('downloads')}>
+      </div>}
+    </div>
+    {addressError && <p className={css.addressError} role="alert">{t('invalidAddress')}</p>}
+    <div className={css.stage} ref={stage}>
+      {downloadsOpen
+        ? <section className={css.downloadsView} role="group" aria-label={t('downloads')}>
+          {/* 原生页面是窗口里的独立视图，盖不住也点不到；这里改由面板自己占满内容区，
+              页面让位后空出来的地方就是这份不透明列表，而不是一片白底。 */}
+          <header className={css.downloadsHeader}>
+            <h2 className={css.downloadsTitle}>{t('downloads')}</h2>
+            <Tooltip label={t('closeDownloads')} side="bottom"><button type="button"
+              className={css.iconButton} aria-label={t('closeDownloads')}
+              onClick={() => { setDownloadsOpen(false) }}>
+              <IconCloseOutline16 size={14} /></button></Tooltip>
+          </header>
           {downloadItems.length === 0
             ? <p className={css.downloadsEmpty}>{t('downloadsEmpty')}</p>
             : <ul className={css.downloadList}>{downloadItems.map((item) => {
@@ -484,49 +532,47 @@ export function AgentBrowserPanel({
                 </span>
               </li>
             })}</ul>}
-        </div>}
-      </div>}
-    </div>
-    {addressError && <p className={css.addressError} role="alert">{t('invalidAddress')}</p>}
-    <div className={css.stage} ref={stage}>
-      {surface === null && shown && hovered?.href
-        && <p className={css.hoverAddress} role="status">{hovered.href}</p>}
-      {surface === null && shown && hovered?.title
-        && <p className={css.hoverTitle} role="status">{hovered.title}</p>}
-      {view.phase === 'loading' && <p role="status" className={css.center}>{t('loading')}</p>}
-      {view.phase === 'error' && <div className={css.center} role="alert">
-        <span>{t('unavailable')}</span>
-        <Button size="sm" variant="outline" onClick={() => { void refresh() }}>{t('refresh')}</Button>
-      </div>}
-      {view.phase === 'ready' && view.pages.length === 0 && <p className={css.center}>{t('empty')}</p>}
-      {view.phase === 'ready' && selected?.humanCheck === true && <p className={css.notice} role="status">
-        <IconWarningOutline16 size={14} /><span>{t('humanCheck')}</span>
-      </p>}
-      {view.phase === 'ready' && view.pages.length > 0 && selected === undefined
-        && <p className={css.center}>{t('pageUnavailable')}</p>}
-      {surface === null && view.phase === 'ready' && selected !== undefined && (view.relayOff
-        ? <p className={css.center}>{t('relayOff')}</p>
-        : videoMode
-          ? <button type="button" className={css.frameAction} disabled={view.pending}
-            aria-label={t('videoPreview')} style={{ cursor: hovered?.cursor ?? 'default' }}
-            onMouseMove={movePointer} onMouseLeave={() => { hoverVersion.current++; hoverQueue.current = null; setHovered(null) }}
-            onClick={(event) => { void click(event) }} onWheel={(event) => { void wheel(event) }}
-            onKeyDown={(event) => { void key(event) }} onPaste={paste} onCompositionEnd={composed}>
-            <video ref={video} className={css.video} muted autoPlay playsInline
-              aria-label={t('videoPreview')} />
-          </button>
-          : frame === null ? <p className={css.center}>{t('noFrame')}</p>
-            : <button type="button" className={css.frameAction} disabled={view.pending}
-              aria-label={t('preview')} style={{ cursor: hovered?.cursor ?? 'default' }}
-              onMouseMove={movePointer} onMouseLeave={() => { hoverVersion.current++; hoverQueue.current = null; setHovered(null) }}
-              onClick={(event) => { void click(event) }} onWheel={(event) => { void wheel(event) }}
-              onKeyDown={(event) => { void key(event) }} onPaste={paste} onCompositionEnd={composed}>
-              <img ref={image} className={css.frame} src={frame.src} alt={t('preview')} draggable={false}
-                onLoad={() => { setLoadedSrc(frame.src) }} onError={() => { setLoadedSrc(null) }} />
-            </button>)}
-      {videoFailed && videoOffered && <p className={css.videoNotice} role="status">
-        {t('videoFallback')}
-      </p>}
+        </section>
+        : <>
+          {surface === null && shown && hovered?.href
+            && <p className={css.hoverAddress} role="status">{hovered.href}</p>}
+          {surface === null && shown && hovered?.title
+            && <p className={css.hoverTitle} role="status">{hovered.title}</p>}
+          {view.phase === 'loading' && <p role="status" className={css.center}>{t('loading')}</p>}
+          {view.phase === 'error' && <div className={css.center} role="alert">
+            <span>{t('unavailable')}</span>
+            <Button size="sm" variant="outline" onClick={() => { void refresh() }}>{t('refresh')}</Button>
+          </div>}
+          {view.phase === 'ready' && view.pages.length === 0 && <p className={css.center}>{t('empty')}</p>}
+          {view.phase === 'ready' && selected?.humanCheck === true && <p className={css.notice} role="status">
+            <IconWarningOutline16 size={14} /><span>{t('humanCheck')}</span>
+          </p>}
+          {view.phase === 'ready' && view.pages.length > 0 && selected === undefined
+            && <p className={css.center}>{t('pageUnavailable')}</p>}
+          {surface === null && view.phase === 'ready' && selected !== undefined && (view.relayOff
+            ? <p className={css.center}>{t('relayOff')}</p>
+            : videoMode
+              ? <button type="button" className={css.frameAction} disabled={view.pending}
+                aria-label={t('videoPreview')} style={{ cursor: hovered?.cursor ?? 'default' }}
+                onMouseMove={movePointer} onMouseLeave={() => { hoverVersion.current++; hoverQueue.current = null; setHovered(null) }}
+                onClick={(event) => { void click(event) }} onWheel={(event) => { void wheel(event) }}
+                onKeyDown={(event) => { void key(event) }} onPaste={paste} onCompositionEnd={composed}>
+                <video ref={video} className={css.video} muted autoPlay playsInline
+                  aria-label={t('videoPreview')} />
+              </button>
+              : frame === null ? <p className={css.center}>{t('noFrame')}</p>
+                : <button type="button" className={css.frameAction} disabled={view.pending}
+                  aria-label={t('preview')} style={{ cursor: hovered?.cursor ?? 'default' }}
+                  onMouseMove={movePointer} onMouseLeave={() => { hoverVersion.current++; hoverQueue.current = null; setHovered(null) }}
+                  onClick={(event) => { void click(event) }} onWheel={(event) => { void wheel(event) }}
+                  onKeyDown={(event) => { void key(event) }} onPaste={paste} onCompositionEnd={composed}>
+                  <img ref={image} className={css.frame} src={frame.src} alt={t('preview')} draggable={false}
+                    onLoad={() => { setLoadedSrc(frame.src) }} onError={() => { setLoadedSrc(null) }} />
+                </button>)}
+          {videoFailed && videoOffered && <p className={css.videoNotice} role="status">
+            {t('videoFallback')}
+          </p>}
+        </>}
     </div>
     {notice !== null && <Toast key={notice.id} text={t(notice.key)} onDone={() => { setNotice(null) }} />}
   </section>

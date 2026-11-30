@@ -14,7 +14,12 @@ const page = { targetId: 'first', title: 'Example', url: 'https://example.com/',
   viewportW: 400, viewportH: 300, humanCheck: false }
 const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.targetId,
   frame: null, relayOff: false, pending: false, closing: null,
-  status: { running: true, browserConnected: true }, video: { available: false, mime: null }, actions: [] }
+  status: { running: true, browserConnected: true, pointerVisible: true }, video: { available: false, mime: null }, actions: [] }
+
+/** 同一份视图只换指针可见性：按钮该显示“隐藏”还是“显示”由 Host 状态决定。 */
+function viewWith(pointerVisible: boolean): BrowserEgoView {
+  return { ...ready, status: { running: true, browserConnected: true, pointerVisible } }
+}
 
 const progressing: EgoDownloadItem = { id: 'download-1', filename: '安装包.dmg', state: 'progressing',
   receivedBytes: 40, totalBytes: 100, path: '/tmp/安装包.dmg' }
@@ -39,21 +44,27 @@ function bridge(items: EgoDownloadItem[] = [progressing, completed]) {
 function mount(options: {
   downloads: EgoDownloadsBridge | null
   surface?: EgoNativeSurface | null
+  setPointer?: (visible: boolean) => Promise<boolean>
+  view?: BrowserEgoView
+  shown?: boolean
 }) {
   const present = vi.fn(async () => undefined)
+  const refresh = vi.fn(async () => {})
   const props = { sessionId: 'session-one',
-    useTabInfo: () => ({ shown: true, tab: { id: 'browser-first', params: { targetId: 'first' } } }),
-    useBrowserEgo: (choose: (snapshot: BrowserEgoView) => unknown) => choose(ready),
+    useTabInfo: () => ({ shown: options.shown ?? true,
+      tab: { id: 'browser-first', params: { targetId: 'first' } } }),
+    useBrowserEgo: (choose: (snapshot: BrowserEgoView) => unknown) => choose(options.view ?? ready),
     useBrowserEgoSettings: (choose: (snapshot: unknown) => unknown) => choose({ backend: 'auto' }),
     show: vi.fn(), send: vi.fn(async () => true), hover: vi.fn(async () => null),
     resize: vi.fn(async () => true), navigate: vi.fn(async () => true),
-    raiseWindow: vi.fn(async () => true), refresh: vi.fn(async () => {}),
+    raiseWindow: vi.fn(async () => true), refresh,
     surface: options.surface === undefined ? { present } : options.surface,
     downloads: options.downloads,
+    setPointer: options.setPointer ?? vi.fn(async () => true),
     t: (key: keyof typeof en, params?: Record<string, unknown>) =>
       en[key].replace(/\{(\w+)\}/gu, (match, name: string) => (name in (params ?? {}) ? String(params?.[name]) : match)),
   } as unknown as AgentBrowserProps
-  return { ...render(<AgentBrowserPanel {...props} />), props }
+  return { ...render(<AgentBrowserPanel {...props} />), props, present, refresh }
 }
 
 describe('工作台下载列表', () => {
@@ -64,7 +75,7 @@ describe('工作台下载列表', () => {
     // 进行中的数量出现在入口角标上。
     expect(button.textContent).toBe('1')
     fireEvent.click(button)
-    expect(await screen.findByRole('dialog', { name: 'Downloads' })).toBeTruthy()
+    expect(await screen.findByRole('group', { name: 'Downloads' })).toBeTruthy()
     expect(screen.getByText('安装包.dmg')).toBeTruthy()
     expect(screen.getByText('Downloading')).toBeTruthy()
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40')
@@ -94,6 +105,58 @@ describe('工作台下载列表', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Show in folder' }))
     await waitFor(() => { expect(downloads.reveal).toHaveBeenCalledWith('download-2') })
+  })
+
+  it('打开下载列表时让出原生视图并在面板里铺满不透明列表，关闭后恢复网页', async () => {
+    const { downloads } = bridge()
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ left: 40, top: 50, width: 500, height: 400, right: 540, bottom: 450, x: 40, y: 50 } as DOMRect)
+    const { present } = mount({ downloads })
+    // 先确认没有点击时页面是呈现状态：否则「点击后是 false」的断言恒真。
+    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Downloads' }))
+    // 原生页面压在 DOM 之上，列表要能点到就必须让页面让位；让出来的地方由面板自己
+    // 用不透明底铺满，而不是留一片内容区底色。
+    expect(await screen.findByRole('group', { name: 'Downloads' })).toBeTruthy()
+    await waitFor(() => {
+      expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ visible: false }))
+    })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => { expect(screen.queryByRole('group', { name: 'Downloads' })).toBeNull() })
+    await waitFor(() => {
+      expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true }))
+    })
+    rect.mockRestore()
+  })
+
+  it('面板隐藏或换页时收起下载列表，不把列表留在别的标签上', async () => {
+    const { downloads } = bridge()
+    const view = mount({ downloads })
+    fireEvent.click(await screen.findByRole('button', { name: 'Downloads' }))
+    expect(await screen.findByRole('group', { name: 'Downloads' })).toBeTruthy()
+    view.rerender(<AgentBrowserPanel {...view.props} useTabInfo={() => ({ shown: false,
+      tab: { id: 'browser-first', params: { targetId: 'first' } } })} />)
+    await waitFor(() => { expect(screen.queryByRole('group', { name: 'Downloads' })).toBeNull() })
+  })
+
+  it('指针开关交给 Host，按钮状态由 Host 回报而不是本地乐观状态', async () => {
+    const setPointer = vi.fn(async () => true)
+    const { refresh } = mount({ downloads: null, setPointer })
+    fireEvent.click(screen.getByRole('button', { name: 'Hide page pointer' }))
+    await waitFor(() => { expect(setPointer).toHaveBeenCalledWith(false) })
+    // 状态住在 Host（运行时状态文件），写成功后回读一次状态再更新按钮。
+    await waitFor(() => { expect(refresh).toHaveBeenCalled() })
+    setPointer.mockResolvedValueOnce(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide page pointer' }))
+    await waitFor(() => { expect(setPointer).toHaveBeenLastCalledWith(false) })
+    expect(await screen.findByText(/Could not switch the page pointer/u)).toBeTruthy()
+    // 失败时按钮保持原样：页面里的指针还在，按钮不能说它已经藏起来了。
+    expect(screen.getByRole('button', { name: 'Hide page pointer' }).getAttribute('data-pointer')).toBe('shown')
+  })
+
+  it('Host 报告指针已隐藏时按钮给出“显示”入口', () => {
+    mount({ downloads: null, view: viewWith(false) })
+    expect(screen.getByRole('button', { name: 'Show page pointer' }).getAttribute('data-pointer')).toBe('hidden')
   })
 
   it('没有下载时给出一句话空态，Web 端不显示入口', async () => {

@@ -18,6 +18,8 @@ import SemiExcel from '@douyinfe/semi-icons/lib/es/icons/IconExcel'
 import SemiFolderOpen from '@douyinfe/semi-icons/lib/es/icons/IconFolderOpenStroked'
 import SemiInbox from '@douyinfe/semi-icons/lib/es/icons/IconInbox'
 import SemiTextStroked from '@douyinfe/semi-icons/lib/es/icons/IconTextStroked'
+import SemiEyeOpenedStroked from '@douyinfe/semi-icons/lib/es/icons/IconEyeOpenedStroked'
+import SemiEyeClosedStroked from '@douyinfe/semi-icons/lib/es/icons/IconEyeClosedStroked'
 import SemiBold from '@douyinfe/semi-icons/lib/es/icons/IconBold'
 import SemiItalic from '@douyinfe/semi-icons/lib/es/icons/IconItalic'
 import SemiUnderline from '@douyinfe/semi-icons/lib/es/icons/IconUnderline'
@@ -49,6 +51,7 @@ export type FormatIconName = 'format-bold' | 'format-italic' | 'format-underline
 export type IconName = 'sidebar' | 'files-panel' | 'bottom-panel' | 'terminal-menu' | 'remote-host'
   | 'model-vision' | 'model-reasoning' | 'open-window' | 'favorite' | 'ppt-workbench' | 'undo' | 'redo'
   | 'drag-handle' | 'home' | 'conversation' | 'recent' | 'file' | 'file-slides' | 'file-mindmap' | 'files' | 'file-other'
+  | 'pointer-shown' | 'pointer-hidden'
   | 'file-word' | 'file-excel' | 'notes' | FormatIconName
 
 const formatting = {
@@ -138,6 +141,13 @@ export function Icon({ name, size = 16, className }: SemanticIconProps) {
   }
   if (name === 'notes') {
     return <SemiTextStroked size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
+  }
+  // Agent 浏览器里的页面指针：睁眼表示指针可见，闭眼表示已隐藏。
+  if (name === 'pointer-shown') {
+    return <SemiEyeOpenedStroked size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
+  }
+  if (name === 'pointer-hidden') {
+    return <SemiEyeClosedStroked size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
   }
   if (name === 'open-window') {
     return <SemiExternalOpen size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />

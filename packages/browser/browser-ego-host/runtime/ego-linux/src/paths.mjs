@@ -18,6 +18,8 @@ export const PROFILE_DIR = process.env.EGO_LINUX_PROFILE || join(DATA_DIR, "prof
 export const BROWSER_STATE_FILE = join(STATE_DIR, "browser.json");
 export const SPACES_STATE_FILE = join(STATE_DIR, "spaces-server.json");
 export const TASK_SPACE_FILE = join(STATE_DIR, "task-spaces.json");
+/** Host 工作台的「隐藏页面指针」开关；每个渲染指针的进程都按它决定可见性。 */
+export const CURSOR_STATE_FILE = join(STATE_DIR, "agent-cursor.json");
 
 /** Where a stock Chrome keeps the profile we can import logins from. */
 export const CHROME_CONFIG_CANDIDATES = IS_WIN

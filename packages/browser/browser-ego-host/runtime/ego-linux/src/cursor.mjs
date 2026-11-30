@@ -1,4 +1,7 @@
+import { readFile } from "node:fs/promises";
+
 import { createSessionResolver } from "./session.mjs";
+import { CURSOR_STATE_FILE } from "./paths.mjs";
 
 /**
  * The agent's cursor — the visible "something else is driving this page" mark.
@@ -82,6 +85,27 @@ export function createCursorApi(cdp, { listTabs }) {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   /**
+   * The user's switch, shared by every process that can draw the overlay.
+   *
+   * The overlay is painted by whichever process last acted on the page — the
+   * resident `--serve` process in this host's default assembly — so an
+   * in-process flag could only ever hide the copies drawn by that one process:
+   * the next action from another one would put the cursor right back. The host
+   * writes this file, and every render re-reads it, which also covers a document
+   * replaced by navigation. A missing or unreadable file means "visible": the
+   * switch is off by default, so a broken file must not hide the cursor for
+   * someone who never asked.
+   */
+  async function userVisible() {
+    try {
+      const raw = JSON.parse(await readFile(CURSOR_STATE_FILE, "utf8"));
+      return raw?.visible !== false;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
    * Put the overlay back after the page it lived in was replaced.
    *
    * The cursor is a DOM node injected into the current document, so a
@@ -156,6 +180,8 @@ export function createCursorApi(cdp, { listTabs }) {
     try {
       while (dirty) {
         dirty = false;
+        // 用户关掉指针后，无论哪个进程重画，都按同一个状态文件隐藏。
+        const userShows = await userVisible();
         const payload = {
           x: state.x,
           y: state.y,
@@ -171,7 +197,7 @@ export function createCursorApi(cdp, { listTabs }) {
           hostId: HOST_ID,
           // Typing counts as something to show even before the cursor has been
           // placed, because fill() never places it.
-          visible: state.visible && (state.placed || state.typing),
+          visible: userShows && state.visible && (state.placed || state.typing),
           placed: state.placed,
           pressed: state.pressed,
           typing: state.typing,
@@ -221,6 +247,21 @@ export function createCursorApi(cdp, { listTabs }) {
         // No tab yet, or a target that refused the attach: cosmetic, like every
         // other step here.
       }
+      return { done: true };
+    },
+
+    /**
+     * Re-draw the active page from the current value of the user's switch.
+     *
+     * The host writes {@link CURSOR_STATE_FILE} and then calls this through the
+     * shim, so the cursor on screen disappears the moment the user flips the
+     * switch instead of waiting for the next agent action. It re-renders rather
+     * than hiding in-process: the page that is visible now may have been drawn
+     * by another process, and only a render from here repaints it.
+     */
+    refresh() {
+      if (!enabled) return { done: false, reason: "cursor disabled" };
+      schedule();
       return { done: true };
     },
 

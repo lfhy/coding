@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createServer } from 'node:http'
 import WebServer from 'coding-host-webserver'
 import { SessionId } from 'coding-session/types'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -58,8 +58,9 @@ describe('会话浏览器 Host 路由', () => {
       '/api/ego/pages',
       '/api/ego/hover',
       '/api/ego/viewport',
+      '/api/ego/pointer',
     ]) {
-      const response = await fetch(origin + path, ['/api/ego/input', '/api/ego/navigation', '/api/ego/pages', '/api/ego/hover', '/api/ego/viewport'].includes(path)
+      const response = await fetch(origin + path, ['/api/ego/input', '/api/ego/navigation', '/api/ego/pages', '/api/ego/hover', '/api/ego/viewport', '/api/ego/pointer'].includes(path)
         ? { method: 'POST', body: '{bad' } : {})
       expect(response.status, path).toBe(403)
     }
@@ -242,6 +243,84 @@ describe('会话浏览器 Host 路由', () => {
       body: JSON.stringify({ sessionId: session.id, targetId: 'foreign', x: 5, y: 5 }) })
     expect(badHover.status).toBe(403)
     expect(spawns).not.toHaveBeenCalled()
+  })
+
+  it('指针开关写进运行时状态文件，只重画活动页并在失败时回滚', async () => {
+    const origin = await boot()
+    const space = spaceNameForSession(session.id)
+    await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [
+      { name: space, targetIds: ['first', 'second'] },
+    ] }))
+    const switched: string[] = []
+    const refreshed: string[] = []
+    const AsyncFunction = (async () => {}).constructor as
+      new (...args: string[]) => (...args: unknown[]) => Promise<void>
+    spawns.mockImplementation((raw: unknown) => {
+      const spec = raw as { stdio: { stdin: { data: string } } }
+      let stdout = ''
+      const execute = new AsyncFunction('taskSpaces', 'ego', 'browser', 'page', 'console', spec.stdio.stdin.data)
+      return {
+        done: execute({ useOrCreate: async () => {} },
+          { setAgentCursorVisible: () => { refreshed.push('refresh'); return { done: true } } },
+          { listTabs: async () => [{ targetId: 'first', active: true, url: 'https://example.com/' },
+            { targetId: 'second', active: false, url: 'https://example.com/two' }],
+          switchTab: async (targetId: string) => { switched.push(targetId) } },
+          {}, { log: (line: string) => { stdout += `${line}\n` } }).then(() => ({ exitCode: 0 })),
+        collected: { stdout: { readFrom: () => ({ text: stdout }) } },
+      }
+    })
+    const post = (body: unknown): Promise<Response> => fetch(`${origin}/api/ego/pointer`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })
+    expect((await post({ sessionId: 'unknown', visible: false })).status).toBe(400)
+    expect((await post({ sessionId: session.id, visible: 'no' })).status).toBe(400)
+    expect((await post({ sessionId: session.id, visible: false, extra: 1 })).status).toBe(400)
+    expect(spawns).not.toHaveBeenCalled()
+    const hidden = await post({ sessionId: session.id, visible: false })
+    expect(hidden.status).toBe(200)
+    expect(await hidden.json()).toEqual({ ok: true, visible: false })
+    // 状态写进运行时目录：之后无论哪个进程重画指针（默认是常驻 --serve），都按它决定可见性。
+    expect(JSON.parse(await readFile(join(stateDir!, 'agent-cursor.json'), 'utf8'))).toEqual({ visible: false })
+    // 只重画当前活动页：开关不该顺手把前台页换成另一张标签。
+    expect(switched).toEqual(['first'])
+    expect(refreshed).toHaveLength(1)
+    const shown = await post({ sessionId: session.id, visible: true })
+    expect(shown.status).toBe(200)
+    expect(await shown.json()).toEqual({ ok: true, visible: true })
+    expect(JSON.parse(await readFile(join(stateDir!, 'agent-cursor.json'), 'utf8'))).toEqual({ visible: true })
+    // 脚本本身失败时回滚，开关不能显示一个页面里并没有生效的值。
+    spawns.mockImplementation(() => ({
+      done: Promise.resolve({ exitCode: 1 }),
+      collected: { stdout: { readFrom: () => ({ text: '' }) } },
+    }))
+    expect((await post({ sessionId: session.id, visible: false })).status).toBe(503)
+    expect(JSON.parse(await readFile(join(stateDir!, 'agent-cursor.json'), 'utf8'))).toEqual({ visible: true })
+  })
+
+  it('空间里没有页面时指针开关照样生效', async () => {
+    const origin = await boot()
+    await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [] }))
+    const AsyncFunction = (async () => {}).constructor as
+      new (...args: string[]) => (...args: unknown[]) => Promise<void>
+    spawns.mockImplementation((raw: unknown) => {
+      const spec = raw as { stdio: { stdin: { data: string } } }
+      let stdout = ''
+      const execute = new AsyncFunction('taskSpaces', 'ego', 'browser', 'page', 'console', spec.stdio.stdin.data)
+      return {
+        done: execute({ useOrCreate: async () => {} },
+          { setAgentCursorVisible: () => ({ done: true }) },
+          { listTabs: async () => [], switchTab: async () => {} },
+          {}, { log: (line: string) => { stdout += `${line}\n` } }).then(() => ({ exitCode: 0 })),
+        collected: { stdout: { readFrom: () => ({ text: stdout }) } },
+      }
+    })
+    const response = await fetch(`${origin}/api/ego/pointer`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, visible: false }),
+    })
+    // 没有页面可重画时状态已经写好，下一个打开的页面同样不显示指针。
+    expect(response.status).toBe(200)
+    expect(JSON.parse(await readFile(join(stateDir!, 'agent-cursor.json'), 'utf8'))).toEqual({ visible: false })
   })
 
   it('冷启动建页等待 worker 收录目标后才返回，且不转发未归属页面', async () => {

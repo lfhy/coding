@@ -23,6 +23,8 @@ export interface EgoFrame {
 export interface EgoStatus {
   readonly running: boolean
   readonly browserConnected: boolean
+  /** 页面上的 Agent 指针是否可见；开关值由 Host 持有，旧 Host 没有该字段时按可见处理。 */
+  readonly pointerVisible: boolean
 }
 
 /** 视频后端的可用性与 fMP4 类型；不可用时面板回退单帧画面。 */
@@ -132,7 +134,9 @@ export function parseStatus(value: unknown): EgoStatus | null {
   const status = record(value)
   if (!status || status.ok !== true || typeof status.running !== 'boolean'
     || typeof status.browserConnected !== 'boolean') return null
-  return { running: status.running, browserConnected: status.browserConnected }
+  if (status.pointerVisible !== undefined && typeof status.pointerVisible !== 'boolean') return null
+  return { running: status.running, browserConnected: status.browserConnected,
+    pointerVisible: status.pointerVisible !== false }
 }
 
 /**

@@ -15,6 +15,7 @@ import { markToolStart, revealsBrowserView } from './activity.ts'
 import { parseScriptResult } from './scripts.ts'
 import { sessionSpaceArgs, spaceNameForSession, targetIdsForSession } from './session-space.ts'
 import { installRoutes, trusted } from './routes.ts'
+import { pointerScript, readPointerState, writePointerState } from './pointer.ts'
 import { viewportRequest, viewportScript, type ViewportOutcome } from './viewport.ts'
 import { apply as applyUpstream } from 'coding-browser-ego-host/upstream'
 
@@ -40,7 +41,7 @@ const CLI = fileURLToPath(new URL('../runtime/ego-linux/bin/ego-browser.mjs', im
 const OWNED_PATHS = new Set([
   '/api/ego/spaces', '/api/ego/stream', '/api/ego/input', '/api/ego/status',
   '/api/ego/close', '/api/ego/history', '/api/ego/frame', '/api/ego/activity',
-  '/api/ego/navigation', '/api/ego/pages', '/api/ego/hover',
+  '/api/ego/navigation', '/api/ego/pages', '/api/ego/hover', '/api/ego/pointer',
 ])
 
 declare module '@deepseek-ai/cordis' {
@@ -310,6 +311,32 @@ export default class EgoBrowserHost extends Service {
       return { ok: false, reason: 'the browser returned an incomplete viewport measurement' }
     }
     return { ok: true, width: result.width, height: result.height, devicePixelRatio: result.devicePixelRatio }
+  }
+
+  /**
+   * 隐藏或显示页面上的 Agent 指针。
+   *
+   * 用户在工作台里嫌指针挡画面时使用。指针会在每次动作与每次导航后重画，重画它的
+   * 进程（默认是常驻 `--serve`）与本进程无关，因此开关写成运行时状态文件而不是
+   * 进程内标志或环境变量——后者只在子进程启动时读一次，对已经在跑的常驻进程无效。
+   * 写完立刻让当前页重画一次，把界面上已经画出来的指针也收掉；没有页面可重画时
+   * 状态已经生效，下一个打开的页面同样不会显示指针。重画失败则把状态回滚，
+   * 免得开关显示的和页面实际行为不一致。
+   * @param sessionId - 请求来自哪个会话；会话已关闭时不做任何事。
+   * @param visible - 期望的可见性；false 表示隐藏。
+   * @returns 状态与当前页面都已按请求处理时为 true。
+   */
+  async setPointerVisible(sessionId: SessionId, visible: boolean): Promise<boolean> {
+    if (!this.ctx.sessions.get(sessionId)) return false
+    const previous = await readPointerState()
+    try { await writePointerState(visible) } catch { return false }
+    const value = await this.runScript(pointerScript(spaceNameForSession(sessionId)), 4096)
+    if (!this.ctx.sessions.get(sessionId)) return false
+    const result = value !== null && typeof value === 'object'
+      ? value as { ok?: unknown; reason?: unknown } : undefined
+    if (result?.ok === true || result?.reason === 'no page is open') return true
+    try { await writePointerState(previous) } catch { /* 回滚失败时仍按失败回报。 */ }
+    return false
   }
 
   /**

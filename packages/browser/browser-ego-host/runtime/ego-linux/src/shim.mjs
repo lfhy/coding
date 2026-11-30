@@ -132,6 +132,10 @@ export async function createEgoShim({ headless = false, reconcile = true, intent
     highlight: (target, options) => cursor.highlight(target, options),
     clearHighlight: () => cursor.clearHighlight(),
 
+    // 工作台的「隐藏页面指针」开关：可见性由 Host 写进运行时状态目录，这里只让当前
+    // 页面立刻按新状态重画，用户不必等下一次动作才看到结果。
+    setAgentCursorVisible: () => cursor.refresh(),
+
     // --- App-lifecycle: no-ops on Linux -------------------------------------
     async getBrowserVersion() {
       const version = await cdp.call("Browser.getVersion");

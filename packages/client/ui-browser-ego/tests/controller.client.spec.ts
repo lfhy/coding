@@ -493,7 +493,7 @@ describe('会话画面与人工输入', () => {
       expect(controller.view.getSnapshot().actions).toHaveLength(3)
       expect(controller.view.getSnapshot().status).not.toBeNull()
     })
-    expect(controller.view.getSnapshot().status).toEqual({ running: false, browserConnected: false })
+    expect(controller.view.getSnapshot().status).toEqual({ running: false, browserConnected: false, pointerVisible: true })
     expect(controller.view.getSnapshot().actions).toEqual([
       { kind: 'navigate', at: 10 }, { kind: 'verify', at: 20 }, { kind: 'other', at: 30 },
     ])

@@ -14,7 +14,7 @@ const frame = { targetId: 'first', src: 'data:image/jpeg;base64,YWJj', width: 40
 const secondFrame = { ...frame, targetId: 'second', src: 'data:image/jpeg;base64,ZGVm' }
 const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.targetId,
   frame, relayOff: false, pending: false, closing: null,
-  status: { running: true, browserConnected: true }, video: { available: false, mime: null }, actions: [] }
+  status: { running: true, browserConnected: true, pointerVisible: true }, video: { available: false, mime: null }, actions: [] }
 const mime = 'video/mp4; codecs="avc1.42E01E"'
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })

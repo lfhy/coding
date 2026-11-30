@@ -375,6 +375,27 @@ export class BrowserEgoController {
   }
 
   /**
+   * 隐藏或显示页面上的 Agent 指针。
+   *
+   * 指针由 Host 画在页面里，面板看不到也改不了，因此每次切换都发一条请求；
+   * Host 拒绝时返回 false，由面板把开关拨回原状态。
+   * @param visible - 期望的可见性；false 表示隐藏。
+   * @returns Host 接受并已完成切换时为 true。
+   */
+  async setPointer(visible: boolean): Promise<boolean> {
+    if (!this.shown || typeof visible !== 'boolean') return false
+    try {
+      const response = await this.fetcher('/api/ego/pointer', { method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: this.sessionId, visible }) })
+      if (!response.ok) return false
+      const result: unknown = await response.json()
+      return Boolean(result && typeof result === 'object' && 'ok' in result
+        && result.ok === true && 'visible' in result && result.visible === visible)
+    } catch { return false }
+  }
+
+  /**
    * 把面板内容区尺寸与显示器像素比同步给 Host，由采集会话调整页面视口。
    *
    * 只在面板可见、当前页面已就绪且没有进行中的操作时发送；尺寸由调用方去抖，

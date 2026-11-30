@@ -55,6 +55,8 @@
 .iconButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .iconButton:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
 .iconButton:disabled { opacity: 0.4; cursor: default; }
+/* 指针已隐藏：图标退到次要色，用户一眼看出页面上的指针为什么不见了。 */
+.iconButton[data-pointer='hidden'] { color: var(--dsw-alias-label-secondary); }
 
 .stage {
   position: relative;
@@ -171,7 +173,7 @@
   white-space: nowrap;
 }
 
-/* 下载入口：工具栏右侧的图标带进行中数量，浮层沿用面板表面与边框层级。 */
+/* 下载入口：工具栏右侧的图标带进行中数量；列表占满面板内容区，内部滚动。 */
 .downloadsAnchor { position: relative; display: inline-flex; }
 .downloadBadge {
   position: absolute;
@@ -187,19 +189,30 @@
   line-height: 14px;
   text-align: center;
 }
-.downloads {
-  position: absolute;
-  top: 32px;
-  right: 0;
-  z-index: 20;
-  width: 288px;
-  max-height: 320px;
-  overflow: auto;
-  padding: 6px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 10px;
+/* 页面是窗口里的独立原生视图，任何叠在它上面的浮层都会点不到；下载列表因此在
+   面板自己的内容区里占满一块，带不透明底色，页面让位时这里不是一片白底。 */
+.downloadsView {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-self: stretch;
+  justify-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 12px 12px;
   background: var(--dsw-alias-bg-layer-1);
-  box-shadow: var(--dsw-shadow-lv2);
+}
+.downloadsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+}
+.downloadsTitle {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-strong-13);
 }
 .downloadsEmpty {
   margin: 0;
@@ -208,7 +221,19 @@
   font: var(--dsw-font-xxs-12);
   text-align: center;
 }
-.downloadList { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.downloadList {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
 .downloadRow {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

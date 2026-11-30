@@ -45,8 +45,12 @@ describe('Agent 浏览器输入边界', () => {
   })
 
   it('只接受运行/连接布尔值，并把历史工具名归类为动作类别', () => {
+    // 指针开关缺失时按可见处理：旧 Host 没有这个字段，不能因此把按钮画成已隐藏。
     expect(parseStatus({ ok: true, running: true, browserConnected: true, spaces: 2 }))
-      .toEqual({ running: true, browserConnected: true })
+      .toEqual({ running: true, browserConnected: true, pointerVisible: true })
+    expect(parseStatus({ ok: true, running: true, browserConnected: true, pointerVisible: false }))
+      .toEqual({ running: true, browserConnected: true, pointerVisible: false })
+    expect(parseStatus({ ok: true, running: true, browserConnected: true, pointerVisible: 'no' })).toBeNull()
     expect(parseStatus({ ok: false, running: true, browserConnected: true })).toBeNull()
     expect(parseStatus({ ok: true, running: 'yes', browserConnected: true })).toBeNull()
     expect(parseActions({ ok: true, actions: [
