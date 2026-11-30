@@ -25,6 +25,7 @@ describe('ui-theme client styles', () => {
       `${PLUGIN_ID}/scrollbar.css`,
       `${PLUGIN_ID}/gradient-shadow-text.css`,
       `${PLUGIN_ID}/shiki.css`,
+      `${PLUGIN_ID}/xterm.css`,
       `${PLUGIN_ID}/wallpaper.css`,
     ])
     await fiber.dispose()

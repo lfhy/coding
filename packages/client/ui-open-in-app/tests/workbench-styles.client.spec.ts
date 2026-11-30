@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(fileURLToPath(new URL('../src/client/WorkspaceWorkbench.module.css', import.meta.url)), 'utf8')
 const terminalCss = readFileSync(fileURLToPath(new URL('../src/client/TerminalPanel.module.css', import.meta.url)), 'utf8')
+const xtermCss = readFileSync(fileURLToPath(new URL('../../ui-theme/src/styles/xterm.css', import.meta.url)), 'utf8')
 
 describe('workbench file preview modes', () => {
   it('uses a themed capsule with selected and keyboard focus states', () => {
@@ -66,8 +67,8 @@ describe('workbench file tree scrolling', () => {
 
 describe('terminal tabs', () => {
   it('keeps the selected glyph above xterm’s opaque selection layer', () => {
-    // 本包自行实现 xterm 样式，需保留其为选中字符提供的顶层堆叠规则。
-    expect(terminalCss).toMatch(/\.screen :global\(\.xterm \.xterm-decoration-top\)\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*2;/)
+    // xterm 画面样式由 ui-theme 的全局样式表持有，需保留其为选中字符提供的顶层堆叠规则。
+    expect(xtermCss).toMatch(/\.xterm \.xterm-decoration-top\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*2;/)
   })
 
   it('places new tabs alongside existing tabs and keeps panel close at the right edge', () => {

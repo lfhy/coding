@@ -43,7 +43,7 @@
 
 ## 样式表
 
-`src/styles/` 下有六张样式表，由 ui-theme 的动态客户端 entry 依次导入：`base.css`、`design-platform.css`、`scrollbar.css`、`gradient-shadow-text.css`、`shiki.css` 与 `wallpaper.css`。客户端 bundle 将其编译并注入为插件持有的全局样式，因此卸载与 HMR 会随 ui-theme 一同移除这些样式，而不会把主题 CSS 留在静态 Web 外壳中。`scrollbar.css` 是 `--dsw-alias-scrollbar-*` token 的唯一消费方，必须排在声明这些 token 的 `design-platform.css` 之后。
+`src/styles/` 下有七张样式表，由 ui-theme 的动态客户端 entry 依次导入：`base.css`、`design-platform.css`、`scrollbar.css`、`gradient-shadow-text.css`、`shiki.css`、`xterm.css` 与 `wallpaper.css`。`xterm.css` 是 xterm.js 画面的唯一样式来源（helpers、测量元素、viewport 与选区层级），底栏终端与终端页面都不再各写一份；它用 `--dsw-*` token 决定背景与文字色，随主题切换自动生效。客户端 bundle 将其编译并注入为插件持有的全局样式，因此卸载与 HMR 会随 ui-theme 一同移除这些样式，而不会把主题 CSS 留在静态 Web 外壳中。`scrollbar.css` 是 `--dsw-alias-scrollbar-*` token 的唯一消费方，必须排在声明这些 token 的 `design-platform.css` 之后。
 
 输入栏推理强度控件所需的明暗表面、轨道、滑块、逐档文字与填充颜色、蓝紫渐变和星点由本包的 `--dsw-specific-reasoning-*` 与 `--dsw-linear-reasoning-*` token 持有；模型选择面板继续使用普通菜单 token。
 
