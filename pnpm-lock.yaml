@@ -2637,9 +2637,6 @@ importers:
       coding-client-ui-slots:
         specifier: workspace:^
         version: link:../ui-slots
-      coding-client-ui-terminal:
-        specifier: workspace:^
-        version: link:../ui-terminal
       coding-client-ui-workspace:
         specifier: workspace:^
         version: link:../ui-workspace
@@ -2670,9 +2667,6 @@ importers:
       coding-client-ui-ide:
         specifier: workspace:^
         version: link:../ui-ide
-      coding-client-ui-terminal:
-        specifier: workspace:^
-        version: link:../ui-terminal
       coding-client-ui-workspace:
         specifier: workspace:^
         version: link:../ui-workspace
@@ -4202,9 +4196,6 @@ importers:
       coding-client-ui-slots:
         specifier: workspace:^
         version: link:../ui-slots
-      coding-client-ui-workspace:
-        specifier: workspace:^
-        version: link:../ui-workspace
       coding-host-open-in-app:
         specifier: workspace:^
         version: link:../../host/open-in-app
@@ -4519,6 +4510,9 @@ importers:
       coding-client-ui-slots:
         specifier: workspace:^
         version: link:../ui-slots
+      coding-client-ui-terminal:
+        specifier: workspace:^
+        version: link:../ui-terminal
       coding-invariants:
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
