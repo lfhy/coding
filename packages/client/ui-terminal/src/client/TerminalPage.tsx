@@ -10,7 +10,8 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import {
-  Button, IconPlusOutline16, IconTerminalOutline16, SidebarRoot, Toast, type SidebarRootItem,
+  Button, IconPlusOutline16, IconTerminalOutline16, SidebarCreateButton, SidebarRoot, Toast,
+  type SidebarRootItem,
 } from 'coding-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from 'coding-client-ui-slots'
 import type { RemoteHostFlowOwnerProps, SessionId, WorkspaceId } from 'coding-client-runtime/client'
@@ -163,19 +164,17 @@ export function TerminalPage(props: TerminalPageProps) {
     onSelect: () => { connect(row) },
   }))
 
-  const newConnection = <Button variant="outline" size="sm" icon={<IconPlusOutline16 size={14} />}
-    disabled={busy} aria-label={t('newConnection')} title={t('newConnection')}
-    onClick={() => { setFlowOpen(true) }}>
-    <span className={css.newLabel}>{t('newConnection')}</span>
-  </Button>
+  const newConnection = (compact: boolean) => <SidebarCreateButton icon={<IconPlusOutline16 size={16} />}
+    label={t('newConnection')} compact={compact} disabled={busy}
+    onClick={() => { setFlowOpen(true) }} />
 
   return <main className={css.page} style={{ '--page-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
     aria-label={t('title')}>
     <SidebarRoot label={t('title')} title={t('hosts')} items={items} collapsed={sidebarCollapsed}
       width={sidebarWidth} variant="rows"
       empty={t('empty')}
-      header={flowAvailable && !sidebarCollapsed ? <div className={css.newRow}>{newConnection}</div> : undefined}
-      headerAction={flowAvailable && sidebarCollapsed ? newConnection : undefined} />
+      header={flowAvailable && !sidebarCollapsed ? <div className={css.newRow}>{newConnection(false)}</div> : undefined}
+      headerAction={flowAvailable && sidebarCollapsed ? newConnection(true) : undefined} />
     {host === undefined || view.panes.length === 0
       ? <TerminalWelcome busy={busy} flowAvailable={flowAvailable} draggingHost={draggingHost} heading={heading}
         onNewConnection={() => { setFlowOpen(true) }}

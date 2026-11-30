@@ -1,0 +1,61 @@
+/* 侧栏首行新建入口的行几何：与对话侧栏「新建对话」保持一致，折叠后退化为圆形图标按钮。 */
+.create {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-start;
+  height: 42px;
+  padding: 0 10px 0 22px;
+  margin: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.create:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.create:disabled {
+  cursor: default;
+  opacity: .6;
+}
+
+/* 行图标是这一列唯一的新建标识，用业务蓝；文字保持主文字色。 */
+.create svg {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+/* 焦点环画在行内侧：行裁切溢出，向外偏移的轮廓会被切掉。 */
+.create:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+
+.compact {
+  flex: none;
+  align-self: flex-start;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  gap: 0;
+  border-radius: 50%;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
