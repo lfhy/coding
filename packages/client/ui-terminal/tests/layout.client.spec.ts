@@ -1,7 +1,7 @@
 /** 分屏树的插入、折叠、比例与顺序。 */
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_SPLIT_RATIO, clampRatio, insertPane, paneIdsOf, removePane, setSplitRatio,
+  DEFAULT_SPLIT_RATIO, clampRatio, dropSideOf, insertPane, paneIdsOf, removePane, setSplitRatio, splitAtSide,
   type TerminalLayoutNode,
 } from '../src/client/terminal-layout.ts'
 
@@ -50,6 +50,31 @@ describe('terminal layout', () => {
     expect(resized.children[1]).toMatchObject({ ratio: 0.75 })
     expect(setSplitRatio(second, [0], 0.5)).toEqual(second)
     expect(setSplitRatio(null, [], 0.5)).toBe(null)
+  })
+
+  it('inserts the new pane before the target when dropped on the left or top', () => {
+    const root = insertPane(null, null, 'row', 'a')
+    const before = insertPane(root, 'a', 'row', 'b', 'before')
+    expect(paneIdsOf(before)).toEqual(['b', 'a'])
+    const appended = insertPane(root, 'a', 'row', 'c', 'after')
+    expect(paneIdsOf(appended)).toEqual(['a', 'c'])
+    expect(paneIdsOf(insertPane(null, null, 'row', 'solo', 'before'))).toEqual(['solo'])
+    expect(paneIdsOf(insertPane(root, 'missing', 'row', 'd', 'before'))).toEqual(['d', 'a'])
+  })
+
+  it('picks the nearest edge for a drop point', () => {
+    const rect = { left: 0, top: 0, width: 200, height: 100 }
+    expect(dropSideOf(rect, 10, 50)).toBe('left')
+    expect(dropSideOf(rect, 190, 50)).toBe('right')
+    expect(dropSideOf(rect, 100, 5)).toBe('top')
+    expect(dropSideOf(rect, 100, 95)).toBe('bottom')
+  })
+
+  it('maps each drop side to an orientation and placement', () => {
+    expect(splitAtSide('left')).toEqual({ orientation: 'row', placement: 'before' })
+    expect(splitAtSide('right')).toEqual({ orientation: 'row', placement: 'after' })
+    expect(splitAtSide('top')).toEqual({ orientation: 'column', placement: 'before' })
+    expect(splitAtSide('bottom')).toEqual({ orientation: 'column', placement: 'after' })
   })
 
   it('clamps non-finite and out-of-range ratios', () => {

@@ -8,8 +8,11 @@ import type {} from 'coding-client-locale/client'
 import type {} from 'coding-client-ui-layout/client'
 import { OPEN_IN_APP_TERMINAL_ROUTE } from 'coding-host-open-in-app/shared'
 import { TerminalNavigationEntry } from './TerminalNavigationEntry.tsx'
-import { TerminalPage, LOCAL_CONNECTION, type TerminalHostRow, type TerminalPageFace } from './TerminalPage.tsx'
-import { createTerminalStore } from './terminal-store.ts'
+import {
+  TerminalPage, LOCAL_CONNECTION, type TerminalHostRow, type TerminalPageFace,
+} from './TerminalPage.tsx'
+import { splitAtSide, type TerminalDropSide } from './terminal-layout.ts'
+import { createTerminalStore, type TerminalOpenOptions } from './terminal-store.ts'
 import { en, NS, zh, type TerminalLocaleKey } from './locales.ts'
 
 const PAGE = 'terminal'
@@ -162,25 +165,29 @@ export function apply(ctx: ClientContext): void {
   }
 
   /**
-   * 连接一台主机：绑定或新建会话、切到终端模式、补齐首个终端并打开页面。
+   * 打开一台主机的终端：绑定或新建会话、切到终端模式、补上分组并打开页面。
+   *
+   * 不指定位置时，已有这台主机的分组就聚焦它，否则在当前分组旁新开一个；
+   * 指定位置时（拖拽投放）在目标分组的那一侧拆出新分屏。
    * @param connection - 连接键（`local`、`ssh:<档案 id>` 或工作区回退键）。
-   * @param label - 主机标题，作为首个终端的名称。
+   * @param label - 主机标题，作为分组名称。
    * @param resolve - 没有可复用会话时建立会话的动作。
+   * @param placement - 拖放得到的插入位置；省略表示普通进入。
    * @returns 会话是否运行在终端模式；连接本身失败时抛出。
    */
-  const anchor = async (
+  const openHost = async (
     connection: string,
     label: string,
     resolve: () => Promise<SessionId>,
+    placement?: TerminalOpenOptions,
   ): Promise<boolean> => {
     const listed = ctx.sessions.list.getSnapshot()
     const bound = state.getSnapshot().sessions[connection]
     const sessionId = bound !== undefined && listed.byId[bound] !== undefined ? bound : await resolve()
     const presetApplied = await ensureTerminalPreset(ctx, sessionId)
     state.actions.bindSession(connection, sessionId, label)
-    state.actions.enter(connection)
-    const view = state.getSnapshot().views[connection]
-    if (view === undefined || view.panes.length === 0) state.actions.openPane(connection, { orientation: 'row' })
+    if (placement === undefined) state.actions.enter(connection)
+    else state.actions.openPane(connection, placement)
     const page = ctx.layout.page.getSnapshot()
     const origin = page?.returnSessionId ?? page?.sessionId ?? listed.current
     ctx.sessions.open(sessionId)
@@ -189,7 +196,7 @@ export function apply(ctx: ClientContext): void {
   }
 
   const connectLocal = async (): Promise<boolean> =>
-    await anchor(LOCAL_CONNECTION, ctx.locale.bind(NS)('localHost'), async () => await ctx.workspaces.connectHome())
+    await openHost(LOCAL_CONNECTION, ctx.locale.bind(NS)('localHost'), async () => await ctx.workspaces.connectHome())
 
   /**
    * 连接一台已保存的远端主机：复用或注册它上次的远端工作区，恢复 SSH 路由后
@@ -198,7 +205,7 @@ export function apply(ctx: ClientContext): void {
    * @returns 会话是否运行在终端模式。
    * @throws 档案已消失、还没有远端目录，或桌面端重连失败时。
    */
-  const connectHost = async (hostId: string): Promise<boolean> => {
+  const connectHost = async (hostId: string, placement?: TerminalOpenOptions): Promise<boolean> => {
     const profile = (await readHosts()).find(candidate => remoteHostKey(candidate.id) === hostId)
     if (profile === undefined) throw new Error(`unknown remote host '${hostId}'`)
     const markerPath = profile.markerPath
@@ -207,7 +214,28 @@ export function apply(ctx: ClientContext): void {
     const registered = ctx.workspaces.list.getSnapshot().items.find(item => item.path === markerPath)
     const workspace = registered ?? await ctx.workspaces.create({ path: markerPath, title })
     await activateRemote(markerPath)
-    return await anchor(hostId, title, async () => await ctx.workspaces.connectWorkspace(workspace.workspaceId))
+    return await openHost(hostId, title,
+      async () => await ctx.workspaces.connectWorkspace(workspace.workspaceId), placement)
+  }
+
+  /**
+   * 把左栏的一台主机拖到某个分组旁：按落点方向拆出新分屏并在那里打开它的终端。
+   * 本地终端没有档案，直接复用本机会话。
+   * @param hostId - 被拖动的主机连接键。
+   * @param target - 投放目标分组与落点方向。
+   * @returns 会话是否运行在终端模式。
+   */
+  const connectHostAt = async (
+    hostId: string,
+    target: { from: string; side: TerminalDropSide },
+  ): Promise<boolean> => {
+    const { orientation, placement } = splitAtSide(target.side)
+    const at: TerminalOpenOptions = { from: target.from, orientation, placement }
+    if (hostId === LOCAL_CONNECTION) {
+      return await openHost(LOCAL_CONNECTION, ctx.locale.bind(NS)('localHost'),
+        async () => await ctx.workspaces.connectHome(), at)
+    }
+    return await connectHost(hostId, at)
   }
 
   /**
@@ -225,7 +253,7 @@ export function apply(ctx: ClientContext): void {
     const profile = (await readHosts()).find(candidate => candidate.markerPath === workspace.path)
     const connection = profile === undefined ? `workspace:${String(workspaceId)}` : remoteHostKey(profile.id)
     await activateRemote(workspace.path)
-    return await anchor(connection, workspace.title,
+    return await openHost(connection, workspace.title,
       async () => await ctx.workspaces.connectWorkspace(workspaceId))
   }
 
@@ -242,7 +270,8 @@ export function apply(ctx: ClientContext): void {
     terminalUrl,
     listHosts,
     connectLocal,
-    connectHost,
+    connectHost: async hostId => await connectHost(hostId),
+    connectHostAt,
     connectWorkspace: connectWorkspaceHost,
   }
 
@@ -292,7 +321,7 @@ function openTerminalFor(
           return
         }
         // 绑定会话已被归档或删除：连接失效，回到欢迎页而不是留下空终端。
-        state.actions.enter(null)
+        state.actions.leave()
       }
       const remembered = state.getSnapshot().sessions[WELCOME]
       const welcome = remembered === undefined ? undefined : listed.byId[remembered]

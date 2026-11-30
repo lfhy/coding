@@ -123,6 +123,54 @@
 
 .assistantLabel { white-space: nowrap; }
 
+.paneBody {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.paneBody[data-drop] { background: var(--dsw-alias-interactive-bg-hover); }
+
+.dropHint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--dsw-alias-state-business-primary);
+  font: var(--dsw-font-s-14);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.dropHint::before {
+  position: absolute;
+  content: '';
+  background: var(--dsw-alias-state-business-primary);
+  opacity: .12;
+}
+
+.dropHint[data-side='left']::before,
+.dropHint[data-side='right']::before {
+  top: 0;
+  bottom: 0;
+  width: 50%;
+}
+
+.dropHint[data-side='top']::before,
+.dropHint[data-side='bottom']::before {
+  right: 0;
+  left: 0;
+  height: 50%;
+}
+
+.dropHint[data-side='left']::before { left: 0; }
+.dropHint[data-side='right']::before { right: 0; }
+.dropHint[data-side='top']::before { top: 0; }
+.dropHint[data-side='bottom']::before { bottom: 0; }
+
 .panes {
   display: flex;
   flex: 1 1 auto;

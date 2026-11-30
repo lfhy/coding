@@ -2,6 +2,9 @@
  * 终端页根：左侧主机列表固定存在，中间在欢迎页与连接后的分屏终端之间切换。
  *
  * 主机指「能开 shell 的机器」：本机固定第一，其后是桌面端已保存的 SSH 主机。
+ * 把左栏的主机拖到终端区域，会在落点方向的最近边缘拆出新分屏并在那里打开它，
+ * 所以两台机器的终端可以并排。
+ *
  * 页面不渲染右侧助手：它由根布局按 `shell.page` owner 的并排助手提供，本包只负责
  * 打开页面时把助手展开，并在页头提供显隐开关。
  */
@@ -13,6 +16,7 @@ import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRu
 import type { RemoteHostFlowOwnerProps, SessionId, WorkspaceId } from 'coding-client-runtime/client'
 import { NS, type TerminalLocaleKey } from './locales.ts'
 import type { TerminalActionsBaked, TerminalState } from './terminal-store.ts'
+import type { TerminalDropSide } from './terminal-layout.ts'
 import { TerminalWorkspace } from './TerminalWorkspace.tsx'
 import css from './TerminalPage.module.css'
 
@@ -33,8 +37,10 @@ export interface TerminalPageFace {
   listHosts: () => Promise<readonly TerminalHostRow[]>
   /** 连接本地终端：在 Host 用户主目录建立或复用会话；返回会话是否运行在终端模式。 */
   connectLocal: () => Promise<boolean>
-  /** 连接一台已保存的远端主机；返回会话是否运行在终端模式。 */
+  /** 连接一台已保存的远端主机，聚焦或新开它的第一个分组。 */
   connectHost: (hostId: string) => Promise<boolean>
+  /** 把一台主机拖到某个分组旁：在落点方向拆出新分屏并在那里打开它。 */
+  connectHostAt: (hostId: string, target: { from: string; side: TerminalDropSide }) => Promise<boolean>
   /** 连接新主机向导刚刚建立的远端工作区。 */
   connectWorkspace: (workspaceId: WorkspaceId) => Promise<boolean>
 }
@@ -55,20 +61,21 @@ export interface TerminalHostRow {
 }
 
 /**
- * 终端页根组件；连接为空或指向已消失的主机时显示欢迎页。
+ * 终端页根组件；没有聚焦主机或指向已消失的主机时显示欢迎页。
  * @param props - 页面 owner、注入面与本地化文案。
  * @returns 页内左侧栏与中间内容。
  */
 export function TerminalPage(props: TerminalPageProps) {
   const {
     useTerminalState, useHostFlow, actions, terminalUrl, listHosts, connectLocal, connectHost,
-    connectWorkspace, renderSlot, sidebarCollapsed, sidebarWidth, t,
+    connectHostAt, connectWorkspace, renderSlot, sidebarCollapsed, sidebarWidth, t,
   } = props
   const connection = useTerminalState(state => state.connection)
-  const views = useTerminalState(state => state.views)
+  const view = useTerminalState(state => state.view)
   const sessions = useTerminalState(state => state.sessions)
   const flowAvailable = useHostFlow(value => value)
   const [savedHosts, setSavedHosts] = useState<readonly TerminalHostRow[]>([])
+  const [draggingHost, setDraggingHost] = useState<string | null>(null)
   const [flowOpen, setFlowOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null)
@@ -115,8 +122,6 @@ export function TerminalPage(props: TerminalPageProps) {
     ...savedHosts,
   ]
   const host = connection === null ? undefined : hosts.find(row => row.id === connection)
-  const view = connection === null ? undefined : views[connection]
-  const sessionId = connection === null ? undefined : sessions[connection]
 
   const connect = (row: TerminalHostRow): void => {
     void run(async () => {
@@ -147,6 +152,14 @@ export function TerminalPage(props: TerminalPageProps) {
     label: row.title,
     icon: row.id === LOCAL_CONNECTION ? 'terminal-menu' : 'remote-host',
     active: connection === row.id,
+    draggable: true,
+    onDragStart: (event) => {
+      event.dataTransfer.effectAllowed = 'copy'
+      // 浏览器只在设了数据后才肯启动拖拽；投放目标读的是页面状态，不是这里的文本。
+      event.dataTransfer.setData('text/plain', row.title)
+      setDraggingHost(row.id)
+    },
+    onDragEnd: () => { setDraggingHost(null) },
     onSelect: () => { connect(row) },
   }))
 
@@ -163,11 +176,17 @@ export function TerminalPage(props: TerminalPageProps) {
       empty={t('empty')}
       header={flowAvailable && !sidebarCollapsed ? <div className={css.newRow}>{newConnection}</div> : undefined}
       headerAction={flowAvailable && sidebarCollapsed ? newConnection : undefined} />
-    {host === undefined || view === undefined || sessionId === undefined
+    {host === undefined || view.panes.length === 0
       ? <TerminalWelcome busy={busy} flowAvailable={flowAvailable} heading={heading}
         onNewConnection={() => { setFlowOpen(true) }} t={t} />
-      : <TerminalWorkspace host={host} view={view} sessionId={sessionId} terminalUrl={terminalUrl}
-        actions={actions}
+      : <TerminalWorkspace view={view} sessions={sessions} terminalUrl={terminalUrl} actions={actions}
+        draggingHost={draggingHost}
+        onDropHost={(hostId, target) => {
+          setDraggingHost(null)
+          void run(async () => {
+            await connectHostAt(hostId, target)
+          }, 'connectError')
+        }}
         assistantOpen={props.assistantOpen} assistantPanelId={props.assistantPanelId}
         toggleAssistant={props.toggleAssistant} t={t} />}
     {renderSlot('shell.terminal.host.remoteFlow', flow)}

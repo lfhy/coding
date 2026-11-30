@@ -103,6 +103,7 @@ const UNSAVED_HOST: TerminalHostRow = {
 function setup(options: {
   connectLocal?: () => Promise<boolean>
   connectHost?: (hostId: string) => Promise<boolean>
+  connectHostAt?: (hostId: string, target: { from: string; side: string }) => Promise<boolean>
   connectWorkspace?: (workspaceId: WorkspaceId) => Promise<boolean>
   hosts?: readonly TerminalHostRow[]
   enter?: string
@@ -113,13 +114,13 @@ function setup(options: {
   if (options.enter !== undefined) {
     instance.actions.bindSession(options.enter, SESSION, '本地终端')
     instance.actions.enter(options.enter)
-    instance.actions.openPane(options.enter)
   }
   const useTerminalState = <T,>(selector: (state: TerminalState) => T) =>
     useSyncExternalStore(listener => instance.subscribe(listener), () => selector(instance.getSnapshot()),
       () => selector(instance.getSnapshot()))
   const connectLocal = vi.fn(options.connectLocal ?? (async () => true))
   const connectHost = vi.fn(options.connectHost ?? (async () => true))
+  const connectHostAt = vi.fn(options.connectHostAt ?? (async () => true))
   const connectWorkspace = vi.fn(options.connectWorkspace ?? (async () => true))
   const listHosts = vi.fn(async () => options.hosts ?? [READY_HOST, UNSAVED_HOST])
   const toggleAssistant = vi.fn()
@@ -139,10 +140,13 @@ function setup(options: {
     listHosts,
     connectLocal,
     connectHost,
+    connectHostAt,
     connectWorkspace,
     t: translate,
   }
-  return { props, instance, connectLocal, connectHost, connectWorkspace, listHosts, toggleAssistant }
+  return {
+    props, instance, connectLocal, connectHost, connectHostAt, connectWorkspace, listHosts, toggleAssistant,
+  }
 }
 
 describe('terminal page', () => {
@@ -233,9 +237,9 @@ describe('terminal page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '分屏' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '向下分屏' }))
-    expect(instance.getSnapshot().views.local?.panes).toHaveLength(2)
+    expect(instance.getSnapshot().view.panes).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: '关闭本地终端 2' }))
-    expect(instance.getSnapshot().views.local?.panes).toHaveLength(1)
+    expect(instance.getSnapshot().view.panes).toHaveLength(1)
   })
 
   it('splits a second terminal and closes it again', async () => {
@@ -244,9 +248,30 @@ describe('terminal page', () => {
     render(<TerminalPage {...props as unknown as TerminalPageProps} />)
 
     fireEvent.click(screen.getByRole('button', { name: '新建终端' }))
-    expect(instance.getSnapshot().views.local?.panes).toHaveLength(2)
+    expect(instance.getSnapshot().view.panes).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: '关闭本地终端 2' }))
-    expect(instance.getSnapshot().views.local?.panes).toHaveLength(1)
+    expect(instance.getSnapshot().view.panes).toHaveLength(1)
+  })
+
+  it('opens a dropped host in a new split beside the target pane', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { props, connectHostAt } = setup({ enter: 'local' })
+    render(<TerminalPage {...props as unknown as TerminalPageProps} />)
+
+    const dataTransfer = {
+      effectAllowed: '',
+      dropEffect: '',
+      setData: vi.fn(),
+      getData: vi.fn(() => ''),
+      types: [],
+    }
+    fireEvent.dragStart(await screen.findByRole('listitem', { name: 'root@10.0.0.8:2222' }), { dataTransfer })
+    const pane = document.querySelector('section[aria-label="本地终端"]')
+    if (pane === null) throw new Error('missing terminal pane')
+    fireEvent.drop(pane, { dataTransfer })
+
+    await act(async () => { await Promise.resolve() })
+    expect(connectHostAt).toHaveBeenCalledWith('ssh:profile-api', { from: 'local#1', side: 'left' })
   })
 
   it('returns to the welcome page when the connected host disappears', async () => {

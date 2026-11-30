@@ -7,20 +7,22 @@ import {
 import type { PropsLocale } from 'coding-client-ui-slots'
 import type { SessionId } from 'coding-client-runtime/client'
 import { NS } from './locales.ts'
-import type { TerminalHostRow } from './TerminalPage.tsx'
 import { TerminalPane, type TerminalPhase } from './TerminalPane.tsx'
-import type { TerminalActionsBaked, TerminalConnectionView } from './terminal-store.ts'
+import type { TerminalActionsBaked, TerminalViewState } from './terminal-store.ts'
 import { TerminalSplit } from './TerminalSplit.tsx'
+import { dropSideOf, type TerminalDropSide } from './terminal-layout.ts'
 import css from './TerminalWorkspace.module.css'
 
 /** 已连接视图的显示与动作。 */
 export interface TerminalWorkspaceProps {
-  host: TerminalHostRow
-  view: TerminalConnectionView
-  /** 该连接绑定的会话；终端 WebSocket 与助手对话都用它。 */
-  sessionId: SessionId
+  view: TerminalViewState
+  /** 每台主机绑定的会话；分组按自己的主机取用。 */
+  sessions: Record<string, SessionId>
   terminalUrl: (sessionId: SessionId, cols: number, rows: number) => string
   actions: TerminalActionsBaked
+  /** 正在拖拽的主机连接键；非空时分组接受投放并在落点方向拆出新分屏。 */
+  draggingHost: string | null
+  onDropHost: (host: string, target: { from: string; side: TerminalDropSide }) => void
   assistantOpen: boolean
   assistantPanelId: string
   toggleAssistant: () => void
@@ -30,21 +32,25 @@ export interface TerminalWorkspaceProps {
 /**
  * 已连接主机的三栏中间区：标签栏、终端分屏与空态。
  *
- * 标签就是终端分组本身：点击切换聚焦、标签上的叉关闭该分组；右侧加号新建
- * 一个同向分组，下拉里提供两个方向的分屏。主机身份由左栏选中态与标签标题
- * 表达，这里不再单独画页头，把高度全留给终端。
- * @param props - 主机、分屏状态与页面动作。
+ * 标签就是终端分组本身：点击切换聚焦、标签上的叉关闭该分组；右侧加号在当前
+ * 分组所属的主机上新开一个分组，下拉里提供两个方向的分屏。把左栏的主机拖到
+ * 某个分组上，会在最近的边方向拆出新分屏并在那里打开它的终端。主机身份由
+ * 左栏选中态与标签标题表达，这里不再单独画页头，把高度全留给终端。
+ * @param props - 分屏状态、会话表与页面动作。
  * @returns 中间内容区。
  */
 export function TerminalWorkspace({
-  host, view, sessionId, terminalUrl, actions, assistantOpen, assistantPanelId, toggleAssistant, t,
+  view, sessions, terminalUrl, actions, draggingHost, onDropHost,
+  assistantOpen, assistantPanelId, toggleAssistant, t,
 }: TerminalWorkspaceProps) {
-  const connection = host.id
-  const activePaneId = view.activePaneId
+  const activePane = view.panes.find(pane => pane.id === view.activePaneId)
+  const activeHost = activePane?.host ?? view.panes[0]?.host
   const [menuOpen, setMenuOpen] = useState(false)
   const [phases, setPhases] = useState<Record<string, TerminalPhase>>({})
+  const [dropHint, setDropHint] = useState<{ paneId: string; side: TerminalDropSide } | undefined>(undefined)
   const open = (orientation: 'row' | 'column'): void => {
-    actions.openPane(connection, { from: activePaneId, orientation })
+    if (activeHost === undefined) return
+    actions.openPane(activeHost, { from: view.activePaneId, orientation })
   }
   const splits: readonly MenuEntry[] = [
     { id: 'row', label: t('splitRight') },
@@ -54,14 +60,14 @@ export function TerminalWorkspace({
     <div className={css.tabs}>
       <div className={css.tabList} role="tablist" aria-label={t('title')}>
         {view.panes.map(pane => <div key={pane.id} className={css.tab}
-          data-active={pane.id === activePaneId ? '' : undefined}>
+          data-active={pane.id === view.activePaneId ? '' : undefined}>
           <span className={css.dot} data-phase={phases[pane.id] ?? 'connecting'} aria-hidden="true" />
           <button type="button" role="tab" className={css.tabLabel}
-            aria-selected={pane.id === activePaneId} title={pane.title}
-            onClick={() => { actions.activatePane(connection, pane.id) }}>{pane.title}</button>
+            aria-selected={pane.id === view.activePaneId} title={pane.title}
+            onClick={() => { actions.activatePane(pane.id) }}>{pane.title}</button>
           <button type="button" className={css.tabClose} aria-label={t('closeTerminal', { title: pane.title })}
             title={t('closeTerminal', { title: pane.title })}
-            onClick={() => { actions.closePane(connection, pane.id) }}><IconCloseOutline16 size={12} /></button>
+            onClick={() => { actions.closePane(pane.id) }}><IconCloseOutline16 size={12} /></button>
         </div>)}
       </div>
       <div className={css.tools}>
@@ -93,18 +99,43 @@ export function TerminalWorkspace({
       </div>
       : <div className={css.panes}>
         <TerminalSplit node={view.layout} path={[]} label={t('dragHint')}
-          onRatio={(path, ratio) => { actions.setRatio(connection, path, ratio) }}
+          onRatio={(path, ratio) => { actions.setRatio(path, ratio) }}
           renderPane={(paneId) => {
             const pane = view.panes.find(candidate => candidate.id === paneId)
+            const session = pane === undefined ? undefined : sessions[pane.host]
             /* v8 ignore next -- 分屏树只由本页的打开／关闭动作改写，叶子始终对应现存分组。 */
-            if (pane === undefined) return null
-            return <TerminalPane key={pane.id} title={pane.title} active={pane.id === activePaneId}
-              t={t} terminalUrl={(cols, rows) => terminalUrl(sessionId, cols, rows)}
-              onPhase={(phase) => {
-                setPhases(previous => previous[pane.id] === phase
-                  ? previous
-                  : { ...previous, [pane.id]: phase })
-              }} />
+            if (pane === undefined || session === undefined) return null
+            return <div key={pane.id} className={css.paneBody}
+              data-drop={dropHint?.paneId === pane.id ? dropHint.side : undefined}
+              onDragOver={(event) => {
+                if (draggingHost === null) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'copy'
+                setDropHint({
+                  paneId: pane.id,
+                  side: dropSideOf(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY),
+                })
+              }}
+              onDragLeave={() => {
+                setDropHint(current => current?.paneId === pane.id ? undefined : current)
+              }}
+              onDrop={(event) => {
+                if (draggingHost === null) return
+                event.preventDefault()
+                const side = dropSideOf(event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY)
+                setDropHint(undefined)
+                onDropHost(draggingHost, { from: pane.id, side })
+              }}>
+              <TerminalPane title={pane.title} active={pane.id === view.activePaneId} t={t}
+                terminalUrl={(cols, rows) => terminalUrl(session, cols, rows)}
+                onPhase={(phase) => {
+                  setPhases(previous => previous[pane.id] === phase
+                    ? previous
+                    : { ...previous, [pane.id]: phase })
+                }} />
+              {dropHint?.paneId === pane.id && <span className={css.dropHint} data-side={dropHint.side}
+                role="presentation">{t('dropHint')}</span>}
+            </div>
           }} />
       </div>}
   </section>

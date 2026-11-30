@@ -7,6 +7,12 @@
 /** 分屏方向：同一容器内左右排列或上下排列。 */
 export type TerminalSplitOrientation = 'row' | 'column'
 
+/** 拖放落点：指针离哪条边最近，决定新终端出现在哪个方向。 */
+export type TerminalDropSide = 'left' | 'right' | 'top' | 'bottom'
+
+/** 新终端相对原终端的位置。 */
+export type TerminalPlacement = 'before' | 'after'
+
 /** 分屏节点：叶子指向终端分组，节点按比例放置两个子树。 */
 export type TerminalLayoutNode =
   | { kind: 'pane'; paneId: string }
@@ -34,6 +40,7 @@ export const DEFAULT_SPLIT_RATIO = 0.5
  * @param targetPaneId - 新分组要并排的目标；缺省时追加到根节点。
  * @param orientation - 新分组与原分组的分屏方向。
  * @param paneId - 新分组的 id。
+ * @param placement - 新分组排在原分组之后（右／下）还是之前（左／上）。
  * @returns 新的分屏树。
  */
 export function insertPane(
@@ -41,16 +48,64 @@ export function insertPane(
   targetPaneId: string | null,
   orientation: TerminalSplitOrientation,
   paneId: string,
+  placement: TerminalPlacement = 'after',
 ): TerminalLayoutNode {
   const leaf: TerminalLayoutNode = { kind: 'pane', paneId }
   if (root === null) return leaf
+  const childrenOf = (node: TerminalLayoutNode): [TerminalLayoutNode, TerminalLayoutNode] =>
+    placement === 'after' ? [node, leaf] : [leaf, node]
   if (targetPaneId === null) {
-    return { kind: 'split', orientation, ratio: DEFAULT_SPLIT_RATIO, children: [root, leaf] }
+    return { kind: 'split', orientation, ratio: DEFAULT_SPLIT_RATIO, children: childrenOf(root) }
   }
   const replaced = replaceLeaf(root, targetPaneId, target => ({
-    kind: 'split', orientation, ratio: DEFAULT_SPLIT_RATIO, children: [target, leaf],
+    kind: 'split', orientation, ratio: DEFAULT_SPLIT_RATIO, children: childrenOf(target),
   }))
-  return replaced ?? { kind: 'split', orientation, ratio: DEFAULT_SPLIT_RATIO, children: [root, leaf] }
+  return replaced ?? { kind: 'split', orientation, ratio: DEFAULT_SPLIT_RATIO, children: childrenOf(root) }
+}
+
+/**
+ * 指针距离哪条边最近就落在哪个方向：四条边的距离里取最小的一侧。
+ * @param rect - 目标区域的矩形（取自 getBoundingClientRect）。
+ * @param clientX - 拖放指针的视口横坐标。
+ * @param clientY - 拖放指针的视口纵坐标。
+ * @returns 最近的左、右、上、下边缘。
+ */
+export function dropSideOf(
+  rect: { left: number; top: number; width: number; height: number },
+  clientX: number,
+  clientY: number,
+): TerminalDropSide {
+  const x = clientX - rect.left
+  const y = clientY - rect.top
+  const candidates: ReadonlyArray<readonly [TerminalDropSide, number]> = [
+    ['right', rect.width - x], ['top', y], ['bottom', rect.height - y],
+  ]
+  let side: TerminalDropSide = 'left'
+  let nearest = x
+  for (const [candidate, distance] of candidates) {
+    if (distance < nearest) {
+      nearest = distance
+      side = candidate
+    }
+  }
+  return side
+}
+
+/**
+ * 把落点翻译成分屏参数：左右为水平并排，上下为上下排列。
+ * @param side - 拖放落点。
+ * @returns 分屏方向，以及新分组排在原分组之前还是之后。
+ */
+export function splitAtSide(side: TerminalDropSide): {
+  orientation: TerminalSplitOrientation
+  placement: TerminalPlacement
+} {
+  switch (side) {
+    case 'left': return { orientation: 'row', placement: 'before' }
+    case 'right': return { orientation: 'row', placement: 'after' }
+    case 'top': return { orientation: 'column', placement: 'before' }
+    case 'bottom': return { orientation: 'column', placement: 'after' }
+  }
 }
 
 /**
