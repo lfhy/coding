@@ -44,6 +44,11 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+.tab[data-drop] {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
 .tab[data-active] {
   border-color: var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1);

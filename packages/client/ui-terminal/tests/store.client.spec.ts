@@ -1,6 +1,7 @@
 /** 终端页状态：主机绑定、跨主机分屏、关闭与聚焦。 */
 import { describe, expect, it } from 'vitest'
 import { createTerminalStore } from '../src/client/terminal-store.ts'
+import { paneIdsOf } from '../src/client/terminal-layout.ts'
 
 const A = 'session-a' as never
 const B = 'session-b' as never
@@ -82,6 +83,19 @@ describe('terminal store', () => {
     expect(snapshot.view.panes).toEqual([])
     expect(snapshot.connection).toBeNull()
     expect(snapshot.sessions.local).toBe(A)
+  })
+
+  it('swaps two panes so the tab order follows the layout', () => {
+    const instance = createTerminalStore().create()
+    instance.actions.bindSession('local', A, '本地终端')
+    instance.actions.enter('local')
+    instance.actions.openPane('local')
+    const [first, second] = instance.getSnapshot().view.panes
+    instance.actions.swapPanes(first?.id ?? '', second?.id ?? '')
+
+    const view = instance.getSnapshot().view
+    expect(paneIdsOf(view.layout)).toEqual([second?.id, first?.id])
+    expect(view.panes.map(pane => pane.id)).toEqual([first?.id, second?.id])
   })
 
   it('ignores unknown panes, keeps ratios and preserves panes when leaving', () => {

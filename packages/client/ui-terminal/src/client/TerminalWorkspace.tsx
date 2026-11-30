@@ -10,7 +10,7 @@ import { NS } from './locales.ts'
 import { TerminalPane, type TerminalPhase } from './TerminalPane.tsx'
 import type { TerminalActionsBaked, TerminalViewState } from './terminal-store.ts'
 import { TerminalSplit } from './TerminalSplit.tsx'
-import { dropSideOf, type TerminalDropSide } from './terminal-layout.ts'
+import { dropSideOf, paneIdsOf, type TerminalDropSide } from './terminal-layout.ts'
 import css from './TerminalWorkspace.module.css'
 
 /** 已连接视图的显示与动作。 */
@@ -48,6 +48,13 @@ export function TerminalWorkspace({
   const [menuOpen, setMenuOpen] = useState(false)
   const [phases, setPhases] = useState<Record<string, TerminalPhase>>({})
   const [dropHint, setDropHint] = useState<{ paneId: string; side: TerminalDropSide } | undefined>(undefined)
+  // 标签顺序跟随分屏布局：标签从左到右就是分组在树里的渲染顺序。
+  const orderedPanes = paneIdsOf(view.layout).flatMap((id) => {
+    const pane = view.panes.find(candidate => candidate.id === id)
+    return pane === undefined ? [] : [pane]
+  })
+  /** 正在拖动的标签与它悬停的目标；拖到另一个标签上即交换两者位置。 */
+  const [tabDrag, setTabDrag] = useState<{ from: string; over: string | null } | null>(null)
   const open = (orientation: 'row' | 'column'): void => {
     if (activeHost === undefined) return
     actions.openPane(activeHost, { from: view.activePaneId, orientation })
@@ -59,11 +66,34 @@ export function TerminalWorkspace({
   return <section className={css.work} aria-label={t('title')}>
     <div className={css.tabs}>
       <div className={css.tabList} role="tablist" aria-label={t('title')}>
-        {view.panes.map(pane => <div key={pane.id} className={css.tab}
-          data-active={pane.id === view.activePaneId ? '' : undefined}>
+        {orderedPanes.map(pane => <div key={pane.id} className={css.tab}
+          data-active={pane.id === view.activePaneId ? '' : undefined}
+          data-drop={tabDrag !== null && tabDrag.over === pane.id && tabDrag.from !== pane.id ? '' : undefined}
+          onDragOver={(event) => {
+            if (tabDrag === null) return
+            event.preventDefault()
+            event.dataTransfer.dropEffect = 'move'
+            setTabDrag(current => current === null || current.over === pane.id ? current : { ...current, over: pane.id })
+          }}
+          onDragLeave={() => {
+            setTabDrag(current => current?.over === pane.id ? { ...current, over: null } : current)
+          }}
+          onDrop={(event) => {
+            if (tabDrag === null) return
+            event.preventDefault()
+            if (tabDrag.from !== pane.id) actions.swapPanes(tabDrag.from, pane.id)
+            setTabDrag(null)
+          }}>
           <span className={css.dot} data-phase={phases[pane.id] ?? 'connecting'} aria-hidden="true" />
           <button type="button" role="tab" className={css.tabLabel}
-            aria-selected={pane.id === view.activePaneId} title={pane.title}
+            aria-selected={pane.id === view.activePaneId} title={pane.title} draggable
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = 'move'
+              // 浏览器只在设了数据后才肯启动拖拽；目标读的是本组件状态。
+              event.dataTransfer.setData('text/plain', pane.title)
+              setTabDrag({ from: pane.id, over: null })
+            }}
+            onDragEnd={() => { setTabDrag(null) }}
             onClick={() => { actions.activatePane(pane.id) }}>{pane.title}</button>
           <button type="button" className={css.tabClose} aria-label={t('closeTerminal', { title: pane.title })}
             title={t('closeTerminal', { title: pane.title })}

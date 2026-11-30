@@ -14,6 +14,7 @@ import {
   insertPane,
   removePane,
   setSplitRatio,
+  swapPaneIds,
   type TerminalLayoutNode,
   type TerminalPlacement,
   type TerminalSplitOrientation,
@@ -75,6 +76,8 @@ type TerminalActions = {
   activatePane: (draft: TerminalState, paneId: string) => void
   /** 拖动分隔条后的新比例；`path` 是分屏节点在树中的子树下标序列。 */
   setRatio: (draft: TerminalState, path: readonly number[], ratio: number) => void
+  /** 把某个分组拖到另一个分组的位置：交换两个分组的身份，标签顺序跟着布局走。 */
+  swapPanes: (draft: TerminalState, from: string, to: string) => void
   /** 回到欢迎页；已有分组保留，重新进入主机时继续用。 */
   leave: (draft: TerminalState) => void
 }
@@ -135,6 +138,9 @@ export function createTerminalStore(): EngineStoreHandle<TerminalState, Terminal
       },
       setRatio: (draft, path, ratio) => {
         draft.view.layout = setSplitRatio(draft.view.layout, path, ratio)
+      },
+      swapPanes: (draft, from, to) => {
+        draft.view.layout = swapPaneIds(draft.view.layout, from, to)
       },
       leave: (draft) => {
         draft.connection = null

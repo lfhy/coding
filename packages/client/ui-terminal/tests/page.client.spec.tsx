@@ -8,6 +8,7 @@ import type { SessionId, WorkspaceId } from 'coding-client-runtime/client'
 import type {} from '../src/client/index.ts'
 import { TerminalPage, type TerminalHostRow, type TerminalPageProps } from '../src/client/TerminalPage.tsx'
 import { createTerminalStore, type TerminalState } from '../src/client/terminal-store.ts'
+import { paneIdsOf } from '../src/client/terminal-layout.ts'
 import { zh } from '../src/client/locales.ts'
 import { translate } from './translate.client.ts'
 
@@ -251,6 +252,25 @@ describe('terminal page', () => {
     expect(instance.getSnapshot().view.panes).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: '关闭本地终端 2' }))
     expect(instance.getSnapshot().view.panes).toHaveLength(1)
+  })
+
+  it('reorders tabs by dragging one onto another', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { props, instance } = setup({ enter: 'local' })
+    render(<TerminalPage {...props as unknown as TerminalPageProps} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '新建终端' }))
+    const tabs = screen.getAllByRole('tab')
+    if (tabs.length !== 2) throw new Error('expected two tabs')
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), getData: vi.fn(() => ''), types: [] }
+    fireEvent.dragStart(tabs[0] as HTMLElement, { dataTransfer })
+    const targets = screen.getAllByRole('tab')
+    fireEvent.dragOver(targets[1]?.parentElement as HTMLElement, { dataTransfer })
+    fireEvent.drop(targets[1]?.parentElement as HTMLElement, { dataTransfer })
+
+    await act(async () => { await Promise.resolve() })
+    const view = instance.getSnapshot().view
+    expect(paneIdsOf(view.layout)).toEqual([view.panes[1]?.id ?? '', view.panes[0]?.id ?? ''])
   })
 
   it('opens a dropped host straight from the welcome page', async () => {

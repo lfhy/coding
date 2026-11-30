@@ -158,6 +158,37 @@ export function clampRatio(ratio: number): number {
   return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, ratio))
 }
 
+/**
+ * 交换两个终端分组在树里的位置：标签栏把某个分组拖到另一个上面时，
+ * 几何形状不变，只换这两个叶子的身份。
+ * @param root - 当前分屏树。
+ * @param a - 被拖动的分组 id。
+ * @param b - 目标分组 id。
+ * @returns 新的分屏树；任一 id 不在树里时原样返回。
+ */
+export function swapPaneIds(
+  root: TerminalLayoutNode | null,
+  a: string,
+  b: string,
+): TerminalLayoutNode | null {
+  if (root === null || a === b) return root
+  if (!paneIdsOf(root).includes(a) || !paneIdsOf(root).includes(b)) return root
+  return swapLeaves(root, a, b)
+}
+
+/** 递归交换两个叶子；未命中的子树原样返回。 */
+function swapLeaves(node: TerminalLayoutNode, a: string, b: string): TerminalLayoutNode {
+  if (node.kind === 'pane') {
+    if (node.paneId === a) return { kind: 'pane', paneId: b }
+    if (node.paneId === b) return { kind: 'pane', paneId: a }
+    return node
+  }
+  return {
+    ...node,
+    children: [swapLeaves(node.children[0], a, b), swapLeaves(node.children[1], a, b)],
+  }
+}
+
 /** 按渲染顺序列出树中的终端分组 id。 */
 export function paneIdsOf(root: TerminalLayoutNode | null): string[] {
   if (root === null) return []

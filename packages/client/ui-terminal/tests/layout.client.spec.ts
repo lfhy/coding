@@ -1,7 +1,8 @@
 /** 分屏树的插入、折叠、比例与顺序。 */
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_SPLIT_RATIO, clampRatio, dropSideOf, insertPane, paneIdsOf, removePane, setSplitRatio, splitAtSide,
+  DEFAULT_SPLIT_RATIO, clampRatio, dropSideOf, insertPane, paneIdsOf, removePane, setSplitRatio,
+  splitAtSide, swapPaneIds,
   type TerminalLayoutNode,
 } from '../src/client/terminal-layout.ts'
 
@@ -60,6 +61,14 @@ describe('terminal layout', () => {
     expect(paneIdsOf(appended)).toEqual(['a', 'c'])
     expect(paneIdsOf(insertPane(null, null, 'row', 'solo', 'before'))).toEqual(['solo'])
     expect(paneIdsOf(insertPane(root, 'missing', 'row', 'd', 'before'))).toEqual(['d', 'a'])
+  })
+
+  it('swaps two panes without changing the tree shape', () => {
+    const root = insertPane(insertPane(null, null, 'row', 'a'), 'a', 'column', 'b')
+    expect(paneIdsOf(swapPaneIds(root, 'a', 'b'))).toEqual(['b', 'a'])
+    expect(paneIdsOf(swapPaneIds(root, 'a', 'missing'))).toEqual(['a', 'b'])
+    expect(paneIdsOf(swapPaneIds(root, 'a', 'a'))).toEqual(['a', 'b'])
+    expect(swapPaneIds(null, 'a', 'b')).toBe(null)
   })
 
   it('picks the nearest edge for a drop point', () => {
