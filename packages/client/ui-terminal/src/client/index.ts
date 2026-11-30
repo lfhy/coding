@@ -133,7 +133,7 @@ export function apply(ctx: ClientContext): void {
   /**
    * 主机列表：桌面端已保存的 SSH 主机，按最近更新排在前面。
    * 还没有选定远端目录的档案也列出，只是不能直接开终端。
-   * @returns 左栏与欢迎页共用的主机行（不含本机）。
+   * @returns 左栏共用的主机行（不含本机）。
    */
   const listHosts = async (): Promise<readonly TerminalHostRow[]> => {
     const profiles = await readHosts()
@@ -230,7 +230,14 @@ export function apply(ctx: ClientContext): void {
   }
 
   const face: TerminalPageFace = {
-    hooks: { terminalState: state },
+    hooks: {
+      terminalState: state,
+      // 占用方来自另一个插件：未装配时页面不提供「新连接」，免得点了没有任何反应。
+      hostFlow: {
+        getSnapshot: () => ctx.slots.entries('shell.terminal.host.remoteFlow').length > 0,
+        subscribe: listener => ctx.slots.subscribe('shell.terminal.host.remoteFlow', listener),
+      },
+    },
     actions: state.actions,
     terminalUrl,
     listHosts,

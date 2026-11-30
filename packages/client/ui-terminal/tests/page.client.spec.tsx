@@ -2,7 +2,7 @@
 /** 终端页面的主机列表、欢迎页、分屏终端与助手开关。 */
 import { useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { SessionId, WorkspaceId } from 'coding-client-runtime/client'
 // 仅类型引入：拉入终端页注册声明的本地化命名空间。
 import type {} from '../src/client/index.ts'
@@ -106,6 +106,8 @@ function setup(options: {
   connectWorkspace?: (workspaceId: WorkspaceId) => Promise<boolean>
   hosts?: readonly TerminalHostRow[]
   enter?: string
+  /** 「新连接」流程是否已由占用方就位；默认可用。 */
+  flowAvailable?: boolean
 } = {}) {
   const instance = createTerminalStore().create()
   if (options.enter !== undefined) {
@@ -130,6 +132,7 @@ function setup(options: {
     toggleAssistant,
     renderSlot: () => null,
     useTerminalState,
+    useHostFlow: <T,>(selector: (value: boolean) => T) => selector(options.flowAvailable ?? true),
     actions: instance.actions,
     terminalUrl: (sessionId: string, cols: number, rows: number) =>
       `ws://host/open-in-app/terminal?sessionId=${sessionId}&cols=${String(cols)}&rows=${String(rows)}`,
@@ -188,15 +191,25 @@ describe('terminal page', () => {
     expect(await screen.findByText('终端模式暂不可用，已按当前模式连接。')).toBeTruthy()
   })
 
-  it('renders the welcome page with the host list and a new-connection button', async () => {
+  it('keeps the welcome page to one sentence and the new-connection entry', async () => {
     const { props } = setup()
     render(<TerminalPage {...props as unknown as TerminalPageProps} />)
 
     expect(screen.getByRole('heading', { name: zh.welcomeHeadline })).toBeTruthy()
+    expect(screen.getByText(zh.welcomeDescription)).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '新连接' })).toHaveLength(2)
-    const list = screen.getAllByRole('list').at(-1)
-    if (list === undefined) throw new Error('missing host list')
-    expect(await within(list).findByRole('button', { name: /root@10\.0\.0\.8/u })).toBeTruthy()
+    // 欢迎区不重复列主机，主机只在左栏出现。
+    expect(screen.queryByRole('list')).not.toBeNull()
+    expect(await screen.findByRole('listitem', { name: 'root@10.0.0.8:2222' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: zh.welcomeHeadline })).toBeTruthy()
+  })
+
+  it('explains the missing SSH capability instead of offering a dead entry', () => {
+    const { props } = setup({ flowAvailable: false })
+    render(<TerminalPage {...props as unknown as TerminalPageProps} />)
+
+    expect(screen.queryByRole('button', { name: '新连接' })).toBeNull()
+    expect(screen.getByText(zh.hostFlowUnavailable)).toBeTruthy()
   })
 
   it('shows the connected host toolbar, terminal pane and assistant toggle', async () => {

@@ -7,8 +7,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import {
-  Button, IconChevronRightOutline14, IconCloudOutline16, IconPlusOutline16, IconTerminalOutline16,
-  SidebarRoot, Toast, type SidebarRootItem,
+  Button, IconPlusOutline16, IconTerminalOutline16, SidebarRoot, Toast, type SidebarRootItem,
 } from 'coding-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from 'coding-client-ui-slots'
 import type { RemoteHostFlowOwnerProps, SessionId, WorkspaceId } from 'coding-client-runtime/client'
@@ -22,7 +21,11 @@ export const LOCAL_CONNECTION = 'local'
 
 /** 页面可用能力：状态源、主机清单与终端地址。 */
 export interface TerminalPageFace {
-  hooks: { terminalState: HostObservable<TerminalState> }
+  hooks: {
+    terminalState: HostObservable<TerminalState>
+    /** 「新连接」流程是否已就位；由占用 `shell.terminal.host.remoteFlow` 的插件决定。 */
+    hostFlow: HostObservable<boolean>
+  }
   actions: TerminalActionsBaked
   /** 为某会话的终端分配 Host WebSocket 地址。 */
   terminalUrl: (sessionId: SessionId, cols: number, rows: number) => string
@@ -39,13 +42,13 @@ export interface TerminalPageFace {
 export type TerminalPageProps = PropsRuntime<'shell.page'> & PropsLocale<typeof NS>
   & PropsRenderSlots<'shell.terminal.host.remoteFlow'> & InjectFace<TerminalPageFace>
 
-/** 主机在界面上的稳定身份、标题、远端目录与可连接性。 */
+/** 主机在界面上的稳定身份与可连接性。 */
 export interface TerminalHostRow {
   /** 连接键：本机是 `local`，远端主机是 `ssh:<档案 id>`。 */
   id: string
   /** 用户可见主机名：本机文案或 `user@host:port`。 */
   title: string
-  /** 远端根目录；本机为空字符串。 */
+  /** 远端根目录，用于页头定位；本机为空字符串。 */
   path: string
   /** 远端主机是否已选过目录。未选过目录时不能直接开终端，只能重新连接一次。 */
   ready: boolean
@@ -58,12 +61,13 @@ export interface TerminalHostRow {
  */
 export function TerminalPage(props: TerminalPageProps) {
   const {
-    useTerminalState, actions, terminalUrl, listHosts, connectLocal, connectHost, connectWorkspace,
-    renderSlot, sidebarCollapsed, sidebarWidth, t,
+    useTerminalState, useHostFlow, actions, terminalUrl, listHosts, connectLocal, connectHost,
+    connectWorkspace, renderSlot, sidebarCollapsed, sidebarWidth, t,
   } = props
   const connection = useTerminalState(state => state.connection)
   const views = useTerminalState(state => state.views)
   const sessions = useTerminalState(state => state.sessions)
+  const flowAvailable = useHostFlow(value => value)
   const [savedHosts, setSavedHosts] = useState<readonly TerminalHostRow[]>([])
   const [flowOpen, setFlowOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -157,10 +161,10 @@ export function TerminalPage(props: TerminalPageProps) {
     <SidebarRoot label={t('title')} title={t('hosts')} items={items} collapsed={sidebarCollapsed}
       width={sidebarWidth} variant="rows"
       empty={t('empty')}
-      header={sidebarCollapsed ? undefined : <div className={css.newRow}>{newConnection}</div>}
-      headerAction={sidebarCollapsed ? newConnection : undefined} />
+      header={flowAvailable && !sidebarCollapsed ? <div className={css.newRow}>{newConnection}</div> : undefined}
+      headerAction={flowAvailable && sidebarCollapsed ? newConnection : undefined} />
     {host === undefined || view === undefined || sessionId === undefined
-      ? <TerminalWelcome hosts={hosts} busy={busy} heading={heading} onConnect={connect}
+      ? <TerminalWelcome busy={busy} flowAvailable={flowAvailable} heading={heading}
         onNewConnection={() => { setFlowOpen(true) }} t={t} />
       : <TerminalWorkspace host={host} view={view} sessionId={sessionId} terminalUrl={terminalUrl}
         actions={actions}
@@ -171,12 +175,11 @@ export function TerminalPage(props: TerminalPageProps) {
   </main>
 }
 
-/** 欢迎页：尚未连接任何主机时介绍页面并列出可连接的主机。 */
-function TerminalWelcome({ hosts, busy, heading, onConnect, onNewConnection, t }: {
-  hosts: readonly TerminalHostRow[]
+/** 欢迎页：尚未连接任何主机时的一句说明与新建入口。 */
+function TerminalWelcome({ busy, flowAvailable, heading, onNewConnection, t }: {
   busy: boolean
+  flowAvailable: boolean
   heading: React.RefObject<HTMLHeadingElement>
-  onConnect: (row: TerminalHostRow) => void
   onNewConnection: () => void
   t: PropsLocale<typeof NS>['t']
 }) {
@@ -185,30 +188,10 @@ function TerminalWelcome({ hosts, busy, heading, onConnect, onNewConnection, t }
       <div className={css.heroIcon} aria-hidden="true"><IconTerminalOutline16 size={32} /></div>
       <h1 ref={heading} tabIndex={-1} className={css.headline}>{t('welcomeHeadline')}</h1>
       <p className={css.description}>{t('welcomeDescription')}</p>
-      <Button variant="primary" icon={<IconPlusOutline16 size={16} />} disabled={busy}
-        onClick={onNewConnection}>{t('newConnection')}</Button>
-      <div className={css.recentHeading}><span>{t('hosts')}</span><i aria-hidden="true" /></div>
-      <ul className={css.hostList}>
-        {hosts.map(row => <li key={row.id}>
-          <button type="button" className={css.hostRow} disabled={busy} title={row.title}
-            onClick={() => { onConnect(row) }}>
-            <span className={css.rowIcon} aria-hidden="true">
-              {row.id === LOCAL_CONNECTION
-                ? <IconTerminalOutline16 size={18} />
-                : <IconCloudOutline16 size={18} />}
-            </span>
-            <span className={css.rowText}>
-              <span className={css.rowTitle}>{row.title}</span>
-              <span className={css.rowPath}>
-                {row.id === LOCAL_CONNECTION
-                  ? t('localHint')
-                  : row.ready ? t('hostHint', { path: row.path }) : t('hostPending')}
-              </span>
-            </span>
-            <IconChevronRightOutline14 className={css.chevron} size={14} />
-          </button>
-        </li>)}
-      </ul>
+      {flowAvailable
+        ? <Button variant="primary" icon={<IconPlusOutline16 size={16} />} disabled={busy}
+          onClick={onNewConnection}>{t('newConnection')}</Button>
+        : <p className={css.notice} role="note">{t('hostFlowUnavailable')}</p>}
     </div>
   </section>
 }
