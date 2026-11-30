@@ -4,16 +4,19 @@
  */
 import type { ConnectionHandle } from 'coding-client-connection/client'
 import type { HostObservable } from 'coding-client-ui-slots'
-import type { ClientContext } from 'coding-client-runtime/client'
+import type { ClientContext, RemoteHostsSource } from 'coding-client-runtime/client'
 // 类型导入补齐 locale 与 layout 对 Context 的服务声明。
 import type {} from 'coding-client-locale/client'
 import type {} from 'coding-client-ui-layout/client'
+// 仅类型引入：拉入终端页声明的「新连接」主机连接流程槽位。
+import type {} from 'coding-client-ui-terminal/client'
 import { GitCloneAuthRequired } from './contract/slots.ts'
 import type { WorkspaceBrowserInjected, WorkspacePickerInjected } from './contract/slots.ts'
 import { createWorkspaceViewStore } from './stores.ts'
 import { WorkspaceBrowser } from './WorkspaceBrowser.tsx'
 import { WorkspacePicker } from './WorkspacePicker.tsx'
 import { NewConversationModeSwitch } from './NewConversationModeSwitch.tsx'
+import { TerminalRemoteHostFlow, type TerminalRemoteHostFlowFace } from './TerminalRemoteHostFlow.tsx'
 import { getRemoteSshBridge } from './remote.ts'
 import { en, zh, type WorkspaceKey } from './locales.ts'
 
@@ -64,6 +67,9 @@ export function apply(ctx: ClientContext): void {
         }
       },
     }), 'ui-workspace: remote workspace activation')
+    // 终端页的主机列表与侧栏共用同一份档案：只暴露目标身份与目录，凭据仍留在桌面壳。
+    const inventory: RemoteHostsSource = { hosts: async () => await remoteBridge.profiles() }
+    ctx.effect(() => ctx.reflect.provide('remoteHosts', inventory), 'ui-workspace: remote host inventory')
   }
 
   const searchSessions: WorkspaceBrowserInjected['searchSessions'] = async (query, signal) => {
@@ -165,4 +171,10 @@ export function apply(ctx: ClientContext): void {
     },
     WorkspacePicker,
   ))
+  // 终端页「新连接」复用同一套远端 SSH 向导；声明归终端页，占用在这里。
+  ctx.slots.inject('shell.terminal.host.remoteFlow', () => ctx.slots.register({
+    name: 'shell.terminal.host.remoteFlow',
+    locale: NS,
+    inject: (): TerminalRemoteHostFlowFace => ({ createWorkspace: input => ctx.workspaces.create(input) }),
+  }, TerminalRemoteHostFlow))
 }

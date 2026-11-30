@@ -12,7 +12,6 @@
     { "path": "../ui-icons" },
     { "path": "../ui-layout" },
     { "path": "../ui-primitives" },
-    { "path": "../ui-slots" },
-    { "path": "../ui-workspace" }
+    { "path": "../ui-slots" }
   ]
 }

@@ -22,9 +22,6 @@
     },
     {
       "path": "../ui-ide"
-    },
-    {
-      "path": "../ui-terminal"
     }
   ]
 }

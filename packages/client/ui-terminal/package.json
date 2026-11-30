@@ -24,8 +24,7 @@
         "coding-api-remotes",
         "coding-client-locale",
         "coding-client-runtime",
-        "coding-client-ui-layout",
-        "coding-client-ui-workspace"
+        "coding-client-ui-layout"
       ],
       "platform": "web"
     }
@@ -46,7 +45,6 @@
     "coding-client-locale": "workspace:^",
     "coding-client-runtime": "workspace:^",
     "coding-client-ui-layout": "workspace:^",
-    "coding-client-ui-workspace": "workspace:^",
     "coding-host-open-in-app": "workspace:^",
     "coding-invariants": "workspace:^",
     "coding-session": "workspace:^"
@@ -64,7 +62,6 @@
     "coding-client-ui-layout": "workspace:^",
     "coding-client-ui-primitives": "workspace:^",
     "coding-client-ui-slots": "workspace:^",
-    "coding-client-ui-workspace": "workspace:^",
     "coding-host-open-in-app": "workspace:^",
     "coding-invariants": "workspace:^",
     "coding-session": "workspace:^",

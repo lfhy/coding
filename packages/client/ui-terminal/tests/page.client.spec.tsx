@@ -3,10 +3,10 @@
 import { useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import type { WorkspaceId, WorkspaceView } from 'coding-client-runtime/client'
+import type { SessionId, WorkspaceId } from 'coding-client-runtime/client'
 // 仅类型引入：拉入终端页注册声明的本地化命名空间。
 import type {} from '../src/client/index.ts'
-import { TerminalPage, hostRows, type TerminalPageProps } from '../src/client/TerminalPage.tsx'
+import { TerminalPage, type TerminalHostRow, type TerminalPageProps } from '../src/client/TerminalPage.tsx'
 import { createTerminalStore, type TerminalState } from '../src/client/terminal-store.ts'
 import { zh } from '../src/client/locales.ts'
 import { translate } from './translate.client.ts'
@@ -92,32 +92,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const SESSION = 'session-terminal' as WorkspaceView['sessionIds'][number]
-const LOCAL_WORKSPACE: WorkspaceView = {
-  workspaceId: 'workspace-local' as WorkspaceId,
-  path: '/repo', title: '示例项目', sessionIds: [SESSION],
-  createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z',
+const SESSION = 'session-terminal' as SessionId
+const READY_HOST: TerminalHostRow = {
+  id: 'ssh:profile-api', title: 'root@10.0.0.8:2222', path: '/srv/api', ready: true,
 }
-const REMOTE_WORKSPACE: WorkspaceView = {
-  workspaceId: 'workspace-remote' as WorkspaceId,
-  path: '/tmp/remote-workspaces/0123456789abcdef0123/api-0123456789abcdef0123',
-  title: '远端项目', sessionIds: [], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-03T00:00:00Z',
-}
-
-const WORKSPACE_LIST = {
-  items: [LOCAL_WORKSPACE, REMOTE_WORKSPACE],
-  archivedSessionIds: [],
-  state: 'idle' as const,
-  phase: 'ready' as const,
-  error: null,
-  baselinesReady: true,
-  recentWorkspaceId: undefined,
+const UNSAVED_HOST: TerminalHostRow = {
+  id: 'ssh:profile-new', title: 'deploy@10.0.0.9', path: '', ready: false,
 }
 
 function setup(options: {
   connectLocal?: () => Promise<boolean>
+  connectHost?: (hostId: string) => Promise<boolean>
   connectWorkspace?: (workspaceId: WorkspaceId) => Promise<boolean>
-  workspaces?: readonly WorkspaceView[]
+  hosts?: readonly TerminalHostRow[]
   enter?: string
 } = {}) {
   const instance = createTerminalStore().create()
@@ -130,7 +117,9 @@ function setup(options: {
     useSyncExternalStore(listener => instance.subscribe(listener), () => selector(instance.getSnapshot()),
       () => selector(instance.getSnapshot()))
   const connectLocal = vi.fn(options.connectLocal ?? (async () => true))
+  const connectHost = vi.fn(options.connectHost ?? (async () => true))
   const connectWorkspace = vi.fn(options.connectWorkspace ?? (async () => true))
+  const listHosts = vi.fn(async () => options.hosts ?? [READY_HOST, UNSAVED_HOST])
   const toggleAssistant = vi.fn()
   const props = {
     closePage: vi.fn(),
@@ -139,52 +128,48 @@ function setup(options: {
     assistantOpen: true,
     assistantPanelId: 'terminal-assistant',
     toggleAssistant,
-    useWorkspaces: ((selector: (state: unknown) => unknown) => selector(options.workspaces === undefined
-      ? WORKSPACE_LIST
-      : { ...WORKSPACE_LIST, items: options.workspaces })) as never,
     renderSlot: () => null,
     useTerminalState,
     actions: instance.actions,
     terminalUrl: (sessionId: string, cols: number, rows: number) =>
       `ws://host/open-in-app/terminal?sessionId=${sessionId}&cols=${String(cols)}&rows=${String(rows)}`,
+    listHosts,
     connectLocal,
+    connectHost,
     connectWorkspace,
-    createWorkspace: vi.fn(async () => LOCAL_WORKSPACE),
     t: translate,
   }
-  return { props, instance, connectLocal, connectWorkspace, toggleAssistant }
+  return { props, instance, connectLocal, connectHost, connectWorkspace, listHosts, toggleAssistant }
 }
 
-describe('host rows', () => {
-  it('keeps the local terminal first and marks remote workspaces', () => {
-    const rows = hostRows([LOCAL_WORKSPACE, REMOTE_WORKSPACE], '本地终端')
-    expect(rows.map(row => row.id)).toEqual(['local', 'workspace-remote', 'workspace-local'])
-    expect(rows[0]).toMatchObject({ title: '本地终端', remote: false })
-    expect(rows[1]?.remote).toBe(true)
-    expect(rows[2]?.remote).toBe(false)
-  })
-})
-
 describe('terminal page', () => {
-  it('lists hosts in the sidebar and connects the local terminal', async () => {
+  it('lists the local terminal and saved SSH hosts, and connects the local one', async () => {
     const { props, connectLocal } = setup()
     render(<TerminalPage {...props as unknown as TerminalPageProps} />)
 
     expect(screen.getByRole('complementary', { name: '终端' })).toBeTruthy()
+    expect(await screen.findByRole('listitem', { name: 'root@10.0.0.8:2222' })).toBeTruthy()
     fireEvent.click(screen.getByRole('listitem', { name: '本地终端' }))
     await act(async () => { await Promise.resolve() })
     expect(connectLocal).toHaveBeenCalledTimes(1)
   })
 
-  it('connects a workspace host from the welcome list', async () => {
-    const { props, connectWorkspace } = setup()
+  it('connects a saved SSH host from the sidebar', async () => {
+    const { props, connectHost } = setup()
     render(<TerminalPage {...props as unknown as TerminalPageProps} />)
 
-    const list = screen.getAllByRole('list').at(-1)
-    if (list === undefined) throw new Error('missing host list')
-    fireEvent.click(within(list).getByRole('button', { name: /远端项目/u }))
+    fireEvent.click(await screen.findByRole('listitem', { name: 'root@10.0.0.8:2222' }))
     await act(async () => { await Promise.resolve() })
-    expect(connectWorkspace).toHaveBeenCalledWith('workspace-remote')
+    expect(connectHost).toHaveBeenCalledWith('ssh:profile-api')
+  })
+
+  it('explains that a host without a remote directory cannot connect yet', async () => {
+    const { props, connectHost } = setup()
+    render(<TerminalPage {...props as unknown as TerminalPageProps} />)
+
+    fireEvent.click(await screen.findByRole('listitem', { name: 'deploy@10.0.0.9' }))
+    expect(await screen.findByText(zh.hostNotReady)).toBeTruthy()
+    expect(connectHost).not.toHaveBeenCalled()
   })
 
   it('reports a connection failure with the shared toast', async () => {
@@ -203,12 +188,15 @@ describe('terminal page', () => {
     expect(await screen.findByText('终端模式暂不可用，已按当前模式连接。')).toBeTruthy()
   })
 
-  it('renders the welcome page with the host list and a new-connection button', () => {
+  it('renders the welcome page with the host list and a new-connection button', async () => {
     const { props } = setup()
     render(<TerminalPage {...props as unknown as TerminalPageProps} />)
 
     expect(screen.getByRole('heading', { name: zh.welcomeHeadline })).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '新连接' })).toHaveLength(2)
+    const list = screen.getAllByRole('list').at(-1)
+    if (list === undefined) throw new Error('missing host list')
+    expect(await within(list).findByRole('button', { name: /root@10\.0\.0\.8/u })).toBeTruthy()
   })
 
   it('shows the connected host toolbar, terminal pane and assistant toggle', async () => {
@@ -235,21 +223,35 @@ describe('terminal page', () => {
     expect(instance.getSnapshot().views.local?.panes).toHaveLength(1)
   })
 
-  it('returns to the welcome page when the connected workspace disappears', () => {
-    const { props } = setup({ enter: 'workspace-gone' })
+  it('returns to the welcome page when the connected host disappears', async () => {
+    const { props } = setup({ enter: 'ssh:profile-gone' })
     render(<TerminalPage {...props as unknown as TerminalPageProps} />)
 
-    expect(screen.getByRole('heading', { name: zh.welcomeHeadline })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: zh.welcomeHeadline })).toBeTruthy()
   })
 
-  it('opens the directory flow from the new-connection button', () => {
+  it('opens the remote host flow from the new-connection button', () => {
     const renderSlot = vi.fn((_name: string, _props: unknown) => null)
     const { props } = setup()
     render(<TerminalPage {...{ ...props, renderSlot } as unknown as TerminalPageProps} />)
 
     fireEvent.click(screen.getAllByRole('button', { name: '新连接' })[1] as HTMLElement)
     const lastCall = renderSlot.mock.calls.at(-1)
-    expect(lastCall?.[0]).toBe('shell.terminal.welcome.directoryFlow')
+    expect(lastCall?.[0]).toBe('shell.terminal.host.remoteFlow')
     expect(lastCall?.[1]).toMatchObject({ open: true })
+  })
+
+  it('connects the workspace created by the new-connection wizard', async () => {
+    const renderSlot = vi.fn((_name: string, _props: unknown) => null)
+    const { props, connectWorkspace, listHosts } = setup()
+    render(<TerminalPage {...{ ...props, renderSlot } as unknown as TerminalPageProps} />)
+
+    fireEvent.click(screen.getAllByRole('button', { name: '新连接' })[1] as HTMLElement)
+    const flow = renderSlot.mock.calls.at(-1)?.[1] as { onConnected: (id: WorkspaceId) => void }
+    flow.onConnected('workspace-remote' as WorkspaceId)
+    await act(async () => { await Promise.resolve() })
+    expect(connectWorkspace).toHaveBeenCalledWith('workspace-remote')
+    // 新主机写入档案后左栏重新读取一次。
+    expect(listHosts).toHaveBeenCalledTimes(2)
   })
 })

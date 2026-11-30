@@ -1,10 +1,6 @@
 /** 在发送消息时按本地占位目录准备该会话的 SSH 路由。 */
 import type { Context } from '@deepseek-ai/cordis'
-
-interface RemoteWorkspaceActivation {
-  /** @param path - 已注册远端工作区的本地占位目录。 */
-  activate(path: string): Promise<void>
-}
+import type { RemoteWorkspaceActivation } from '../contract/remote-hosts.ts'
 
 const MARKER_ROOT = /(?:^|[\\/])remote-workspaces[\\/][a-f0-9]{20}[\\/][A-Za-z0-9_-]+-[a-f0-9]{20}$/u
 

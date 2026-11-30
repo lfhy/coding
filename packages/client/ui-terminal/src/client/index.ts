@@ -1,12 +1,14 @@
 /** 终端页面的外侧入口、主机列表、分屏终端与终端专用模式。 */
-import type { ClientContext, SessionId, WorkspaceId } from 'coding-client-runtime/client'
 import type { ConnectionHandle } from 'coding-api-remotes/client'
+import type {
+  ClientContext, RemoteHostFlowOwnerProps, RemoteHostProfile, RemoteHostsSource, RemoteWorkspaceActivation,
+  SessionId, WorkspaceId,
+} from 'coding-client-runtime/client'
 import type {} from 'coding-client-locale/client'
 import type {} from 'coding-client-ui-layout/client'
-import type { DirectoryFlowOwnerProps } from 'coding-client-ui-workspace/client'
 import { OPEN_IN_APP_TERMINAL_ROUTE } from 'coding-host-open-in-app/shared'
 import { TerminalNavigationEntry } from './TerminalNavigationEntry.tsx'
-import { TerminalPage, LOCAL_CONNECTION, type TerminalPageFace } from './TerminalPage.tsx'
+import { TerminalPage, LOCAL_CONNECTION, type TerminalHostRow, type TerminalPageFace } from './TerminalPage.tsx'
 import { createTerminalStore } from './terminal-store.ts'
 import { en, NS, zh, type TerminalLocaleKey } from './locales.ts'
 
@@ -15,6 +17,8 @@ const PAGE = 'terminal'
 const PRESET = 'terminal'
 /** 欢迎页承载会话在状态里的键：复用同一条空白对话，不随每次进入新建。 */
 const WELCOME = 'welcome'
+/** 远端主机连接键前缀：档案 id 由桌面端派生，与工作区台账无关。 */
+const REMOTE_PREFIX = 'ssh:'
 
 declare module 'coding-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -23,8 +27,8 @@ declare module 'coding-client-ui-slots' {
   }
 
   interface SlotMap {
-    /** 欢迎页「新连接」打开的目录选择交互；由已装配的目录选择包占用。 */
-    'shell.terminal.welcome.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
+    /** 「新连接」打开的远端主机连接流程；由已装配的远端 SSH 向导占用。 */
+    'shell.terminal.host.remoteFlow': { kind: 'single'; scope: 'root'; owner: RemoteHostFlowOwnerProps }
   }
 }
 
@@ -54,6 +58,25 @@ function terminalUrl(sessionId: SessionId, cols: number, rows: number): string {
   url.searchParams.set('cols', String(cols))
   url.searchParams.set('rows', String(rows))
   return url.toString()
+}
+
+/**
+ * 远端主机在终端页里的连接键。
+ * @param profileId - 桌面端档案 id。
+ * @returns 稳定的连接键，与工作区 id 区分开。
+ */
+function remoteHostKey(profileId: string): string {
+  return `${REMOTE_PREFIX}${profileId}`
+}
+
+/**
+ * 主机行的标题：`user@host`，非默认端口带上端口号。
+ * @param profile - 已保存的 SSH 主机档案。
+ * @returns 可展示且不含凭据的主机名。
+ */
+function hostTitle(profile: RemoteHostProfile): string {
+  const port = profile.port === 22 ? '' : `:${String(profile.port)}`
+  return `${profile.username}@${profile.host}${port}`
 }
 
 /**
@@ -87,6 +110,43 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-terminal: dictionaries')
   const state = createTerminalStore().create()
 
+  /** 桌面端提供的主机档案服务；Web 端没有该服务，主机列表只剩本机。 */
+  const hostsSource = (): RemoteHostsSource | undefined => ctx.get('remoteHosts') as RemoteHostsSource | undefined
+
+  /** 读取当前主机档案；服务缺失时返回空清单。 */
+  const readHosts = async (): Promise<readonly RemoteHostProfile[]> => {
+    const source = hostsSource()
+    return source === undefined ? [] : await source.hosts()
+  }
+
+  /**
+   * 恢复远端工作区的执行世界。
+   * @param markerPath - 已注册远端工作区的本地占位目录。
+   * @throws 当前端不具备 SSH 能力，或桌面端重连失败时。
+   */
+  const activateRemote = async (markerPath: string): Promise<void> => {
+    const activation = ctx.get('remoteWorkspace') as RemoteWorkspaceActivation | undefined
+    if (activation === undefined) throw new Error('remote workspace activation is unavailable')
+    await activation.activate(markerPath)
+  }
+
+  /**
+   * 主机列表：桌面端已保存的 SSH 主机，按最近更新排在前面。
+   * 还没有选定远端目录的档案也列出，只是不能直接开终端。
+   * @returns 左栏与欢迎页共用的主机行（不含本机）。
+   */
+  const listHosts = async (): Promise<readonly TerminalHostRow[]> => {
+    const profiles = await readHosts()
+    return [...profiles]
+      .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
+      .map(profile => ({
+        id: remoteHostKey(profile.id),
+        title: hostTitle(profile),
+        path: profile.remoteRoot ?? '',
+        ready: profile.markerPath !== undefined,
+      }))
+  }
+
   /** 打开终端页；页面座位可能尚未声明，短暂重试后再放弃。 */
   const openPage = async (sessionId: SessionId, origin: SessionId | undefined): Promise<void> => {
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -103,7 +163,7 @@ export function apply(ctx: ClientContext): void {
 
   /**
    * 连接一台主机：绑定或新建会话、切到终端模式、补齐首个终端并打开页面。
-   * @param connection - 连接键（`local` 或工作区 id）。
+   * @param connection - 连接键（`local`、`ssh:<档案 id>` 或工作区回退键）。
    * @param label - 主机标题，作为首个终端的名称。
    * @param resolve - 没有可复用会话时建立会话的动作。
    * @returns 会话是否运行在终端模式；连接本身失败时抛出。
@@ -131,9 +191,41 @@ export function apply(ctx: ClientContext): void {
   const connectLocal = async (): Promise<boolean> =>
     await anchor(LOCAL_CONNECTION, ctx.locale.bind(NS)('localHost'), async () => await ctx.workspaces.connectHome())
 
-  const connectWorkspace = async (workspaceId: WorkspaceId): Promise<boolean> => {
+  /**
+   * 连接一台已保存的远端主机：复用或注册它上次的远端工作区，恢复 SSH 路由后
+   * 进入终端。终端 PTY 由 Host 按会话 cwd 路由到远端，本包不保存任何凭据。
+   * @param hostId - 左栏里的主机连接键。
+   * @returns 会话是否运行在终端模式。
+   * @throws 档案已消失、还没有远端目录，或桌面端重连失败时。
+   */
+  const connectHost = async (hostId: string): Promise<boolean> => {
+    const profile = (await readHosts()).find(candidate => remoteHostKey(candidate.id) === hostId)
+    if (profile === undefined) throw new Error(`unknown remote host '${hostId}'`)
+    const markerPath = profile.markerPath
+    if (markerPath === undefined) throw new Error(`remote host '${hostId}' has no remote directory yet`)
+    const title = hostTitle(profile)
+    const registered = ctx.workspaces.list.getSnapshot().items.find(item => item.path === markerPath)
+    const workspace = registered ?? await ctx.workspaces.create({ path: markerPath, title })
+    await activateRemote(markerPath)
+    return await anchor(hostId, title, async () => await ctx.workspaces.connectWorkspace(workspace.workspaceId))
+  }
+
+  /**
+   * 连接新主机向导刚建立的远端工作区。
+   *
+   * 向导已经连上主机并发布了 marker，这里只补会话与页面；按档案反查主机键，
+   * 使左栏同一台主机在向导结束后仍是同一个连接。
+   * @param workspaceId - 向导注册的远端工作区。
+   * @returns 会话是否运行在终端模式。
+   * @throws 工作区不存在，或桌面端重连失败时。
+   */
+  const connectWorkspaceHost = async (workspaceId: WorkspaceId): Promise<boolean> => {
     const workspace = ctx.workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)
-    return await anchor(workspaceId, workspace?.title ?? workspaceId,
+    if (workspace === undefined) throw new Error(`unknown workspace '${workspaceId}'`)
+    const profile = (await readHosts()).find(candidate => candidate.markerPath === workspace.path)
+    const connection = profile === undefined ? `workspace:${String(workspaceId)}` : remoteHostKey(profile.id)
+    await activateRemote(workspace.path)
+    return await anchor(connection, workspace.title,
       async () => await ctx.workspaces.connectWorkspace(workspaceId))
   }
 
@@ -141,9 +233,10 @@ export function apply(ctx: ClientContext): void {
     hooks: { terminalState: state },
     actions: state.actions,
     terminalUrl,
+    listHosts,
     connectLocal,
-    connectWorkspace,
-    createWorkspace: async input => await ctx.workspaces.create(input),
+    connectHost,
+    connectWorkspace: connectWorkspaceHost,
   }
 
   ctx.slots.inject('shell.navigation.entry', () => ctx.slots.register({
@@ -152,7 +245,7 @@ export function apply(ctx: ClientContext): void {
   }, TerminalNavigationEntry))
   ctx.slots.inject('shell.page', () => ctx.slots.register({
     name: 'shell.page', key: PAGE, locale: NS,
-    children: { 'shell.terminal.welcome.directoryFlow': { kind: 'single', scope: 'root' } },
+    children: { 'shell.terminal.host.remoteFlow': { kind: 'single', scope: 'root' } },
     inject: () => face,
   }, TerminalPage))
 }

@@ -52,6 +52,9 @@ export {
   WorkspaceRuntime,
 } from './workspaces/service.ts'
 export { isRemoteWorkspacePath } from './workspaces/remote.ts'
+export type {
+  RemoteHostFlowOwnerProps, RemoteHostProfile, RemoteHostsSource, RemoteWorkspaceActivation,
+} from './contract/remote-hosts.ts'
 export { abbreviateHomePath, resolveWorkspacePath } from './workspaces/path.ts'
 // Contract only: the scope implementation and its Host transport belong to
 // dsh-client-ui-settings (see that package's settings-scope.ts).

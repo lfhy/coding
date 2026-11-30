@@ -37,7 +37,8 @@
         "coding-client-runtime",
         "coding-client-ui-layout",
         "coding-client-ui-conversation",
-        "coding-client-ui-sidebar"
+        "coding-client-ui-sidebar",
+        "coding-client-ui-terminal"
       ],
       "platform": "web"
     }
@@ -58,7 +59,8 @@
     "coding-invariants": "workspace:^",
     "@deepseek-ai/cordis": "workspace:^",
     "coding-client-ui-conversation": "workspace:^",
-    "coding-client-ui-sidebar": "workspace:^"
+    "coding-client-ui-sidebar": "workspace:^",
+    "coding-client-ui-terminal": "workspace:^"
   },
   "devDependencies": {
     "coding-client-connection": "workspace:^",
@@ -69,6 +71,7 @@
     "coding-client-ui-conversation": "workspace:^",
     "coding-client-ui-primitives": "workspace:^",
     "coding-client-ui-sidebar": "workspace:^",
+    "coding-client-ui-terminal": "workspace:^",
     "coding-client-ui-slots": "workspace:^",
     "coding-invariants": "workspace:^",
     "@types/react": "~18.3.1",

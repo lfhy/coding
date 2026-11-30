@@ -5,7 +5,7 @@ import {
 import type { PropsLocale } from 'coding-client-ui-slots'
 import type { SessionId } from 'coding-client-runtime/client'
 import { NS } from './locales.ts'
-import type { HostRow } from './TerminalPage.tsx'
+import type { TerminalHostRow } from './TerminalPage.tsx'
 import { TerminalPane } from './TerminalPane.tsx'
 import type { TerminalActionsBaked, TerminalConnectionView } from './terminal-store.ts'
 import { TerminalSplit } from './TerminalSplit.tsx'
@@ -13,7 +13,7 @@ import css from './TerminalWorkspace.module.css'
 
 /** 已连接视图的显示与动作。 */
 export interface TerminalWorkspaceProps {
-  host: HostRow
+  host: TerminalHostRow
   view: TerminalConnectionView
   /** 该连接绑定的会话；终端 WebSocket 与助手对话都用它。 */
   sessionId: SessionId

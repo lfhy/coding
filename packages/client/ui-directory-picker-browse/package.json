@@ -35,8 +35,7 @@
         "coding-client-runtime",
         "coding-client-ui-workspace",
         "coding-client-ui-ide",
-        "coding-client-locale",
-        "coding-client-ui-terminal"
+        "coding-client-locale"
       ],
       "platform": "web"
     }
@@ -54,7 +53,6 @@
     "coding-client-runtime": "workspace:^",
     "coding-client-ui-workspace": "workspace:^",
     "coding-client-ui-ide": "workspace:^",
-    "coding-client-ui-terminal": "workspace:^",
     "coding-invariants": "workspace:^",
     "@deepseek-ai/cordis": "workspace:^"
   },
@@ -66,7 +64,6 @@
     "coding-client-ui-slots": "workspace:^",
     "coding-client-ui-workspace": "workspace:^",
     "coding-client-ui-ide": "workspace:^",
-    "coding-client-ui-terminal": "workspace:^",
     "coding-invariants": "workspace:^",
     "@testing-library/react": "^16.1.0",
     "@types/react": "~18.3.1",
