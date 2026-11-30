@@ -510,6 +510,11 @@ interface RemoteSshWizardProps {
   t: WorkspacePickerProps['t']
   createWorkspace: (input: { path: string; title?: string }) => Promise<WorkspaceView>
   onPick: (workspaceId: WorkspaceId) => void
+  /**
+   * 只是要一个远端终端时，连上即可在远端主目录开工：连接成功后主按钮换成
+   * 「在主目录打开终端」，另留一个入口去挑别的目录。
+   */
+  quickStart?: boolean
 }
 
 /**
@@ -517,7 +522,9 @@ interface RemoteSshWizardProps {
  * @param props - 对话框控制、工作区采用和本地化属性。
  * @returns 三步 Remote-SSH 对话框。
  */
-export function RemoteSshWizard({ open, onClose, t, createWorkspace, onPick }: RemoteSshWizardProps) {
+export function RemoteSshWizard({
+  open, onClose, t, createWorkspace, onPick, quickStart = false,
+}: RemoteSshWizardProps) {
   const bridge = useMemo(() => (open ? getRemoteSshBridge() : undefined), [open])
   const [step, setStep] = useState<WizardStep>('config')
   const [host, setHost] = useState('')
@@ -767,14 +774,17 @@ export function RemoteSshWizard({ open, onClose, t, createWorkspace, onPick }: R
     loadDirectory(connection.homePath ?? '/')
   }
 
-  const selectCurrentDirectory = (): void => {
+  /**
+   * 在指定远端目录发布 marker 并交出工作区。
+   * @param remotePath - 要打开的远端目录；快捷入口传连接给出的主目录。
+   */
+  const commitDirectory = (remotePath: string): void => {
     const ownedConnection = activeConnection.current
     if (
       bridge === undefined
       || connection === undefined
       || ownedConnection === undefined
       || ownedConnection.connectionId !== connection.connectionId
-      || directory === undefined
       || selectionInFlight.current
     ) return
     const currentAttempt = attempt.current
@@ -785,7 +795,7 @@ export function RemoteSshWizard({ open, onClose, t, createWorkspace, onPick }: R
     void (async () => {
       let markerPublished = false
       try {
-        const selection = await bridge.selectDirectory(ownedConnection.connectionId, directory.path)
+        const selection = await bridge.selectDirectory(ownedConnection.connectionId, remotePath)
         markerPublished = true
         // 选择已提交 marker；连接此时由 marker 持有，不能被向导关闭路径释放。
         if (activeConnection.current?.connectionId === ownedConnection.connectionId) {
@@ -818,6 +828,11 @@ export function RemoteSshWizard({ open, onClose, t, createWorkspace, onPick }: R
         }
       }
     })()
+  }
+
+  const selectCurrentDirectory = (): void => {
+    if (directory === undefined) return
+    commitDirectory(directory.path)
   }
 
   const goBack = (): void => {
@@ -1025,7 +1040,13 @@ export function RemoteSshWizard({ open, onClose, t, createWorkspace, onPick }: R
               {step === 'config' && <Button variant="outline" onClick={dismiss}>{t('cancel')}</Button>}
               {step === 'config' && <Button variant="primary" disabled={bridge === undefined || connecting} onClick={() => { connect() }}>{t('picker.remote.connect')}</Button>}
               {step === 'progress' && hostKey !== undefined && <><Button variant="outline" disabled={connecting} onClick={rejectHostKey}>{t('picker.remote.hostKey.reject')}</Button><Button variant="primary" disabled={connecting} onClick={() => { connect(hostKey) }}>{t('picker.remote.hostKey.accept')}</Button></>}
-              {step === 'progress' && hostKey === undefined && connection !== undefined && <Button variant="primary" onClick={openDirectoryStep}>{t('picker.remote.progress.continue')}</Button>}
+              {step === 'progress' && hostKey === undefined && connection !== undefined && (quickStart
+                ? <>
+                  <Button variant="outline" disabled={selectingDirectory} onClick={openDirectoryStep}>{t('picker.remote.progress.pickDirectory')}</Button>
+                  <Button variant="primary" disabled={selectingDirectory}
+                    onClick={() => { commitDirectory(connection.homePath ?? '/') }}>{t('picker.remote.progress.openHome')}</Button>
+                </>
+                : <Button variant="primary" onClick={openDirectoryStep}>{t('picker.remote.progress.continue')}</Button>)}
               {step === 'directory' && <Button variant="primary" disabled={directory === undefined || directoryLoading || selectingDirectory} onClick={selectCurrentDirectory}>{t('picker.remote.directory.select')}</Button>}
             </div>
           </footer>

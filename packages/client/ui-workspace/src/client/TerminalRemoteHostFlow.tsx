@@ -28,6 +28,7 @@ export type TerminalRemoteHostFlowProps = RemoteHostFlowOwnerProps
 export function TerminalRemoteHostFlow({
   open, onClose, onConnected, createWorkspace, t,
 }: TerminalRemoteHostFlowProps) {
-  return <RemoteSshWizard open={open} onClose={onClose} t={t}
+  // 终端页只需要一个能跑的远端 shell，连上就能在远端主目录开工，不必先挑目录。
+  return <RemoteSshWizard open={open} onClose={onClose} t={t} quickStart
     createWorkspace={createWorkspace} onPick={onConnected} />
 }

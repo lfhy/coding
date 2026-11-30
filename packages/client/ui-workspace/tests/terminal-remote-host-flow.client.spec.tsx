@@ -56,7 +56,25 @@ function mount(open: boolean) {
 }
 
 describe('TerminalRemoteHostFlow', () => {
-  it('hands the workspace of a completed connection back to the terminal page', async () => {
+  it('opens the remote home directory without asking for a folder', async () => {
+    const desktop = installDesktop()
+    const b = mount(true)
+
+    fireEvent.change(screen.getByLabelText('主机'), { target: { value: 'dev.example.test' } })
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'coding' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'transient-only' } })
+    fireEvent.click(screen.getByRole('button', { name: '连接' }))
+    await waitFor(() => { expect(screen.getByRole('button', { name: '在主目录打开终端' })).toBeTruthy() })
+    fireEvent.click(screen.getByRole('button', { name: '在主目录打开终端' }))
+
+    await waitFor(() => { expect(b.onConnected).toHaveBeenCalledWith('remote-workspace') })
+    // 远端主目录直接发布 marker，不经过目录浏览步骤。
+    expect(desktop.selectDirectory).toHaveBeenCalledWith('connection-1', '/home/coding')
+    expect(b.createWorkspace).toHaveBeenCalledWith({ path: '/local/markers/remote-workspace', title: 'project' })
+    expect(b.onClose).toHaveBeenCalledOnce()
+  })
+
+  it('still lets the operator pick another remote directory', async () => {
     installDesktop()
     const b = mount(true)
 
@@ -64,15 +82,13 @@ describe('TerminalRemoteHostFlow', () => {
     fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'coding' } })
     fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'transient-only' } })
     fireEvent.click(screen.getByRole('button', { name: '连接' }))
-    await waitFor(() => { expect(screen.getByRole('button', { name: '选择远程目录' })).toBeTruthy() })
-    fireEvent.click(screen.getByRole('button', { name: '选择远程目录' }))
+    await waitFor(() => { expect(screen.getByRole('button', { name: '选择其他目录' })).toBeTruthy() })
+    fireEvent.click(screen.getByRole('button', { name: '选择其他目录' }))
     await waitFor(() => { expect(screen.getByRole('button', { name: '选择此文件夹' })).toBeTruthy() })
     fireEvent.click(screen.getByRole('button', { name: '选择此文件夹' }))
 
     await waitFor(() => { expect(b.onConnected).toHaveBeenCalledWith('remote-workspace') })
     expect(b.createWorkspace).toHaveBeenCalledWith({ path: '/local/markers/remote-workspace', title: 'project' })
-    // 完成后向导自己关闭流程，owner 只负责收起弹层。
-    expect(b.onClose).toHaveBeenCalledOnce()
   })
 
   it('reports a cancelled connection without touching the workspace list', () => {
