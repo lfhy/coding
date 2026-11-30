@@ -706,9 +706,9 @@ describe('RemoteSshWizard saved hosts', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /root@10\.0\.0\.8:2222/u }))
     await waitFor(() => { expect(screen.getByLabelText('主机')).toBeTruthy() })
-    expect(screen.getByLabelText('主机').value).toBe('10.0.0.8')
-    expect(screen.getByLabelText('端口').value).toBe('2222')
-    expect(screen.getByLabelText('用户名').value).toBe('root')
+    expect(screen.getByLabelText<HTMLInputElement>('主机').value).toBe('10.0.0.8')
+    expect(screen.getByLabelText<HTMLInputElement>('端口').value).toBe('2222')
+    expect(screen.getByLabelText<HTMLInputElement>('用户名').value).toBe('root')
   })
 
   it('switches between the saved-host list and the new-host form', async () => {
