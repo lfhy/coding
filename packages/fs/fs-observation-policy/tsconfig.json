@@ -19,6 +19,9 @@
       "path": "../fs"
     },
     {
+      "path": "../../core/tools"
+    },
+    {
       "path": "../../runtime-diagnostics/invariants"
     }
   ]

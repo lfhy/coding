@@ -33,11 +33,14 @@
   "license": "MIT",
   "peerDependencies": {
     "coding-fs": "workspace:^",
+    "coding-tools": "workspace:^",
     "coding-invariants": "workspace:^",
     "@deepseek-ai/cordis": "workspace:^"
   },
   "devDependencies": {
     "coding-fs": "workspace:^",
+    "coding-fs-local": "workspace:^",
+    "coding-tools": "workspace:^",
     "coding-invariants": "workspace:^",
     "coding-llm": "workspace:^",
     "@deepseek-ai/cordis": "workspace:^"

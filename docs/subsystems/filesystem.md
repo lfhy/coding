@@ -4,6 +4,8 @@
 
 `dsh-fs-observation-policy` 是可选插件。没有该插件时，`FileSystem` 服务定义、一个提供方和 `dsh-tool-fs` 消费方组成完整且不受约束的文件系统 seam：`write` 无条件创建或覆盖，`edit` 无条件替换字面文本。策略插件通过裁决 `fs/*` waterfall（瀑布式事件）来改变这些操作。移除该插件不会破坏工具，因为工具调用 `ctx.fs` 并分发事件，而不调用策略方法。加载了 `dsh-tool-fs` 的部署也应加载 `dsh-fs-observation-policy`，使默认行为为「先读后写、编辑尽量按观测版本守卫」：写入未读过的文件仍被拒绝，编辑不再要求先读（未观测的编辑没有版本基准，字面量匹配失败时提示先读）。
 
+「读过」不限于 `read` 工具。一条成功执行、且整条命令就是 `cat`/`head`/`tail` 的 shell 命令同样把文件内容交给了模型，策略在 `tools/result` 上识别这类命令，把其中每个文件记成已观测；管道、重定向、通配符、命令替换等无法确认输出归属的形式一律不识别，漏判的代价只是一次多余的 `read`。
+
 提供方源码：[`packages/fs/fs/src/types.ts`](../../packages/fs/fs/src/types.ts) 与 [`packages/fs/fs/src/index.ts`](../../packages/fs/fs/src/index.ts)。策略源码：[`packages/fs/fs-observation-policy/src/types.ts`](../../packages/fs/fs-observation-policy/src/types.ts)。读取渲染源码：[`packages/fs/tool-fs/src/read-render.ts`](../../packages/fs/tool-fs/src/read-render.ts)。
 
 ## 目标标识与元数据（提供方约定）
@@ -195,7 +197,7 @@ type FsObservation =
 
 ## 执行上下文（策略插件）
 
-策略插件只需要足够的执行上下文，通过收窄 `fs/*` 事件携带的不透明 `object` actor 来推导观测状态的所有者。`ToolExecution` 包含必需的字段，因此 `dsh-tool-fs` 将其执行对象作为 actor 直接传递，而无需让 `dsh-fs-observation-policy` 导入工具、agent 或会话包。
+策略插件只需要足够的执行上下文，通过收窄 `fs/*` 事件携带的不透明 `object` actor 来推导观测状态的所有者。`ToolExecution` 包含必需的字段，因此 `dsh-tool-fs` 将其执行对象作为 actor 直接传递，而无需让 `dsh-fs-observation-policy` 导入工具、agent 或会话包。shell 读命令这一来源监听 `coding-tools` 声明的 `tools/result`，只读取该对象的 `name`、`arguments` 和 `agent.session.header.cwd`，同样按结构窄化。
 
 ```ts type-equiv
 /**
@@ -237,7 +239,9 @@ interface FileReadOutcome {
 
 ## 已观测文件状态（策略插件）
 
-已观测状态是 `dsh-fs-observation-policy` 插件内部持有的 `WeakMap<owner, Map<targetKey, FsObservation>>`。映射中没有条目表示未见；`{ kind: 'absent' }` 表示 `read` 的元数据未命中，或 `str_replace_editor` 的 `view`、`str_replace`、`insert` 命令发生元数据未命中，从而确认缺失；`{ kind: 'present', version }` 表示 read、write 或 edit 观测到该版本。写入决策把未见和缺失映射到 `createIfAbsent`，把存在映射到 `replaceIfVersion`；编辑决策把未见映射到 `FS_NOT_OBSERVED`，把缺失映射到 `FS_NOT_FOUND`，把存在映射到其版本守卫。所有者从事件 actor 推导（通常是 `exec.agent.session`），被视为不透明且从不读取。dispose（资源释放）时丢弃全部数据（HMR（热模块替换）安全），策略不执行任何文件系统 I/O。
+已观测状态是 `dsh-fs-observation-policy` 插件内部持有的 `WeakMap<owner, Map<targetKey, FsObservation>>`。映射中没有条目表示未见；`{ kind: 'absent' }` 表示 `read` 的元数据未命中，或 `str_replace_editor` 的 `view`、`str_replace`、`insert` 命令发生元数据未命中，从而确认缺失；`{ kind: 'present', version }` 表示 read、write、edit 或一条被识别的 shell 读命令观测到该版本。写入决策把未见和缺失映射到 `createIfAbsent`，把存在映射到 `replaceIfVersion`；编辑决策把未见映射到无条件编辑，把缺失映射到 `FS_NOT_FOUND`，把存在映射到其版本守卫。所有者从事件 actor 推导（通常是 `exec.agent.session`），被视为不透明且从不读取。dispose（资源释放）时丢弃全部数据（HMR（热模块替换）安全）。
+
+策略本身只把状态转换成提供方防护，`fs/*` 路径上的决策不读写磁盘。唯一会访问文件系统的是 shell 读命令来源：它在工具结果落定后按会话工作区解析命令里的每个路径并读取元数据取得版本，因而只做 `resolve` 与 `stat`，不读内容；解析或探测失败只丢掉那一条观测。该补齐在 `tools/result` 之后异步进行，所以紧接在同一批内的写入仍可能先于观测到达而以 `FS_NOT_OBSERVED` 失败。
 
 ## 错误分类体系（提供方约定）
 

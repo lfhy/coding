@@ -1,4 +1,4 @@
-/** Event-level policy tests; no filesystem provider is needed because the plugin performs no I/O. */
+/** 事件级策略测试：只覆盖 `fs/*` 决策与状态记录，因此不需要文件系统提供方；shell 读命令这一来源见 shell-observation.spec.ts。 */
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'

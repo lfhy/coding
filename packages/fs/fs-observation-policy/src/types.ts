@@ -27,3 +27,18 @@ export interface FsObservationActor {
     session?: object
   }
 }
+
+/**
+ * shell 工具参数里本插件关心的字段：命令原文、工作目录，以及两种「输出不在本次结果里」
+ * 的执行方式。用到的只是这几个字段，因此按结构窄化，不导入 shell 工具包。
+ */
+export interface ShellReadArguments {
+  /** 命令原文；只有整条命令是一条读命令时才参与识别。 */
+  readonly command: string
+  /** 显式工作目录；相对路径以调用会话的工作区为基准。 */
+  readonly workdir?: string
+  /** 后台执行时内容要另外用 `job_output` 读取，模型此刻还没看到。 */
+  readonly run_in_background?: boolean
+  /** 交互式终端同理：输出要另外读取。 */
+  readonly tty?: boolean
+}

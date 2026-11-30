@@ -379,6 +379,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   FsEditOutcome: 'filesystem.md',
   FsEditRequest: 'filesystem.md',
   FsInfo: 'filesystem.md',
+  FsMoveOutcome: 'filesystem.md',
+  FsMoveRequest: 'filesystem.md',
   FsObservation: 'filesystem.md',
   FsPathInfo: 'filesystem.md',
   FsRemoveOptions: 'filesystem.md',

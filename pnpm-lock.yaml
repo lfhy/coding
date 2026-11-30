@@ -5955,12 +5955,18 @@ importers:
       coding-fs:
         specifier: workspace:^
         version: link:../fs
+      coding-fs-local:
+        specifier: workspace:^
+        version: link:../fs-local
       coding-invariants:
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
       coding-llm:
         specifier: workspace:^
         version: link:../../llm/llm
+      coding-tools:
+        specifier: workspace:^
+        version: link:../../core/tools
 
   packages/fs/fs-sandbox:
     devDependencies:
