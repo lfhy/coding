@@ -45,11 +45,18 @@ const SCREENSHOT_DESCRIPTION = 'Capture a screenshot of the current page (or of 
 const SCRIPT_PATH_NOTE = ' Relative file paths inside the script belong to the Host process, not the session workspace:'
   + ' pass an absolute path for every file the script writes, and print what `page.screenshot(...)` returns —'
   + ' that value is the PNG’s absolute path.'
+/**
+ * 远程工作区的产物落点只能是 Host 本机文件，而 Host 浏览器写不到远端工作区：
+ * 这些落点会被丢弃，操作本身照常完成。说明写在参数上，模型才不会以为文件已存进项目。
+ */
+const REMOTE_DESTINATION_NOTE = 'the destination is ignored and only a temporary file on the Host is kept.'
 const FILE_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   'browser_screenshot.path': 'Optional output path for the PNG, resolved inside the session workspace.'
-    + ' Omit it to save a uniquely named file there; the result returns the absolute path.',
+    + ' Omit it to save a uniquely named file there; the result returns the absolute path.'
+    + ` In a remote workspace the capture cannot be written into the workspace, so ${REMOTE_DESTINATION_NOTE}`,
   'browser_download.savePath': 'Optional destination for the downloaded file, resolved inside the session workspace.'
-    + ' Omit it to keep only the captured temporary file.',
+    + ' Omit it to keep only the captured temporary file.'
+    + ` In a remote workspace ${REMOTE_DESTINATION_NOTE}`,
   'browser_upload.path': 'Path of the file to upload. A relative path resolves inside the session workspace;'
     + ' an absolute path must stay there.',
 }
@@ -154,14 +161,18 @@ function failureDetail(error: unknown): string {
 
 /**
  * 远程工作区仍可使用浏览器：浏览器属于执行工具的那台 Host，与工作区内容无关。
- * 但上传、下载、带落点的截图与本地 `file://` 文档都要读写 Host 自己的文件，
- * 这些入口按工作区拒绝，免得远程会话借此读写本机文件。
+ * 但上传源文件与本地 `file://` 文档必须先读 Host 自己的文件，这些入口按工作区拒绝。
+ *
+ * 截图与下载只把产物写到 Host 上，因此它们的落点先由 {@link localizeFileArgs}
+ * 在远程工作区丢弃，而不是让整次调用失败。这里仍按原样复查一次，好处是审批期间
+ * 工作区被切到远程时，已经解析成 Host 绝对路径的落点也会被拒绝。
  */
 async function checkLocalFiles(cwd: string | undefined, name: string, args: Record<string, unknown>,
   signal: AbortSignal): Promise<void> {
   signal.throwIfAborted()
   const screenshotFile = name === 'browser_screenshot' && typeof args.path === 'string' && args.path !== ''
-  const localFile = name === 'browser_upload' || name === 'browser_download' || screenshotFile
+  const downloadFile = name === 'browser_download' && typeof args.savePath === 'string' && args.savePath !== ''
+  const localFile = name === 'browser_upload' || screenshotFile || downloadFile
     || (name === 'browser_navigate' && typeof args.url === 'string' && /^file:/iu.test(args.url))
   if (!localFile || cwd === undefined) return
   if (await remoteWorkspacePath('.', cwd, signal) !== undefined) {
@@ -176,7 +187,7 @@ async function checkLocalFiles(cwd: string | undefined, name: string, args: Reco
  *
  * 改写后的绝对路径会随结果回到模型，模型下一次直接读它即可，不必猜截图落在哪；
  * 只读会话不能把浏览器产物写进工作区，此时带显式路径的调用直接拒绝。
- * 上传、下载与带路径的截图已先由 {@link checkLocalFiles} 挡在远程工作区之外。
+ * 远程工作区没有可写的落点：截图与下载的落点被丢弃，见下方调用处。
  * 没有工作区路径的会话不做改写：没有可锚定的目录，保持上游原有语义。
  * @param options 调用会话、工具名、原始参数、有效沙箱模式与取消信号。
  * @returns 交给宿主执行的参数，以及本包授权的截图落点（没有落定时省略）。
@@ -191,11 +202,20 @@ async function localizeFileArgs(options: {
   const { cwd, name, args, mode, signal } = options
   signal.throwIfAborted()
   if (cwd === undefined) return { args }
+  const key = name === 'browser_screenshot' ? 'path' : name === 'browser_download' ? 'savePath' : undefined
+  if (key === undefined && name !== 'browser_upload') return { args }
+  // 远程工作区的落点只能落在 Host 本机，浏览器又写不到远端工作区：丢掉落点等于退回
+  // 提供方的临时文件，截图仍作为模型图片块返回，比让整次截图失败更有用。
+  // 上传源文件没有这种退化形式，保持原样交给 {@link checkLocalFiles} 拒绝。
+  if (await remoteWorkspacePath('.', cwd, signal) !== undefined) {
+    if (key === undefined) return { args }
+    return { args: Object.fromEntries(Object.entries(args).filter(([field]) => field !== key)) }
+  }
+  signal.throwIfAborted()
   if (name === 'browser_upload') {
     if (typeof args.path !== 'string' || args.path === '') return { args }
     return { args: { ...args, path: await uploadPath(cwd, args.path, signal) } }
   }
-  const key = name === 'browser_screenshot' ? 'path' : name === 'browser_download' ? 'savePath' : undefined
   if (key === undefined) return { args }
   const requested = typeof args[key] === 'string' && args[key] !== '' ? args[key] : undefined
   if (mode === 'read-only') {
@@ -249,18 +269,19 @@ async function run(ctx: Context, source: ToolDefinition, name: string, input: un
   const approval = ctx.get('approval')
   if (approval === undefined) throw new Error(`${name}: approval service is unavailable`)
   const args = (input !== null && typeof input === 'object' && !Array.isArray(input)) ? input as Record<string, unknown> : {}
-  await checkLocalFiles(cwd, name, args, exec.signal)
   const policy = policyOf(approval, agent.session)
   const mode = ctx.get('sandboxPolicy')?.resolve({ session: agent.session }).mode
-  // 文件参数在审批前落到工作区：路径不合规不该先弹一次审批。
+  // 文件参数在审批前落到工作区：路径不合规不该先弹一次审批；远程工作区也在这里丢掉
+  // 无处安放的落点，因此随后的本机文件边界复查对它们不再触发。
   const localized = await localizeFileArgs({ cwd, name, args, mode, signal: exec.signal })
+  await checkLocalFiles(cwd, name, localized.args, exec.signal)
   if (!(mode === 'danger-full-access' && policy === 'never')) {
     const outcome = await approval.request({ agent, toolName: name, callId: exec.callId,
       reason: reason(name, args), signal: exec.signal })
     exec.signal.throwIfAborted()
     if (outcome !== 'allowed-once') throw new Error(`${name}: approval ${outcome}`)
   }
-  // 审批期间工作区可能被切到远程，因此放行前后各查一次同样的文件边界。
+  // 审批期间工作区可能被切到远程，届时已解析成 Host 绝对路径的落点不再可信，再查一次。
   await checkLocalFiles(cwd, name, localized.args, exec.signal)
   const liveMode = ctx.get('sandboxPolicy')?.resolve({ session: agent.session }).mode
   if (liveMode !== mode || policyOf(approval, agent.session) !== policy) {

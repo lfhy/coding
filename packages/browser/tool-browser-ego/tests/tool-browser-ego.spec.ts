@@ -9,12 +9,18 @@ import { SessionId } from 'coding-session'
 import type { Session, SessionEvent } from 'coding-session'
 import SandboxPolicyService, { setSandboxMode } from 'coding-sandbox-policy'
 import SystemPrompt from 'coding-system-prompt'
+import { REMOTE_WORKSPACE_MARKER } from 'coding-subprocess'
 import ToolRuntime, { defineTool } from 'coding-tools'
 import type { ToolDefinition } from 'coding-tools'
 import ApprovalService from 'coding-user-approval'
 import * as BrowserTool from '../src/index.ts'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
+
+/** Remote-SSH 工作区的本地 marker：占位目录映射到远端根，浏览器据此拒绝读写 Host 文件。 */
+function remoteMarker(): string {
+  return JSON.stringify({ version: 3, remoteRoot: '/srv/project', connectionId: 'test', generation: 1, mode: 'basic' })
+}
 
 type FixtureHostResult =
   | { ok: true; path: string }
@@ -223,27 +229,23 @@ describe('Ego browser model tools', () => {
     const { call, cwd, host } = await setup([
       fixture('snapshot'), fixture('navigate', { url: { type: 'string', required: true } }),
     ], 'danger-full-access', 'never')
-    await writeFile(join(cwd, '.coding-remote-workspace.json'), JSON.stringify({
-      version: 3, remoteRoot: '/srv/project', connectionId: 'test', generation: 1, mode: 'basic',
-    }))
+    await writeFile(join(cwd, REMOTE_WORKSPACE_MARKER), remoteMarker())
     expect((await call('snapshot')).isError).toBe(false)
     expect((await call('navigate', { url: 'https://example.com/' })).isError).toBe(false)
     expect(host.calls.mock.calls.map(([name]) => name)).toEqual(['ego_snapshot', 'ego_navigate'])
   })
 
-  it('refuses Host-local files from a remote workspace before and after an approval', async () => {
+  it('refuses Host-local reads from a remote workspace before and after an approval', async () => {
     const { call, cwd, host, ctx } = await setup([
       fixture('upload'), fixture('download'), fixture('navigate', { url: { type: 'string', required: true } }),
     ], 'danger-full-access', 'ask')
-    const marker = join(cwd, '.coding-remote-workspace.json')
-    const writeMarker = () => writeFile(marker, JSON.stringify({
-      version: 3, remoteRoot: '/srv/project', connectionId: 'test', generation: 1, mode: 'basic',
-    }))
+    const marker = join(cwd, REMOTE_WORKSPACE_MARKER)
+    const writeMarker = () => writeFile(marker, remoteMarker())
     const refused = 'remote workspaces cannot read or write local files'
     await writeMarker()
     const asked = vi.fn(async () => 'allowed-once' as const)
     const removeAnswerer = ctx.on('approval/request', asked)
-    for (const [name, args] of [['upload', { path: '/tmp/a.png' }], ['download', { savePath: '/tmp/a.png' }],
+    for (const [name, args] of [['upload', { path: '/tmp/a.png' }],
       ['navigate', { url: 'file:///etc/passwd' }]] as const) {
       expect(content(await call(name, args))).toContain(refused)
     }
@@ -251,9 +253,34 @@ describe('Ego browser model tools', () => {
     await rm(marker)
     removeAnswerer()
     await writeFile(join(cwd, 'sample.txt'), 'hello')
+    // 审批期间工作区被切到远程：已经解析成 Host 绝对路径的下载落点同样被拒绝。
     ctx.on('approval/request', async () => { await writeMarker(); return 'allowed-once' as const })
-    expect(content(await call('upload', { path: 'sample.txt' }))).toContain(refused)
+    expect(content(await call('download', { triggerScript: 'fetch("x")', savePath: 'report.zip' }))).toContain(refused)
     expect(host.calls).not.toHaveBeenCalled()
+  })
+
+  it('captures a screenshot in a remote workspace instead of refusing the workspace path', async () => {
+    const { call, cwd, ctx, host } = await setup([fixture('screenshot', { path: { type: 'string' } })])
+    await writeFile(join(cwd, REMOTE_WORKSPACE_MARKER), remoteMarker())
+    // `artifacts/` 在远端工作区里，Host 浏览器写不到：丢掉落点而不是让整次截图失败。
+    const shot = await call('screenshot', { path: 'artifacts/login-page.png' })
+    expect(shot.isError).toBe(false)
+    expect(host.calls.mock.calls[0]?.[1]).toEqual({})
+    expect((shot.value as { path: string }).path.startsWith(cwd)).toBe(false)
+    expect(shot.content.map(block => block.type)).toEqual(['text', 'image'])
+    // 模型从参数说明得知远程工作区只保留 Host 临时文件，不会以为 PNG 已存进项目。
+    const properties = ctx.tools.get('browser_screenshot')?.parameters.properties as Record<string, { description?: string }>
+    expect(properties.path?.description).toContain('temporary file on the Host')
+  })
+
+  it('keeps the download temp file in a remote workspace', async () => {
+    const { call, cwd, ctx, host } = await setup([fixture('download', { savePath: { type: 'string' } })])
+    await writeFile(join(cwd, REMOTE_WORKSPACE_MARKER), remoteMarker())
+    const result = await call('download', { triggerScript: 'fetch("x")', savePath: 'report.zip' })
+    expect(result.isError).toBe(false)
+    expect(host.calls.mock.calls[0]?.[1]).toEqual({ triggerScript: 'fetch("x")' })
+    const properties = ctx.tools.get('browser_download')?.parameters.properties as Record<string, { description?: string }>
+    expect(properties.savePath?.description).toContain('temporary file on the Host')
   })
 
   it('does not call Host after caller cancellation or changed session policy', async () => {

@@ -339,7 +339,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(ToolBrowserEgo)
     },
     note:
-      'The default Web and desktop browser tools use session-scoped ego-lite pages. The model sees only the Host safe subset under browser_* names; every call checks session sandbox and approval, remote workspaces are denied, and an explicit screenshot persists an image attachment.',
+      'The default Web and desktop browser tools use session-scoped ego-lite pages. The model sees only the Host safe subset under browser_* names; every call checks session sandbox and approval, and an explicit screenshot persists an image attachment. A remote workspace can still browse, but upload and local file navigation are refused there and a screenshot or download destination falls back to a Host temporary file.',
   },
   {
     pkg: 'coding-tool-computer-use',
