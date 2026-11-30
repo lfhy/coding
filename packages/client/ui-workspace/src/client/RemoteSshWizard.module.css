@@ -542,3 +542,85 @@ fieldset.field {
     padding-left: 20px;
   }
 }
+
+/* 已保存主机列表：一行一台，标题是 user@host，副标题是上次打开的远端目录。 */
+.known {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.knownHeading {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xs-13);
+}
+
+.knownList {
+  display: grid;
+  gap: 4px;
+  max-height: 280px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.knownRow {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.knownRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.knownRow:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
+
+.knownIcon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.knownText {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+}
+
+.knownTitle {
+  overflow: hidden;
+  font: var(--dsw-font-s-14);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knownMeta {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knownBack {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-state-business-primary);
+  font: var(--dsw-font-xs-13);
+  cursor: pointer;
+}
+
+.knownBack:hover { text-decoration: underline; }

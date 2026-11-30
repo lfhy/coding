@@ -22,7 +22,8 @@ import remoteCss from './RemoteSshWizard.module.css'
 import {
   getRemoteSshBridge, RemoteSshBridgeError, RemoteSshConfigError,
   validateRemoteSshConfig, type RemoteSshAuthKind, type RemoteSshConnectInput,
-  type RemoteSshDirectoryListing, type RemoteSshMode, type RemoteSshProgress,
+  type RemoteSshDirectoryListing, type RemoteSshMode, type RemoteSshProfile,
+  type RemoteSshProgress,
 } from './remote.ts'
 
 const OPEN_FOLDER = '::open-folder'
@@ -527,6 +528,9 @@ export function RemoteSshWizard({
 }: RemoteSshWizardProps) {
   const bridge = useMemo(() => (open ? getRemoteSshBridge() : undefined), [open])
   const [step, setStep] = useState<WizardStep>('config')
+  // 已保存的主机优先：有档案时先给一份列表，选一台就用保存的凭据重连，不必重填。
+  const [profiles, setProfiles] = useState<readonly RemoteSshProfile[]>([])
+  const [formOpen, setFormOpen] = useState(false)
   const [host, setHost] = useState('')
   const [port, setPort] = useState('22')
   const [username, setUsername] = useState('')
@@ -559,6 +563,18 @@ export function RemoteSshWizard({
   useEffect(() => {
     if (bridge !== undefined) lastBridge.current = bridge
   }, [bridge])
+
+  // 每次打开向导都重新读一次档案，并用「已保存的主机」作为起点。
+  useEffect(() => {
+    if (!open || bridge === undefined) return
+    let alive = true
+    setFormOpen(false)
+    void bridge.profiles().then(
+      (list) => { if (alive) setProfiles(list) },
+      () => { if (alive) setProfiles([]) },
+    )
+    return () => { alive = false }
+  }, [open, bridge])
 
   const rejectPendingHostKey = useCallback(async (): Promise<void> => {
     const confirmation = pendingHostKey.current
@@ -767,6 +783,73 @@ export function RemoteSshWizard({
     })
   }
 
+  /** 已保存主机在列表里的标题：`user@host`，非默认端口带上端口。 */
+  const profileTitle = (profile: RemoteSshProfile): string =>
+    `${profile.username}@${profile.host}${profile.port === 22 ? '' : `:${String(profile.port)}`}`
+
+  /**
+   * 用保存的凭据重连一台已知主机。
+   *
+   * 走 `reconnectWorkspace`：桌面端会复用活连接或重新握手，并把档案里记下的远端
+   * 目录重新发布成 marker，所以不需要再选一次目录；重连期间的进度与错误沿用
+   * 现有进度步骤和错误区。
+   * @param profile - 选中的主机档案。
+   */
+  const connectKnown = (profile: RemoteSshProfile): void => {
+    const current = bridge
+    const markerPath = profile.markerPath
+    /* v8 ignore next -- 列表只对有 marker 的档案调用重连。 */
+    if (current === undefined || markerPath === undefined) return
+    const currentAttempt = attempt.current
+    setStep('progress')
+    setForwardingDenied(false)
+    setError(undefined)
+    setProgress({ phase: 'authenticating', message: remoteProgressLabel(t, 'authenticating', profile.mode) })
+    void (async () => {
+      try {
+        const result = await current.reconnectWorkspace(markerPath)
+        if (currentAttempt !== attempt.current) return
+        if (result.kind === 'host-key-confirmation') {
+          setError(t('picker.remote.known.hostKeyChanged'))
+          setStep('config')
+          return
+        }
+        if (result.kind === 'error') {
+          setProgress({ phase: 'failed', message: remoteProgressLabel(t, 'failed', profile.mode) })
+          setError(result.message)
+          setStep('config')
+          return
+        }
+        setProgress({ phase: 'ready', message: remoteProgressLabel(t, 'ready', result.mode) })
+        const workspace = await createWorkspace({
+          path: markerPath,
+          title: profile.remoteRoot === undefined ? profileTitle(profile) : remoteDirectoryName(profile.remoteRoot),
+        })
+        if (currentAttempt !== attempt.current) return
+        onPick(workspace.workspaceId)
+        onClose()
+      } catch (reason: unknown) {
+        if (currentAttempt !== attempt.current) return
+        setError(remoteErrorText(t, reason))
+        setStep('config')
+      }
+    })()
+  }
+
+  /**
+   * 选一台还没选过目录的已知主机：把地址预填进表单，省掉重新输入主机与用户名。
+   * @param profile - 选中的主机档案。
+   */
+  const prefillKnown = (profile: RemoteSshProfile): void => {
+    setHost(profile.host)
+    setPort(String(profile.port))
+    setUsername(profile.username)
+    setMode(profile.mode)
+    setSecret('')
+    setError(undefined)
+    setFormOpen(true)
+  }
+
   const openDirectoryStep = (): void => {
     if (connection === undefined) return
     setStep('directory')
@@ -887,6 +970,8 @@ export function RemoteSshWizard({
   const progressIndex = visiblePhases.indexOf(progress.phase)
 
   const { title, description } = remoteStepCopy(t, step, activeMode)
+  // 已保存的主机比表单更常用：有档案时先列出来，表单只在主动新建时展开。
+  const showKnown = bridge !== undefined && profiles.length > 0 && !formOpen
 
   return (
     <Modal open={open} onClose={dismiss} title={t('picker.remote.title')} closeLabel={t('close')} headless className={remoteCss.dialog ?? ''}>
@@ -919,8 +1004,36 @@ export function RemoteSshWizard({
             {step === 'config' && (
               bridge === undefined ? (
                 <div className={remoteCss.notice} role="status">{t('picker.remote.desktopOnly')}</div>
+              ) : showKnown ? (
+                <div className={remoteCss.known}>
+                  <h3 className={remoteCss.knownHeading}>{t('picker.remote.known.title')}</h3>
+                  <ul className={remoteCss.knownList}>
+                    {profiles.map(profile => <li key={profile.id}>
+                      <button type="button" className={remoteCss.knownRow}
+                        onClick={() => {
+                          if (profile.markerPath === undefined) prefillKnown(profile)
+                          else connectKnown(profile)
+                        }}>
+                        <span className={remoteCss.knownIcon} aria-hidden="true"><IconCloudOutline16 size={16} /></span>
+                        <span className={remoteCss.knownText}>
+                          <span className={remoteCss.knownTitle}>{profileTitle(profile)}</span>
+                          <span className={remoteCss.knownMeta}>
+                            {profile.remoteRoot ?? t('picker.remote.known.noDirectory')}
+                          </span>
+                        </span>
+                      </button>
+                    </li>)}
+                  </ul>
+                  <Button variant="outline" onClick={() => { setFormOpen(true); setError(undefined) }}>
+                    {t('picker.remote.known.new')}
+                  </Button>
+                </div>
               ) : (
                 <form className={remoteCss.form} onSubmit={(event) => { event.preventDefault(); connect() }}>
+                  {profiles.length > 0 && <button type="button" className={remoteCss.knownBack}
+                    onClick={() => { setFormOpen(false); setError(undefined) }}>
+                    {t('picker.remote.known.back')}
+                  </button>}
                   <fieldset className={remoteCss.field}>
                     <legend className={remoteCss.label}>{t('picker.remote.field.mode')}</legend>
                     <div className={remoteCss.connectionModes}>
@@ -966,7 +1079,6 @@ export function RemoteSshWizard({
                     <input type="checkbox" checked={remember} onChange={(event) => { setRemember(event.target.checked) }} />
                     <span>{t('picker.remote.field.remember')}</span>
                   </label>
-                  {error !== undefined && <div className={remoteCss.error} role="alert">{error}</div>}
                 </form>
               )
             )}
@@ -1009,7 +1121,6 @@ export function RemoteSshWizard({
                       </div>
                     </div>
                   )}
-                  {error !== undefined && <div className={remoteCss.error} role="alert">{error}</div>}
                 </div>
               )
             )}
@@ -1030,15 +1141,16 @@ export function RemoteSshWizard({
                     <div className={remoteCss.directoryEmpty}>{t('picker.remote.directory.empty')}</div>
                   )}
                 </div>
-                {error !== undefined && <div className={remoteCss.error} role="alert">{error}</div>}
               </>
             )}
+            {step !== 'directory' && error !== undefined
+              && <div className={remoteCss.error} role="alert">{error}</div>}
           </div>
           <footer className={remoteCss.footer}>
             {step !== 'config' && !forwardingDenied && <Button variant="ghost" className={remoteCss.back} disabled={directoryLoading || selectingDirectory} onClick={goBack}>{t('picker.remote.back')}</Button>}
             <div className={remoteCss.footerActions}>
               {step === 'config' && <Button variant="outline" onClick={dismiss}>{t('cancel')}</Button>}
-              {step === 'config' && <Button variant="primary" disabled={bridge === undefined || connecting} onClick={() => { connect() }}>{t('picker.remote.connect')}</Button>}
+              {step === 'config' && !showKnown && <Button variant="primary" disabled={bridge === undefined || connecting} onClick={() => { connect() }}>{t('picker.remote.connect')}</Button>}
               {step === 'progress' && hostKey !== undefined && <><Button variant="outline" disabled={connecting} onClick={rejectHostKey}>{t('picker.remote.hostKey.reject')}</Button><Button variant="primary" disabled={connecting} onClick={() => { connect(hostKey) }}>{t('picker.remote.hostKey.accept')}</Button></>}
               {step === 'progress' && hostKey === undefined && connection !== undefined && (quickStart
                 ? <>

@@ -49,7 +49,9 @@ function installDesktop(overrides: Partial<Record<string, unknown>> = {}) {
     rejectHostKey: vi.fn(async () => {}),
     profiles: vi.fn(async () => []),
     forgetProfile: vi.fn(async () => {}),
-    reconnectWorkspace: vi.fn(async () => ({ kind: 'ready', mode: 'basic', connectionId: 'connection-2' })),
+    reconnectWorkspace: vi.fn(async () => ({
+      kind: 'ready', mode: 'basic', connectionId: 'connection-2', homePath: '/home/coding',
+    })),
     subscribeProgress: vi.fn((listener: (payload: unknown) => void) => {
       emitProgress = listener
       return () => { emitProgress = undefined }
@@ -666,5 +668,70 @@ describe('RemoteSshWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: '连接' }))
     expect(screen.getByRole('alert').textContent).toBe('请输入主机名或 IP 地址，不要使用 URL。')
     expect(desktop.remoteSSH.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe('RemoteSshWizard saved hosts', () => {
+  const SAVED = {
+    id: 'profile-1',
+    host: '10.0.0.8',
+    port: 2222,
+    username: 'root',
+    mode: 'basic' as const,
+    remoteRoot: '/srv/api',
+    markerPath: '/local/markers/remote-workspace',
+    updatedAt: '2026-01-02T00:00:00.000Z',
+  }
+
+  it('reconnects a saved host without asking for a directory again', async () => {
+    const desktop = installDesktop({ profiles: vi.fn(async () => [SAVED]) })
+    const b = mount()
+
+    fireEvent.click(await screen.findByRole('button', { name: /root@10\.0\.0\.8:2222/u }))
+    await waitFor(() => { expect(desktop.remoteSSH.reconnectWorkspace).toHaveBeenCalled() })
+    await waitFor(() => { expect(b.onPick).toHaveBeenCalledWith('remote-workspace') })
+    expect(desktop.remoteSSH.reconnectWorkspace).toHaveBeenCalledWith('/local/markers/remote-workspace')
+    // 目录名取自远端根目录，不是 marker。
+    expect(b.createWorkspace).toHaveBeenCalledWith({ path: '/local/markers/remote-workspace', title: 'api' })
+    expect(b.onClose).toHaveBeenCalledOnce()
+  })
+
+  it('prefills the form for a saved host that never picked a directory', async () => {
+    installDesktop({
+      profiles: vi.fn(async () => [{
+        ...SAVED, id: 'profile-2', markerPath: undefined, remoteRoot: undefined,
+      }]),
+    })
+    mount()
+
+    fireEvent.click(await screen.findByRole('button', { name: /root@10\.0\.0\.8:2222/u }))
+    await waitFor(() => { expect(screen.getByLabelText('主机')).toBeTruthy() })
+    expect(screen.getByLabelText('主机').value).toBe('10.0.0.8')
+    expect(screen.getByLabelText('端口').value).toBe('2222')
+    expect(screen.getByLabelText('用户名').value).toBe('root')
+  })
+
+  it('switches between the saved-host list and the new-host form', async () => {
+    installDesktop({ profiles: vi.fn(async () => [SAVED]) })
+    mount()
+
+    fireEvent.click(await screen.findByRole('button', { name: '连接一台新主机' }))
+    await waitFor(() => { expect(screen.getByLabelText('主机')).toBeTruthy() })
+    fireEvent.click(screen.getByRole('button', { name: '返回已保存的主机' }))
+    expect(await screen.findByRole('button', { name: /root@10\.0\.0\.8:2222/u })).toBeTruthy()
+  })
+
+  it('surfaces a failed reconnect and returns to the list', async () => {
+    installDesktop({
+      profiles: vi.fn(async () => [SAVED]),
+      reconnectWorkspace: vi.fn(async () => ({
+        kind: 'error', message: 'remote directory no longer matches', code: undefined,
+      })),
+    })
+    mount()
+
+    fireEvent.click(await screen.findByRole('button', { name: /root@10\.0\.0\.8:2222/u }))
+    expect(await screen.findByText('remote directory no longer matches')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /root@10\.0\.0\.8:2222/u })).toBeTruthy()
   })
 })
