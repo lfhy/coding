@@ -253,6 +253,37 @@ describe('terminal page', () => {
     expect(instance.getSnapshot().view.panes).toHaveLength(1)
   })
 
+  it('opens a dropped host straight from the welcome page', async () => {
+    const { props, connectLocal } = setup()
+    render(<TerminalPage {...props as unknown as TerminalPageProps} />)
+
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), getData: vi.fn(() => ''), types: [] }
+    fireEvent.dragStart(await screen.findByRole('listitem', { name: '本地终端' }), { dataTransfer })
+    expect(await screen.findByText(zh.dropOpen)).toBeTruthy()
+    const welcome = screen.getByRole('heading', { name: zh.welcomeHeadline }).closest('section')
+    if (welcome === null) throw new Error('missing welcome section')
+    fireEvent.dragOver(welcome, { dataTransfer })
+    fireEvent.drop(welcome, { dataTransfer })
+
+    await act(async () => { await Promise.resolve() })
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+    expect(props.listHosts).toHaveBeenCalled()
+  })
+
+  it('ignores a drop on the welcome page when no host is being dragged', async () => {
+    const { props, connectLocal } = setup()
+    render(<TerminalPage {...props as unknown as TerminalPageProps} />)
+
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), getData: vi.fn(() => ''), types: [] }
+    const welcome = screen.getByRole('heading', { name: zh.welcomeHeadline }).closest('section')
+    if (welcome === null) throw new Error('missing welcome section')
+    fireEvent.dragOver(welcome, { dataTransfer })
+    fireEvent.drop(welcome, { dataTransfer })
+
+    await act(async () => { await Promise.resolve() })
+    expect(connectLocal).not.toHaveBeenCalled()
+  })
+
   it('opens a dropped host in a new split beside the target pane', async () => {
     vi.stubGlobal('WebSocket', FakeSocket)
     const { props, connectHostAt } = setup({ enter: 'local' })

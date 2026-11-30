@@ -177,8 +177,13 @@ export function TerminalPage(props: TerminalPageProps) {
       header={flowAvailable && !sidebarCollapsed ? <div className={css.newRow}>{newConnection}</div> : undefined}
       headerAction={flowAvailable && sidebarCollapsed ? newConnection : undefined} />
     {host === undefined || view.panes.length === 0
-      ? <TerminalWelcome busy={busy} flowAvailable={flowAvailable} heading={heading}
-        onNewConnection={() => { setFlowOpen(true) }} t={t} />
+      ? <TerminalWelcome busy={busy} flowAvailable={flowAvailable} draggingHost={draggingHost} heading={heading}
+        onNewConnection={() => { setFlowOpen(true) }}
+        onDropHost={(hostId) => {
+          setDraggingHost(null)
+          const row = hosts.find(item => item.id === hostId)
+          if (row !== undefined) connect(row)
+        }} t={t} />
       : <TerminalWorkspace view={view} sessions={sessions} terminalUrl={terminalUrl} actions={actions}
         draggingHost={draggingHost}
         onDropHost={(hostId, target) => {
@@ -194,15 +199,35 @@ export function TerminalPage(props: TerminalPageProps) {
   </main>
 }
 
-/** 欢迎页：尚未连接任何主机时的一句说明与新建入口。 */
-function TerminalWelcome({ busy, flowAvailable, heading, onNewConnection, t }: {
+/**
+ * 欢迎页：尚未连接任何主机时的一句说明与新建入口。
+ *
+ * 这里同样是投放目标：还没有终端时没有可并排的分组，把左栏主机拖进来就直接
+ * 打开它（等价于点击），所以拖拽在空页面也不会落空。
+ */
+function TerminalWelcome({
+  busy, flowAvailable, draggingHost, heading, onNewConnection, onDropHost, t,
+}: {
   busy: boolean
   flowAvailable: boolean
+  draggingHost: string | null
   heading: React.RefObject<HTMLHeadingElement>
   onNewConnection: () => void
+  onDropHost: (hostId: string) => void
   t: PropsLocale<typeof NS>['t']
 }) {
-  return <section className={css.welcome}>
+  return <section className={css.welcome}
+    data-drop={draggingHost === null ? undefined : ''}
+    onDragOver={(event) => {
+      if (draggingHost === null) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    }}
+    onDrop={(event) => {
+      if (draggingHost === null) return
+      event.preventDefault()
+      onDropHost(draggingHost)
+    }}>
     <div className={css.content}>
       <div className={css.heroIcon} aria-hidden="true"><IconTerminalOutline16 size={32} /></div>
       <h1 ref={heading} tabIndex={-1} className={css.headline}>{t('welcomeHeadline')}</h1>
@@ -211,6 +236,7 @@ function TerminalWelcome({ busy, flowAvailable, heading, onNewConnection, t }: {
         ? <Button variant="primary" icon={<IconPlusOutline16 size={16} />} disabled={busy}
           onClick={onNewConnection}>{t('newConnection')}</Button>
         : <p className={css.notice} role="note">{t('hostFlowUnavailable')}</p>}
+      {draggingHost !== null && <p className={css.dropHint} role="presentation">{t('dropOpen')}</p>}
     </div>
   </section>
 }

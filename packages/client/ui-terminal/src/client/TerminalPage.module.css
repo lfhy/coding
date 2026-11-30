@@ -57,6 +57,19 @@
   text-wrap: balance;
 }
 
+.welcome[data-drop] {
+  outline: 2px dashed var(--dsw-alias-state-business-primary);
+  outline-offset: -12px;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dropHint {
+  margin: 16px 0 0;
+  color: var(--dsw-alias-state-business-primary);
+  font: var(--dsw-font-s-14);
+  font-weight: 600;
+}
+
 .notice {
   margin: 0;
   font: var(--dsw-font-s-14);
