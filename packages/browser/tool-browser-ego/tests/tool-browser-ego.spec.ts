@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -262,11 +262,18 @@ describe('Ego browser model tools', () => {
   it('captures a screenshot in a remote workspace instead of refusing the workspace path', async () => {
     const { call, cwd, ctx, host } = await setup([fixture('screenshot', { path: { type: 'string' } })])
     await writeFile(join(cwd, REMOTE_WORKSPACE_MARKER), remoteMarker())
+    const save = vi.spyOn(ctx.attachments, 'saveImage')
     // `artifacts/` 在远端工作区里，Host 浏览器写不到：丢掉落点而不是让整次截图失败。
     const shot = await call('screenshot', { path: 'artifacts/login-page.png' })
     expect(shot.isError).toBe(false)
     expect(host.calls.mock.calls[0]?.[1]).toEqual({})
-    expect((shot.value as { path: string }).path.startsWith(cwd)).toBe(false)
+    // 截图完全留在本地：PNG 仍在 Host 上的临时文件里，远端工作区一个字节都没写。
+    const local = (shot.value as { path: string }).path
+    expect(local.startsWith(cwd)).toBe(false)
+    expect(await readFile(local)).toEqual(PNG)
+    expect(await readdir(cwd)).not.toContain('artifacts')
+    // 和 read_image 一样，图片随结果直接发给模型，模型不必再去读文件。
+    expect(save).toHaveBeenCalledOnce()
     expect(shot.content.map(block => block.type)).toEqual(['text', 'image'])
     // 模型从参数说明得知远程工作区只保留 Host 临时文件，不会以为 PNG 已存进项目。
     const properties = ctx.tools.get('browser_screenshot')?.parameters.properties as Record<string, { description?: string }>
