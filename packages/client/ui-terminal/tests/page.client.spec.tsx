@@ -217,12 +217,25 @@ describe('terminal page', () => {
     const { props, toggleAssistant } = setup({ enter: 'local' })
     render(<TerminalPage {...props as unknown as TerminalPageProps} />)
 
-    expect(screen.getByRole('heading', { name: '本地终端' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: '本地终端' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '新建终端' })).toBeTruthy()
     await act(async () => { await Promise.resolve() })
-    expect(screen.getByRole('status').textContent).toBe('已连接')
+    // 连接成功后不再叠提示，中间只剩终端本身。
+    expect(screen.queryByRole('status')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'AI 助手' }))
     expect(toggleAssistant).toHaveBeenCalledTimes(1)
+  })
+
+  it('splits through the tab-bar menu and closes the second tab again', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const { props, instance } = setup({ enter: 'local' })
+    render(<TerminalPage {...props as unknown as TerminalPageProps} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '分屏' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '向下分屏' }))
+    expect(instance.getSnapshot().views.local?.panes).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: '关闭本地终端 2' }))
+    expect(instance.getSnapshot().views.local?.panes).toHaveLength(1)
   })
 
   it('splits a second terminal and closes it again', async () => {

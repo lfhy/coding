@@ -5,7 +5,7 @@ export type TerminalLocaleKey =
   | 'nav' | 'title' | 'hosts' | 'newConnection' | 'localHost' | 'empty'
   | 'welcomeHeadline' | 'welcomeDescription' | 'hostNotReady' | 'hostFlowUnavailable'
   | 'connect' | 'connecting' | 'connectError' | 'presetError' | 'entryError'
-  | 'newTerminal' | 'splitRight' | 'splitDown' | 'closeTerminal' | 'dragHint'
+  | 'newTerminal' | 'split' | 'splitRight' | 'splitDown' | 'closeTerminal' | 'dragHint'
   | 'assistant' | 'terminalLabel' | 'terminalStatusConnecting' | 'terminalStatusConnected'
   | 'terminalStatusDisconnected' | 'terminalStatusExited' | 'terminalStatusError' | 'terminalProtocolError'
   | 'reconnect' | 'noTerminal' | 'closePage'
@@ -21,7 +21,7 @@ export const zh: Record<TerminalLocaleKey, string> = {
   connect: '连接', connecting: '正在连接…', connectError: '无法连接这台主机，请重试。',
   presetError: '终端模式暂不可用，已按当前模式连接。',
   entryError: '无法打开终端页面，请重试。',
-  newTerminal: '新建终端', splitRight: '向右分屏', splitDown: '向下分屏',
+  newTerminal: '新建终端', split: '分屏', splitRight: '向右分屏', splitDown: '向下分屏',
   closeTerminal: '关闭{title}', dragHint: '拖动调整终端大小',
   assistant: 'AI 助手', terminalLabel: '终端',
   terminalStatusConnecting: '正在连接…', terminalStatusConnected: '已连接',
@@ -41,7 +41,7 @@ export const en: Record<TerminalLocaleKey, string> = {
   connect: 'Connect', connecting: 'Connecting…', connectError: 'Could not connect to this host. Try again.',
   presetError: 'Terminal mode is unavailable; connected with the current mode.',
   entryError: 'Could not open the terminal page. Try again.',
-  newTerminal: 'New terminal', splitRight: 'Split right', splitDown: 'Split down',
+  newTerminal: 'New terminal', split: 'Split', splitRight: 'Split right', splitDown: 'Split down',
   closeTerminal: 'Close {title}', dragHint: 'Drag to resize terminals',
   assistant: 'AI assistant', terminalLabel: 'Terminal',
   terminalStatusConnecting: 'Connecting…', terminalStatusConnected: 'Connected',

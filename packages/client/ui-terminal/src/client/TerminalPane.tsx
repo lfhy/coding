@@ -2,24 +2,27 @@
  * 一个终端分组：xterm 画面、与 Host 的 WebSocket 会话和连接状态。
  *
  * 分组只在挂载期间持有 PTY：关闭分组或离开页面都会关闭 socket，Host 随即结束
- * 对应进程；同一主机内的多个分组各自独占一条连接。
+ * 对应进程；同一主机内的多个分组各自独占一条连接。分组自己不画标题条，
+ * 标签与关闭动作由外层标签栏统一承担，这里只在非连接态显示一条提示。
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { IconCloseOutline16 } from 'coding-client-ui-primitives'
 import type { PropsLocale } from 'coding-client-ui-slots'
 import { NS } from './locales.ts'
 import { parseTerminalServerFrame, type TerminalServerFrame } from './terminal-frame.ts'
 import css from './TerminalPane.module.css'
 
-/** 终端连接状态；只影响分组状态行，不改变进程生命周期。 */
+/** 终端连接状态；只影响提示与标签圆点，不改变进程生命周期。 */
 type TerminalStatus =
   | { readonly phase: 'connecting' }
   | { readonly phase: 'connected' }
   | { readonly phase: 'disconnected' }
   | { readonly phase: 'exited'; readonly exitCode: number | null }
   | { readonly phase: 'error'; readonly message: string }
+
+/** 上报给标签栏的阶段。 */
+export type TerminalPhase = TerminalStatus['phase']
 
 /** 终端分组的显示属性。 */
 export interface TerminalPaneProps {
@@ -28,9 +31,8 @@ export interface TerminalPaneProps {
   active: boolean
   /** 按实测列宽行数生成 Host 终端地址。 */
   terminalUrl: (cols: number, rows: number) => string
-  onClose: () => void
-  /** 页头关闭按钮的可访问名称。 */
-  closeLabel: string
+  /** 连接阶段变化时上报，供外层标签栏显示状态圆点。 */
+  onPhase: (phase: TerminalPhase) => void
   t: PropsLocale<typeof NS>['t']
 }
 
@@ -39,7 +41,7 @@ function send(socket: WebSocket | undefined, frame: unknown): void {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame))
 }
 
-/** 状态行的本地化文案。 */
+/** 状态提示的本地化文案。 */
 function statusText(status: TerminalStatus, t: PropsLocale<typeof NS>['t']): string {
   if (status.phase === 'connecting') return t('terminalStatusConnecting')
   if (status.phase === 'connected') return t('terminalStatusConnected')
@@ -52,16 +54,18 @@ function statusText(status: TerminalStatus, t: PropsLocale<typeof NS>['t']): str
 
 /**
  * 渲染一个终端分组并维持它与 Host 的独占连接。
- * @param props - 分组标题、连接地址工厂与关闭动作。
- * @returns 带状态行的 xterm 画面。
+ * @param props - 分组标题、连接地址工厂与阶段上报。
+ * @returns 铺满分屏格子的 xterm 画面。
  */
-export function TerminalPane({ title, active, terminalUrl, onClose, closeLabel, t }: TerminalPaneProps) {
+export function TerminalPane({ title, active, terminalUrl, onPhase, t }: TerminalPaneProps) {
   const element = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal>()
   const socket = useRef<WebSocket>()
   const ready = useRef(false)
   const activeRef = useRef(active)
   const tRef = useRef(t)
+  // 上报回调用 ref 保存：外层每次渲染都会新建闭包，不能让重连 effect 跟着重跑。
+  const phaseRef = useRef(onPhase)
   // 地址工厂引用变化不应重连；只在建立连接或重连时读取最新工厂。
   const urlRef = useRef(terminalUrl)
   urlRef.current = terminalUrl
@@ -72,6 +76,11 @@ export function TerminalPane({ title, active, terminalUrl, onClose, closeLabel, 
   const [status, setStatus] = useState<TerminalStatus>({ phase: 'connecting' })
   activeRef.current = active
   tRef.current = t
+  phaseRef.current = onPhase
+
+  useEffect(() => {
+    phaseRef.current(status.phase)
+  }, [status.phase])
 
   useLayoutEffect(() => {
     const node = element.current
@@ -202,17 +211,11 @@ export function TerminalPane({ title, active, terminalUrl, onClose, closeLabel, 
 
   const reconnectable = status.phase !== 'connecting' && status.phase !== 'connected'
   return <section className={css.pane} data-active={active ? '' : undefined} aria-label={title}>
-    <header className={css.bar}>
-      <span className={css.title} title={title}>{title}</span>
-      <span className={css.status} role="status" aria-live="polite"
-        data-connected={status.phase === 'connected' ? '' : undefined}>{statusText(status, t)}</span>
-      {reconnectable && <button type="button" className={css.action} onClick={() => { setGeneration(value => value + 1) }}>
-        {t('reconnect')}
-      </button>}
-      <button type="button" className={css.action} aria-label={closeLabel} title={closeLabel} onClick={onClose}>
-        <IconCloseOutline16 size={14} />
-      </button>
-    </header>
     <div className={css.screen} ref={element} />
+    {status.phase !== 'connected' && <div className={css.notice} role="status" aria-live="polite">
+      <span>{statusText(status, t)}</span>
+      {reconnectable && <button type="button" className={css.action}
+        onClick={() => { setGeneration(value => value + 1) }}>{t('reconnect')}</button>}
+    </div>}
   </section>
 }
