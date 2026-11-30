@@ -4,7 +4,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Frame = { id?: number; method?: string; params?: Record<string, unknown>; sessionId?: string }
+type Frame = {
+  id?: number
+  method?: string
+  params?: Record<string, unknown>
+  result?: Record<string, unknown>
+  error?: { code: number; message: string }
+  sessionId?: string
+}
 
 /** 只实现传输层用到的那部分 WebSocket：把出站帧记下来，并允许测试注入入站回包。 */
 class FakeSocket {
@@ -65,9 +72,7 @@ let socket: FakeSocket
 beforeEach(async () => {
   FakeSocket.instances = []
   vi.stubGlobal('WebSocket', FakeSocket)
-  ;({ connectCdp } = await import('../runtime/ego-linux/src/transport.mjs') as unknown as {
-    connectCdp: (url: string) => Promise<Transport>
-  })
+  ;({ connectCdp } = await import('../runtime/ego-linux/src/transport.mjs'))
 })
 
 afterEach(() => {
