@@ -35,7 +35,7 @@ import SemiHeading from '@douyinfe/semi-icons/lib/es/icons/IconH2'
 import SemiImage from '@douyinfe/semi-icons/lib/es/icons/IconImageStroked'
 import SemiList from '@douyinfe/semi-icons/lib/es/icons/IconList'
 import SemiQuote from '@douyinfe/semi-icons/lib/es/icons/IconQuote'
-import { IconTerminalOutline16, IconThinkOutline16 } from './legacy.tsx'
+import { IconCloudOutline16, IconTerminalOutline16, IconThinkOutline16 } from './legacy.tsx'
 import { PptMark } from './PptMark.tsx'
 import type { IconProps } from './props.ts'
 
@@ -46,7 +46,7 @@ export type FormatIconName = 'format-bold' | 'format-italic' | 'format-underline
   | 'format-table'
 
 /** 消费方使用的图标含义，不暴露第三方库中的组件名。 */
-export type IconName = 'sidebar' | 'files-panel' | 'bottom-panel' | 'terminal-menu'
+export type IconName = 'sidebar' | 'files-panel' | 'bottom-panel' | 'terminal-menu' | 'remote-host'
   | 'model-vision' | 'model-reasoning' | 'open-window' | 'favorite' | 'ppt-workbench' | 'undo' | 'redo'
   | 'drag-handle' | 'home' | 'conversation' | 'recent' | 'file' | 'file-slides' | 'file-mindmap' | 'files' | 'file-other'
   | 'file-word' | 'file-excel' | 'notes' | FormatIconName
@@ -109,6 +109,7 @@ export function Icon({ name, size = 16, className }: SemanticIconProps) {
     return <SemiTerminal size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
   }
   if (name === 'terminal-menu') return <IconTerminalOutline16 size={size} className={className} />
+  if (name === 'remote-host') return <IconCloudOutline16 size={size} className={className} />
   if (name === 'model-vision') {
     return <SemiImageStroked size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
   }

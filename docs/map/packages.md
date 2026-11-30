@@ -97,7 +97,7 @@ workspace 共 286 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/client/ui-trajectory` — Trajectory 渲染按轮次组织的事件记录表，其中可选择用户、助手、工具和嵌套子工具记录 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 9）
 - `packages/client/ui-user-questions` — Web 提问功能插件：其浏览器侧把 `question` 条目注册到会话拥有的 `conversation.composer` 键控 slot … [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 5）
 - `packages/client/ui-workflow-run` — 这个浏览器插件把持久化的顶层工作流运行重建为独立 Chat 节点 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 1）
-- `packages/client/ui-workspace` — 共享 Workspace 浏览器与选择器插件 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 14）
+- `packages/client/ui-workspace` — 共享 Workspace 浏览器与选择器插件 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 16）
 - `packages/client/web` — Web 启动内核：`new AppWebEntry(el, seams?).run()` 分两个阶段挂载客户端 入口 `src/index.ts`（tests 3）
 
 ## packages/code-runtime
@@ -177,7 +177,7 @@ workspace 共 286 个包，按 group 分节。每行给出包目录、职责（R
 
 - `packages/fs/fs` — **`FileSystem`**（`ctx.fs`）定义同一个执行世界中的存储原语… 入口 `src/index.ts`（tests 4）
 - `packages/fs/fs-local` — import { LocalFileSystem } from 'coding-fs-local' 入口 `src/index.ts`（tests 5）
-- `packages/fs/fs-observation-policy` — **fs-observation-policy 插件**：它记录观测到的存在或缺失状态，并在 `ctx.fs` 提供方约定… 入口 `src/index.ts`（tests 1）
+- `packages/fs/fs-observation-policy` — **fs-observation-policy 插件**：它记录观测到的存在或缺失状态，并在 `ctx.fs` 提供方约定… 入口 `src/index.ts`（tests 2）
 - `packages/fs/fs-sandbox` — 它原样复用本地后端配置：`cwd` 仍是相对路径的解析默认值，`diffBasisMaxBytes` 则限制可选的覆写上下文 diff 基础 入口 `src/index.ts`（tests 3）
 - `packages/fs/fs-workspace` — `coding-fs` 的多后端装配：加载它即由 `ctx.fs` 提供 `FsRegistry`，默认注册两个后端——包了沙箱围栏的本地后端… 入口 `src/index.ts`（tests 1）
 - `packages/fs/tool-apply-patch` — 基于 `ctx.fs` 的模型可见 `apply_patch` 工具 入口 `src/index.ts`（tests 2）

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import {
-  AspectRatioGlyph, Icon, IconPanelLeftOutline16, IconTerminalOutline16, IconThinkOutline16,
+  AspectRatioGlyph, Icon, IconCloudOutline16, IconPanelLeftOutline16, IconTerminalOutline16, IconThinkOutline16,
 } from '../src/index.ts'
 
 afterEach(cleanup)
@@ -105,6 +105,19 @@ describe('语义图标适配', () => {
     expect(icon.getAttribute('aria-hidden')).toBe('true')
     expect(icon.querySelector('rect')?.getAttribute('stroke')).toBe('currentColor')
     expect(icon.querySelector('path')?.getAttribute('stroke')).toBe('currentColor')
+    expect(icon.querySelector('path')?.getAttribute('d'))
+      .toBe(glyph.container.querySelector('path')?.getAttribute('d'))
+    expect(view.container.querySelector('.semi-icon')).toBeNull()
+  })
+
+  it('远端主机语义复用线性云朵图形，与本地终端区分且隐藏于无障碍树', () => {
+    const view = render(<Icon name="remote-host" size={18} className="host-icon" />)
+    const glyph = render(<IconCloudOutline16 />)
+    const icon = view.container.querySelector('svg') as SVGElement
+    expect(icon.getAttribute('viewBox')).toBe('0 0 16 16')
+    expect(icon.getAttribute('width')).toBe('18')
+    expect(icon.classList.contains('host-icon')).toBe(true)
+    expect(icon.getAttribute('aria-hidden')).toBe('true')
     expect(icon.querySelector('path')?.getAttribute('d'))
       .toBe(glyph.container.querySelector('path')?.getAttribute('d'))
     expect(view.container.querySelector('.semi-icon')).toBeNull()
