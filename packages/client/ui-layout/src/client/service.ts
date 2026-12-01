@@ -19,12 +19,20 @@ export interface WorkbenchLayoutSnapshot {
   open: boolean
   fullscreen: boolean
   bottomOpen: boolean
+  /**
+   * 该会话的对话正以小浮窗压在工作台内容之上。
+   *
+   * 工作台占用者据此判断自己的内容是否被布局层盖住：桌面端原生页面必须让位，
+   * 否则用户看不到也点不到浮窗。
+   */
+  floating: boolean
 }
 
 const CLOSED_WORKBENCH: WorkbenchLayoutSnapshot = {
   open: false,
   fullscreen: false,
   bottomOpen: false,
+  floating: false,
 }
 
 /** `ctx.layout` 的公开动作。 */
@@ -177,7 +185,7 @@ export class LayoutController implements ILayout {
   /**
    * 由 AppFrame 一次发布所选会话及其可见状态；旧会话的来源同时回到关闭态。
    * @param sessionId - 当前会话，未选中时传入 undefined。
-   * @param state - 页头面板控制所需的可见状态。
+   * @param state - 页头面板控制与工作台占用者所需的可见状态。
    * @returns 无返回值。
    */
   publishWorkbench(sessionId: SessionId | undefined, state: WorkbenchLayoutSnapshot): void {
@@ -187,7 +195,8 @@ export class LayoutController implements ILayout {
     }
     const current = this.#view.getSnapshot()
     if (current?.sessionId === sessionId && current.state.open === state.open
-      && current.state.fullscreen === state.fullscreen && current.state.bottomOpen === state.bottomOpen) return
+      && current.state.fullscreen === state.fullscreen && current.state.bottomOpen === state.bottomOpen
+      && current.state.floating === state.floating) return
     this.#view.set({ sessionId, state })
   }
 

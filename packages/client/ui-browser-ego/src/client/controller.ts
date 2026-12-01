@@ -74,14 +74,17 @@ export class BrowserEgoController {
   private stream: EventSource | null = null
   private activity: EventSource | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
+  /** 桌面壳直接显示页面时不订阅帧流，也不打取帧请求；面板自己画画面时临时改回帧流。 */
+  private native: boolean
 
   constructor(private readonly sessionId: string,
     private readonly fetcher: Fetcher = (input, init) => fetch(input, init),
     private readonly connect: StreamFactory = url => new EventSource(url),
     private readonly connectActivity: StreamFactory = url => new EventSource(url),
     /** 桌面壳直接显示页面时为 true：不再订阅帧流，也不打取帧请求。 */
-    private readonly native = false) {
+    native = false) {
     if (!validId(sessionId)) throw new Error('invalid session id')
+    this.native = native
   }
 
   /** 多个工作台页面共享一条会话流；切换时跟随当前可见页面，最后隐藏时释放。 */
@@ -102,6 +105,40 @@ export class BrowserEgoController {
     const showing = this.viewers.size > 0
     if (this.shown === showing) return
     this.shown = showing
+    this.release()
+    this.view.set(INITIAL)
+    if (showing) this.subscribe()
+  }
+
+  /**
+   * 桌面端原生视图压不住 DOM 浮层，浮层打开期间改由面板按帧流画画面。
+   *
+   * 切换在展示期间发生，因此只重开订阅并丢掉旧帧：页面目录、选中页与输入队列的
+   * 身份都保持不变，用户不会因为浮窗弹出而换页或重发输入。
+   * @param enabled - 是否需要由面板自己绘制画面。
+   * @returns 无返回值。
+   */
+  drawFrames(enabled: boolean): void {
+    const native = !enabled
+    if (this.native === native) return
+    this.native = native
+    if (!this.shown) return
+    this.release()
+    const view = this.view.getSnapshot()
+    // 原生视图不产出帧：切回时清掉旧画面，免得停在切换前的尺寸上。
+    if (view.frame !== null) this.view.set({ ...view, frame: null })
+    this.subscribe()
+  }
+
+  /** 插件撤销时释放所有保留标签的订阅与输入，即使视图尚在隐藏状态。 */
+  dispose(): void {
+    this.viewers.clear()
+    this.selectedViewId = null
+    this.show(false)
+  }
+
+  /** 中断在途请求与订阅，并把 epoch 推到新的显隐周期；调用方决定随后是否重新订阅。 */
+  private release(): void {
     this.epoch++
     this.listVersion++
     this.request?.abort()
@@ -115,19 +152,13 @@ export class BrowserEgoController {
     this.closeActivity()
     this.clearTimer()
     this.resizeSent = null
-    this.view.set(INITIAL)
-    if (showing) {
-      void this.refresh()
-      this.openStream(this.epoch)
-      this.openActivity(this.epoch)
-    }
   }
 
-  /** 插件撤销时释放所有保留标签的订阅与输入，即使视图尚在隐藏状态。 */
-  dispose(): void {
-    this.viewers.clear()
-    this.selectedViewId = null
-    this.show(false)
+  /** 订阅页面目录与活动流；只在视图处于展示状态时调用。 */
+  private subscribe(): void {
+    void this.refresh()
+    this.openStream(this.epoch)
+    this.openActivity(this.epoch)
   }
 
   /** 同时刷新页面目录、浏览器状态与最近动作；迟到响应不能覆盖更新的 SSE 列表。 */

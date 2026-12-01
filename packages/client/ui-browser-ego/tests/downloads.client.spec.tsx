@@ -60,6 +60,8 @@ function mount(options: {
       tab: { id: 'browser-first', params: { targetId: 'first' } } }),
     useBrowserEgo: (choose: (snapshot: BrowserEgoView) => unknown) => choose(options.view ?? ready),
     useBrowserEgoSettings: (choose: (snapshot: unknown) => unknown) => choose({ backend: 'auto' }),
+    useWorkbenchLayout: (choose: (snapshot: { floating: boolean }) => unknown) => choose({ floating: false }),
+    drawFrames: vi.fn(),
     show: vi.fn(), send: vi.fn(async () => true), hover: vi.fn(async () => null),
     resize: vi.fn(async () => true), navigate: vi.fn(async () => true),
     raiseWindow: vi.fn(async () => true), refresh,

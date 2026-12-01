@@ -28,7 +28,7 @@ async function bench() {
   runtime.provide('layout', {
     openWorkbench, closeWorkbench: vi.fn(), toggleWorkbenchFullscreen: vi.fn(),
     toggleWorkbenchBottom: vi.fn(), closeWorkbenchBottom: vi.fn(),
-    workbench: () => createSnapshotStore({ open: true, fullscreen: false, bottomOpen: false }),
+    workbench: () => createSnapshotStore({ open: true, fullscreen: false, bottomOpen: false, floating: false }),
   })
   const first = await runtime.sessions.add({ id: 'external-first' })
   const second = await runtime.sessions.add({ id: 'external-second' }, { current: false })

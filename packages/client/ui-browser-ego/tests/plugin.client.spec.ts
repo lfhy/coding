@@ -18,6 +18,11 @@ class FakeStream extends EventTarget {
   }
 }
 
+/** 根布局服务的最小投影：面板只读取对话浮窗是否压在工作台上的布尔值。 */
+function layoutSource(): { getSnapshot: () => { floating: boolean }; subscribe: () => () => void } {
+  return { getSnapshot: () => ({ floating: false }), subscribe: () => () => {} }
+}
+
 async function linkProvider(fetcher: (url: string, init?: RequestInit) => Promise<Response>) {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
@@ -29,6 +34,7 @@ async function linkProvider(fetcher: (url: string, init?: RequestInit) => Promis
   ctx.provide('sidebarRight', { openResourceForSession, syncTabsForSession: vi.fn() })
   const sessions: Record<string, object> = { 'session-one': {}, 'session-two': {} }
   ctx.provide('sessions', { list: { getSnapshot: () => ({ byId: sessions }) } })
+  ctx.provide('layout', { workbench: layoutSource })
   vi.stubGlobal('EventSource', class extends EventTarget { close() {} })
   vi.stubGlobal('fetch', fetcher)
   const fiber = ctx.plugin({ inject: [...inject], apply })
@@ -53,6 +59,7 @@ describe('Agent 浏览器插件注册与生命周期', () => {
     // 活动只为当前会话展开视图；切走再切回时仍应展开一次。
     const sessions = { current: 'session-one' as string | undefined, byId: { 'session-one': {}, 'session-two': {} } }
     ctx.provide('sessions', { list: { getSnapshot: () => sessions } })
+    ctx.provide('layout', { workbench: layoutSource })
     const stream = new FakeStream()
     vi.stubGlobal('EventSource', class extends EventTarget { constructor() { super(); return stream } })
     const fiber = ctx.plugin({ inject: [...inject], apply })

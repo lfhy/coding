@@ -665,4 +665,45 @@ describe('桌面端直接显示页面', () => {
     expect(controller.view.getSnapshot().frame).toBeNull()
     controller.show(false)
   })
+
+  it('浮层压在页面上时改回帧流，收起后重新交回原生视图', async () => {
+    const fetcher = vi.fn(async (url: string) => overview(url)
+      ?? (url.startsWith('/api/ego/frame?')
+        ? Response.json({ targetId: 'first', data: 'YWJj', vw: 400, vh: 300, ts: 2 })
+        : Response.json({ ok: true, spaces: [first, second] })))
+    const streams: FakeStream[] = []
+    const controller = new BrowserEgoController('session-one', fetcher,
+      (url) => { const stream = new FakeStream(url); streams.push(stream); return stream as unknown as EventSource },
+      url => new FakeStream(url) as unknown as EventSource, true)
+    controller.show(true)
+    await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
+    expect(streams[0]?.url).toBe('/api/ego/stream?sessionId=session-one&frames=off')
+
+    controller.drawFrames(true)
+    // 让位期间由面板自己画：重新订阅时不再关闭帧推送，页面目录与选中页保持不变。
+    expect(streams[0]?.closed).toBe(true)
+    expect(streams[1]?.url).toBe('/api/ego/stream?sessionId=session-one')
+    expect(controller.view.getSnapshot().selectedId).toBe('first')
+    streams[1]?.emit('frame', { targetId: 'first', data: 'YWJj', vw: 400, vh: 300, ts: 3 })
+    expect(controller.view.getSnapshot().frame?.ts).toBe(3)
+
+    controller.drawFrames(false)
+    expect(streams[1]?.closed).toBe(true)
+    expect(streams[2]?.url).toBe('/api/ego/stream?sessionId=session-one&frames=off')
+    // 交回原生视图后不保留旧帧，免得停在切换前的尺寸上。
+    expect(controller.view.getSnapshot().frame).toBeNull()
+
+    // 再次让位时已经没有旧帧可清，订阅照样重开；同一绘制方式重复设置不重开。
+    controller.drawFrames(true)
+    expect(streams[3]?.url).toBe('/api/ego/stream?sessionId=session-one')
+    controller.drawFrames(false)
+    const opened = streams.length
+    controller.drawFrames(false)
+    expect(streams).toHaveLength(opened)
+
+    // 面板隐藏时只记住下次的绘制方式，不保留任何订阅。
+    controller.show(false)
+    controller.drawFrames(true)
+    expect(streams).toHaveLength(opened)
+  })
 })

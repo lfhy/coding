@@ -20,23 +20,26 @@ const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-function mount(view: BrowserEgoView, { shown = true, surface }: {
+function mount(view: BrowserEgoView, { shown = true, surface, floating }: {
   shown?: boolean
   surface: EgoNativeSurface | null
+  floating?: boolean
 }) {
   const show = vi.fn()
+  const drawFrames = vi.fn()
   const props = { sessionId: 'session-one',
     useTabInfo: () => ({ shown, tab: TAB }),
     useBrowserEgo: (choose: (snapshot: BrowserEgoView) => unknown) => choose(view),
     useBrowserEgoSettings: (choose: (snapshot: unknown) => unknown) => choose({ backend: 'auto' }),
-    show, send: vi.fn(async () => true), hover: vi.fn(async () => null),
+    useWorkbenchLayout: (choose: (snapshot: { floating: boolean }) => unknown) => choose({ floating: floating ?? false }),
+    show, drawFrames, send: vi.fn(async () => true), hover: vi.fn(async () => null),
     resize: vi.fn(async () => true), navigate: vi.fn(async () => true),
     raiseWindow: vi.fn(async () => true), refresh: vi.fn(async () => {}),
     surface,
     t: (key: keyof typeof en, params?: Record<string, unknown>) =>
       en[key].replace(/\{(\w+)\}/gu, (match, name: string) => (name in (params ?? {}) ? String(params?.[name]) : match)),
   } as unknown as AgentBrowserProps
-  return { ...render(<AgentBrowserPanel {...props} />), props }
+  return { ...render(<AgentBrowserPanel {...props} />), props, drawFrames }
 }
 
 /** 面板的矩形上报走 120ms 去抖；DOM 变更后按同一节奏等它落定。 */
@@ -52,9 +55,11 @@ describe('桌面端原生呈现', () => {
     const present = vi.fn(async () => undefined)
     const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
       .mockReturnValue({ left: 40, top: 50, width: 500, height: 400, right: 540, bottom: 450, x: 40, y: 50 } as DOMRect)
-    mount(ready, { surface: { present } })
+    const view = mount(ready, { surface: { present } })
     expect(screen.queryByAltText('Current page view')).toBeNull()
     expect(screen.queryByRole('button', { name: /Open in a browser window/u })).toBeNull()
+    // 画面由原生视图占据时，控制器不该再向 Host 取帧。
+    expect(view.drawFrames).toHaveBeenCalledWith(false)
     expect(present).toHaveBeenCalledWith({
       targetId: 'first', visible: true, bounds: { x: 40, y: 50, width: 500, height: 400 },
     })
@@ -77,8 +82,10 @@ describe('桌面端原生呈现', () => {
   })
 
   it('Web 端没有入口时保留帧流画面', () => {
-    mount(ready, { surface: null })
+    const view = mount(ready, { surface: null })
     expect(screen.getByAltText('Current page view')).toBeTruthy()
+    // 没有原生视图可让位，画面始终由面板自己画。
+    expect(view.drawFrames).toHaveBeenCalledWith(true)
   })
 
   it('整屏浮层打开时撤下原生视图，关闭后重新呈现', async () => {
@@ -100,6 +107,18 @@ describe('桌面端原生呈现', () => {
       targetId: 'first', visible: true, bounds: { x: 40, y: 50, width: 500, height: 400 },
     }))
     rect.mockRestore()
+  })
+
+  it('对话浮窗压在工作台上时撤下原生视图，改由面板自己画画面', () => {
+    const present = vi.fn(async () => undefined)
+    const view = mount(ready, { surface: { present }, floating: true })
+    // 原生视图始终画在网页之上，留着它会把浮窗整个盖住。
+    expect(present).toHaveBeenCalledWith({
+      targetId: 'first', visible: false, bounds: { x: 0, y: 0, width: 0, height: 0 },
+    })
+    expect(view.drawFrames).toHaveBeenCalledWith(true)
+    // 让位期间内容区由帧流画面填住，浮窗压在它上面。
+    expect(screen.getByAltText('Current page view')).toBeTruthy()
   })
 
   it('面板被隐藏或工作台列退出可访问树时不再占据窗口', async () => {

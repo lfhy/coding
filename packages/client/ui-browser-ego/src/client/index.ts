@@ -7,6 +7,7 @@ import type { ClientContext } from 'coding-client-runtime/client'
 import { createSnapshotStore } from 'coding-client-runtime/client'
 import type { SessionId } from 'coding-session/types'
 import type {} from 'coding-client-ui-open-in-app/client'
+import type {} from 'coding-client-ui-layout/client'
 import type {} from 'coding-client-locale/client'
 import type {} from 'coding-client-ui-settings/client'
 import { IconBrowseOutline16 } from 'coding-client-ui-icons'
@@ -29,7 +30,7 @@ declare module 'coding-client-ui-slots' {
 }
 
 /** 依赖外部标签所有者与设置作用域；不连接旧浏览器控制服务。 */
-export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'settingsScope']
+export const inject = ['slots', 'locale', 'layout', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'settingsScope']
 
 /** 对话链接只接受无凭据的绝对 HTTP(S) 地址，拒绝把网页协议或登录信息交给 Host。 */
 function linkAddress(value: string): boolean {
@@ -157,7 +158,12 @@ export function apply(ctx: ClientContext): void {
           synced.set(sessionId, controller.view.subscribe(() => { onPages(sessionId, controller) }))
         }
         return {
-          hooks: { browserEgo: controller.view, browserEgoSettings: capture },
+          hooks: {
+            browserEgo: controller.view,
+            browserEgoSettings: capture,
+            // 根布局投影的工作台状态：对话浮窗压在工作台上时原生视图必须先让位。
+            workbenchLayout: ctx.layout.workbench(sessionId),
+          },
           show: (visible, targetId) => { controller.show(visible, targetId) },
           refresh: () => controller.refresh(),
           navigate: (targetId, action, url) => controller.navigate(targetId, action, url),
@@ -165,6 +171,7 @@ export function apply(ctx: ClientContext): void {
           send: (targetId, input) => controller.send(targetId, input),
           hover: (targetId, x, y) => controller.hover(targetId, x, y),
           resize: (targetId, width, height) => controller.resize(targetId, width, height),
+          drawFrames: (enabled) => { controller.drawFrames(enabled) },
           setPointer: visible => controller.setPointer(visible),
           surface,
           downloads,

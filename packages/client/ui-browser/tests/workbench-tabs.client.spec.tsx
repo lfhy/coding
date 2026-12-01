@@ -39,7 +39,7 @@ async function bench(browserFirst: boolean) {
   runtime.provide('layout', {
     openWorkbench: vi.fn(), closeWorkbench: vi.fn(),
     toggleWorkbenchFullscreen: vi.fn(), toggleWorkbenchBottom: vi.fn(),
-    workbench: () => createSnapshotStore({ open: true, fullscreen: false, bottomOpen: false }),
+    workbench: () => createSnapshotStore({ open: true, fullscreen: false, bottomOpen: false, floating: false }),
   })
   const control = vi.fn()
   runtime.provide('connection', { api: { browser: { control } } })

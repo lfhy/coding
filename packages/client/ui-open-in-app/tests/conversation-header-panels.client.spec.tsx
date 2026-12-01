@@ -20,7 +20,7 @@ const SESSION = 'header-panel-session' as SessionId
 describe('active conversation panel placement', () => {
   it('标题缺席时两个面板开关仍在页头最右侧', () => {
     const layout = createSnapshotStore<WorkbenchLayoutSnapshot>({
-      open: false, fullscreen: false, bottomOpen: false,
+      open: false, fullscreen: false, bottomOpen: false, floating: false,
     })
     const toggleWorkbench = vi.fn()
     const toggleBottom = vi.fn()

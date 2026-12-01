@@ -344,8 +344,10 @@ export function AppFrame({
       open: workbenchShown,
       fullscreen: workbenchMaximized,
       bottomOpen: bottomRequested,
+      // 浮窗压在工作台内容之上：桌面端原生页面据此让位，DOM 层才谈得上层级。
+      floating: floatingOpen,
     })
-  }, [activeSession, bottomRequested, publishWorkbench, workbenchMaximized, workbenchShown])
+  }, [activeSession, bottomRequested, floatingOpen, publishWorkbench, workbenchMaximized, workbenchShown])
 
   const geometry = useRef({ sidebarWidth, detailsWidth, workbenchWidth, bottomHeight, assistantWidth })
   geometry.current = { sidebarWidth, detailsWidth, workbenchWidth, bottomHeight, assistantWidth }

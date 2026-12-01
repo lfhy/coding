@@ -22,6 +22,8 @@ export interface AgentBrowserInjected {
     browserEgo: HostObservable<BrowserEgoView>
     /** 采集设置的投影；视频后端只在此处读取，不直接访问设置服务。 */
     browserEgoSettings: HostObservable<EgoBrowserCapture>
+    /** 根布局投影的工作台显隐状态；本面板只读 `floating` 这一项。 */
+    workbenchLayout: HostObservable<{ floating: boolean }>
   }
   show: (visible: boolean, viewId: string) => void
   refresh: () => Promise<void>
@@ -34,6 +36,8 @@ export interface AgentBrowserInjected {
   resize: BrowserEgoController['resize']
   /** 桌面端把页面放进应用窗口的能力；Web 与 CLI 为 null，仍按帧流渲染。 */
   surface: EgoNativeSurface | null | undefined
+  /** 原生视图让位给 DOM 浮层期间，改由面板自己按帧流画画面。 */
+  drawFrames: (enabled: boolean) => void
   /** 桌面端的下载列表；没有时面板不显示下载入口。 */
   downloads: EgoDownloadsBridge | null | undefined
   /** 隐藏或显示页面上的 Agent 指针；返回 Host 是否接受这次切换。 */
@@ -105,10 +109,17 @@ function addressFromDraft(draft: string): string | null {
  * @returns 地址栏、网页导航与当前工作台标签对应的画面。
  */
 export function AgentBrowserPanel({
-  sessionId, useTabInfo, useBrowserEgo, useBrowserEgoSettings,
-  show, refresh, navigate, raiseWindow, send, hover, resize, surface = null, downloads = null, setPointer, t,
+  sessionId, useTabInfo, useBrowserEgo, useBrowserEgoSettings, useWorkbenchLayout,
+  show, refresh, navigate, raiseWindow, send, hover, resize, surface = null, drawFrames, downloads = null, setPointer, t,
 }: AgentBrowserProps) {
   const { shown, tab } = useTabInfo()
+  /**
+   * 对话浮窗压在工作台内容之上时，原生视图必须先让位：它画在网页内容之上，
+   * 不参与 DOM 的层级比较。让位期间由面板自己按帧流画画面，浮窗才看得见。
+   */
+  const floating = useWorkbenchLayout(snapshot => snapshot.floating)
+  /** 内容区此刻由桌面壳的原生视图占据；否则画面由面板自己绘制。 */
+  const presenting = surface !== null && !floating
   const targetId = tab.params !== null && typeof tab.params === 'object' && !Array.isArray(tab.params)
     && 'targetId' in tab.params && typeof tab.params.targetId === 'string' ? tab.params.targetId : null
   const viewId = targetId ?? 'default'
@@ -155,6 +166,8 @@ export function AgentBrowserPanel({
 
   useEffect(() => { show(shown, viewId) }, [shown, viewId, show])
   useEffect(() => () => { show(false, viewId) }, [show, viewId])
+  // 面板自己画画面时才取帧：没有原生入口、或浮窗压在工作台上让原生视图让位时。
+  useEffect(() => { drawFrames(!presenting) }, [drawFrames, presenting])
   /**
    * 标签参数里的 targetId 只是提示：浏览器重启或页面被关掉后，它会指向一个已经不在的页面。
    * 这时跟随本会话仍活着的页面，否则地址栏、画面和输入都没有落点，用户只能看到一句
@@ -195,7 +208,7 @@ export function AgentBrowserPanel({
   useEffect(() => {
     const node = stage.current
     const page = selected?.targetId
-    if (surface !== null || !shown || node === null || page === undefined) return
+    if (presenting || !shown || node === null || page === undefined) return
     let timer: ReturnType<typeof setTimeout> | null = null
     let retry: ReturnType<typeof setTimeout> | null = null
     let attempts = 0
@@ -242,7 +255,7 @@ export function AgentBrowserPanel({
       observer.disconnect()
       resolution?.removeEventListener('change', onResolution)
     }
-  }, [surface, shown, selected?.targetId, pageUrl, selected?.viewportW, selected?.viewportH, resize])
+  }, [presenting, shown, selected?.targetId, pageUrl, selected?.viewportW, selected?.viewportH, resize])
   // 桌面端由桌面壳把真实页面放到内容区上；这里只上报矩形与显隐，不传页面内容。
   useEffect(() => {
     const node = stage.current
@@ -262,11 +275,12 @@ export function AgentBrowserPanel({
     }
     /**
      * 原生视图固定压在网页内容之上，不服从任何 `z-index`：整屏浮层（原图预览、确认框、
-     * 设置）、面板自己的下载浮层、被主内容页顶掉的工作台列出现时都必须先撤回视图，
-     * 否则用户看不到也点不到浮层。
+     * 设置）、面板自己的下载浮层、被主内容页顶掉的工作台列、压在工作台上的对话浮窗
+     * 出现时都必须先撤回视图，否则用户看不到也点不到它们。
      * @returns 页面此刻需要让出窗口时为 true。
      */
-    const retreated = (): boolean => overlayOpen() || downloadsOpen || node.closest('[inert]') !== null
+    const retreated = (): boolean => overlayOpen() || downloadsOpen || floating
+      || node.closest('[inert]') !== null
     const report = (): void => {
       if (retreated()) {
         send(false, EMPTY_BOUNDS)
@@ -312,10 +326,10 @@ export function AgentBrowserPanel({
       globalThis.removeEventListener('resize', schedule)
       concealEgoSurface(surface, targetId)
     }
-  }, [surface, shown, selected?.targetId, downloadsOpen])
+  }, [surface, shown, selected?.targetId, downloadsOpen, floating])
   const videoTarget = selected?.targetId ?? null
-  // 只有用户选择视频后端、Host 报告 fMP4 就绪且上一次播放没有失败时才用 MSE。
-  const videoMode = shown && settings.backend === 'ffmpeg' && videoMime !== null && !videoFailed
+  // 只有面板自己画画面、用户选择视频后端、Host 报告 fMP4 就绪且上一次播放没有失败时才用 MSE。
+  const videoMode = !presenting && shown && settings.backend === 'ffmpeg' && videoMime !== null && !videoFailed
     && view.phase === 'ready' && !view.relayOff && videoTarget !== null && selected?.active === true
   const notify = (key: Notice['key']) => {
     setNotice(previous => ({ id: (previous?.id ?? 0) + 1, key }))
@@ -562,9 +576,9 @@ export function AgentBrowserPanel({
             })}</ul>}
         </section>
         : <>
-          {surface === null && shown && hovered?.href
+          {!presenting && shown && hovered?.href
             && <p className={css.hoverAddress} role="status">{hovered.href}</p>}
-          {surface === null && shown && hovered?.title
+          {!presenting && shown && hovered?.title
             && <p className={css.hoverTitle} role="status">{hovered.title}</p>}
           {view.phase === 'loading' && <p role="status" className={css.center}>{t('loading')}</p>}
           {view.phase === 'error' && <div className={css.center} role="alert">
@@ -577,7 +591,7 @@ export function AgentBrowserPanel({
           </p>}
           {view.phase === 'ready' && view.pages.length > 0 && selected === undefined
             && <p className={css.center}>{t('pageUnavailable')}</p>}
-          {surface === null && view.phase === 'ready' && selected !== undefined && (view.relayOff
+          {!presenting && view.phase === 'ready' && selected !== undefined && (view.relayOff
             ? <p className={css.center}>{t('relayOff')}</p>
             : videoMode
               ? <button type="button" className={css.frameAction} disabled={view.pending}

@@ -96,7 +96,7 @@ async function bench() {
     openWorkbench: vi.fn(), closeWorkbench: vi.fn(),
     toggleWorkbenchFullscreen: vi.fn(),
     toggleWorkbenchBottom: vi.fn(), closeWorkbenchBottom: vi.fn(),
-    workbench: () => createSnapshotStore({ open: true, fullscreen: false, bottomOpen: true }),
+    workbench: () => createSnapshotStore({ open: true, fullscreen: false, bottomOpen: true, floating: false }),
   })
   const first = await runtime.sessions.add({ id: 'workbench-retained-first' })
   const second = await runtime.sessions.add({ id: 'workbench-retained-second' }, { current: false })

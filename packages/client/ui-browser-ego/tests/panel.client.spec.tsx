@@ -42,7 +42,8 @@ function mount(view: BrowserEgoView, { shown = true, targetId = 'first', backend
       params: targetId === null ? {} : { targetId } } }),
     useBrowserEgo: (choose: (snapshot: BrowserEgoView) => unknown) => choose(view),
     useBrowserEgoSettings: (choose: (snapshot: EgoBrowserCapture) => unknown) => choose({ backend }),
-    show, send, hover, resize, navigate, raiseWindow, refresh,
+    useWorkbenchLayout: (choose: (snapshot: { floating: boolean }) => unknown) => choose({ floating: false }),
+    show, send, hover, resize, navigate, raiseWindow, refresh, drawFrames: vi.fn(),
     t: (key: keyof typeof en, params?: Record<string, unknown>) =>
       en[key].replace(/\{(\w+)\}/gu, (match, name: string) => (name in (params ?? {}) ? String(params?.[name]) : match)),
   } as unknown as AgentBrowserProps

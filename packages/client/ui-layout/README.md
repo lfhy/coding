@@ -26,7 +26,7 @@ kind: "package-reference"
 | `shell.overlay` | `root` | 无 owner 数据的有序 list |
 | `shell.page` | `session` | 按 `entryKey` 选择主内容页；owner 提供关闭动作、实际侧栏状态，以及助手的 `assistantOpen`、`assistantPanelId` 和 `toggleAssistant()` |
 
-`ctx.layout` 提供全局的 `toggleSidebar()`、`openDetails()`、`closeDetails()`。`openWorkbench()`、`closeWorkbench()`、`toggleWorkbench()`、`toggleWorkbenchFullscreen()` 和 `workbench()` 接收会话 id；`workbench(sessionId)` 返回供页头与欢迎页订阅的显隐投影，仅发布当前会话的可见状态。终端底栏动作接收工作区键；欢迎页的 `toggleHeroPanel(workspaceKey, panel, sessionId)` 同时定位两者。`beginNewConversation()` 重置可复用空白会话的右栏并更新新对话意图版本；等待创建会话的欢迎页操作须核对该版本，不能抢占后续选择。
+`ctx.layout` 提供全局的 `toggleSidebar()`、`openDetails()`、`closeDetails()`。`openWorkbench()`、`closeWorkbench()`、`toggleWorkbench()`、`toggleWorkbenchFullscreen()` 和 `workbench()` 接收会话 id；`workbench(sessionId)` 返回供页头、欢迎页和工作台占用者订阅的显隐投影，仅发布当前会话的可见状态：除了工作台开合、最大化与底栏，还带 `floating`，即该会话的对话是否正以小浮窗压在工作台内容之上。桌面端原生页面据此先让出窗口，DOM 层才谈得上层级。终端底栏动作接收工作区键；欢迎页的 `toggleHeroPanel(workspaceKey, panel, sessionId)` 同时定位两者。`beginNewConversation()` 重置可复用空白会话的右栏并更新新对话意图版本；等待创建会话的欢迎页操作须核对该版本，不能抢占后续选择。
 
 `openPage(kind, sessionId, returnSessionId?)` 和 `togglePage(kind, sessionId, returnSessionId?)` 在主内容区打开会话所属页面。页面间切换须沿用已有 `returnSessionId`；未提供时返回当前页会话。若用户已切换会话或原对话已不存在，过期页面不会抢回选择。
 
@@ -54,7 +54,7 @@ kind: "package-reference"
 
 `AppFrame` 的 `ResizeObserver` 测量圆角容器内实际可用宽高，响应式断点、面板求解和底栏高度均以该尺寸为准，不使用整窗尺寸。宽屏内层由用户选择宽度的导航栏、左侧对话和右侧工作台组成。尚未手动调整过宽度时，内层导航栏之外的主内容按对话 1 份、右侧工作台 2 份分配，并随可用宽度重新求解。工作台宽度可在 300--2400px 间拖拽，一旦手动拖拽就改用该像素偏好；对话区不低于 320px，空间不足时先把工作台收缩到 300px，再由对话承担剩余让步。内层宽度低于 1024px 时导航自动收成 56px rail，工作台采用全屏呈现：对话继续保持挂载且默认进入 `inert`，工作台占据内层 rail 之外的全部主内容；显式最大化使用同一路径。实际全屏且有当前会话、未打开 `shell.page` 时，底部「继续对话」胶囊可将原对话展开为同会话的悬浮小窗，不重挂对话或输入框；小窗的收起按钮或未被内部控件消费的 Escape 可返回胶囊，退出全屏、关闭工作台、切换会话或打开独立页面也会收起，普通布局恢复原对话与草稿。
 
-小窗顶部手柄可拖动悬浮聊天并吸附到左下角、底部居中或右下角，收起胶囊沿用同一停靠位置；聚焦手柄后，左右方向键依次切换位置，Home／End 直接移到左／右。拖动取消或窗口失焦会恢复上次位置，视口、侧栏或底栏变化时保持不越界并避让底部终端；位置仅属于当前页面与当前会话，不写入文件，也不改变消息或草稿，小窗不提供自由缩放。
+小窗顶部手柄可拖动悬浮聊天并吸附到左下角、底部居中或右下角，收起胶囊沿用同一停靠位置；聚焦手柄后，左右方向键依次切换位置，Home／End 直接移到左／右。拖动取消或窗口失焦会恢复上次位置，视口、侧栏或底栏变化时保持不越界并避让底部终端；位置仅属于当前页面与当前会话，不写入文件，也不改变消息或草稿，小窗不提供自由缩放。小窗的显隐同时经 `ctx.layout` 投影为 `floating`，压在工作台上的内容（例如桌面端的原生浏览器页面）据此先让出窗口，浮窗才不会被原生层盖住。
 
 工作台底栏横跨导航栏之外的主内容，默认高度 260px，拖拽范围为 160--480px。欢迎页和会话页头均可只显示底栏，保持对话区可用并把右列收为零宽；窄屏同样如此。视口过矮时实际高度会向上方工作区让步，尺寸偏好保持不变。工作台、底栏、详情和对话始终保留固定 React 树位置；视觉关闭通过零尺寸、`visibility`、`aria-hidden` 和 `inert` 实现，因此收起底栏或关闭工作台不会仅因布局切换而卸载已激活的终端占用者。
 

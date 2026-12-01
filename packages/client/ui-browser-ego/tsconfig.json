@@ -7,6 +7,7 @@
     { "path": "../locale" },
     { "path": "../runtime" },
     { "path": "../ui-icons" },
+    { "path": "../ui-layout" },
     { "path": "../ui-open-in-app" },
     { "path": "../ui-primitives" },
     { "path": "../ui-settings" },

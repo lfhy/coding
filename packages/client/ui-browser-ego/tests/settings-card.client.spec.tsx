@@ -31,6 +31,8 @@ async function bench() {
   ctx.provide('sidebarRightTabs', { register: vi.fn(() => vi.fn()) })
   ctx.provide('sidebarRight', { openTabForSession: vi.fn() })
   ctx.provide('sessions', { list: { getSnapshot: () => ({ byId: {} }) } })
+  // 面板从根布局读取对话浮窗是否压在工作台上；设置卡用例不需要真实的布局状态。
+  ctx.provide('layout', { workbench: () => ({ getSnapshot: () => ({ floating: false }), subscribe: () => () => {} }) })
   vi.stubGlobal('EventSource', class extends EventTarget {})
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()

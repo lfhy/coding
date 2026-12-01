@@ -61,6 +61,7 @@ function bench(over: {
     open: false,
     fullscreen: false,
     bottomOpen: false,
+    floating: false,
     ...over.workbench,
   })
   const toggleWorkbench = vi.fn()
@@ -141,7 +142,7 @@ describe('WorkbenchPanelToggles pressed state', () => {
       .getByRole('button', { name: zh['workbench.right.close'] })
       .getAttribute('aria-pressed')).toBe('true')
 
-    act(() => { b.publish({ open: false, fullscreen: false, bottomOpen: false }) })
+    act(() => { b.publish({ open: false, fullscreen: false, bottomOpen: false, floating: false }) })
     expect(screen
       .getByRole('button', { name: zh['workbench.right.open'] })
       .getAttribute('aria-pressed')).toBe('false')
@@ -169,7 +170,7 @@ describe('欢迎页面板入口', () => {
     const activeProps = { ...active.props, panel, togglePanel } as unknown as
       React.ComponentProps<typeof HeroPanelToggle>
     render(<HeroPanelToggle {...activeProps} />)
-    act(() => { active.publish({ open: true, fullscreen: false, bottomOpen: panel === 'bottom' }) })
+    act(() => { active.publish({ open: true, fullscreen: false, bottomOpen: panel === 'bottom', floating: false }) })
     expect(screen.getByRole('button', { name: closeLabel }).getAttribute('aria-pressed')).toBe('true')
   })
 

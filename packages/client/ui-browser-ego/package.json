@@ -26,6 +26,7 @@
       "inject": [
         "coding-client-locale",
         "coding-client-runtime",
+        "coding-client-ui-layout",
         "coding-client-ui-open-in-app",
         "coding-client-ui-settings",
         "coding-client-ui-settings-plugins"
@@ -38,6 +39,7 @@
     "@deepseek-ai/cordis": "workspace:^",
     "coding-client-locale": "workspace:^",
     "coding-client-runtime": "workspace:^",
+    "coding-client-ui-layout": "workspace:^",
     "coding-client-ui-open-in-app": "workspace:^",
     "coding-client-ui-settings": "workspace:^",
     "coding-client-ui-settings-plugins": "workspace:^",
@@ -53,6 +55,7 @@
     "coding-client-runtime": "workspace:^",
     "coding-client-test-runtime": "workspace:^",
     "coding-client-ui-icons": "workspace:^",
+    "coding-client-ui-layout": "workspace:^",
     "coding-client-ui-open-in-app": "workspace:^",
     "coding-client-ui-primitives": "workspace:^",
     "coding-client-ui-settings": "workspace:^",

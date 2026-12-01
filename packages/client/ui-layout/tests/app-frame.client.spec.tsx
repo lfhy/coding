@@ -387,7 +387,9 @@ describe('AppFrame', () => {
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(false)
     expect(b.frame.hasAttribute('data-workbench-fullscreen')).toBe(false)
     expect(b.ownerFor('sidebar')).toMatchObject({ welcomeActionsVisible: true })
-    expect(b.publishWorkbench).toHaveBeenLastCalledWith(SECOND_SESSION, { open: false, fullscreen: false, bottomOpen: true })
+    expect(b.publishWorkbench).toHaveBeenLastCalledWith(SECOND_SESSION, {
+      open: false, fullscreen: false, bottomOpen: true, floating: false,
+    })
     expect(b.instance.store.getSnapshot().workbench.shared).toEqual(previous)
 
     selectedSession.current = 's-test' as SessionId
@@ -407,11 +409,15 @@ describe('AppFrame', () => {
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(false)
     act(() => { b.layout.toggleHeroPanel('shared', 'files', 's-next' as SessionId) })
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(true)
-    expect(b.publishWorkbench).toHaveBeenLastCalledWith(SECOND_SESSION, { open: true, fullscreen: false, bottomOpen: false })
+    expect(b.publishWorkbench).toHaveBeenLastCalledWith(SECOND_SESSION, {
+      open: true, fullscreen: false, bottomOpen: false, floating: false,
+    })
     selectedSession.current = 's-third' as SessionId
     act(() => { b.rerenderFrame() })
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(false)
-    expect(b.publishWorkbench).toHaveBeenLastCalledWith(THIRD_SESSION, { open: false, fullscreen: false, bottomOpen: false })
+    expect(b.publishWorkbench).toHaveBeenLastCalledWith(THIRD_SESSION, {
+      open: false, fullscreen: false, bottomOpen: false, floating: false,
+    })
     act(() => { b.layout.toggleHeroPanel('shared', 'files', 's-third' as SessionId) })
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(true)
     act(() => { b.layout.toggleHeroPanel('shared', 'files', 's-third' as SessionId) })
@@ -483,7 +489,7 @@ describe('AppFrame', () => {
     act(() => { b.rerenderFrame() })
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(false)
     expect(b.publishWorkbench).toHaveBeenLastCalledWith(SECOND_SESSION, {
-      open: false, fullscreen: false, bottomOpen: false,
+      open: false, fullscreen: false, bottomOpen: false, floating: false,
     })
     act(() => { b.layout.toggleWorkbench(SECOND_SESSION) })
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(true)
@@ -509,7 +515,9 @@ describe('AppFrame', () => {
     selectedSessionBlank.current = false
     act(() => { b.rerenderFrame() })
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(true)
-    expect(b.publishWorkbench).toHaveBeenLastCalledWith(SECOND_SESSION, { open: true, fullscreen: false, bottomOpen: false })
+    expect(b.publishWorkbench).toHaveBeenLastCalledWith(SECOND_SESSION, {
+      open: true, fullscreen: false, bottomOpen: false, floating: false,
+    })
   })
 
   it('lets a blank Hero workbench close from the top bar and reopen without a stale override', () => {
@@ -519,7 +527,9 @@ describe('AppFrame', () => {
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(true)
     act(() => { b.layout.closeWorkbench(FIRST_SESSION) })
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(false)
-    expect(b.publishWorkbench).toHaveBeenLastCalledWith('s-test', { open: false, fullscreen: false, bottomOpen: false })
+    expect(b.publishWorkbench).toHaveBeenLastCalledWith('s-test', {
+      open: false, fullscreen: false, bottomOpen: false, floating: false,
+    })
     act(() => { b.layout.toggleHeroPanel('s-test', 'files', 's-test' as SessionId) })
     expect(b.frame.hasAttribute('data-workbench-shown')).toBe(true)
   })
@@ -1089,7 +1099,7 @@ describe('AppFrame — fixed workbench', () => {
     expect(getByTestId('workbench-content').parentElement?.hasAttribute('inert')).toBe(false)
     expect(ownerFor('workbench')).toEqual({ shown: true, fullscreen: false, bottomOpen: false })
     expect(publishWorkbench).toHaveBeenLastCalledWith('s-test', {
-      open: true, fullscreen: false, bottomOpen: false,
+      open: true, fullscreen: false, bottomOpen: false, floating: false,
     })
   })
 
@@ -1197,13 +1207,13 @@ describe('AppFrame — fixed workbench', () => {
     expect(instance.getSnapshot().details).toBe(0)
     expect(ownerFor('workbench')).toEqual({ shown: true, fullscreen: false, bottomOpen: false })
     expect(publishWorkbench).toHaveBeenLastCalledWith('s-test', {
-      open: true, fullscreen: false, bottomOpen: false,
+      open: true, fullscreen: false, bottomOpen: false, floating: false,
     })
 
     act(() => { instance.actions.toggleHeroPanel('s-test', 'files', FIRST_SESSION) })
     expect(ownerFor('workbench')).toEqual({ shown: false, fullscreen: false, bottomOpen: false })
     expect(publishWorkbench).toHaveBeenLastCalledWith('s-test', {
-      open: false, fullscreen: false, bottomOpen: false,
+      open: false, fullscreen: false, bottomOpen: false, floating: false,
     })
   })
 
@@ -1218,7 +1228,7 @@ describe('AppFrame — fixed workbench', () => {
     expect(conversationColumn(getByTestId('center-content'))?.hasAttribute('inert')).toBe(false)
     expect(getByTestId('workbench-content').parentElement?.hasAttribute('inert')).toBe(true)
     expect(publishWorkbench).toHaveBeenLastCalledWith('s-test', {
-      open: false, fullscreen: false, bottomOpen: true,
+      open: false, fullscreen: false, bottomOpen: true, floating: false,
     })
     act(() => { instance.actions.toggleWorkbenchBottom('s-test') })
     expect(tracks(frame)).toEqual([280, 0])
@@ -1275,7 +1285,7 @@ describe('AppFrame — fixed workbench', () => {
     expect(rows(frame)).toBe(260)
     expect(ownerFor('workbench.bottom')).toEqual({ sessionId: 's-test', shown: true })
     expect(publishWorkbench).toHaveBeenLastCalledWith('s-test', {
-      open: false, fullscreen: false, bottomOpen: true,
+      open: false, fullscreen: false, bottomOpen: true, floating: false,
     })
   })
 
@@ -1344,6 +1354,23 @@ describe('AppFrame — fixed workbench', () => {
 })
 
 describe('AppFrame — maximized workbench conversation', () => {
+  it('projects the floating conversation onto the workbench state so native content can step aside', () => {
+    const b = mountFrame()
+    expect(b.publishWorkbench).toHaveBeenLastCalledWith(FIRST_SESSION, {
+      open: false, fullscreen: false, bottomOpen: false, floating: false,
+    })
+    openFloating(b)
+    expect(b.frame.hasAttribute('data-workbench-fullscreen')).toBe(true)
+    expect(b.publishWorkbench).toHaveBeenLastCalledWith(FIRST_SESSION, {
+      open: true, fullscreen: true, bottomOpen: false, floating: true,
+    })
+    fireEvent.click(b.getByRole('button', { name: '收起悬浮对话' }))
+    // 收起后回到胶囊：工作台仍最大化，但内容区不再被浮窗压住。
+    expect(b.publishWorkbench).toHaveBeenLastCalledWith(FIRST_SESSION, {
+      open: true, fullscreen: true, bottomOpen: false, floating: false,
+    })
+  })
+
   it('docks a retained conversation at the nearest of three bottom anchors and reopens its launcher there', () => {
     const b = mountFrame()
     const center = b.getByTestId('center-content')
