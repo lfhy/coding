@@ -255,6 +255,34 @@ export async function connectCdp(wsUrl) {
     }
   }
 
+  /** 判断截图参数里的 clip 是否就是整张内视口：只有这种 clip 能安全地换成"不传 clip"。 */
+  function isViewportClip(message) {
+    if (message.method !== "Page.captureScreenshot") return false;
+    const params = message.params || {};
+    // 整页截图（captureBeyondViewport）、从视图抓取和非 PNG 编码没有等价的无 clip 形式。
+    if (params.captureBeyondViewport === true || params.fromSurface === false) return false;
+    if (params.format !== undefined && params.format !== "png") return false;
+    const clip = params.clip;
+    if (clip === null || typeof clip !== "object") return false;
+    const numbers = [clip.x, clip.y, clip.width, clip.height, clip.scale];
+    if (!numbers.every((value) => Number.isFinite(Number(value)))) return false;
+    return Number(clip.x) === 0 && Number(clip.y) === 0 && Number(clip.scale) === 1;
+  }
+
+  /** 读目标页面的内视口尺寸；读不到就当这次不做改写，截图仍按原参数下发。 */
+  async function readViewportSize(sessionId) {
+    if (!sessionId) return null;
+    const result = await callInternal(
+      "Runtime.evaluate",
+      { expression: "JSON.stringify([window.innerWidth, window.innerHeight])", returnByValue: true },
+      sessionId,
+    );
+    const value = result?.result?.value;
+    if (typeof value !== "string") return null;
+    const [width, height] = JSON.parse(value);
+    return { width: Number(width), height: Number(height) };
+  }
+
   function assertOpen() {
     if (closed || socket.readyState !== WebSocket.OPEN) {
       throw new Error("CDP channel is not open");
@@ -286,6 +314,33 @@ export async function connectCdp(wsUrl) {
     });
   }
 
+  /**
+   * 截图请求里覆盖整个视口的 clip 先去掉再下发。
+   *
+   * Chromium 带 clip 的 Page.captureScreenshot 会临时调整原生视图尺寸，在有窗口的运行时里
+   * 表现为页面整块闪一下。clip 从 (0,0) 起、未缩放、且宽高等于内视口时，直接抓整张 surface
+   * 得到的就是同一张图，去掉 clip 后窗口不动；元素截图、整页截图和超出视口的 clip 仍按原样
+   * 直通。改写要多读一次视口，所以只有截图请求走这条异步路径，其它请求照旧同步发出。
+   */
+  async function sendWithViewportClipDropped(payload) {
+    let next = payload;
+    try {
+      const message = JSON.parse(payload);
+      if (isViewportClip(message)) {
+        const viewport = await readViewportSize(message.sessionId);
+        const clip = message.params.clip;
+        if (viewport && Number(clip.width) === viewport.width && Number(clip.height) === viewport.height) {
+          const { clip: _dropped, ...params } = message.params;
+          next = JSON.stringify({ ...message, params });
+        }
+      }
+    } catch {
+      // 取不到视口或载荷读不懂：按原参数截图，宁可闪一下也不返回错图。
+      next = payload;
+    }
+    socket.send(aimDownloadsAtCurrentSpace(next));
+  }
+
   return {
     /**
      * Is the CDP socket still usable?
@@ -304,6 +359,13 @@ export async function connectCdp(wsUrl) {
       assertOpen();
       noteActivation(payload);
       noteHarnessAttach(payload);
+      // 截图要先去一次视口尺寸，改写在异步路径里做；其它请求保持同步发出，时序不变。
+      if (payload.includes("Page.captureScreenshot")) {
+        void sendWithViewportClipDropped(payload).catch(() => {
+          // 通道已关闭；与原来同步发送失败一样，由调用方的错误处理接手。
+        });
+        return;
+      }
       socket.send(aimDownloadsAtCurrentSpace(payload));
     },
 
