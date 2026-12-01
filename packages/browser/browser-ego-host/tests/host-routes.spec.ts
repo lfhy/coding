@@ -272,6 +272,9 @@ describe('会话浏览器 Host 路由', () => {
     ] }))
     const switched: string[] = []
     const refreshed: string[] = []
+    const applied: number[] = []
+    /** 旧运行时没有 setAgentCursorVisible：隐藏规则必须照样生效。 */
+    let withCursorApi = true
     const AsyncFunction = (async () => {}).constructor as
       new (...args: string[]) => (...args: unknown[]) => Promise<void>
     spawns.mockImplementation((raw: unknown) => {
@@ -280,11 +283,12 @@ describe('会话浏览器 Host 路由', () => {
       const execute = new AsyncFunction('taskSpaces', 'ego', 'browser', 'page', 'console', spec.stdio.stdin.data)
       return {
         done: execute({ useOrCreate: async () => {} },
-          { setAgentCursorVisible: () => { refreshed.push('refresh'); return { done: true } } },
+          { ...withCursorApi ? { setAgentCursorVisible: () => { refreshed.push('refresh'); return { done: true } } } : {} },
           { listTabs: async () => [{ targetId: 'first', active: true, url: 'https://example.com/' },
             { targetId: 'second', active: false, url: 'https://example.com/two' }],
           switchTab: async (targetId: string) => { switched.push(targetId) } },
-          {}, { log: (line: string) => { stdout += `${line}\n` } }).then(() => ({ exitCode: 0 })),
+          { evaluate: async (_fn: unknown, hidden: number) => { applied.push(hidden); return true } },
+          { log: (line: string) => { stdout += `${line}\n` } }).then(() => ({ exitCode: 0 })),
         collected: { stdout: { readFrom: () => ({ text: stdout }) } },
       }
     })
@@ -300,9 +304,16 @@ describe('会话浏览器 Host 路由', () => {
     expect(await hidden.json()).toEqual({ ok: true, visible: false })
     // 状态写进运行时目录：之后无论哪个进程重画指针（默认是常驻 --serve），都按它决定可见性。
     expect(JSON.parse(await readFile(join(stateDir!, 'agent-cursor.json'), 'utf8'))).toEqual({ visible: false })
-    // 只重画当前活动页：开关不该顺手把前台页换成另一张标签。
+    // 只处理当前活动页：开关不该顺手把前台页换成另一张标签。
     expect(switched).toEqual(['first'])
+    // 页面里先落下隐藏规则（对任何运行时版本都立刻生效），再让新运行时按状态重画。
+    expect(applied).toEqual([1])
     expect(refreshed).toHaveLength(1)
+    // 常驻进程可能还是改动前的代码：没有重画接口时，隐藏规则仍然算成功。
+    withCursorApi = false
+    expect((await post({ sessionId: session.id, visible: true })).status).toBe(200)
+    expect(applied).toEqual([1, 0])
+    withCursorApi = true
     const shown = await post({ sessionId: session.id, visible: true })
     expect(shown.status).toBe(200)
     expect(await shown.json()).toEqual({ ok: true, visible: true })

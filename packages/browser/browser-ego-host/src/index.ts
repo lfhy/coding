@@ -334,7 +334,7 @@ export default class EgoBrowserHost extends Service {
     if (!this.ctx.sessions.get(sessionId)) return false
     const previous = await readPointerState()
     try { await writePointerState(visible) } catch { return false }
-    const value = await this.runScript(pointerScript(spaceNameForSession(sessionId)), 4096)
+    const value = await this.runScript(pointerScript(spaceNameForSession(sessionId), visible), 4096)
     if (!this.ctx.sessions.get(sessionId)) return false
     const result = value !== null && typeof value === 'object'
       ? value as { ok?: unknown; reason?: unknown } : undefined

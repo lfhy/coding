@@ -17,6 +17,12 @@ const SENTINEL = '@@DSH_RESULT@@'
 /** 状态目录里的指针开关文件名；`runtime/ego-linux/src/paths.mjs` 读的是同一个名字。 */
 export const POINTER_STATE_FILE = 'agent-cursor.json'
 
+/** 运行时注入指针元素用的固定 id；隐藏规则只匹配它，不碰页面自己的元素。 */
+export const POINTER_HOST_ID = 'ego-agent-cursor-overlay'
+
+/** 本模块注入的隐藏规则 id；重复隐藏只更新同一条规则。 */
+export const POINTER_STYLE_ID = 'dsh-agent-pointer-style'
+
 function stateFile(): string {
   return join(egoStateDirectory(), POINTER_STATE_FILE)
 }
@@ -43,15 +49,34 @@ export async function writePointerState(visible: boolean): Promise<void> {
 }
 
 /**
- * 生成一次「按新状态重画」脚本。
+ * 生成一次指针开关脚本。
  *
- * 只重画当前活动页：切到别的标签会改变浏览器真正的前台页面，而这个开关不该顺带换页；
- * 其它页面上的残留指针会在它自己下一次被操作时按新状态消失。空间里还没有页面时
- * 返回 `ok: false`，由调用方决定这算不算成功。
+ * 两层机制一起用：页面里的隐藏规则立刻生效，既不依赖指针由哪个进程绘制，也不依赖
+ * 运行时版本——正在跑的 `--serve` 常驻进程可能还是改动前的代码；状态文件则让之后启动的
+ * 运行时进程在每次渲染、每次导航后自己跳过指针。规则只作用于运行时自己的指针元素。
+ *
+ * 只处理当前活动页：切到别的标签会改变浏览器真正的前台页面，而开关不该顺带换页；
+ * 其它页面上的残留指针会在它自己下一次被操作时按状态文件消失。
  * @param space - 会话的任务空间名。
+ * @param visible - 期望的可见性；false 表示隐藏。
  * @returns 交给 `ego-browser nodejs` 的完整脚本。
  */
-export function pointerScript(space: string): string {
+export function pointerScript(space: string, visible: boolean): string {
+  const apply = `await page.evaluate((hidden) => {
+      const styleId = ${JSON.stringify(POINTER_STYLE_ID)}
+      const hostId = ${JSON.stringify(POINTER_HOST_ID)}
+      const style = document.getElementById(styleId)
+      if (!hidden) {
+        if (style) style.remove()
+        return true
+      }
+      const rule = style ?? document.createElement('style')
+      rule.id = styleId
+      rule.textContent = '#' + hostId + ' { display: none !important }'
+      if (!style) (document.head ?? document.documentElement).appendChild(rule)
+      return true
+    }, ${visible ? 0 : 1})
+`
   return `await taskSpaces.useOrCreate(${JSON.stringify(space)})\n`
     + 'const __tabs = await browser.listTabs()\n'
     + 'const __active = __tabs.find(t => t.active) || __tabs[0]\n'
@@ -59,7 +84,9 @@ export function pointerScript(space: string): string {
     + `  console.log('${SENTINEL}' + JSON.stringify({ ok: false, reason: 'no page is open' }))\n`
     + '} else {\n'
     + '  await browser.switchTab(__active.targetId)\n'
-    + '  await ego.setAgentCursorVisible()\n'
+    + `  ${apply.replaceAll('\n', '\n  ').trimEnd()}\n`
+    + '  // 新的运行时还能立刻按状态重画；旧进程没有这个方法，隐藏规则已经挡住了指针。\n'
+    + '  if (typeof ego.setAgentCursorVisible === "function") await ego.setAgentCursorVisible()\n'
     + `  console.log('${SENTINEL}' + JSON.stringify({ ok: true }))\n`
     + '}\n'
 }
