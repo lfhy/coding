@@ -1,5 +1,5 @@
 /** 工作台会话面板只呈现经验证的页面与画面；人工输入由 Host 再次授权。 */
-import { useEffect, useRef, useState, type ClipboardEvent, type CompositionEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type WheelEvent } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent, type CompositionEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type WheelEvent } from 'react'
 import {
   Icon, IconChevronLeftOutline14, IconChevronRightOutline14, IconCloseOutline16,
   IconDownloadOutline16, IconFolderOpenOutline16, IconRefreshOutline16, IconWarningOutline16,
@@ -145,7 +145,7 @@ export function AgentBrowserPanel({
   // 列表是自己占满内容区的视图，不是窗口浮层，Escape 在这里单独处理。
   useEffect(() => {
     if (!downloadsOpen) return
-    const onKeyDown = (event: KeyboardEvent): void => { if (event.key === 'Escape') setDownloadsOpen(false) }
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => { if (event.key === 'Escape') setDownloadsOpen(false) }
     document.addEventListener('keydown', onKeyDown)
     return () => { document.removeEventListener('keydown', onKeyDown) }
   }, [downloadsOpen])
@@ -399,7 +399,7 @@ export function AgentBrowserPanel({
     const deltaY = Math.max(-2000, Math.min(2000, Math.round(event.deltaY)))
     if (!await send(selected.targetId, { type: 'mouseWheel', ...current, deltaX: 0, deltaY })) warn()
   }
-  async function key(event: KeyboardEvent<HTMLButtonElement>): Promise<void> {
+  async function key(event: ReactKeyboardEvent<HTMLButtonElement>): Promise<void> {
     if ((!imageReady && !videoMode) || event.metaKey || event.ctrlKey
       || event.altKey || event.nativeEvent.isComposing) return
     if (event.key === 'Tab' || event.key === 'Escape') return

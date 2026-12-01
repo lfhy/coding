@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AgentBrowserPanel, type AgentBrowserProps } from '../src/client/AgentBrowserPanel.tsx'
+import type { WorkbenchExternalTab } from 'coding-client-ui-open-in-app/src/client/store.ts'
 import type { BrowserEgoView } from '../src/client/controller.ts'
 import {
   downloadsForSurface, mergeDownload, nativeEgoDownloads, parseDownload, type EgoDownloadItem,
@@ -15,6 +16,10 @@ const page = { targetId: 'first', title: 'Example', url: 'https://example.com/',
 const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.targetId,
   frame: null, relayOff: false, pending: false, closing: null,
   status: { running: true, browserConnected: true, pointerVisible: true }, video: { available: false, mime: null }, actions: [] }
+
+/** 面板只读取标签 id 与 targetId；其余字段按工作台第三方标签的完整形状补全。 */
+const TAB: WorkbenchExternalTab = { type: 'external', id: 'browser-first', definitionId: 'agent-browser',
+  kind: 'browser', name: 'Agent 浏览器', address: 'sidebar://browser', revision: 1, params: { targetId: 'first' } }
 
 /** 同一份视图只换指针可见性：按钮该显示“隐藏”还是“显示”由 Host 状态决定。 */
 function viewWith(pointerVisible: boolean): BrowserEgoView {
@@ -134,8 +139,9 @@ describe('工作台下载列表', () => {
     const view = mount({ downloads })
     fireEvent.click(await screen.findByRole('button', { name: 'Downloads' }))
     expect(await screen.findByRole('group', { name: 'Downloads' })).toBeTruthy()
-    view.rerender(<AgentBrowserPanel {...view.props} useTabInfo={() => ({ shown: false,
-      tab: { id: 'browser-first', params: { targetId: 'first' } } })} />)
+    view.rerender(<AgentBrowserPanel {...view.props} useTabInfo={() => ({ shown: false, tab: TAB,
+      tabDomId: 'tab-browser-first', panelDomId: 'panel-browser-first',
+      selectTab: () => {}, closeTab: () => {} })} />)
     await waitFor(() => { expect(screen.queryByRole('group', { name: 'Downloads' })).toBeNull() })
   })
 
