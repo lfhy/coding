@@ -7,7 +7,7 @@ import {
 import { Button, Input, Toast, Tooltip } from 'coding-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, HostObservable } from 'coding-client-ui-slots'
 import type {} from 'coding-client-ui-open-in-app/client'
-import type { BrowserEgoController, BrowserEgoView } from './controller.ts'
+import type { BrowserEgoController, BrowserEgoView, NavigateOutcome } from './controller.ts'
 import { pointOnFrame } from './geometry.ts'
 import { mergeDownload, type EgoDownloadItem, type EgoDownloadsBridge } from './downloads.ts'
 import { concealEgoSurface, type EgoNativeSurface, type EgoSurfaceBounds } from './native.ts'
@@ -43,7 +43,11 @@ export interface AgentBrowserInjected {
 export type AgentBrowserProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<typeof NS>
   & InjectFace<AgentBrowserInjected>
 
-type Notice = { id: number; key: 'inputFailed' | 'navigateFailed' | 'raiseFailed' | 'downloadFailed' | 'pointerFailed' }
+type Notice = {
+  id: number
+  key: 'inputFailed' | 'navigateFailed' | 'navigateGone' | 'navigateUnavailable'
+    | 'raiseFailed' | 'downloadFailed' | 'pointerFailed'
+}
 
 /** 页面给出的指针反馈；三项都来自 Host 的受限投影。 */
 type HoverState = { cursor: string; title: string | null; href: string | null }
@@ -76,14 +80,20 @@ function overlayOpen(): boolean {
     .some(dialog => dialog.closest('[hidden], [aria-hidden="true"]') === null)
 }
 
-/** 人工地址栏只接受无凭据的 HTTP(S) 地址，不传递可执行或本地文件协议。 */
+/** 地址栏里没写协议的主机形式；协议由 Host 探测（先 https，失败退回 http）。 */
+const SCHEME_LESS_ADDRESS = /^(?:\[[0-9a-fA-F:.]{2,45}\]|[^/?#:@\s]+)(?::\d{1,5})?(?:[/?#]\S*)?$/u
+
+/**
+ * 人工地址栏只接受无凭据的 HTTP(S) 地址，不传递可执行或本地文件协议。
+ * 没写协议的输入原样交给 Host：它先按 https 探测，握手失败再退回 http，
+ * 因此局域网里的 http 开发服务器不需要用户自己补协议。
+ */
 function addressFromDraft(draft: string): string | null {
   const value = draft.trim()
   if (!value || value.length > 2048 || /[\s\u007f]/u.test(value)) return null
-  const candidate = /^https?:\/\//iu.test(value) ? value : /^[a-z][\w+.-]*:\/\//iu.test(value)
-    ? value : `https://${value}`
+  if (!/^[a-z][\w+.-]*:\/\//iu.test(value)) return SCHEME_LESS_ADDRESS.test(value) ? value : null
   try {
-    const url = new URL(candidate)
+    const url = new URL(value)
     if (url.username || url.password) return null
     return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname !== '' ? url.href : null
   } catch { return null }
@@ -135,13 +145,6 @@ export function AgentBrowserPanel({
     })
     return () => { active = false; stop() }
   }, [downloads])
-  /**
-   * 下载列表占着面板内容区，换了标签、隐藏面板或没有下载入口时都必须收起，
-   * 否则它会把一张已经看不到的页面留在那儿，用户也回不到网页。
-   */
-  useEffect(() => {
-    if (!shown || targetId === null || downloads === null) setDownloadsOpen(false)
-  }, [shown, targetId, downloads])
   // 列表是自己占满内容区的视图，不是窗口浮层，Escape 在这里单独处理。
   useEffect(() => {
     if (!downloadsOpen) return
@@ -152,16 +155,30 @@ export function AgentBrowserPanel({
 
   useEffect(() => { show(shown, viewId) }, [shown, viewId, show])
   useEffect(() => () => { show(false, viewId) }, [show, viewId])
+  /**
+   * 标签参数里的 targetId 只是提示：浏览器重启或页面被关掉后，它会指向一个已经不在的页面。
+   * 这时跟随本会话仍活着的页面，否则地址栏、画面和输入都没有落点，用户只能看到一句
+   * “无法打开这个网页”。会话一张页面都不剩时 `selected` 才是 undefined。
+   */
   const selected = view.pages.find(page => page.targetId === targetId)
+    ?? view.pages.find(page => page.active) ?? view.pages[0]
+  const selectedTarget = selected?.targetId ?? null
+  /**
+   * 下载列表占着面板内容区，换了标签、隐藏面板或没有下载入口时都必须收起，
+   * 否则它会把一张已经看不到的页面留在那儿，用户也回不到网页。
+   */
+  useEffect(() => {
+    if (!shown || selectedTarget === null || downloads === null) setDownloadsOpen(false)
+  }, [shown, selectedTarget, downloads])
   const frame = view.frame?.targetId === selected?.targetId ? view.frame : null
   const pageUrl = selected?.url === 'about:blank' ? '' : selected?.url ?? ''
   useEffect(() => {
     const previous = lastPage.current
-    if (previous?.targetId === targetId && previous.url === pageUrl) return
-    lastPage.current = { targetId, url: pageUrl }
+    if (previous?.targetId === selectedTarget && previous.url === pageUrl) return
+    lastPage.current = { targetId: selectedTarget, url: pageUrl }
     // 失焦不覆盖草稿；切换目标时即使网址相同也要清除上一页的输入。
-    if (previous?.targetId !== targetId || !addressEditing) setAddress(pageUrl)
-  }, [addressEditing, pageUrl, targetId])
+    if (previous?.targetId !== selectedTarget || !addressEditing) setAddress(pageUrl)
+  }, [addressEditing, pageUrl, selectedTarget])
   const imageReady = shown && !view.pending && view.phase === 'ready' && !view.relayOff
     && frame !== null && selected !== undefined && loadedSrc === frame.src && image.current?.complete === true
     && image.current.naturalWidth > 0 && image.current.naturalHeight > 0
@@ -172,7 +189,7 @@ export function AgentBrowserPanel({
     hoverVersion.current++
     hoverQueue.current = null
     setHovered(null)
-  }, [shown, targetId, pageUrl, view.pending])
+  }, [shown, selectedTarget, pageUrl, view.pending])
 
   // 仅镜像面板上报采集视口；原生视图由下方的呈现矩形决定尺寸。
   useEffect(() => {
@@ -428,17 +445,28 @@ export function AgentBrowserPanel({
   function composed(event: CompositionEvent<HTMLButtonElement>): void {
     void insert(event.data)
   }
+  /**
+   * 导航失败按原因给不同的下一步：页面已经没了要刷新，浏览器暂时不可用要稍后重试，
+   * 其余才算“这个地址打不开”。三种情况压成一句会把用户引到错误的方向。
+   */
+  function announceNavigate(outcome: NavigateOutcome): void {
+    if (outcome === 'gone') notify('navigateGone')
+    else if (outcome === 'unavailable') notify('navigateUnavailable')
+    else if (outcome !== 'ok') notify('navigateFailed')
+  }
   async function submitAddress(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
     const input = event.currentTarget.elements.namedItem(`ego-address-${sessionId}-${tab.id}`)
     const url = addressFromDraft(input instanceof HTMLInputElement ? input.value : address)
     if (url === null) { setAddressError(true); return }
     setAddressError(false)
-    if (!await navigate(selected?.targetId, 'navigate', url)) notify('navigateFailed')
-    else setAddress(url)
+    const outcome = await navigate(selectedTarget ?? undefined, 'navigate', url)
+    announceNavigate(outcome)
+    if (outcome === 'ok') setAddress(url)
   }
   async function move(action: 'back' | 'forward' | 'reload'): Promise<void> {
-    if (selected && !await navigate(selected.targetId, action)) notify('navigateFailed')
+    if (selectedTarget === null) return
+    announceNavigate(await navigate(selectedTarget, action))
   }
   return <section className={css.root} hidden={!shown} aria-label={t('title')}>
     <div className={css.toolbar}>

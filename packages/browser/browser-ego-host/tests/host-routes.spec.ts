@@ -172,7 +172,7 @@ describe('会话浏览器 Host 路由', () => {
     return response.status
   }
 
-  it('空会话的 navigate 在派生空间中创建页面，拒绝已占用空间与其他动作', async () => {
+  it('空会话的 navigate 在派生空间中创建页面，并在确实有活页面时要求指定目标', async () => {
     const origin = await boot()
     const action = { sessionId: session.id, action: 'navigate', url: 'https://example.com/' }
     const post = async (body: unknown): Promise<number> => (await fetch(`${origin}/api/ego/navigation`, {
@@ -180,13 +180,11 @@ describe('会话浏览器 Host 路由', () => {
     })).status
     expect(await post({ ...action, action: 'reload' })).toBe(400)
     expect(await post({ ...action, url: 'javascript:alert(1)' })).toBe(400)
+    // 状态文件里只剩上一个进程的 id：活页面上没有它，不能因此挡住开页，
+    // 于是这里会真的去创建；模拟进程失败，不能误报页面已创建。
     await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [
-      { name: spaceNameForSession(session.id), targetIds: ['owned'] },
+      { name: spaceNameForSession(session.id), targetIds: ['stale'] },
     ] }))
-    expect(await post(action)).toBe(409)
-    expect(spawns).not.toHaveBeenCalled()
-    await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [] }))
-    // 创建标签时必须使用会话哈希空间；模拟进程失败，不能误报页面已创建。
     expect(await post(action)).toBe(503)
     const spec = spawns.mock.calls.find(call => (call[0] as { argv?: string[] }).argv?.includes('nodejs'))?.[0] as {
       env?: NodeJS.ProcessEnv
@@ -195,6 +193,27 @@ describe('会话浏览器 Host 路由', () => {
     expect(spec.stdio?.stdin?.data).toContain(`taskSpaces.useOrCreate(${JSON.stringify(spaceNameForSession(session.id))})`)
     expect(spec.stdio?.stdin?.data).toContain(`ego.createTab(${JSON.stringify(action.url)})`)
     expect(spec.env?.EGO_ISOLATE_SPACES).toBe('1')
+    // 会话确实还有活页面时，无目标的 navigate 必须指名目标。
+    const worker = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json')
+      res.end(req.url === '/api/health' ? JSON.stringify({ workerOk: true })
+        : JSON.stringify({ spaces: [{ targetId: 'live', url: 'https://example.com/', title: 'Page', active: true }] }))
+    })
+    await new Promise<void>(resolve => worker.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = worker.address()
+      if (address === null || typeof address === 'string') throw new Error('worker has no port')
+      await writeFile(join(stateDir!, 'ego-cast.json'), JSON.stringify({ port: address.port, pid: process.pid }))
+      await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [
+        { name: spaceNameForSession(session.id), targetIds: ['live'] },
+      ] }))
+      expect(await post(action)).toBe(409)
+    } finally {
+      await new Promise<void>((resolve, reject) => worker.close((error) => {
+        if (error) reject(error)
+        else resolve()
+      }))
+    }
   })
 
   it('空会话建页脚本能在 CLI 预置 page 形参下执行并登记目标', async () => {
@@ -321,6 +340,94 @@ describe('会话浏览器 Host 路由', () => {
     // 没有页面可重画时状态已经写好，下一个打开的页面同样不显示指针。
     expect(response.status).toBe(200)
     expect(JSON.parse(await readFile(join(stateDir!, 'agent-cursor.json'), 'utf8'))).toEqual({ visible: false })
+  })
+
+  it('状态文件里只剩上个进程的 target 时，地址栏仍能为会话开第一张页', async () => {
+    const origin = await boot()
+    const space = spaceNameForSession(session.id)
+    // 浏览器重启后活页面上没有这些 id：只认状态文件会让该会话再也打不开页面。
+    await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [
+      { name: space, targetIds: ['gone'] },
+    ] }))
+    let snapshots = 0
+    const worker = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json')
+      if (req.url === '/api/health') { res.end(JSON.stringify({ workerOk: true })); return }
+      snapshots++
+      res.end(JSON.stringify({ spaces: [] }))
+    })
+    await new Promise<void>(resolve => worker.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = worker.address()
+      if (address === null || typeof address === 'string') throw new Error('worker has no port')
+      await writeFile(join(stateDir!, 'ego-cast.json'), JSON.stringify({ port: address.port, pid: process.pid }))
+      const AsyncFunction = (async () => {}).constructor as
+        new (...args: string[]) => (...args: unknown[]) => Promise<void>
+      spawns.mockImplementation((raw: unknown) => {
+        const spec = raw as { stdio: { stdin: { data: string } } }
+        const run = new AsyncFunction('taskSpaces', 'browser', 'ego', 'page', 'console', spec.stdio.stdin.data)
+        let stdout = ''
+        return {
+          done: run({ useOrCreate: async () => {} }, { listTabs: async () => [] }, { createTab: async () => {
+            await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [
+              { name: space, targetIds: ['fresh'] },
+            ] }))
+            return { targetId: 'fresh' }
+          } }, {}, { log: (line: string) => { stdout += `${line}\n` } }).then(() => ({ exitCode: 0 })),
+          collected: { stdout: { readFrom: () => ({ text: stdout }) } },
+        }
+      })
+      const response = await fetch(`${origin}/api/ego/navigation`, { method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: session.id, action: 'navigate', url: 'https://example.com/' }) })
+      expect(response.status).toBe(200)
+      expect(snapshots).toBeGreaterThan(0)
+    } finally {
+      await new Promise<void>((resolve, reject) => worker.close((error) => {
+        if (error) reject(error)
+        else resolve()
+      }))
+    }
+  })
+
+  it('没写协议的地址由 Host 补全协议后再转发给 worker', async () => {
+    const origin = await boot()
+    const space = spaceNameForSession(session.id)
+    await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [
+      { name: space, targetIds: ['owned'] },
+    ] }))
+    const forwarded: unknown[] = []
+    const worker = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json')
+      if (req.url === '/api/health') { res.end(JSON.stringify({ workerOk: true })); return }
+      if (req.url === '/api/spaces') {
+        res.end(JSON.stringify({ spaces: [{ targetId: 'owned', url: 'https://example.com/', title: 'Page', active: true }] }))
+        return
+      }
+      let body = ''
+      req.on('data', (chunk: Buffer) => { body += chunk.toString() })
+      req.on('end', () => {
+        forwarded.push(JSON.parse(body) as unknown)
+        res.end(JSON.stringify({ ok: true }))
+      })
+    })
+    await new Promise<void>(resolve => worker.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = worker.address()
+      if (address === null || typeof address === 'string') throw new Error('worker has no port')
+      await writeFile(join(stateDir!, 'ego-cast.json'), JSON.stringify({ port: address.port, pid: process.pid }))
+      // 1 号端口不会有人监听：两个协议都探测失败，按约定仍以 https 交给浏览器。
+      const response = await fetch(`${origin}/api/ego/navigation`, { method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: session.id, targetId: 'owned', action: 'navigate', url: '127.0.0.1:1/app' }) })
+      expect(response.status).toBe(200)
+      expect(forwarded).toEqual([{ targetId: 'owned', action: 'navigate', url: 'https://127.0.0.1:1/app' }])
+    } finally {
+      await new Promise<void>((resolve, reject) => worker.close((error) => {
+        if (error) reject(error)
+        else resolve()
+      }))
+    }
   })
 
   it('冷启动建页等待 worker 收录目标后才返回，且不转发未归属页面', async () => {

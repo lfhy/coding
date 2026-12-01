@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AgentBrowserPanel, type AgentBrowserProps } from '../src/client/AgentBrowserPanel.tsx'
-import type { BrowserEgoView } from '../src/client/controller.ts'
+import type { BrowserEgoView, NavigateOutcome } from '../src/client/controller.ts'
 import type { EgoBrowserCapture } from '../src/client/settings.ts'
 import { en } from '../src/client/locales.ts'
 
@@ -30,7 +30,8 @@ function mount(view: BrowserEgoView, { shown = true, targetId = 'first', backend
 } = {}) {
   const show = vi.fn()
   const send = vi.fn(async () => true)
-  const navigate = vi.fn(async () => true)
+  const navigate = vi.fn<(targetId: string | undefined,
+    action: 'navigate' | 'reload' | 'back' | 'forward', url?: string) => Promise<NavigateOutcome>>(async () => 'ok')
   const raiseWindow = vi.fn(async () => true)
   const refresh = vi.fn(async () => {})
   const hover = vi.fn(hoverOverride
@@ -250,23 +251,24 @@ describe('Agent 浏览器工作台页面', () => {
     panel.unmount()
   })
 
-  it('无可用页面时保留空状态，未知目标不能显示其它页面画面', () => {
+  it('无可用页面时保留空状态，失效的目标跟随会话里仍活着的页面', () => {
     const empty = mount({ ...ready, pages: [], frame: null }, { targetId: null })
     expect(screen.getByText('No pages are open yet')).toBeTruthy()
     expect(screen.queryByAltText('Current page view')).toBeNull()
     empty.unmount()
 
+    // 浏览器重启后标签参数可能指向已经不存在的页面：面板跟随本会话活着的页面，
+    // 否则地址栏和画面都没有落点，用户只会看到一句“打不开”。
     const missing = mount(ready, { targetId: 'missing' })
-    expect(screen.getByText('This page is unavailable. Switch to another tab.')).toBeTruthy()
-    expect(screen.queryByAltText('Current page view')).toBeNull()
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Back' }).disabled).toBe(true)
+    expect(screen.queryByText('This page is unavailable. Switch to another tab.')).toBeNull()
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Web address' }).value).toBe(page.url)
     missing.unmount()
   })
 
   it('空白会话可通过地址栏打开首张网页，目标身份由会话创建', async () => {
     const panel = mount({ ...ready, pages: [], selectedId: null, frame: null }, { targetId: null })
     await act(async () => { submitAddress('example.org') })
-    expect(panel.navigate).toHaveBeenCalledWith(undefined, 'navigate', 'https://example.org/')
+    expect(panel.navigate).toHaveBeenCalledWith(undefined, 'navigate', 'example.org')
     panel.unmount()
   })
 
@@ -278,8 +280,8 @@ describe('Agent 浏览器工作台页面', () => {
     fireEvent.blur(input)
     expect(input.value).toBe('example.org')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open website' })) })
-    expect(panel.navigate).toHaveBeenCalledWith(undefined, 'navigate', 'https://example.org/')
-    expect(input.value).toBe('https://example.org/')
+    expect(panel.navigate).toHaveBeenCalledWith(undefined, 'navigate', 'example.org')
+    expect(input.value).toBe('example.org')
     panel.unmount()
   })
 
@@ -288,25 +290,21 @@ describe('Agent 浏览器工作台页面', () => {
     const input = screen.getByRole('textbox', { name: 'Web address' }) as HTMLInputElement
     fireEvent.change(input, { target: { value: 'example.org' } })
     await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
-    expect(panel.navigate).toHaveBeenCalledWith(undefined, 'navigate', 'https://example.org/')
+    expect(panel.navigate).toHaveBeenCalledWith(undefined, 'navigate', 'example.org')
     expect(screen.getByRole('region', { name: 'Agent Browser' })).toBeTruthy()
     panel.unmount()
   })
 
-  it('地址栏为无 scheme 的域名补 https，保留显式 http 地址', async () => {
+  it('没写协议的地址原样交给 Host 探测，已写协议的按原地址提交', async () => {
     const panel = mount(ready)
+    // 协议由 Host 决定：先试 https，握手失败再退回 http，面板不替用户猜。
     await act(async () => { submitAddress('  example.org/docs?q=1  ') })
-    expect(panel.navigate).toHaveBeenCalledWith('first', 'navigate', 'https://example.org/docs?q=1')
+    expect(panel.navigate).toHaveBeenCalledWith('first', 'navigate', 'example.org/docs?q=1')
+    await act(async () => { submitAddress('10.5.50.11:5173/web') })
+    expect(panel.navigate).toHaveBeenLastCalledWith('first', 'navigate', '10.5.50.11:5173/web')
     await act(async () => { submitAddress('http://example.org/page') })
     expect(panel.navigate).toHaveBeenLastCalledWith('first', 'navigate', 'http://example.org/page')
     expect(screen.queryByText('Enter a valid http or https address.')).toBeNull()
-    panel.unmount()
-  })
-
-  it('无 scheme 的域名带端口仍应补 https', async () => {
-    const panel = mount(ready)
-    await act(async () => { submitAddress('example.org:8443/docs') })
-    expect(panel.navigate).toHaveBeenCalledWith('first', 'navigate', 'https://example.org:8443/docs')
     panel.unmount()
   })
 
@@ -328,13 +326,24 @@ describe('Agent 浏览器工作台页面', () => {
     panel.unmount()
   })
 
+  it('页面关掉或浏览器不可用时给出各自的下一步，而不是都让人检查地址', async () => {
+    const panel = mount(ready)
+    panel.navigate.mockResolvedValueOnce('gone')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Reload page' })) })
+    expect(screen.getByRole('alert').textContent).toContain('This page has closed.')
+    panel.navigate.mockResolvedValueOnce('unavailable')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Back' })) })
+    expect(screen.getByRole('alert').textContent).toContain('The browser is unavailable right now.')
+    panel.unmount()
+  })
+
   it('后退、前进和刷新仅对当前目标发命令，导航失败只显示固定提示', async () => {
     const panel = mount(ready)
     for (const [label, action] of [['Back', 'back'], ['Forward', 'forward'], ['Reload page', 'reload']] as const) {
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })) })
       expect(panel.navigate).toHaveBeenLastCalledWith('first', action)
     }
-    panel.navigate.mockResolvedValueOnce(false)
+    panel.navigate.mockResolvedValueOnce('failed')
     await act(async () => { submitAddress('example.org/failed') })
     expect(screen.getByRole('alert').textContent).toContain('Could not open this page. Check the address and try again.')
     expect(screen.queryByText(/stack|JSON|api\/ego/u)).toBeNull()

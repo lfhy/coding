@@ -407,13 +407,13 @@ describe('会话画面与人工输入', () => {
         ? new Response(null, { status: 404 })
         : overview(url) ?? Response.json({ ok: true, spaces: [first, second] }))
     const { controller } = fixture(fetcher)
-    expect(await controller.navigate('first', 'reload')).toBe(false)
+    expect(await controller.navigate('first', 'reload')).toBe('failed')
     controller.show(true, 'second')
     await vi.waitFor(() => { expect(controller.view.getSnapshot().selectedId).toBe('second') })
     const url = 'https://example.org/path?from=address'
     for (const [action, address] of [['navigate', url], ['back', undefined], ['forward', undefined],
       ['reload', undefined]] as const) {
-      expect(await controller.navigate('second', action, address)).toBe(true)
+      expect(await controller.navigate('second', action, address)).toBe('ok')
       expect(fetcher).toHaveBeenCalledWith('/api/ego/navigation', expect.objectContaining({
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId: 'session-one', targetId: 'second', action,
@@ -433,14 +433,14 @@ describe('会话画面与人工输入', () => {
     controller.show(true)
     await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
     for (const targetId of ['other-session-page', 'bad id', '']) {
-      expect(await controller.navigate(targetId, 'navigate', 'https://example.org/')).toBe(false)
-      expect(await controller.navigate(targetId, 'back')).toBe(false)
+      expect(await controller.navigate(targetId, 'navigate', 'https://example.org/')).toBe('failed')
+      expect(await controller.navigate(targetId, 'back')).toBe('failed')
     }
-    expect(await controller.navigate(undefined, 'navigate', 'https://example.org/')).toBe(false)
-    expect(await controller.navigate(undefined, 'reload')).toBe(false)
+    expect(await controller.navigate(undefined, 'navigate', 'https://example.org/')).toBe('failed')
+    expect(await controller.navigate(undefined, 'reload')).toBe('failed')
     expect(fetcher.mock.calls.filter(([path]) => path === '/api/ego/navigation')).toHaveLength(0)
     controller.show(false)
-    expect(await controller.navigate('first', 'reload')).toBe(false)
+    expect(await controller.navigate('first', 'reload')).toBe('failed')
   })
 
   it('空白会话仅向 Host 发送无 targetId 的新建导航，不能无目标前进后退或刷新', async () => {
@@ -451,10 +451,10 @@ describe('会话画面与人工输入', () => {
     controller.show(true)
     await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
     for (const action of ['back', 'forward', 'reload'] as const) {
-      expect(await controller.navigate(undefined, action)).toBe(false)
+      expect(await controller.navigate(undefined, action)).toBe('failed')
     }
-    expect(await controller.navigate('missing', 'navigate', 'https://example.org/')).toBe(false)
-    expect(await controller.navigate(undefined, 'navigate', 'https://example.org/')).toBe(true)
+    expect(await controller.navigate('missing', 'navigate', 'https://example.org/')).toBe('failed')
+    expect(await controller.navigate(undefined, 'navigate', 'https://example.org/')).toBe('ok')
     expect(fetcher.mock.calls.filter(([path]) => path === '/api/ego/navigation')).toHaveLength(1)
     expect(fetcher).toHaveBeenCalledWith('/api/ego/navigation', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ sessionId: 'session-one', action: 'navigate', url: 'https://example.org/' }),
@@ -470,8 +470,8 @@ describe('会话画面与人工输入', () => {
     const { controller } = fixture(fetcher)
     controller.show(true)
     await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
-    expect(await controller.navigate('first', 'navigate', 'javascript:alert(1)')).toBe(false)
-    expect(await controller.navigate('first', 'back')).toBe(false)
+    expect(await controller.navigate('first', 'navigate', 'javascript:alert(1)')).toBe('failed')
+    expect(await controller.navigate('first', 'back')).toBe('failed')
     expect(controller.view.getSnapshot().pending).toBe(false)
     expect(fetcher.mock.calls.filter(([path]) => path === '/api/ego/navigation')).toHaveLength(2)
     controller.show(false)

@@ -20,6 +20,9 @@ export interface BrowserEgoView {
   readonly actions: readonly EgoAction[]
 }
 
+/** 一次人工导航的结果；面板据此选择提示文案。 */
+export type NavigateOutcome = 'ok' | 'gone' | 'unavailable' | 'failed'
+
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
 type StreamFactory = (url: string) => EventSource
 
@@ -217,11 +220,12 @@ export class BrowserEgoController {
   }
 
   /** 仅导航本会话页面；空白目录时允许 Host 为本会话建立第一张页面。 */
-  async navigate(targetId: string | undefined, action: 'navigate' | 'reload' | 'back' | 'forward', url?: string): Promise<boolean> {
+  async navigate(targetId: string | undefined, action: 'navigate' | 'reload' | 'back' | 'forward',
+    url?: string): Promise<NavigateOutcome> {
     const view = this.view.getSnapshot()
     const create = targetId === undefined && action === 'navigate' && view.pages.length === 0
     if (!this.shown || view.pending || !create && (!validId(targetId)
-      || !view.pages.some(page => page.targetId === targetId))) return false
+      || !view.pages.some(page => page.targetId === targetId))) return 'failed'
     this.input?.abort()
     this.inputVersion++
     this.inputQueue = Promise.resolve()
@@ -234,10 +238,17 @@ export class BrowserEgoController {
         body: JSON.stringify({ sessionId: this.sessionId, ...(targetId === undefined ? {} : { targetId }),
           action, ...(url === undefined ? {} : { url }) }),
       })
-      if (!response.ok || epoch !== this.epoch) return false
-      await this.refresh()
-      return true
-    } catch { return false }
+      if (epoch !== this.epoch) return 'failed'
+      // 分开报三种失败：页面已经没了、浏览器暂时不可用、其它失败。它们对用户的下一步
+      // 完全不同——刷新页面、稍后重试、还是检查地址——所以不能都压成一句“打不开”。
+      if (response.ok) {
+        await this.refresh()
+        return 'ok'
+      }
+      if (response.status === 409) return 'gone'
+      if (response.status === 503) return 'unavailable'
+      return 'failed'
+    } catch { return 'failed' }
     finally {
       if (epoch === this.epoch) this.view.set({ ...this.view.getSnapshot(), pending: false })
     }
