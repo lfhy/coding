@@ -24,7 +24,7 @@ class FakeShell extends ShellExecutor {
       workdir: request.workdir ?? '/home/tester',
       timeoutMs: request.timeoutMs ?? 1_000,
       stdoutMaxBytes: 65_536,
-      ...request.sandboxPolicy === undefined ? {} : { sandboxPolicy: request.sandboxPolicy },
+      sandboxPolicy: request.sandboxPolicy,
       ...request.signal === undefined ? {} : { signal: request.signal },
     }
   }
