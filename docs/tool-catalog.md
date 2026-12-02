@@ -3658,7 +3658,7 @@ Run one command on a chosen host and return its bounded output. The command runs
   "properties": {
     "host": {
       "type": "string",
-      "description": "Host id from remote_host_list: \"local\" or \"ssh:<profile id>\"."
+      "description": "Host from remote_host_list: \"local\" or the address shown there, e.g. \"me@build.example.com:2222\"."
     },
     "command": {
       "type": "string",
@@ -3684,7 +3684,7 @@ Source: [`packages/subprocess/tool-remote-host/src/index.ts`](../packages/subpro
 
 ### `remote_host_list`
 
-List the hosts this deployment can run commands on: the local host plus every SSH host saved in the desktop terminal page. Use an id with remote_host_exec. A host whose path is "-" has no remote directory yet and cannot run commands until it is connected once from the terminal page.
+List the hosts this deployment can run commands on: the local host plus every SSH host saved in the desktop terminal page, each addressed the way the terminal page shows it (user@host[:port]). Use an id with remote_host_exec. A host whose path is "-" has no remote directory yet and cannot run commands until it is connected once from the terminal page.
 
 ```json
 {

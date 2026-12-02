@@ -93,9 +93,9 @@ describe('tool-call-model', () => {
   })
 
   it('names the host of a cross-host command instead of the bare tool name', () => {
-    const argsRaw = JSON.stringify({ host: 'workspace-3', command: 'pnpm test\n--watch', cwd: 'app' })
+    const argsRaw = JSON.stringify({ host: 'me@build.example.com:2222', command: 'pnpm test\n--watch', cwd: 'app' })
     const model = toolRowModel('remote_host_exec', running({ name: 'remote_host_exec', argsRaw }))
-    expect(model.title).toBe('在 workspace-3 上执行命令')
+    expect(model.title).toBe('在 me@build.example.com:2222 上执行命令')
     // 命令是这次调用的业务对象；工作目录与超时留在展开详情。
     expect(model.summary).toBe('pnpm test')
   })

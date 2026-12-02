@@ -34,8 +34,8 @@ describe('办公笔记的工具行动说明', () => {
 
 describe('跨主机执行的工具行动说明', () => {
   it('把主机放在动作里，命令只进折叠行摘要', () => {
-    const argsRaw = JSON.stringify({ host: 'workspace-3', command: 'pnpm test\n--watch' })
-    expect(toolActionTitle('remote_host_exec', argsRaw)).toBe('在 workspace-3 上执行命令')
+    const argsRaw = JSON.stringify({ host: 'me@build.example.com:2222', command: 'pnpm test\n--watch' })
+    expect(toolActionTitle('remote_host_exec', argsRaw)).toBe('在 me@build.example.com:2222 上执行命令')
     expect(toolCallPreview('remote_host_exec', argsRaw)).toBe('pnpm test')
   })
 

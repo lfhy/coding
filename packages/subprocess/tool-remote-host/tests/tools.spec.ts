@@ -9,6 +9,7 @@ import SystemPrompt from 'coding-system-prompt'
 import ToolRuntime from 'coding-tools'
 import ShellExecutor from 'coding-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellRunResult } from 'coding-shell'
+import type { SandboxMode } from 'coding-sandbox'
 import { REMOTE_WORKSPACE_MARKER } from 'coding-subprocess'
 import * as ToolRemoteHost from 'coding-tool-remote-host'
 
@@ -23,7 +24,7 @@ class FakeShell extends ShellExecutor {
       workdir: request.workdir ?? '/home/tester',
       timeoutMs: request.timeoutMs ?? 1_000,
       stdoutMaxBytes: 65_536,
-      sandboxPolicy: undefined,
+      ...request.sandboxPolicy === undefined ? {} : { sandboxPolicy: request.sandboxPolicy },
       ...request.signal === undefined ? {} : { signal: request.signal },
     }
   }
@@ -46,15 +47,31 @@ class FakeShell extends ShellExecutor {
   }
 }
 
+/** 受限执行器：声明沙箱模式，要求工具把调用方会话策略原样转交。 */
+class ConfinedShell extends FakeShell {
+  /** 受限执行器的能力事实。 */
+  override get sandboxMode(): SandboxMode {
+    return 'workspace-write'
+  }
+}
+
 /** 全局主目录指向临时目录，档案与 marker 都写在里面。 */
 let home = ''
 const previousHome = { coding: process.env.CODING_HOME, dsh: process.env.DSH_HOME }
 
-async function setup() {
+async function setup(options: { confined?: boolean; policy?: boolean } = {}) {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(FakeShell)
+  await ctx.plugin(options.confined === true ? ConfinedShell : FakeShell)
+  if (options.policy === true) {
+    // 会话解析出的策略是 danger-full-access；部署默认档仍是 workspace-write，两者不能混用。
+    ctx.reflect.provide('sandboxPolicy', {
+      defaultMode: 'workspace-write',
+      workspaceRoot: '/ws',
+      resolve: () => ({ mode: 'danger-full-access', workspaceRoot: '/ws' }),
+    })
+  }
   await ctx.plugin(ToolRemoteHost)
   const shell = ctx.shell as FakeShell
   return { ctx, shell }
@@ -124,10 +141,10 @@ describe('tool-remote-host', () => {
     const lines = text.split('\n')
     expect(lines).toHaveLength(4)
     expect(lines[0]).toBe('3 hosts (1 local, 2 ssh)')
-    expect(lines[1]).toMatch(/^local · local · Local host · /u)
+    expect(lines[1]).toMatch(/^local · local · \//u)
     // 最近更新的档案在前；还没选过远端目录的档案仍列出，路径列写成 `-`。
-    expect(lines[2]).toBe('ssh:build-1 · ssh · me@build.example.com:2222 · /srv/project')
-    expect(lines[3]).toBe('ssh:plain-1 · ssh · me@plain.example.com · -')
+    expect(lines[2]).toBe('me@build.example.com:2222 · ssh · /srv/project')
+    expect(lines[3]).toBe('me@plain.example.com · ssh · -')
   })
 
   it('lists only the local host when the desktop has no profile file', async () => {
@@ -152,16 +169,16 @@ describe('tool-remote-host', () => {
 
     // marker 读取会把占位目录解析成真实路径（macOS 上 /var 是 /private/var 的别名）。
     const root = await realpath(markerPath)
-    const relative = await call(ctx, 'remote_host_exec', { host: 'ssh:build-1', command: 'echo hi', cwd: 'docs' })
+    const relative = await call(ctx, 'remote_host_exec', { host: 'me@build.example.com:2222', command: 'echo hi', cwd: 'docs' })
     expect(textOf(relative)).toBe(`ran echo hi in ${join(root, 'docs')}\nexit 0`)
     // 远端绝对路径按远端根解析后同样落到 marker 占位目录。
-    await call(ctx, 'remote_host_exec', { host: 'ssh:build-1', command: 'ls', cwd: '/srv/project/src' })
+    await call(ctx, 'remote_host_exec', { host: 'me@build.example.com:2222', command: 'ls', cwd: '/srv/project/src' })
     expect(shell.calls[1]).toMatchObject({ command: 'ls', workdir: join(root, 'src') })
     // 省略 cwd 时在该主机的远端根执行。
-    await call(ctx, 'remote_host_exec', { host: 'ssh:build-1', command: 'pwd' })
+    await call(ctx, 'remote_host_exec', { host: 'me@build.example.com:2222', command: 'pwd' })
     expect(shell.calls[2]).toMatchObject({ workdir: root })
     // 模型抄回本地占位路径时仍落到同一远端目录。
-    await call(ctx, 'remote_host_exec', { host: 'ssh:build-1', command: 'ls', cwd: join(markerPath, 'src') })
+    await call(ctx, 'remote_host_exec', { host: 'me@build.example.com:2222', command: 'ls', cwd: join(markerPath, 'src') })
     expect(shell.calls[3]).toMatchObject({ workdir: join(root, 'src') })
   })
 
@@ -173,14 +190,33 @@ describe('tool-remote-host', () => {
     ])
     const { ctx, shell } = await setup()
 
-    const noDirectory = await call(ctx, 'remote_host_exec', { host: 'ssh:plain-1', command: 'ls' })
+    const noDirectory = await call(ctx, 'remote_host_exec', { host: 'me@plain.example.com', command: 'ls' })
     expect(noDirectory.isError).toBe(true)
     expect(textOf(noDirectory)).toContain('connect it once from the terminal page')
 
-    const escape = await call(ctx, 'remote_host_exec', { host: 'ssh:build-1', command: 'ls', cwd: '../../etc' })
+    const escape = await call(ctx, 'remote_host_exec', { host: 'me@build.example.com:2222', command: 'ls', cwd: '../../etc' })
     expect(escape.isError).toBe(true)
     expect(textOf(escape)).toContain('remote workspace path escapes its marker')
     expect(shell.calls).toHaveLength(0)
+  })
+
+  it('forwards the resolved sandbox policy to a confining executor', async () => {
+    const markerPath = await publishMarker('/srv/project')
+    await writeProfiles([profile(markerPath)])
+    const { ctx, shell } = await setup({ confined: true, policy: true })
+
+    await call(ctx, 'remote_host_exec', { host: 'me@build.example.com:2222', command: 'echo hi' })
+    // 远端 marker 目录只有在 danger-full-access 下才能执行；默认档会把这次调用拒掉。
+    expect(shell.calls[0]?.sandboxPolicy).toEqual({ mode: 'danger-full-access', workspaceRoot: '/ws' })
+  })
+
+  it('refuses to load when a confining executor has no policy service', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(ConfinedShell)
+    await expect(ctx.plugin(ToolRemoteHost))
+      .rejects.toThrow('the mounted shell executor confines but ctx.sandboxPolicy is missing')
   })
 
   it('runs a local command with a workdir kept inside the host root', async () => {

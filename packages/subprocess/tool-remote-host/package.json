@@ -40,6 +40,8 @@
     "coding-home-paths": "workspace:^",
     "coding-invariants": "workspace:^",
     "coding-llm": "workspace:^",
+    "coding-sandbox": "workspace:^",
+    "coding-sandbox-policy": "workspace:^",
     "coding-shell": "workspace:^",
     "coding-subprocess": "workspace:^",
     "coding-tools": "workspace:^"
@@ -49,6 +51,8 @@
     "coding-home-paths": "workspace:^",
     "coding-invariants": "workspace:^",
     "coding-llm": "workspace:^",
+    "coding-sandbox": "workspace:^",
+    "coding-sandbox-policy": "workspace:^",
     "coding-session": "workspace:^",
     "coding-shell": "workspace:^",
     "coding-subprocess": "workspace:^",

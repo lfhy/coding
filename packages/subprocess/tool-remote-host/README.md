@@ -7,9 +7,11 @@
 | `remote_host_list` | 列出可执行命令的主机：本机加桌面端保存的 SSH 主机，与终端页左栏是同一份清单。 |
 | `remote_host_exec` | 在指定主机上执行一条命令，返回有界的 stdout、stderr 与退出状态。 |
 
-本机固定使用 id `local`，路径是 Host 用户主目录。SSH 主机的 id 是 `ssh:<档案 id>`，标题是 `user@host[:port]`，清单直接来自桌面 helper 保存的 `$DSH_HOME/ssh_config.yaml`：本包只读地址、端口、用户、远端根与 marker 路径，绝不读取 `secret`。文件缺失（Web 与 CLI 没有 SSH 能力）时清单只剩本机，不回退到工作区台账。
+本机固定使用 id `local`，路径是 Host 用户主目录。SSH 主机的 id 就是终端页显示的主机地址 `user@host[:port]`，清单直接来自桌面 helper 保存的 `$DSH_HOME/ssh_config.yaml`：本包只读地址、端口、用户、远端根与 marker 路径，绝不读取 `secret`。文件缺失（Web 与 CLI 没有 SSH 能力）时清单只剩本机，不回退到工作区台账。同一地址存在多条档案（例如 basic 与 agent 两种模式）时使用最近更新的那条。
 
-`remote_host_exec` 在 SSH 主机上把命令交给该档案的 marker 占位目录，由 `ctx.shell` 的执行器路由到远端；`cwd` 是远端路径（相对值以远端根为基准），先在远端解析再映射回 marker，越出远端根直接拒绝。还没有选过远端目录的档案列在清单里但路径写成 `-`，执行时报错要求先从终端页连接一次。本机命令的 `cwd` 必须留在用户主目录内。执行计入执行器自己的超时与沙箱策略：本包只传 `timeoutMs` 与调用方的取消信号，不绕过 `ctx.shell` 的默认值。
+`remote_host_exec` 在 SSH 主机上把命令交给该档案的 marker 占位目录，由 `ctx.shell` 的执行器路由到远端；`cwd` 是远端路径（相对值以远端根为基准），先在远端解析再映射回 marker，越出远端根直接拒绝。还没有选过远端目录的档案列在清单里但路径写成 `-`，执行时报错要求先从终端页连接一次。本机命令的 `cwd` 必须留在用户主目录内。
+
+执行必须转交调用方会话解析出的沙箱策略：受限执行器不允许把远端 marker 目录当成可限制的本机目录，远端 SSH 因此只有 `danger-full-access` 能执行，其余档位在派发前就被执行器拒绝。挂载受限执行器却缺少 `ctx.sandboxPolicy` 的部署在加载本包时直接失败，不静默按默认档执行。执行计入执行器自己的超时与沙箱策略：本包只传 `timeoutMs`、会话策略与调用方的取消信号，不绕过 `ctx.shell` 的默认值。
 
 ## 配置
 
@@ -26,7 +28,7 @@
 
 #### 模型看到的内容
 
-`remote_host_list` 无参数，结果是主机清单：首行是总台数与「本机／SSH」的数量，其后一行一台主机（`id · kind · title · path`，未选目录的 SSH 主机路径是 `-`）。`remote_host_exec` 接受 `host`、`command`、可选的 `cwd` 与 `timeoutMs`，结果把 stdout、`stderr:` 段、`timed out`／`aborted` 标记与 `exit <code>`／`signal <name>` 状态行拼成一段文本。
+`remote_host_list` 无参数，结果是主机清单：首行是总台数与「本机／SSH」的数量，其后一行一台主机（`id · kind · path`，`id` 即终端页显示的主机地址，未选目录的 SSH 主机路径是 `-`）。`remote_host_exec` 接受 `host`、`command`、可选的 `cwd` 与 `timeoutMs`，结果把 stdout、`stderr:` 段、`timed out`／`aborted` 标记与 `exit <code>`／`signal <name>` 状态行拼成一段文本。
 
 对话工具行与轨迹把主机放进动作标题（`在 <host> 上执行命令`）、把命令首行放进摘要，`cwd` 与超时留在展开详情；`remote_host_list` 只有固定标题「查看可用主机」，结算后把清单首行读成「共 N 台主机：本机 n 台、SSH 主机 m 台」这行回执，展开就是逐台清单。两者都是可静态说明的动作，schema 不注入 `summary`。
 

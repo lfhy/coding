@@ -13,10 +13,13 @@ import { homedir } from 'node:os'
 import { isAbsolute, relative, resolve as resolvePath } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import type { SandboxExecutionPolicy } from 'coding-sandbox'
+import type { SandboxPolicyService } from 'coding-sandbox-policy'
 import {
   isRemoteAbsolutePath, remoteWorkspaceLocalPath, remoteWorkspacePathSync, resolveRemotePathAgainst,
 } from 'coding-subprocess'
 import { defineTool } from 'coding-tools'
+import type { ToolExecution } from 'coding-tools'
 import type {} from 'coding-shell'
 import { readSshProfiles, type SshProfile } from './profiles.ts'
 
@@ -46,10 +49,11 @@ export const Config: z<Config> = z.object({
 
 /** 一台可执行命令的主机。 */
 export interface HostRow {
-  /** 传给 `remote_host_exec` 的稳定身份；本机固定为 `local`，SSH 主机是 `ssh:<档案 id>`。 */
+  /**
+   * 主机地址，同时是 `remote_host_exec` 的身份：本机固定 `local`，
+   * SSH 主机是终端页同样的 `user@host[:port]`，因此对话里显示的是主机地址而不是内部档案 id。
+   */
   id: string
-  /** 用户可见主机名：本机文案或 `user@host[:port]`。 */
-  title: string
   /** 主机根目录：本机主目录，或 SSH 主机的远端根；还没有选过目录时为空串。 */
   path: string
   kind: 'local' | 'ssh'
@@ -67,7 +71,6 @@ const HOST_SCHEMA = {
   additionalProperties: false,
   properties: {
     id: { type: 'string', required: true },
-    title: { type: 'string', required: true },
     path: { type: 'string', required: true },
     kind: { type: 'string', required: true, enum: ['local', 'ssh'] },
   },
@@ -105,7 +108,7 @@ function renderHosts(hosts: readonly HostRow[]): string {
   const ssh = hosts.length - local
   return [
     `${hosts.length} ${hosts.length === 1 ? 'host' : 'hosts'} (${local} local, ${ssh} ssh)`,
-    ...hosts.map(host => `${host.id} · ${host.kind} · ${host.title} · ${host.path === '' ? '-' : host.path}`),
+    ...hosts.map(host => `${host.id} · ${host.kind} · ${host.path === '' ? '-' : host.path}`),
   ].join('\n')
 }
 
@@ -135,17 +138,20 @@ export function boundText(text: string, maxBytes: number): string {
  * @throws 档案存在但不可读或不符合格式时，消息点名具体字段。
  */
 async function hostRows(): Promise<HostEntry[]> {
-  const local: HostEntry = { id: 'local', title: 'Local host', path: homedir(), kind: 'local' }
+  const local: HostEntry = { id: 'local', path: homedir(), kind: 'local' }
   const profiles = await readSshProfiles()
   return [local, ...profiles.map(sshHostRow)]
 }
 
-/** 档案到主机行的投影：`user@host[:port]`，id 与终端页的连接键同形。 */
+/**
+ * 档案到主机行的投影：地址与终端页左栏一致（`user@host[:port]`），并直接作为
+ * `remote_host_exec` 的身份，模型与界面都不必看到内部档案 id。同一地址存在多条
+ * 档案时按最近更新取第一条（列表已按更新时间倒序）。
+ */
 function sshHostRow(profile: SshProfile): HostEntry {
   const port = profile.port === 22 ? '' : `:${String(profile.port)}`
   return {
-    id: `ssh:${profile.id}`,
-    title: `${profile.username}@${profile.host}${port}`,
+    id: `${profile.username}@${profile.host}${port}`,
     path: profile.remoteRoot ?? '',
     kind: 'ssh',
     ...profile.markerPath === undefined ? {} : { markerPath: profile.markerPath },
@@ -199,10 +205,20 @@ function resolveSshWorkdir(host: HostEntry, cwd: string | undefined): string {
 export function apply(ctx: Context, config: Config = {}): void {
   const maxResultBytes = config.maxResultBytes ?? DEFAULT_MAX_RESULT_BYTES
   const defaultTimeoutMs = config.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS
+  // 受限执行器把逐次调用策略当作强制事实：必须转交调用方会话解析出的策略，
+  // 否则远端 marker 目录会按部署默认档被拒（remote SSH 只有 danger-full-access 能执行）。
+  const sandboxPolicy: SandboxPolicyService | undefined = ctx.shell.sandboxMode === undefined
+    ? undefined
+    : ctx.get('sandboxPolicy')
+  if (ctx.shell.sandboxMode !== undefined && sandboxPolicy === undefined) {
+    throw new Error('tool-remote-host: the mounted shell executor confines but ctx.sandboxPolicy is missing')
+  }
+  const resolveSandboxPolicy = (exec: ToolExecution): SandboxExecutionPolicy | undefined =>
+    sandboxPolicy?.resolve(exec.agent === undefined ? {} : { session: exec.agent.session })
 
   ctx.tools.register(defineTool({
     name: 'remote_host_list',
-    description: 'List the hosts this deployment can run commands on: the local host plus every SSH host saved in the desktop terminal page. Use an id with remote_host_exec. A host whose path is "-" has no remote directory yet and cannot run commands until it is connected once from the terminal page.',
+    description: 'List the hosts this deployment can run commands on: the local host plus every SSH host saved in the desktop terminal page, each addressed the way the terminal page shows it (user@host[:port]). Use an id with remote_host_exec. A host whose path is "-" has no remote directory yet and cannot run commands until it is connected once from the terminal page.',
     parameters: {},
     output: {
       schema: { type: 'array', items: HOST_SCHEMA },
@@ -219,7 +235,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     name: 'remote_host_exec',
     description: 'Run one command on a chosen host and return its bounded output. The command runs through the deployment shell of that host; call remote_host_list first to get a host id. On an SSH host, cwd is a path on that host under its remote directory.',
     parameters: {
-      host: { type: 'string', required: true, description: 'Host id from remote_host_list: "local" or "ssh:<profile id>".' },
+      host: { type: 'string', required: true, description: 'Host from remote_host_list: "local" or the address shown there, e.g. "me@build.example.com:2222".' },
       command: { type: 'string', required: true, description: 'Command line to run through the host shell.' },
       cwd: { type: 'string', description: 'Working directory inside the host root; relative paths resolve against it.' },
       timeoutMs: { type: 'number', description: 'Timeout in milliseconds; the executor caps it.' },
@@ -231,11 +247,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     async execute(args: { host: string; command: string; cwd?: string; timeoutMs?: number }, exec) {
       const host = (await hostRows()).find(row => row.id === args.host)
       if (host === undefined) throw new Error(`unknown host '${args.host}'; call remote_host_list first`)
+      const policy = resolveSandboxPolicy(exec)
       const spec = ctx.shell.resolve({
         command: args.command,
         workdir: host.kind === 'ssh' ? resolveSshWorkdir(host, args.cwd) : resolveLocalWorkdir(host, args.cwd),
         timeoutMs: args.timeoutMs ?? defaultTimeoutMs,
         signal: exec.signal,
+        ...policy === undefined ? {} : { sandboxPolicy: policy },
       })
       const result = await ctx.shell.run(spec)
       const stdout = result.stdout.text

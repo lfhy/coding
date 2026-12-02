@@ -10263,6 +10263,12 @@ importers:
       coding-llm:
         specifier: workspace:^
         version: link:../../llm/llm
+      coding-sandbox:
+        specifier: workspace:^
+        version: link:../../sandbox/sandbox
+      coding-sandbox-policy:
+        specifier: workspace:^
+        version: link:../../sandbox/sandbox-policy
       coding-session:
         specifier: workspace:^
         version: link:../../core/session
