@@ -28,7 +28,7 @@
 
 `remote_host_list` 无参数，结果是主机清单：首行是总台数与「本机／工作区」的数量，其后一行一台主机（`id · kind · title · path`）。`remote_host_exec` 接受 `host`、`command`、可选的 `cwd` 与 `timeoutMs`，结果把 stdout、`stderr:` 段、`timed out`／`aborted` 标记与 `exit <code>`／`signal <name>` 状态行拼成一段文本。
 
-对话工具行与轨迹把主机放进动作标题（`在 <host> 上执行命令`）、把命令首行放进摘要，`cwd` 与超时留在展开详情；`remote_host_list` 只有固定标题「查看可用主机」，结算后按清单首行显示「24 台主机：本机 1 台、工作区 23 个」这类回执，展开就是逐台清单。两者都是可静态说明的动作，schema 不注入 `summary`。
+对话工具行与轨迹把主机放进动作标题（`在 <host> 上执行命令`）、把命令首行放进摘要，`cwd` 与超时留在展开详情；`remote_host_list` 只有固定标题「查看可用主机」，结算后把清单首行读成「共 N 台主机：本机 n 台、工作区 m 个」这行回执，展开就是逐台清单。两者都是可静态说明的动作，schema 不注入 `summary`。
 
 #### Token 影响
 

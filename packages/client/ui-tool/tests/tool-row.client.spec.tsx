@@ -101,13 +101,13 @@ describe('tool-call-model', () => {
   })
 
   it('summarizes a settled host list by its host counts', () => {
-    const text = '24 hosts (1 local, 23 workspaces)\nlocal · local · Local host · /Users/me'
+    const text = '5 hosts (1 local, 4 workspaces)\nlocal · local · Local host · /Users/me'
     const model = toolRowModel('remote_host_list', result({
       call: { name: 'remote_host_list', argsRaw: '{}' },
       content: [{ type: 'text', text }],
     }))
     expect(model.title).toBe('查看可用主机')
-    expect(model.summary).toBe('24 台主机：本机 1 台、工作区 23 个')
+    expect(model.summary).toBe('5 台主机：本机 1 台、工作区 4 个')
   })
 
   it('gives the pwsh shell row the bash family treatment with its own title', () => {

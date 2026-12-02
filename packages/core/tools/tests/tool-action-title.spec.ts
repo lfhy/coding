@@ -62,8 +62,8 @@ describe('笔记标签的工具行动说明', () => {
 
 describe('主机清单的结果回执', () => {
   it('把首行的数量读成用户可读的台数', () => {
-    const output = '24 hosts (1 local, 23 workspaces)\nlocal · local · Local host · /Users/me'
-    expect(toolResultPreview('remote_host_list', output, false)).toBe('24 台主机：本机 1 台、工作区 23 个')
+    const output = '5 hosts (1 local, 4 workspaces)\nlocal · local · Local host · /Users/me'
+    expect(toolResultPreview('remote_host_list', output, false)).toBe('5 台主机：本机 1 台、工作区 4 个')
   })
 
   it('只有本机时不编造工作区', () => {
@@ -73,7 +73,7 @@ describe('主机清单的结果回执', () => {
 
   it('格式不符或调用失败时不接管结果展示', () => {
     expect(toolResultPreview('remote_host_list', 'local\tlocal\t/Users/me\tLocal host', false)).toBeUndefined()
-    expect(toolResultPreview('remote_host_list', '24 hosts (1 local, 23 workspaces)', true)).toBeUndefined()
+    expect(toolResultPreview('remote_host_list', '5 hosts (1 local, 4 workspaces)', true)).toBeUndefined()
   })
 })
 
