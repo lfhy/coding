@@ -10,8 +10,8 @@
   flex-direction: column;
   height: 100%;
   /* 交通灯落在外层导航列卡片里，本列一直在它右侧，因此不再叠加 --app-safe-area-inset-top：
-     顶部只留 6px 的行距，内容从窗口顶端开始。 */
-  padding: 6px var(--dsh-sidebar-inline-padding) 0;
+     顶部只留 12px 呼吸空间，第一行不贴工作区圆角与窗口上沿。 */
+  padding: 12px var(--dsh-sidebar-inline-padding) 0;
   box-sizing: border-box;
   background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-primary);

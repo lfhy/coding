@@ -39,8 +39,8 @@ describe('SidebarRoot.module.css', () => {
   it('keeps the top inset and footer edge geometry structural', () => {
     const root = declarations('.root')
     expect(root?.get('--dsh-sidebar-inline-padding')).toBe('12px')
-    // 顶部只留行距：原生安全区由外层导航列避让，内层侧栏不再重复预留。
-    expect(root?.get('padding')).toBe('6px var(--dsh-sidebar-inline-padding) 0')
+    // 顶部只留呼吸空间：原生安全区由外层导航列避让，内层侧栏不再重复预留。
+    expect(root?.get('padding')).toBe('12px var(--dsh-sidebar-inline-padding) 0')
     expect(declarations('.root')?.get('padding')).not.toContain('--app-safe-area-inset-top')
     expect(declarations('.root.collapsed')?.get('padding')).toBe('28px 10px 0')
     expect(declarations('.regionArea')?.get('margin-left')).toBe('-4px')
