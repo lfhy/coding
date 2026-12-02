@@ -90,10 +90,15 @@ async function waitForFrame(predicate: (frame: Frame) => boolean): Promise<Frame
   throw new Error('timed out waiting for an outbound frame')
 }
 
+function requestId(frame: Frame): number {
+  if (typeof frame.id !== 'number') throw new Error('outbound request is missing a numeric id')
+  return frame.id
+}
+
 /** 让改写路径读到给定视口尺寸，返回 shim 发出的那一次 Runtime.evaluate。 */
 async function answerViewport(width: number, height: number): Promise<Frame> {
   const probe = await waitForFrame(frame => frame.method === 'Runtime.evaluate')
-  socket.reply({ id: probe.id, result: { result: { type: 'string', value: `[${width},${height}]` } } })
+  socket.reply({ id: requestId(probe), result: { result: { type: 'string', value: `[${width},${height}]` } } })
   return probe
 }
 
@@ -161,7 +166,7 @@ describe('浏览器运行时的截图裁剪', () => {
     const cdp = await connect()
     cdp.sendRaw(viewportShot({ x: 0, y: 0, width: 1440, height: 900, scale: 1 }))
     const probe = await waitForFrame(frame => frame.method === 'Runtime.evaluate')
-    socket.reply({ id: probe.id, error: { code: -32000, message: 'no execution context' } })
+    socket.reply({ id: requestId(probe), error: { code: -32000, message: 'no execution context' } })
 
     const shot = await waitForFrame(frame => frame.method === 'Page.captureScreenshot')
     expect(shot.params?.clip).toEqual({ x: 0, y: 0, width: 1440, height: 900, scale: 1 })
