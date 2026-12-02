@@ -125,6 +125,7 @@ describe('ToolRuntime', () => {
     'validate_gen_ui', 'set_status',
     'browser_close', 'browser_screenshot', 'browser_snapshot', 'browser_auth_flush', 'browser_doctor', 'browser_status',
     'computer_list_apps', 'cordis_inspect_list', 'terminal_list', 'canvas_state', 'ppt_templates', 'schedule_list', 'report',
+    'remote_host_list', 'remote_host_exec', 'notes_tabs',
     'spawn_teammate', 'team_task_create', 'workflow', 'computer_confirm', 'cordis_define',
   ])(
     'does not add summary when %s already has a friendly action or description', async (name) => {

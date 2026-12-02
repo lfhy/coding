@@ -3671,10 +3671,6 @@ Run one command on a chosen host and return its bounded output. The command runs
     "timeoutMs": {
       "type": "number",
       "description": "Timeout in milliseconds; the executor caps it."
-    },
-    "summary": {
-      "type": "string",
-      "description": "Optional short, user-friendly summary of what this call is doing now. Omit when the action is self-explanatory. Do not include secrets, raw JSON, or internal identifiers."
     }
   },
   "required": [
@@ -3693,12 +3689,7 @@ List the hosts this deployment can run commands on: the local host plus every re
 ```json
 {
   "type": "object",
-  "properties": {
-    "summary": {
-      "type": "string",
-      "description": "Optional short, user-friendly summary of what this call is doing now. Omit when the action is self-explanatory. Do not include secrets, raw JSON, or internal identifiers."
-    }
-  }
+  "properties": {}
 }
 ```
 
@@ -5070,12 +5061,7 @@ Read the current notes page's open file tabs, active file, and verified full pat
 ```json
 {
   "type": "object",
-  "properties": {
-    "summary": {
-      "type": "string",
-      "description": "Optional short, user-friendly summary of what this call is doing now. Omit when the action is self-explanatory. Do not include secrets, raw JSON, or internal identifiers."
-    }
-  }
+  "properties": {}
 }
 ```
 

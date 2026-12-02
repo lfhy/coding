@@ -74,9 +74,12 @@ describe('tool-remote-host', () => {
 
     expect(result.content[0]).toMatchObject({ type: 'text' })
     const text = result.content[0]?.type === 'text' ? result.content[0].text : ''
-    expect(text.split('\n')).toHaveLength(2)
-    expect(text).toMatch(/^local\tlocal\t/u)
-    expect(text).toContain('ws-1\tworkspace\t/repo\tRepo')
+    const lines = text.split('\n')
+    // 首行是主机数量，其后一行一台主机，界面按同一份清单展示。
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toBe('2 hosts (1 local, 1 workspace)')
+    expect(lines[1]).toMatch(/^local · local · Local host · /u)
+    expect(lines[2]).toBe('ws-1 · workspace · Repo · /repo')
   })
 
   it('runs a command in a workspace and renders the bounded output', async () => {

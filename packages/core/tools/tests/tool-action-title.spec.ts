@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { toolActionTitle, toolCallPreview } from '../src/tool-action-title.ts'
+import { toolActionTitle, toolCallPreview, toolResultPreview } from '../src/tool-action-title.ts'
 
 describe('思维导图的工具行动说明', () => {
   it.each([
@@ -29,6 +29,51 @@ describe('办公笔记的工具行动说明', () => {
   it('参数尚未闭合或动作未知时显示通用标题', () => {
     expect(toolActionTitle('notes_office', '{"action":')).toBe('操作办公笔记')
     expect(toolActionTitle('notes_office', '{"action":"future"}')).toBe('操作办公笔记')
+  })
+})
+
+describe('跨主机执行的工具行动说明', () => {
+  it('把主机放在动作里，命令只进折叠行摘要', () => {
+    const argsRaw = JSON.stringify({ host: 'workspace-3', command: 'pnpm test\n--watch' })
+    expect(toolActionTitle('remote_host_exec', argsRaw)).toBe('在 workspace-3 上执行命令')
+    expect(toolCallPreview('remote_host_exec', argsRaw)).toBe('pnpm test')
+  })
+
+  it('参数尚未闭合或缺少主机时保留静态标题', () => {
+    expect(toolActionTitle('remote_host_exec', '{"host":')).toBe('在主机上执行命令')
+    expect(toolActionTitle('remote_host_exec')).toBe('在主机上执行命令')
+    // 空主机不代表任何一台机器，不能拼出「在  上执行命令」。
+    expect(toolActionTitle('remote_host_exec', '{"host":"","command":"ls"}')).toBe('在主机上执行命令')
+    expect(toolCallPreview('remote_host_exec', '{"host":"local"}')).toBeUndefined()
+  })
+
+  it('主机列表只有固定动作，没有可展示参数', () => {
+    expect(toolActionTitle('remote_host_list')).toBe('查看可用主机')
+    expect(toolCallPreview('remote_host_list', '{}')).toBeUndefined()
+  })
+})
+
+describe('笔记标签的工具行动说明', () => {
+  it('读取标签是固定动作，不展示内部参数', () => {
+    expect(toolActionTitle('notes_tabs', '{}')).toBe('读取笔记标签')
+    expect(toolCallPreview('notes_tabs', JSON.stringify({ sessionId: 'private' }))).toBeUndefined()
+  })
+})
+
+describe('主机清单的结果回执', () => {
+  it('把首行的数量读成用户可读的台数', () => {
+    const output = '24 hosts (1 local, 23 workspaces)\nlocal · local · Local host · /Users/me'
+    expect(toolResultPreview('remote_host_list', output, false)).toBe('24 台主机：本机 1 台、工作区 23 个')
+  })
+
+  it('只有本机时不编造工作区', () => {
+    const output = '1 host (1 local, 0 workspaces)\nlocal · local · Local host · /Users/me'
+    expect(toolResultPreview('remote_host_list', output, false)).toBe('1 台主机：仅本机')
+  })
+
+  it('格式不符或调用失败时不接管结果展示', () => {
+    expect(toolResultPreview('remote_host_list', 'local\tlocal\t/Users/me\tLocal host', false)).toBeUndefined()
+    expect(toolResultPreview('remote_host_list', '24 hosts (1 local, 23 workspaces)', true)).toBeUndefined()
   })
 })
 

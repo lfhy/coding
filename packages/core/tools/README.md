@@ -34,7 +34,9 @@ tools:
 
 工具定义可显式设置 `summaryParameter: false`，阻止为原始载荷工具自动注入展示用 `summary`；`defineTool()` 也接受该选项及可选 `inputFormat`。`inputFormat` 限定为 `{ type: 'grammar', syntax: 'lark', definition: <非空字符串>, description?: string }`，原始 `register()` 同样校验并将其安全快照到工具 schema；普通 JSON 参数声明仍用于执行与回退，语法不会放宽审批或文件系统权限。
 
-agent loop 将模型给出的原始参数写入 `tool/call`；Code Mode 子调用也在 `tool/code-dispatch-start`／`tool/code-dispatch` 中保存原始参数以供回放。注册表在并发分类和执行开始前只剥离符合注入规则的展示 `summary`，因此前置策略、审批、守卫、工具主体、输出投影与后置观测只接收业务参数；Host 的调用／结果呈现器也使用业务参数。未注入时业务参数保持原样，包括 `structured_output` 与 MCP 的业务 `summary`。Client 按工具名读取：适用的新调用优先取有效 `summary`，旧日志兼容读取 `display_description`；GenUI 工具行仅回放已结算旧日志中的 `display_description`，不读取新 `summary`。对话与轨迹共用已知工具的动作标题和缺省对象提取；补丁调用显示目标文件而非补丁正文，后台会话与子代理通信调用区分动作与受控成功回执，不从命令输出或消息正文生成折叠摘要；其余无有效说明时不把脚本或完整 JSON 放进折叠行，详情中的原始调用参数不受影响。
+新增模型工具时，展示与注册属于同一交付面：在 [`tool-action-title.ts`](./src/tool-action-title.ts) 的 `ACTION_TITLES` 登记用户可见动作标题，能从业务参数取出目标的工具再在 `PREVIEW_KEYS` 登记参数键（如 `remote_host_exec` 的命令、`read` 的路径）；固定动作、列表与等待类工具同时加入 [`display-description-value.ts`](./src/display-description-value.ts) 的 `STATIC_SUMMARY_TOOLS`，模型就不必为它们填写 `summary`。未登记标题的工具在对话工具行与轨迹里只剩工具名或「Tool call」兜底。
+
+agent loop 将模型给出的原始参数写入 `tool/call`；Code Mode 子调用也在 `tool/code-dispatch-start`／`tool/code-dispatch` 中保存原始参数以供回放。注册表在并发分类和执行开始前只剥离符合注入规则的展示 `summary`，因此前置策略、审批、守卫、工具主体、输出投影与后置观测只接收业务参数；Host 的调用／结果呈现器也使用业务参数。未注入时业务参数保持原样，包括 `structured_output` 与 MCP 的业务 `summary`。Client 按工具名读取：适用的新调用优先取有效 `summary`，旧日志兼容读取 `display_description`；GenUI 工具行仅回放已结算旧日志中的 `display_description`，不读取新 `summary`。对话与轨迹共用已知工具的动作标题和缺省对象提取；补丁调用显示目标文件而非补丁正文，后台会话、子代理通信与主机清单调用区分动作与受控回执，不从命令输出或消息正文生成折叠摘要；其余无有效说明时不把脚本或完整 JSON 放进折叠行，详情中的原始调用参数不受影响。
 
 ### 取消
 

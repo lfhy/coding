@@ -53,7 +53,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'ppt_read', 'ppt_redo', 'ppt_rename_template', 'ppt_render',
       'ppt_save_template', 'ppt_templates', 'ppt_undo',
       'pwsh', 'pwsh', 'ralph',
-      'read', 'read_image', 'report', 'run_code', 'schedule_create', 'schedule_delete', 'schedule_list',
+      'read', 'read_image', 'remote_host_exec', 'remote_host_list', 'report', 'run_code', 'schedule_create', 'schedule_delete', 'schedule_list',
       'send_message', 'send_message', 'session_event_read', 'session_event_search', 'session_event_trace',
       'session_search', 'session_trace', 'set_status', 'skill', 'skill_read', 'spawn_teammate', 'str_replace_editor', 'subagent',
       'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update', 'terminal_close', 'terminal_list',

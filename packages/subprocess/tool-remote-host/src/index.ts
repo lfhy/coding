@@ -82,9 +82,14 @@ const EXEC_SCHEMA = {
   },
 } as const
 
-/** 把主机列表渲染成模型可读的文本。 */
+/** 把主机列表渲染成模型与界面共用的一份主机清单：先给数量，再一行一台主机。 */
 function renderHosts(hosts: readonly HostRow[]): string {
-  return hosts.map(host => `${host.id}\t${host.kind}\t${host.path}\t${host.title}`).join('\n')
+  const local = hosts.filter(host => host.kind === 'local').length
+  const workspaces = hosts.length - local
+  return [
+    `${hosts.length} ${hosts.length === 1 ? 'host' : 'hosts'} (${local} local, ${workspaces} ${workspaces === 1 ? 'workspace' : 'workspaces'})`,
+    ...hosts.map(host => `${host.id} · ${host.kind} · ${host.title} · ${host.path}`),
+  ].join('\n')
 }
 
 /** 把一次执行结果渲染成带状态行的文本。 */

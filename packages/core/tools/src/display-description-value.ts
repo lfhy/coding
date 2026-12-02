@@ -19,6 +19,7 @@ const STATIC_SUMMARY_TOOLS = new Set([
   'browser_close', 'browser_screenshot', 'browser_snapshot', 'browser_auth_flush', 'browser_doctor', 'browser_status',
   'computer_list_apps', 'computer_confirm', 'cordis_inspect_list', 'cordis_define',
   'terminal_list', 'canvas_state', 'ppt_templates', 'schedule_list',
+  'remote_host_list', 'remote_host_exec', 'notes_tabs',
   'team_task_create', 'workflow',
 ])
 

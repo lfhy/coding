@@ -41,7 +41,7 @@
 
 #### What the model sees
 
-仅笔记专用预设出现的无参工具。成功返回 `status: "ready"`、会话和窗口标识、发布版本、按标签顺序排列的 `{path, absolutePath}`，以及 `activeTabPath`、`activeKind`。未发布、所有窗口超时、多个窗口活跃或会话归属不符时返回 `status: "unavailable"` 与具体 `reason`（`not-published`、`window-closed`、`ambiguous-window` 或 `session-mismatch`），不伪造文件路径。工具声明见生成的[工具目录](../../../docs/tool-catalog.md#coding-tool-notes-tabs)。
+仅笔记专用预设出现的无参工具。成功返回 `status: "ready"`、会话和窗口标识、发布版本、按标签顺序排列的 `{path, absolutePath}`，以及 `activeTabPath`、`activeKind`。未发布、所有窗口超时、多个窗口活跃或会话归属不符时返回 `status: "unavailable"` 与具体 `reason`（`not-published`、`window-closed`、`ambiguous-window` 或 `session-mismatch`），不伪造文件路径。对话与轨迹把这次读取显示为固定标题「读取笔记标签」，不展示会话或窗口标识，schema 也不注入 `summary`。工具声明见生成的[工具目录](../../../docs/tool-catalog.md#coding-tool-notes-tabs)。
 
 #### Token effect
 

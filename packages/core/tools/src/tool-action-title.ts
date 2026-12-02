@@ -40,6 +40,8 @@ const ACTION_TITLES: Readonly<Record<string, string>> = {
   validate_gen_ui: '校验UI语法',
   cordis_inspect_list: 'Browse plugin capabilities',
   terminal_list: 'List terminals',
+  remote_host_list: '查看可用主机',
+  remote_host_exec: '在主机上执行命令',
   canvas_state: 'View canvas',
   cordis_package_inspect: 'Inspect',
   cordis_runtime_inspect: 'Inspect',
@@ -126,6 +128,7 @@ const ACTION_TITLES: Readonly<Record<string, string>> = {
   lsp: '查询代码定义与引用',
   notes_mindmap: '操作思维导图',
   notes_office: '操作办公笔记',
+  notes_tabs: '读取笔记标签',
   ppt_attach_gallery_image: '添加图库图片',
   ppt_check: '检查演示文稿',
   ppt_create: '创建演示文稿',
@@ -175,11 +178,18 @@ const DOMAIN_TITLES: Readonly<Record<string, string>> = {
  * @returns 可供对话及轨迹使用的标题；未知工具返回 undefined。
  */
 export function toolActionTitle(name: string, argsRaw?: string): string | undefined {
-  if ((name === 'write_stdin' || name === 'notes_mindmap' || name === 'notes_office') && argsRaw !== undefined) {
+  if ((name === 'write_stdin' || name === 'notes_mindmap' || name === 'notes_office' || name === 'remote_host_exec')
+    && argsRaw !== undefined) {
     try {
       const args: unknown = JSON.parse(argsRaw)
       if (typeof args === 'object' && args !== null && !Array.isArray(args)) {
         const record = args as Record<string, unknown>
+        if (name === 'remote_host_exec') {
+          // 主机 id 来自 remote_host_list，是这次调用唯一的身份；命令正文进折叠行摘要。
+          return typeof record.host === 'string' && record.host !== ''
+            ? `在 ${record.host.split(/[\r\n]/, 1)[0] ?? ''} 上执行命令`
+            : ACTION_TITLES.remote_host_exec
+        }
         if (name === 'notes_mindmap') {
           switch (record.action) {
             case 'read': return '读取思维导图'
@@ -213,6 +223,24 @@ export function toolActionTitle(name: string, argsRaw?: string): string | undefi
 }
 
 /**
+ * 折叠行可展示的参数键，按工具名登记；键顺序即优先级，首个非空字符串成为摘要。
+ * 脚本、补丁正文和未登记的工具没有可展示对象，正文只留在调用详情。
+ */
+const PREVIEW_KEYS: Readonly<Record<string, readonly string[]>> = {
+  browser_click: ['label'],
+  browser_navigate: ['url'],
+  web_fetch: ['url'],
+  remote_host_exec: ['command'],
+  lsp: ['file_path'],
+  str_replace_editor: ['path', 'file_path'],
+  read: ['path', 'file_path'],
+  write: ['path', 'file_path'],
+  edit: ['path', 'file_path'],
+  update_file: ['path', 'file_path'],
+  read_image: ['path', 'file_path'],
+}
+
+/**
  * 只提取有明确用户可读含义的对象；脚本、补丁正文和不认识的参数留在调用详情。
  * @param name - 会话记录中的工具名。
  * @param argsRaw - 已持久化的调用参数；未闭合时不显示预览。
@@ -236,12 +264,7 @@ export function toolArgsPreview(name: string, argsRaw: string): string | undefin
         : Array.isArray(value) ? value.filter((path): path is string => typeof path === 'string' && path.trim() !== '') : []
       return targets.length > 1 ? `${targets[0]} 等 ${targets.length} 个文件` : targets[0]?.split(/[\r\n]/, 1)[0]
     }
-    const keys = name === 'browser_click' ? ['label']
-      : name === 'browser_navigate' || name === 'web_fetch' ? ['url']
-        : name === 'browser_js' ? []
-          : name === 'lsp' ? ['file_path']
-            : name === 'str_replace_editor' || name === 'read' || name === 'write' || name === 'edit' || name === 'update_file' || name === 'read_image'
-              ? ['path', 'file_path'] : []
+    const keys = (Object.hasOwn(PREVIEW_KEYS, name) ? PREVIEW_KEYS[name] : undefined) ?? []
     for (const key of keys) {
       const value = record[key]
       if (typeof value === 'string' && value.trim() !== '') return value.split(/[\r\n]/, 1)[0]
@@ -309,13 +332,23 @@ export function backgroundSessionId(name: string, argsRaw: string): string | und
 }
 
 /**
- * 只给后台控制和子代理通信提供回执摘要，不把命令输出或消息正文当作行标题。
+ * 只给后台控制、子代理通信与主机清单提供回执摘要，不把命令输出或消息正文当作行标题。
  * @param name - 会话记录中的工具名。
  * @param output - 已结算的模型可见结果文本。
  * @param isError - 调用是否失败；失败并不证明子代理没有收到消息。
  * @returns 面向用户的状态说明；其他工具不接管已有结果展示。
  */
 export function toolResultPreview(name: string, output: string, isError: boolean): string | undefined {
+  if (name === 'remote_host_list') {
+    if (isError) return undefined
+    // 主机清单首行由工具自己写出数量；对不上格式时保持通用展示，不猜测台数。
+    const counts = /^(\d+) hosts? \((\d+) local, (\d+) workspaces?\)$/u.exec(output.split(/\r?\n/, 1)[0] ?? '')
+    if (counts === null) return undefined
+    const [, total = '', local = '', workspaces = ''] = counts
+    return workspaces === '0'
+      ? `${total} 台主机：仅本机`
+      : `${total} 台主机：本机 ${local} 台、工作区 ${workspaces} 个`
+  }
   if (name === 'send_message' || name === 'followup_task') {
     if (isError) return '未能确认消息是否送达，请查看详情'
     const delivery = name === 'send_message' ? 'next-step' : 'next-turn'

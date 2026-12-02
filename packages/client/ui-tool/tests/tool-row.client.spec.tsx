@@ -92,6 +92,24 @@ describe('tool-call-model', () => {
     expect(toolRowModel('cordis_unmount', running({ name: 'cordis_unmount', argsRaw: '{}' })).title).toBe('Tool call')
   })
 
+  it('names the host of a cross-host command instead of the bare tool name', () => {
+    const argsRaw = JSON.stringify({ host: 'workspace-3', command: 'pnpm test\n--watch', cwd: 'app' })
+    const model = toolRowModel('remote_host_exec', running({ name: 'remote_host_exec', argsRaw }))
+    expect(model.title).toBe('在 workspace-3 上执行命令')
+    // 命令是这次调用的业务对象；工作目录与超时留在展开详情。
+    expect(model.summary).toBe('pnpm test')
+  })
+
+  it('summarizes a settled host list by its host counts', () => {
+    const text = '24 hosts (1 local, 23 workspaces)\nlocal · local · Local host · /Users/me'
+    const model = toolRowModel('remote_host_list', result({
+      call: { name: 'remote_host_list', argsRaw: '{}' },
+      content: [{ type: 'text', text }],
+    }))
+    expect(model.title).toBe('查看可用主机')
+    expect(model.summary).toBe('24 台主机：本机 1 台、工作区 23 个')
+  })
+
   it('gives the pwsh shell row the bash family treatment with its own title', () => {
     const m = toolRowModel('pwsh', running())
     expect(m.variant).toBe('bash')
@@ -141,6 +159,8 @@ describe('tool-call-model', () => {
     ['computer_list_apps', '查看应用列表'],
     ['cordis_inspect_list', 'Browse plugin capabilities'],
     ['terminal_list', 'List terminals'],
+    ['remote_host_list', '查看可用主机'],
+    ['notes_tabs', '读取笔记标签'],
     ['canvas_state', 'View canvas'],
     ['ppt_templates', '浏览演示模板'],
     ['schedule_list', '查看提醒'],
