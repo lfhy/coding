@@ -7,6 +7,7 @@
 
 import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { emitAgentEvent } from 'coding-agent'
 import type {
@@ -136,6 +137,27 @@ function resolveMaxParallelToolCalls(value: number | undefined): number {
     throw new Error('maxParallelToolCalls must be a positive integer')
   }
   return maxParallelToolCalls
+}
+
+/** 工作区说明段的名称；按 agent 作用域注册，因此同名段会遮蔽其它作用域的同名段。 */
+const WORKSPACE_SECTION = 'workspace:paths'
+
+/** 工作区说明段在系统提示词中的顺序：persona 之后、工具引导之前。 */
+const WORKSPACE_SECTION_ORDER = 90
+
+/**
+ * 会话工作区与附件目录的事实。工具默认 cwd 就是会话工作区，对话附件则是复制到
+ * 应用数据目录的临时副本；两者混为一谈会让模型把上传路径当成项目文件，或者为了
+ * 找代码去遍历工作区之外的目录。
+ * @param cwd - 会话工作区绝对路径。
+ * @param libraryRoot - 附件库根目录；未装载附件库时省略具体路径，只保留通用约束。
+ * @returns 稳定的系统提示词段文本，同一会话的每一步都逐字相同。
+ */
+function workspaceSectionText(cwd: string, libraryRoot: string | undefined): string {
+  const uploads = libraryRoot === undefined
+    ? '对话附件是复制到应用数据目录的临时副本：它们在工作区之外，只作为输入读取，不是项目文件。'
+    : `对话附件是复制到 ${join(libraryRoot, 'files', 'uploads')} 的临时副本：它们在工作区之外，只作为输入读取，不是项目文件。`
+  return `工作区：${cwd}。shell 命令、文件读写与搜索默认以它为根，改动也只应落在其中。${uploads}不要为了找代码或配置去遍历工作区之外的目录。`
 }
 
 /** Reject an output-token cap that cannot be represented exactly on the request wire. */
@@ -547,6 +569,15 @@ export class AgentLoop extends Service implements AgentFactory {
     }
     try {
       const agent = machine = new ReactLoopAgent(loopCtx, id, options, session)
+      // 段随 agent 的 fiber 释放；同一会话里逐字相同，前缀因此保持可复用。
+      const cwd = session.header.cwd
+      if (cwd !== undefined) {
+        agent.ctx.systemPrompt.section({
+          name: WORKSPACE_SECTION,
+          order: WORKSPACE_SECTION_ORDER,
+          text: workspaceSectionText(cwd, (loopCtx.get('fileLibrary') as { root?: string } | undefined)?.root),
+        })
+      }
       machineReady.resolve()
       assertLive()
 

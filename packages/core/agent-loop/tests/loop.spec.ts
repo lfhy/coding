@@ -269,7 +269,38 @@ describe('agent loop', () => {
     send(agent, 'hi')
     await waitForIdle(ctx, agent)
 
-    expect(adapter.requests[0]!.system).toBe('你是 Coding 的编程 agent，在用户自己的电脑上工作。\n\nWorking in /work/space.')
+    expect(adapter.requests[0]!.system).toBe([
+      '你是 Coding 的编程 agent，在用户自己的电脑上工作。',
+      'Working in /work/space.',
+      '工作区：/work/space。shell 命令、文件读写与搜索默认以它为根，改动也只应落在其中。'
+      + '对话附件是复制到应用数据目录的临时副本：它们在工作区之外，只作为输入读取，不是项目文件。'
+      + '不要为了找代码或配置去遍历工作区之外的目录。',
+    ].join('\n\n'))
+  })
+
+  it('tells the model its workspace root and that attachments live outside it', async () => {
+    const adapter = new MockAdapter([textResponse('ok')])
+    const ctx = await harness(adapter)
+    const agent = ctx.agentLoop.create(SessionId('a-workspace-context'), { provider: 'mock', model: 'mock' }, { cwd: '/work/space' })
+
+    send(agent, 'hi')
+    await waitForIdle(ctx, agent)
+
+    const system = adapter.requests[0]!.system ?? ''
+    expect(system).toContain('工作区：/work/space')
+    expect(system).toContain('不要为了找代码或配置去遍历工作区之外的目录')
+  })
+
+  it('names the attachment library directory when one is mounted', async () => {
+    const adapter = new MockAdapter([textResponse('ok')])
+    const ctx = await harness(adapter)
+    ctx.provide('fileLibrary', { root: '/library' } as never)
+    const agent = ctx.agentLoop.create(SessionId('a-attachment-context'), { provider: 'mock', model: 'mock' }, { cwd: '/work/space' })
+
+    send(agent, 'hi')
+    await waitForIdle(ctx, agent)
+
+    expect(adapter.requests[0]!.system ?? '').toContain('/library/files/uploads')
   })
 
   it('contains a strict-variable render failure: the turn errors, the loop keeps serving turns', async () => {
