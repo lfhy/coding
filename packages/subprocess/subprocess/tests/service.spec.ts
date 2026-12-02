@@ -98,4 +98,31 @@ describe('SubprocessRuntime seam', () => {
       delete process.env.SCRUB_PROBE_PLAIN
     }
   })
+
+  it('scrubbedParentEnv fills a UTF-8 locale when the parent has none, and keeps an explicit one', () => {
+    const saved = { LANG: process.env.LANG, LC_ALL: process.env.LC_ALL, LC_CTYPE: process.env.LC_CTYPE }
+    try {
+      delete process.env.LC_ALL
+      delete process.env.LC_CTYPE
+      process.env.LANG = ''
+      expect(scrubbedParentEnv().LANG).toMatch(/utf-?8/iu)
+      process.env.LANG = 'C'
+      expect(scrubbedParentEnv().LANG).toMatch(/utf-?8/iu)
+      process.env.LANG = 'ja_JP.eucJP'
+      expect(scrubbedParentEnv().LANG).toBe('ja_JP.eucJP')
+      process.env.LANG = 'en_US.UTF-8'
+      expect(scrubbedParentEnv().LANG).toBe('en_US.UTF-8')
+      // LC_ALL 生效时替换 LANG 不会改变编码，必须就地替换生效的那一项。
+      process.env.LANG = ''
+      process.env.LC_ALL = 'C'
+      expect(scrubbedParentEnv().LC_ALL).toMatch(/utf-?8/iu)
+    } finally {
+      if (saved.LANG === undefined) delete process.env.LANG
+      else process.env.LANG = saved.LANG
+      if (saved.LC_ALL === undefined) delete process.env.LC_ALL
+      else process.env.LC_ALL = saved.LC_ALL
+      if (saved.LC_CTYPE === undefined) delete process.env.LC_CTYPE
+      else process.env.LC_CTYPE = saved.LC_CTYPE
+    }
+  })
 })

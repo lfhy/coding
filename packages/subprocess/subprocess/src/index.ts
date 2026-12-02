@@ -90,6 +90,29 @@ export function scrubbedParentEnv(): Record<string, string> {
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !SENSITIVE_ENV_PATTERN.test(key) && !key.toUpperCase().startsWith(DSH_ENV_PREFIX)) env[key] = value
   }
+  return withUtf8Locale(env)
+}
+
+/** 桌面应用常见的「有变量但值为空」与 POSIX 兜底 locale，两者都按未设置处理。 */
+const UNTYPED_LOCALE = /^(?:c|posix)?$/iu
+
+/**
+ * 补一个 UTF-8 locale。父进程由访达等 GUI 入口启动时通常没有 `LANG`，
+ * 子进程于是落到 C locale：交互 shell 会把多字节输入按字节逐个显示成
+ * `?<009f>` 之类的标记，按 UTF-8 解码调用方也会得到乱码。已有 UTF-8
+ * locale 或用户显式选择的其它编码一律保留，只有未设置或 C／POSIX 才替换。
+ * @param env - 已剔除敏感名与 `DSH_*` 的子进程环境。
+ * @returns 同一个对象，必要时已就地补齐 locale 变量。
+ */
+function withUtf8Locale(env: Record<string, string>): Record<string, string> {
+  const names = ['LC_ALL', 'LC_CTYPE', 'LANG'] as const
+  const set = names.find(name => (env[name] ?? '') !== '')
+  const effective = set === undefined ? '' : env[set] as string
+  if (/utf-?8/iu.test(effective) || !UNTYPED_LOCALE.test(effective)) return env
+  const locale = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'
+  // 生效的那一项若是 LC_ALL／LC_CTYPE，只改 LANG 不会生效，必须就地替换。
+  env[set ?? 'LANG'] = locale
+  if ((env.LANG ?? '') === '') env.LANG = locale
   return env
 }
 
