@@ -1,9 +1,11 @@
 /**
- * 两个跨主机模型工具：`remote_host_list` 列出本机与已注册工作区，
+ * 两个跨主机模型工具：`remote_host_list` 列出本机与桌面端保存的 SSH 主机，
  * `remote_host_exec` 在选定的主机上执行一条有界命令。
  *
- * 执行世界由 `ctx.shell` 按工作目录决定：工作区目录若是 Remote-SSH 的本地 marker，
- * 执行器会把命令交给远端而不是 Node Host；本包不判断远端模式，也不保存连接凭据。
+ * 主机清单与终端页左栏取自同一份档案（`$DSH_HOME/ssh_config.yaml`），因此两边
+ * 看到的是同样的本机与 `user@host[:port]` 条目。执行世界由 `ctx.shell` 按工作
+ * 目录决定：SSH 主机用其 marker 占位目录，执行器会把命令交给远端而不是 Node
+ * Host；本包不判断远端模式，也不保存连接凭据。
  * @module coding-tool-remote-host
  */
 
@@ -11,9 +13,12 @@ import { homedir } from 'node:os'
 import { isAbsolute, relative, resolve as resolvePath } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import {
+  isRemoteAbsolutePath, remoteWorkspaceLocalPath, remoteWorkspacePathSync, resolveRemotePathAgainst,
+} from 'coding-subprocess'
 import { defineTool } from 'coding-tools'
 import type {} from 'coding-shell'
-import type {} from 'coding-workspace'
+import { readSshProfiles, type SshProfile } from './profiles.ts'
 
 /** Cordis 插件名。 */
 export const name = 'tool-remote-host'
@@ -41,12 +46,19 @@ export const Config: z<Config> = z.object({
 
 /** 一台可执行命令的主机。 */
 export interface HostRow {
-  /** 传给 `remote_host_exec` 的稳定身份；本机固定为 `local`。 */
+  /** 传给 `remote_host_exec` 的稳定身份；本机固定为 `local`，SSH 主机是 `ssh:<档案 id>`。 */
   id: string
+  /** 用户可见主机名：本机文案或 `user@host[:port]`。 */
   title: string
-  /** 主机根目录：本机主目录或工作区的本地路径（远端工作区为 marker 占位目录）。 */
+  /** 主机根目录：本机主目录，或 SSH 主机的远端根；还没有选过目录时为空串。 */
   path: string
-  kind: 'local' | 'workspace'
+  kind: 'local' | 'ssh'
+}
+
+/** 主机行加上只供执行路由使用的本地 marker；它不是模型可见字段。 */
+interface HostEntry extends HostRow {
+  /** SSH 主机的本地 marker 目录，执行时用它把命令路由到远端；本机与未选目录的档案没有。 */
+  markerPath?: string
 }
 
 /** 主机行的模型可读投影；一台主机一行，列顺序固定。 */
@@ -57,7 +69,7 @@ const HOST_SCHEMA = {
     id: { type: 'string', required: true },
     title: { type: 'string', required: true },
     path: { type: 'string', required: true },
-    kind: { type: 'string', required: true, enum: ['local', 'workspace'] },
+    kind: { type: 'string', required: true, enum: ['local', 'ssh'] },
   },
 } as const
 
@@ -82,13 +94,18 @@ const EXEC_SCHEMA = {
   },
 } as const
 
-/** 把主机列表渲染成模型与界面共用的一份主机清单：先给数量，再一行一台主机。 */
+/**
+ * 把主机列表渲染成模型与界面共用的一份主机清单：先给数量，再一行一台主机。
+ * 还没有选过目录的 SSH 主机把路径列写成 `-`，模型据此先让用户连接一次。
+ * @param hosts - 本机与已保存的 SSH 主机。
+ * @returns 逐行主机清单。
+ */
 function renderHosts(hosts: readonly HostRow[]): string {
   const local = hosts.filter(host => host.kind === 'local').length
-  const workspaces = hosts.length - local
+  const ssh = hosts.length - local
   return [
-    `${hosts.length} ${hosts.length === 1 ? 'host' : 'hosts'} (${local} local, ${workspaces} ${workspaces === 1 ? 'workspace' : 'workspaces'})`,
-    ...hosts.map(host => `${host.id} · ${host.kind} · ${host.title} · ${host.path}`),
+    `${hosts.length} ${hosts.length === 1 ? 'host' : 'hosts'} (${local} local, ${ssh} ssh)`,
+    ...hosts.map(host => `${host.id} · ${host.kind} · ${host.title} · ${host.path === '' ? '-' : host.path}`),
   ].join('\n')
 }
 
@@ -112,18 +129,31 @@ export function boundText(text: string, maxBytes: number): string {
   return marker + bytes.subarray(bytes.byteLength - budget).toString('utf8').replace(/^\uFFFD/u, '')
 }
 
-/** 主机列表：本机固定第一，其后是工作区台账；台账未装配时只有本机。 */
-function hostRows(ctx: Context): HostRow[] {
-  const local: HostRow = { id: 'local', title: 'Local host', path: homedir(), kind: 'local' }
-  const registry = ctx.get('workspaceRegistry')
-  if (registry === undefined) return [local]
-  return [local, ...registry.list().map(workspace => ({
-    id: String(workspace.id), title: workspace.title, path: workspace.path, kind: 'workspace' as const,
-  }))]
+/**
+ * 主机清单：本机固定第一，其后是终端页左栏同一份 SSH 主机档案。
+ * @returns 本机加每条已保存的 SSH 主机；没有档案时只有本机。
+ * @throws 档案存在但不可读或不符合格式时，消息点名具体字段。
+ */
+async function hostRows(): Promise<HostEntry[]> {
+  const local: HostEntry = { id: 'local', title: 'Local host', path: homedir(), kind: 'local' }
+  const profiles = await readSshProfiles()
+  return [local, ...profiles.map(sshHostRow)]
 }
 
-/** 解析主机与工作目录；目录必须留在该主机的根目录内。 */
-function resolveWorkdir(host: HostRow, cwd: string | undefined): string {
+/** 档案到主机行的投影：`user@host[:port]`，id 与终端页的连接键同形。 */
+function sshHostRow(profile: SshProfile): HostEntry {
+  const port = profile.port === 22 ? '' : `:${String(profile.port)}`
+  return {
+    id: `ssh:${profile.id}`,
+    title: `${profile.username}@${profile.host}${port}`,
+    path: profile.remoteRoot ?? '',
+    kind: 'ssh',
+    ...profile.markerPath === undefined ? {} : { markerPath: profile.markerPath },
+  }
+}
+
+/** 本机工作目录；目录必须留在本机主目录内。 */
+function resolveLocalWorkdir(host: HostRow, cwd: string | undefined): string {
   if (cwd === undefined || cwd === '') return host.path
   const target = isAbsolute(cwd) ? cwd : resolvePath(host.path, cwd)
   const fromRoot = relative(host.path, target)
@@ -131,6 +161,34 @@ function resolveWorkdir(host: HostRow, cwd: string | undefined): string {
     throw new Error(`cwd must stay inside host '${host.id}' (${host.path})`)
   }
   return target
+}
+
+/**
+ * SSH 主机的工作目录：先把模型路径解析成远端路径，再映射回 marker 占位目录，
+ * 由执行器识别 marker 并把命令送到远端。尚未选过目录或 marker 已失效时失败，
+ * 不用本机目录替代。
+ * @param host - 已保存 SSH 主机对应的主机行。
+ * @param cwd - 模型给出的工作目录；省略表示远端根。
+ * @returns 交给执行器的本地占位路径。
+ */
+function resolveSshWorkdir(host: HostEntry, cwd: string | undefined): string {
+  if (host.markerPath === undefined) {
+    throw new Error(`host '${host.id}' has no remote directory yet; connect it once from the terminal page`)
+  }
+  const remote = remoteWorkspacePathSync('.', host.markerPath)
+  if (remote === undefined) {
+    throw new Error(`host '${host.id}' has no usable remote directory; reconnect it from the terminal page`)
+  }
+  if (cwd === undefined || cwd === '') return remote.markerRoot
+  // 模型可能抄回系统提示里的会话工作区（本地占位路径）；属于同一 marker 时直接沿用。
+  if (isAbsolute(cwd)) {
+    const placeholder = remoteWorkspacePathSync(cwd)
+    if (placeholder !== undefined && placeholder.markerRoot === remote.markerRoot) {
+      return remoteWorkspaceLocalPath(remote, placeholder.remotePath)
+    }
+  }
+  const remotePath = isRemoteAbsolutePath(cwd) ? cwd : resolveRemotePathAgainst(remote.remoteRoot, cwd)
+  return remoteWorkspaceLocalPath(remote, remotePath)
 }
 
 /**
@@ -144,23 +202,24 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.tools.register(defineTool({
     name: 'remote_host_list',
-    description: 'List the hosts this deployment can run commands on: the local host plus every registered workspace. Use an id with remote_host_exec.',
+    description: 'List the hosts this deployment can run commands on: the local host plus every SSH host saved in the desktop terminal page. Use an id with remote_host_exec. A host whose path is "-" has no remote directory yet and cannot run commands until it is connected once from the terminal page.',
     parameters: {},
     output: {
       schema: { type: 'array', items: HOST_SCHEMA },
       render: (_args, value) => [{ type: 'text', text: renderHosts(value) }],
     },
-    execute() {
-      return Promise.resolve(hostRows(ctx))
+    async execute() {
+      // marker 只是执行路由信息，不下发给模型，也不进工具结果。
+      return (await hostRows()).map(({ markerPath: _markerPath, ...row }) => row)
     },
     presentCall: () => ({ card: 'generic', title: 'List remote hosts', kind: 'read' }),
   }))
 
   ctx.tools.register(defineTool({
     name: 'remote_host_exec',
-    description: 'Run one command on a chosen host and return its bounded output. The command runs through the deployment shell of that host; call remote_host_list first to get a host id.',
+    description: 'Run one command on a chosen host and return its bounded output. The command runs through the deployment shell of that host; call remote_host_list first to get a host id. On an SSH host, cwd is a path on that host under its remote directory.',
     parameters: {
-      host: { type: 'string', required: true, description: 'Host id from remote_host_list, e.g. "local" or a workspace id.' },
+      host: { type: 'string', required: true, description: 'Host id from remote_host_list: "local" or "ssh:<profile id>".' },
       command: { type: 'string', required: true, description: 'Command line to run through the host shell.' },
       cwd: { type: 'string', description: 'Working directory inside the host root; relative paths resolve against it.' },
       timeoutMs: { type: 'number', description: 'Timeout in milliseconds; the executor caps it.' },
@@ -170,11 +229,11 @@ export function apply(ctx: Context, config: Config = {}): void {
       render: (_args, value) => [{ type: 'text', text: boundText(renderExec(value), maxResultBytes) }],
     },
     async execute(args: { host: string; command: string; cwd?: string; timeoutMs?: number }, exec) {
-      const host = hostRows(ctx).find(row => row.id === args.host)
+      const host = (await hostRows()).find(row => row.id === args.host)
       if (host === undefined) throw new Error(`unknown host '${args.host}'; call remote_host_list first`)
       const spec = ctx.shell.resolve({
         command: args.command,
-        workdir: resolveWorkdir(host, args.cwd),
+        workdir: host.kind === 'ssh' ? resolveSshWorkdir(host, args.cwd) : resolveLocalWorkdir(host, args.cwd),
         timeoutMs: args.timeoutMs ?? defaultTimeoutMs,
         signal: exec.signal,
       })

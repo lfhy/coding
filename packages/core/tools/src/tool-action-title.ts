@@ -342,12 +342,12 @@ export function toolResultPreview(name: string, output: string, isError: boolean
   if (name === 'remote_host_list') {
     if (isError) return undefined
     // 主机清单首行由工具自己写出数量；对不上格式时保持通用展示，不猜测台数。
-    const counts = /^(\d+) hosts? \((\d+) local, (\d+) workspaces?\)$/u.exec(output.split(/\r?\n/, 1)[0] ?? '')
+    const counts = /^(\d+) hosts? \((\d+) local, (\d+) ssh\)$/u.exec(output.split(/\r?\n/, 1)[0] ?? '')
     if (counts === null) return undefined
-    const [, total = '', local = '', workspaces = ''] = counts
-    return workspaces === '0'
+    const [, total = '', local = '', ssh = ''] = counts
+    return ssh === '0'
       ? `${total} 台主机：仅本机`
-      : `${total} 台主机：本机 ${local} 台、工作区 ${workspaces} 个`
+      : `${total} 台主机：本机 ${local} 台、SSH 主机 ${ssh} 台`
   }
   if (name === 'send_message' || name === 'followup_task') {
     if (isError) return '未能确认消息是否送达，请查看详情'

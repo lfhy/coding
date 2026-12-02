@@ -32,23 +32,26 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/schemastery": "workspace:^"
+    "@deepseek-ai/schemastery": "workspace:^",
+    "yaml": "^2.9.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:^",
+    "coding-home-paths": "workspace:^",
     "coding-invariants": "workspace:^",
     "coding-llm": "workspace:^",
     "coding-shell": "workspace:^",
-    "coding-tools": "workspace:^",
-    "coding-workspace": "workspace:^"
+    "coding-subprocess": "workspace:^",
+    "coding-tools": "workspace:^"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:^",
+    "coding-home-paths": "workspace:^",
     "coding-invariants": "workspace:^",
     "coding-llm": "workspace:^",
     "coding-session": "workspace:^",
     "coding-shell": "workspace:^",
-    "coding-tools": "workspace:^",
-    "coding-workspace": "workspace:^"
+    "coding-subprocess": "workspace:^",
+    "coding-tools": "workspace:^"
   }
 }

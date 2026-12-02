@@ -15,7 +15,7 @@ export const name = 'tool-remote-host-invariant'
 export const inject = ['invariants']
 
 /**
- * No runtime invariant: 本包只把工作区台账与 `ctx.shell` 暴露成两个模型工具，
+ * No runtime invariant: 本包把本机与桌面 SSH 档案投影成两个模型工具；档案格式、
  * 主机解析、执行世界与超时都由所属服务维护。
  */
 const install: InvariantInstaller = () => {}

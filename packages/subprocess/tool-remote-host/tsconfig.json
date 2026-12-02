@@ -27,7 +27,10 @@
       "path": "../../shell/shell"
     },
     {
-      "path": "../../workspace/workspace"
+      "path": "../../subprocess/subprocess"
+    },
+    {
+      "path": "../../util/home-paths"
     }
   ]
 }

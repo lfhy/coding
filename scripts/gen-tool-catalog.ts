@@ -533,10 +533,10 @@ const TOOL_PACKAGES: ToolPackage[] = [
     pkg: 'coding-tool-remote-host',
     dir: 'tool-remote-host',
     source: 'packages/subprocess/tool-remote-host/src/index.ts',
-    requires: ['ctx.tools', 'ctx.shell', 'ctx.workspaceRegistry for the host list'],
+    requires: ['ctx.tools', 'ctx.shell', 'the desktop SSH profile file for the host list'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      // 目录采集只读 schema，不执行命令：执行器用替身满足 inject，主机列表在调用时才读台账。
+      // 目录采集只读 schema，不执行命令：执行器用替身满足 inject，主机档案在调用时才读。
       ctx.provide('shell', {
         resolve: () => ({ command: '', workdir: '/', timeoutMs: 1, stdoutMaxBytes: 1 }),
         run: () => Promise.resolve({ exitCode: 0, signal: null, timedOut: false, aborted: false, timeoutMs: 1, stdout: { text: '', truncated: false }, stderr: { text: '', truncated: false } }),
@@ -544,7 +544,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(ToolRemoteHost)
     },
     note:
-      'Both tools are host-scoped: `remote_host_list` reads the workspace registry, `remote_host_exec` runs one bounded command through ctx.shell, so a remote workspace marker routes the command to that host instead of the Node Host. The catalog collects schemas with an inert shell executor and no command runs.',
+      'Both tools are host-scoped: `remote_host_list` reads the desktop SSH profile file (`$DSH_HOME/ssh_config.yaml` — the local host plus every saved SSH host, the same list as the terminal page), and `remote_host_exec` runs one bounded command through ctx.shell, so an SSH host\'s marker routes the command to that host instead of the Node Host. A missing profile file lists the local host only. The catalog collects schemas with an inert shell executor and no command runs.',
   },
   {
     pkg: 'coding-tool-goal',
