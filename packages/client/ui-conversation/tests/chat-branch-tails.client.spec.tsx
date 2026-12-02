@@ -107,6 +107,30 @@ describe('MessageItem arms', () => {
     expect(view.getByText('引用会话 · 你好')).toBeTruthy()
   })
 
+  it('keeps text split by a reference on one flow and leaves absolute paths undecorated', () => {
+    const view = render(
+      <MessageItem
+        t={t}
+        node={{
+          kind: 'user',
+          seq: 1,
+          time: 1_000,
+          content: [{
+            type: 'text',
+            text: '先说 @你好 这个在讲啥，再看 /Users/3000y/.coding 这个目录',
+          }] as never,
+          source: null,
+        }}
+      />,
+    )
+    // 被引用切开的文本片必须是行内元素，否则每片各占一行，气泡被拆散。
+    expect(view.getByText('这个在讲啥，再看 /Users/3000y/.coding 这个目录').tagName).toBe('SPAN')
+    // `/Users` 只是绝对路径的前缀，不是斜杠命令。
+    const chips = [...view.container.querySelectorAll('[data-ref-chip]')]
+    expect(chips.map(chip => chip.textContent)).toEqual(['你好'])
+    expect(view.container.textContent).toContain('/Users/3000y/.coding 这个目录')
+  })
+
   it('renders the complete metadata-confirmed multi-word session label', () => {
     const view = render(
       <MessageItem

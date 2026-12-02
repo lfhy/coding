@@ -197,6 +197,9 @@ function projectUserText(text: string, sessionLabels: readonly string[]): ReactN
   while ((m = re.exec(text)) !== null) {
     const tokenStart = m.index + (m[1]?.length ?? 0)
     const rawLabel = m[2] ?? ''
+    // 绝对路径的 `/Users`、`/etc` 一类前缀不是斜杠命令：后面紧跟 `/`、`.` 或 `~`
+    // 时按路径处理，否则气泡会把路径前半段染成引用、后半段留作普通文本。
+    if (/^\//u.test(rawLabel) && /[/.~]/u.test(text[tokenStart + rawLabel.length] ?? '')) continue
     const label = rawLabel.startsWith('@"')
       ? rawLabel
       : rawLabel.replace(/[.,;:!?，。；：！？]+$/gu, '')
@@ -210,7 +213,7 @@ function projectUserText(text: string, sessionLabels: readonly string[]): ReactN
   for (const range of ranges) {
     if (range.start < cursor) continue
     const { start: tokenStart, end, label, kind } = range
-    if (tokenStart > cursor) parts.push(<MessageText key={cursor} text={text.slice(cursor, tokenStart)} />)
+    if (tokenStart > cursor) parts.push(<MessageText inline key={cursor} text={text.slice(cursor, tokenStart)} />)
     const referenceKind = kind === 'session'
       ? 'session'
       : label.startsWith('@')
@@ -240,7 +243,7 @@ function projectUserText(text: string, sessionLabels: readonly string[]): ReactN
     cursor = end
   }
   if (parts.length === 0) return <MessageText text={text} />
-  if (cursor < text.length) parts.push(<MessageText key={cursor} text={text.slice(cursor)} />)
+  if (cursor < text.length) parts.push(<MessageText inline key={cursor} text={text.slice(cursor)} />)
   return <>{parts}</>
 }
 

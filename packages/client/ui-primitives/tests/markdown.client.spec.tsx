@@ -13,6 +13,11 @@ describe('MessageText', () => {
     expect(container.textContent).toBe('# line1\n`line2`')
     expect(container.querySelector('h1')).toBeNull()
   })
+
+  it('renders an inline flow when a message is split around references', () => {
+    const { container } = render(<MessageText inline text={'前半段'} />)
+    expect(container.firstElementChild?.tagName).toBe('SPAN')
+  })
 })
 
 describe('MarkdownText', () => {
