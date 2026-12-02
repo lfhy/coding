@@ -8,18 +8,10 @@ import type {
   ThemeTokenOverrides,
 } from 'coding-client-ui-theme/client'
 import { ThemeRuntime } from 'coding-client-ui-theme/client'
-import {
-  DEFAULT_GLASS, DEFAULT_WALLPAPER,
-} from '../src/theme-settings.ts'
 
 /** 一份完整的设置分节（schema 会给缺省字段补默认值，测试里显式给全）。 */
 const section = (preference: string): ThemeSettings => ({
   preference,
-  accent: '',
-  wallpaper: DEFAULT_WALLPAPER,
-  glass: DEFAULT_GLASS,
-  favorites: [],
-  packs: [],
 })
 
 const make = (host = stubSettingsScope<ThemeSettings>()): {
@@ -35,6 +27,24 @@ const make = (host = stubSettingsScope<ThemeSettings>()): {
 }
 
 describe('ThemeRuntime', () => {
+  it('lets a theme backdrop through by diluting the two canvas tokens', () => {
+    const { theme } = make()
+    const dispose = theme.register({
+      id: 'patterned',
+      colorScheme: 'dark',
+      tokens: { '--dsw-alias-bg-base': '#101010', '--dsw-specific-sidebar-fill': '#202020' },
+      backdrops: { dark: 'linear-gradient(180deg, #101010, #000000)' },
+    })
+    theme.setTheme('patterned')
+    const active = theme.getTheme().active
+    expect(active.backdrop).toBe('linear-gradient(180deg, #101010, #000000)')
+    expect(active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #101010 66%, transparent)')
+    expect(active.tokens['--dsw-specific-sidebar-fill']).toBe('color-mix(in srgb, #202020 66%, transparent)')
+    dispose()
+    expect(theme.getTheme().active.backdrop).toBeUndefined()
+  })
+
+
   it('defaults to the system preference resolved against prefers-color-scheme', () => {
     const { theme } = make()
     const snapshot = theme.getTheme()

@@ -1,10 +1,9 @@
+/** 宿主半边：主题分节与首屏引导。 */
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
 import type { WebServer } from 'coding-host-webserver'
 import { SettingsProvider, settingsNamespace, type SettingsNamespace } from 'coding-settings'
-import {
-  DEFAULT_PREFERENCE, THEME_SETTINGS_NAMESPACE, apply,
-} from 'coding-client-ui-theme'
+import { DEFAULT_PREFERENCE, THEME_SETTINGS_NAMESPACE, apply } from 'coding-client-ui-theme'
 
 class MemorySettings extends SettingsProvider {
   readonly writable = true
@@ -21,18 +20,15 @@ describe('ui-theme host', () => {
     const fiber = ctx.plugin({ apply })
     await fiber.await()
     const ns = settingsNamespace(THEME_SETTINGS_NAMESPACE)
-    expect(ctx.settings.get(ns)).toMatchObject({ preference: DEFAULT_PREFERENCE, accent: '', favorites: [], packs: [] })
-    await ctx.settings.update(ns, { preference: 'dark' })
-    expect(ctx.settings.get(ns)).toMatchObject({ preference: 'dark' })
-    // 任意已注册主题 id 也能持久化：选择值是字符串，合法性由注册表在浏览器侧解析。
-    await ctx.settings.update(ns, { preference: 'dream-abyss' })
-    expect(ctx.settings.get(ns)).toMatchObject({ preference: 'dream-abyss' })
+    expect(ctx.settings.get(ns)).toMatchObject({ preference: DEFAULT_PREFERENCE })
+    await ctx.settings.update(ns, { preference: 'joi-flowers' })
+    expect(ctx.settings.get(ns)).toMatchObject({ preference: 'joi-flowers' })
     await expect(ctx.settings.update(ns, { preference: 3 })).rejects.toThrow()
     await fiber.dispose()
     expect(ctx.settings.describe().map(row => row.ns)).not.toContain(ns)
   })
 
-  it('renders the current durable preference and disposes the index transform', async () => {
+  it('boots the first frame from the durable preference, including a built-in theme', async () => {
     const ctx = new Context()
     await ctx.plugin(MemorySettings).await()
     let transform: ((html: string) => string) | undefined
@@ -46,17 +42,24 @@ describe('ui-theme host', () => {
     const fiber = ctx.plugin({ apply })
     await fiber.await()
     expect(transform?.('<body></body>')).toContain('const scheme = "system"')
-    await ctx.settings.update(settingsNamespace(THEME_SETTINGS_NAMESPACE), { preference: 'dark' })
+
+    const ns = settingsNamespace(THEME_SETTINGS_NAMESPACE)
+    await ctx.settings.update(ns, { preference: 'dark' })
     expect(transform?.('<body></body>')).toContain('const scheme = "dark"')
-    // 内置预设按它自己的明暗铺首帧底色，插件加载前不会先闪一帧错的配色。
-    await ctx.settings.update(settingsNamespace(THEME_SETTINGS_NAMESPACE), { preference: 'dream-abyss' })
-    expect(transform?.('<body></body>')).toContain('const scheme = "dark"')
+
+    // 内置主题自己带两套画布底色，引导脚本按系统配色挑一层先铺上。
+    await ctx.settings.update(ns, { preference: 'joi-flower' })
+    expect(transform?.('<body></body>')).toContain('const scheme = "system"')
+    await ctx.settings.update(ns, { preference: 'joi-flowers' })
+    const booted = transform?.('<body></body>') ?? ''
+    expect(booted).toContain('const scheme = "auto"')
+    expect(booted).toContain('const light = "#FFFAF2"')
+    expect(booted).toContain('const darkColor = "#')
     await fiber.dispose()
     expect(disposed).toBe(true)
-    expect(transform?.('<body></body>')).toContain('const scheme = "system"')
   })
 
-  it('uses the system preference when only an HTTP server exists', async () => {
+  it('uses the default appearance when only an HTTP server exists', async () => {
     const ctx = new Context()
     let transform: ((html: string) => string) | undefined
     ctx.provide('webServer', {

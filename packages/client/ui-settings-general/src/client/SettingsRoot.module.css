@@ -57,7 +57,7 @@
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsw-alias-bg-base);
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
@@ -72,7 +72,8 @@
   min-height: 0;
   padding: calc(16px + var(--app-safe-area-inset-top, 0px)) 12px 16px;
   box-sizing: border-box;
-  background: var(--dsw-alias-bg-layer-1);
+  /* 与主侧边栏同一套底色：换主题时这两个左列不能一深一浅。 */
+  background: var(--dsw-specific-sidebar-fill);
 }
 
 .navHeading {

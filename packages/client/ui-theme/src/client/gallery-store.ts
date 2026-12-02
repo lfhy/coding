@@ -1,32 +1,20 @@
 /**
- * 主题外观页面的 slot store：主题运行时与外观层两个快照的合成镜像。
+ * 主题外观页面的 slot store：主题运行时快照的镜像。
  *
- * 只有插件体的同步函数写它；组件经 `props.useStore` 读。两份快照的 revision
- * 不能直接比较（各自独立递增），因此由同步方给一个本地的单调序号。
+ * 插件体的 `theme/change` 监听是唯一写入方；组件经 `props.useStore` 读。
+ * `preference` 决定选中态，`scheme` 用来点亮当前明暗的标签。
  */
 import { defineStore, type EngineStoreHandle } from 'coding-client-runtime/client'
-import type { GlassSettings, ImportedThemePack, WallpaperSettings } from '../theme-settings.ts'
-import { DEFAULT_GLASS, DEFAULT_WALLPAPER } from '../theme-settings.ts'
 
 /** 页面需要的全部状态。 */
 export interface ThemeGalleryState {
   /** 持久化的主题选择。 */
   preference: string
-  /** 当前生效的主题 id（选择尚未注册时回落到基础配色）。 */
+  /** 当前生效的主题 id。 */
   activeId: string
   /** 解析后的明暗。 */
   scheme: 'light' | 'dark'
-  /** 强调色；空串表示跟随主题。 */
-  accent: string
-  /** 壁纸设置。 */
-  wallpaper: WallpaperSettings
-  /** 玻璃设置。 */
-  glass: GlassSettings
-  /** 收藏的主题 id。 */
-  favorites: readonly string[]
-  /** 导入的主题包。 */
-  packs: readonly ImportedThemePack[]
-  /** 合成变化序号（-1 表示还没同步过）。 */
+  /** 服务序号；-1 表示还没同步过。 */
   revision: number
 }
 
@@ -44,28 +32,13 @@ type ThemeGalleryActions = {
  */
 export function createThemeGalleryStore(): EngineStoreHandle<ThemeGalleryState, ThemeGalleryActions> {
   return defineStore({
-    init: (): ThemeGalleryState => ({
-      preference: 'system',
-      activeId: 'light',
-      scheme: 'light',
-      accent: '',
-      wallpaper: DEFAULT_WALLPAPER,
-      glass: DEFAULT_GLASS,
-      favorites: [],
-      packs: [],
-      revision: -1,
-    }),
+    init: (): ThemeGalleryState => ({ preference: 'system', activeId: 'light', scheme: 'light', revision: -1 }),
     actions: {
       sync: (draft, next, revision) => {
         if (revision <= draft.revision) return
         draft.preference = next.preference
         draft.activeId = next.activeId
         draft.scheme = next.scheme
-        draft.accent = next.accent
-        draft.wallpaper = next.wallpaper
-        draft.glass = next.glass
-        draft.favorites = next.favorites
-        draft.packs = next.packs
         draft.revision = revision
       },
     },

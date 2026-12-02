@@ -1,12 +1,10 @@
 /** 窗口级外壳包裹原布局；导航动作复用布局 store，不重建会话或工作台。 */
-import { useState } from 'react'
 import {
   Button,
   Icon,
   IconChevronLeftOutline14,
   IconChevronRightOutline14,
   IconDarkOutline16,
-  IconFollowsystemOutline16,
   IconLightOutline16,
   Tooltip,
 } from 'coding-client-ui-primitives'
@@ -14,8 +12,6 @@ import type { PropsRenderSlots } from 'coding-client-ui-slots'
 import { AppFrame } from './AppFrame.tsx'
 import type { AppFrameProps } from './AppFrame.tsx'
 import css from './WindowShell.module.css'
-
-const THEME_ICONS = { light: IconLightOutline16, dark: IconDarkOutline16, system: IconFollowsystemOutline16 }
 
 /** 外壳与内层共用根注册，只在外层增加底部设置的渲染权限。 */
 export type WindowShellProps = Omit<AppFrameProps, 'renderSlot' | '__renders'>
@@ -32,14 +28,9 @@ export function WindowShell(props: WindowShellProps) {
   const conversationVisible = props.useStore(state => state.page === null)
   const returnToDifferentSession = props.useStore(state => state.page?.returnSessionId !== undefined)
   const sidebarCollapsed = props.useStore(state => state.narrow ? !state.narrowExpanded : state.sidebar === 0)
-  const preference = props.useTheme(state => state.preference)
   const themeScheme = props.useTheme(state => state.active.colorScheme)
-  // 只记本轮第二个手动档位；系统配色中途改变也不会跳过它。
-  const [followSystemAfter, setFollowSystemAfter] = useState<'light' | 'dark'>()
-  if (followSystemAfter !== undefined && followSystemAfter !== preference) setFollowSystemAfter(undefined)
-  const nextTheme = preference === followSystemAfter ? 'system' : themeScheme === 'dark' ? 'light' : 'dark'
-  const themeLabel = props.t(`shell.theme.${nextTheme}`)
-  const ThemeIcon = THEME_ICONS[nextTheme]
+  const themeLabel = props.t('shell.theme.entry')
+  const SchemeIcon = themeScheme === 'dark' ? IconDarkOutline16 : IconLightOutline16
   const toggleLabel = props.t(sidebarCollapsed ? 'shell.sidebar.expand' : 'shell.sidebar.collapse')
 
   return (
@@ -66,7 +57,7 @@ export function WindowShell(props: WindowShellProps) {
             </Button>
           </span>
         </Tooltip>
-        {/* 中部入口自带紧凑图标按钮，与主页图标同列；底部依次提供侧栏开关、主题切换和设置入口。 */}
+        {/* 中部入口自带紧凑图标按钮，与主页图标同列；底部依次提供侧栏开关、主题入口和设置入口。 */}
         {props.renderSlot('shell.navigation.entry', {})}
         {/* 侧栏开关固定在导航列底部：既不压在交通灯上，收起后也不落进内容区；
             桌面端与普通 Web 共用这一枚，页内不再渲染第二枚。 */}
@@ -81,18 +72,13 @@ export function WindowShell(props: WindowShellProps) {
               </span>
             </Tooltip>
           </div>
-          <div className={css.themeToggle}>
+          {/* 主题外观入口：图标跟随生效明暗，点一下打开设置里的主题页。 */}
+          <div className={css.themeEntry}>
             <Tooltip label={themeLabel} delayMs={500}>
-              <span className={css.themeToggleAnchor}>
-                <Button className={css.themeToggleButton} aria-label={themeLabel}
-                  onClick={() => {
-                    const manual = preference === 'light' || preference === 'dark'
-                    setFollowSystemAfter(manual && nextTheme !== 'system' ? nextTheme : undefined)
-                    props.setTheme(nextTheme)
-                  }}>
-                  <ThemeIcon size={18} />
-                </Button>
-              </span>
+              <Button className={css.themeEntryButton} aria-label={themeLabel}
+                onClick={() => { props.openThemeAppearance() }}>
+                <SchemeIcon size={18} />
+              </Button>
             </Tooltip>
           </div>
           <div className={css.settings}>

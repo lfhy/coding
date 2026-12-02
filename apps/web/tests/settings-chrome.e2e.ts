@@ -25,6 +25,16 @@ const DIALOG_EN_EXPECTED = join(SNAPSHOT_DIR, 'dialog-en.expected.md')
 const PLUGIN_ROW_SELECTOR = '[data-plugin-entry$="ui-settings"]'
 const MODE = webSnapshotMode()
 const settingsPage = (page: Page, title = '设置') => page.getByRole('main', { name: title, exact: true }).first()
+
+/** 打开设置并停到「主题外观」分区：内置外观与主题库都在这一页。 */
+async function openAppearancePage(page: Page) {
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const dialog = settingsPage(page)
+  await dialog.waitFor({ timeout: 10_000 })
+  await dialog.getByRole('navigation').getByRole('button', { name: '主题外观' }).click()
+  await dialog.getByRole('button', { name: '跟随系统' }).waitFor({ timeout: 10_000 })
+  return dialog
+}
 const settingsDocument = async (home: string): Promise<string> => readFile(join(home, 'settings.yaml'), 'utf8')
   .catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''
@@ -77,7 +87,6 @@ describe('web e2e: settings page and General preferences', () => {
     expect(await dialog.getByRole('button', { name: '通用设置' }).getAttribute('aria-current')).toBe('true')
     await dialog.getByRole('button', { name: '工作区写入' }).waitFor({ timeout: 10_000 })
     await expect.poll(() => dialog.getByText('语言', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
-    await expect.poll(() => dialog.getByText('外观', { exact: true }).count(), { timeout: 5_000 }).toBe(1)
     const openDocument = dialog.getByRole('button', { name: '打开配置文件' })
     await openDocument.waitFor({ timeout: 10_000 })
     let openRequests = 0
@@ -379,8 +388,7 @@ describe('web e2e: settings page and General preferences', () => {
   it('uses the persisted dark preference while plugins are still loading', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-boot-theme'))
     await page.emulateMedia({ colorScheme: 'light' })
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    const initialDialog = settingsPage(page)
+    const initialDialog = await openAppearancePage(page)
     const darkCube = initialDialog.getByRole('button', { name: '深色' })
     await darkCube.click()
     await expect.poll(() => darkCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
@@ -425,8 +433,7 @@ describe('web e2e: settings page and General preferences', () => {
 
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    const restoredDialog = settingsPage(page)
+    const restoredDialog = await openAppearancePage(page)
     const systemCube = restoredDialog.getByRole('button', { name: '跟随系统' })
     await systemCube.click()
     await expect.poll(() => systemCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
@@ -472,9 +479,7 @@ describe('web e2e: settings page and General preferences', () => {
     expect(light.attr).toBe(false)
     expectThemeColorSynchronized(light)
 
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    const dialog = settingsPage(page)
-    await dialog.waitFor({ timeout: 10_000 })
+    const dialog = await openAppearancePage(page)
     const darkCube = dialog.getByRole('button', { name: '深色' })
     expect(await darkCube.getAttribute('aria-pressed')).toBe('false')
     await darkCube.click()
@@ -524,8 +529,8 @@ describe('web e2e: settings page and General preferences', () => {
     }
 
     // `system` follows the emulated OS scheme (dark stays dark, light clears).
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    const systemCube = settingsPage(page).getByRole('button', { name: '跟随系统' })
+    const appearancePage = await openAppearancePage(page)
+    const systemCube = appearancePage.getByRole('button', { name: '跟随系统' })
     await systemCube.click()
     await expect.poll(() => systemCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
     await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(false)
@@ -535,7 +540,7 @@ describe('web e2e: settings page and General preferences', () => {
     expectThemeColorSynchronized(await readState())
     // Restore for the specs that follow: light preference beats the emulated
     // dark OS scheme, leaving the shared page in the light default.
-    await settingsPage(page).getByRole('button', { name: '浅色' }).click()
+    await appearancePage.getByRole('button', { name: '浅色' }).click()
     await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(false)
     expectThemeColorSynchronized(await readState())
     await page.keyboard.press('Escape')

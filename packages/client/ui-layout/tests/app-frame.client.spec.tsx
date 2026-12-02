@@ -194,7 +194,6 @@ function mountFrame(options: {
     preference: 'light', active: { id: 'light', colorScheme: 'light', tokens: {} }, themes: [], revision: 1,
   }
   const themeSource = { getSnapshot: () => theme, subscribe: () => () => {} }
-  const setTheme = vi.fn()
   const element = () => (
     <AppFrame
       useStore={hookOf(rawInstance)}
@@ -211,7 +210,7 @@ function mountFrame(options: {
       useTheme={hookOf(themeSource)}
       usePageConversation={((sel: (available: boolean) => unknown) => sel(pageConversation.available)) as never}
       startPageConversation={startPageConversation}
-      setTheme={setTheme}
+      openThemeAppearance={() => {}}
       t={(key, params) => Object.entries(params ?? {}).reduce(
         (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
         layoutLabels[key] ?? key,

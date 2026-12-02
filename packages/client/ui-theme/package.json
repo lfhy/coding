@@ -1,6 +1,6 @@
 {
   "name": "coding-client-ui-theme",
-  "description": "Theme plugin: Host bootstrap for the pre-plugin palette; DOM-free ThemeRuntime for light/dark/system state; --dsw-* token styles and Appearance settings row",
+  "description": "Theme plugin: downloadable theme packs over the host route, DOM-free ThemeRuntime for light/dark/system and installed themes, --dsw-* token styles and the Appearance settings page",
   "version": "0.1.0-rc.8",
   "publishConfig": {
     "access": "public"

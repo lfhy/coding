@@ -26,7 +26,7 @@ describe('ui-theme client styles', () => {
       `${PLUGIN_ID}/gradient-shadow-text.css`,
       `${PLUGIN_ID}/shiki.css`,
       `${PLUGIN_ID}/xterm.css`,
-      `${PLUGIN_ID}/wallpaper.css`,
+      `${PLUGIN_ID}/backdrop.css`,
     ])
     await fiber.dispose()
     expect(document.head.querySelectorAll(`style[data-plugin="${PLUGIN_ID}"]`)).toHaveLength(0)

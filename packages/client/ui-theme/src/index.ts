@@ -1,28 +1,27 @@
-/** 宿主半边：注册持久化的主题外观分节，并注入首屏主题引导脚本。 */
-
+/**
+ * 宿主半边：注册持久化的主题外观分节，并注入首屏主题引导脚本。
+ *
+ * 内置主题随包提供，选择只是设置文档里的一个字符串；引导脚本按它先铺一层
+ * 画布底色，插件加载前不会闪错配色。
+ */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from 'coding-host-webserver'
 import { settingsNamespace } from 'coding-settings'
 import { injectBootTheme } from './boot-theme.ts'
-import {
-  DEFAULT_PREFERENCE, THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema,
-  type ThemeSelection, type ThemeSettings,
-} from './theme-settings.ts'
+import { THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema, type ThemeSettings } from './theme-settings.ts'
 
 export {
   DEFAULT_PREFERENCE, THEME_PREFERENCE_FIELD, THEME_PREFERENCES, THEME_SETTINGS_NAMESPACE,
+  ThemeSettingsSchema, isThemePreference,
   type ThemePreference, type ThemeSelection, type ThemeSettings,
 } from './theme-settings.ts'
+export { THEME_PRESETS, THEME_SOURCES, type ThemePreset, type ThemeSourceId, type ThemeTokens } from './themes/catalog.ts'
 
 const THEME_NAMESPACE = settingsNamespace(THEME_SETTINGS_NAMESPACE)
 
-/** 读取已注册的主题选择；没有设置提供方时用 schema 默认值。 */
-function readPreference(ctx: Context): ThemeSelection {
-  const settings = ctx.get('settings')
-  if (settings === undefined) return DEFAULT_PREFERENCE
-  const section = settings.get(THEME_NAMESPACE) as ThemeSettings | undefined
-  if (section === undefined) return DEFAULT_PREFERENCE
-  return section.preference
+/** 读取已注册的主题分节；没有设置提供方时返回 undefined。 */
+function readSettings(ctx: Context): ThemeSettings | undefined {
+  return ctx.get('settings')?.get(THEME_NAMESPACE) as ThemeSettings | undefined
 }
 
 /**
@@ -35,7 +34,7 @@ export function apply(ctx: Context): void {
   })
   ctx.inject(['webServer'], (httpCtx) => {
     httpCtx.effect(
-      () => httpCtx.webServer.tapIndex(html => injectBootTheme(html, readPreference(ctx))),
+      () => httpCtx.webServer.tapIndex(html => injectBootTheme(html, readSettings(ctx))),
       'client-ui-theme: initial theme bootstrap',
     )
   })

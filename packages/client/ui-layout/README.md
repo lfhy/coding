@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包拥有浏览器根布局、瞬时面板几何和 `ctx.layout`。唯一 `root` entry 为 `WindowShell`：它固定渲染 `AppFrame`，并在外层窄导航中部承载 `shell.navigation.entry`、底部承载侧栏开关、主题切换与 `shell.settings`。`AppFrame` 承载导航栏、对话区、详情栏及 root scope 的 `workbench` 与 `workbench.bottom` slot。工作台占用者通过 `useSessions` 读取当前 Session，底栏占用者接收 owner 的当前 Session id；两者按 Session 保留内容。宽屏工作台遵循导航栏自己的展开偏好，主内容上方形成左侧对话与右侧固定工作台；工作台占用者再把自己的区域拆成中间预览和右侧文件树。包内主题呈现器把 `ctx.theme` 的已解析快照投影到 document；功能插件只负责填充 slot，不直接操作根网格。
+本包拥有浏览器根布局、瞬时面板几何和 `ctx.layout`。唯一 `root` entry 为 `WindowShell`：它固定渲染 `AppFrame`，并在外层窄导航中部承载 `shell.navigation.entry`、底部承载侧栏开关、主题外观入口与 `shell.settings`。`AppFrame` 承载导航栏、对话区、详情栏及 root scope 的 `workbench` 与 `workbench.bottom` slot。工作台占用者通过 `useSessions` 读取当前 Session，底栏占用者接收 owner 的当前 Session id；两者按 Session 保留内容。宽屏工作台遵循导航栏自己的展开偏好，主内容上方形成左侧对话与右侧固定工作台；工作台占用者再把自己的区域拆成中间预览和右侧文件树。包内主题呈现器把 `ctx.theme` 的已解析快照投影到 document；功能插件只负责填充 slot，不直接操作根网格。
 
 <a id="use-this-package"></a>
 ## 使用本包
@@ -21,7 +21,7 @@ kind: "package-reference"
 | `details` | `session` | 空 owner share |
 | `workbench` | `root` | `shown`、`fullscreen`、`bottomOpen`；当前会话由占用者通过 `useSessions` 读取 |
 | `workbench.bottom` | `root` | 当前 Session id 与底栏可见性；占用者按工作区保留终端标签 |
-| `shell.navigation.entry` | `root` | 空 owner share 的有序 list，排在主页图标之后、底部主题切换和设置之前；注册者自带 36×36 图标按钮，[ui-image-gen](../ui-image-gen/README.md) 用它承载画图入口 |
+| `shell.navigation.entry` | `root` | 空 owner share 的有序 list，排在主页图标之后、底部主题外观入口和设置之前；注册者自带 36×36 图标按钮，[ui-image-gen](../ui-image-gen/README.md) 用它承载画图入口 |
 | `shell.settings` | `root` | `wide: boolean`，外层固定传 `false`；[ui-settings-general](../ui-settings-general/README.md) 提供设置图标入口与设置页 |
 | `shell.overlay` | `root` | 无 owner 数据的有序 list |
 | `shell.page` | `session` | 按 `entryKey` 选择主内容页；owner 提供关闭动作、实际侧栏状态，以及助手的 `assistantOpen`、`assistantPanelId` 和 `toggleAssistant()` |
@@ -50,7 +50,7 @@ kind: "package-reference"
 
 `WindowShell` 固定占满 `100dvh`，整窗不随内容滚动，也不自带顶栏：导航卡与内层圆角容器四边各留 8px 窗口底色，不贴窗口上沿，原生窗口按钮由内层各自避让。桌面壳把 `--app-safe-area-inset-top`、`--app-safe-area-inset-right` 与 `--app-rail-inline-size` 注入 `:root`，导航列顶部按安全区留出交通灯位置并据此放宽到能连同交通灯一起被外框包住，同时提供窗口拖拽区域；侧栏开关在所有端都固定在外层窄导航底部、设置入口上方，页内不再渲染折叠按钮。普通 Web 没有原生安全区，导航按钮距顶部 8px；内层侧栏落在导航列右侧，不再重复预留顶部安全区，会话页头与工作台顶栏按右侧安全区避让 Windows caption，整窗覆盖的设置页按顶部安全区避让交通灯。外层不显示品牌文字，不绘制交通灯或前进／后退按钮。
 
-左侧窄导航是一张带 1px 外框、16px 圆角的独立卡片，四边留出 8px 窗口底色后从顶部通到底部，与右侧圆角工作区之间隔 8px 窗口底色；宽度取 `--app-rail-inline-size`（Web 缺省 52px，窄屏 44px，macOS 桌面按交通灯占位注入 76px：灯组左右各留 12px，灯顶高于 16px 圆角，三颗按钮落在卡片直边之内而不压着圆角）。列内自上而下是主页图标「回到对话」、`shell.navigation.entry` 的中部图标入口和底部的侧栏开关、[主题切换](#主题切换)与 `shell.settings` 设置入口。中部与底部入口都以 36×36 图标盒排在列内，未注册时不占空间。侧栏的展开与收起在所有端都由这一枚底部开关完成，折叠与展开分别使用朝左与朝右的图标；宽度拖拽仍由内层控件提供。右侧圆角容器包含完整 `AppFrame`，与导航卡一样距窗口四边各 8px。整窗宽度不超过 620px 时，外层窄导航为 44px，顶部、右侧与底部间距各 4px。图标按入口着色：主页是业务蓝，`shell.navigation.entry` 的中部入口用图标强调绿（画图），底部设置入口保持中性灰，当前页只加重底色。
+左侧窄导航是一张带 1px 外框、16px 圆角的独立卡片，四边留出 8px 窗口底色后从顶部通到底部，与右侧圆角工作区之间隔 8px 窗口底色；宽度取 `--app-rail-inline-size`（Web 缺省 52px，窄屏 44px，macOS 桌面按交通灯占位注入 76px：灯组左右各留 12px，灯顶高于 16px 圆角，三颗按钮落在卡片直边之内而不压着圆角）。列内自上而下是主页图标「回到对话」、`shell.navigation.entry` 的中部图标入口和底部的侧栏开关、[主题外观入口](#主题外观入口)与 `shell.settings` 设置入口。中部与底部入口都以 36×36 图标盒排在列内，未注册时不占空间。侧栏的展开与收起在所有端都由这一枚底部开关完成，折叠与展开分别使用朝左与朝右的图标；宽度拖拽仍由内层控件提供。右侧圆角容器包含完整 `AppFrame`，与导航卡一样距窗口四边各 8px。整窗宽度不超过 620px 时，外层窄导航为 44px，顶部、右侧与底部间距各 4px。图标按入口着色：主页是业务蓝，`shell.navigation.entry` 的中部入口用图标强调绿（画图），底部设置入口保持中性灰，当前页只加重底色。
 
 `AppFrame` 的 `ResizeObserver` 测量圆角容器内实际可用宽高，响应式断点、面板求解和底栏高度均以该尺寸为准，不使用整窗尺寸。宽屏内层由用户选择宽度的导航栏、左侧对话和右侧工作台组成。尚未手动调整过宽度时，内层导航栏之外的主内容按对话 1 份、右侧工作台 2 份分配，并随可用宽度重新求解。工作台宽度可在 300--2400px 间拖拽，一旦手动拖拽就改用该像素偏好；对话区不低于 320px，空间不足时先把工作台收缩到 300px，再由对话承担剩余让步。内层宽度低于 1024px 时导航自动收成 56px rail，工作台采用全屏呈现：对话继续保持挂载且默认进入 `inert`，工作台占据内层 rail 之外的全部主内容；显式最大化使用同一路径。实际全屏且有当前会话、未打开 `shell.page` 时，底部「继续对话」胶囊可将原对话展开为同会话的悬浮小窗，不重挂对话或输入框；小窗的收起按钮或未被内部控件消费的 Escape 可返回胶囊，退出全屏、关闭工作台、切换会话或打开独立页面也会收起，普通布局恢复原对话与草稿。
 
@@ -64,11 +64,11 @@ kind: "package-reference"
 
 详情栏先缩到下限，再在对话区空间不足时自动隐藏。切换到另一个非空会话会关闭详情栏。布局只负责 1024px 的主内容接管；工作台占用者在 768px 参考宽度收窄文件树，容器宽度不超过 640px 时让文件预览独占内容区。
 
-## 主题切换
+## 主题外观入口
 
-从跟随系统或自定义主题开始点击时，外层窄导航的主题按钮先切到与 `active.colorScheme` 相反的基础配色，再切到另一手动档，之后才回到 `system`。系统配色在手动期间改变不会重排这两档，回到 `system` 时立即采用当时的系统配色。
+外层窄导航底部有一枚主题外观入口，排在侧栏开关与设置入口之间：图标跟随 `active.colorScheme`（浅色太阳／深色月亮），点击调用 `ctx.settingsPanel.open('appearance')` 直达设置里的「主题外观」页。切换浅色、深色、跟随系统或挑一套内置主题都在那一页完成，外壳不再自带主题循环按钮，也不新增 store、设置 schema 或 API。
 
-`WindowShell` 只在当前窗口记录到哪个手动档后回到 `system`；主题偏好由 [`ui-theme`](../ui-theme/README.md) 的 `ctx.theme.setTheme` 沿既有设置路径持久化，不新增 store、设置 schema 或 API。刷新恢复已保存的偏好，不延续临时的点击进度。
+入口复用 `ctx.get('settingsPanel')`（可选服务）：设置底座没有组合时按钮仍在，只是点击没有目标。页面里的外观选择由 [`ui-theme`](../ui-theme/README.md) 的 `ctx.theme.setTheme` 沿既有设置路径持久化，刷新与重启恢复已保存的偏好。
 
 ## 主题呈现
 

@@ -4,11 +4,11 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionId } from 'coding-session/types'
+import type { ThemeSnapshot } from 'coding-client-ui-theme/client'
 import type { WindowShellProps } from 'coding-client-ui-layout/src/client/WindowShell.tsx'
 import { WindowShell } from 'coding-client-ui-layout/src/client/WindowShell.tsx'
 import { createLayoutStore } from 'coding-client-ui-layout/src/client/stores.ts'
 import { zh } from 'coding-client-ui-layout/src/client/locales.ts'
-import type { ThemeSnapshot } from 'coding-client-ui-theme/client'
 
 const lifecycle = vi.hoisted(() => ({ mount: vi.fn(), unmount: vi.fn() }))
 
@@ -27,32 +27,23 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-type ColorScheme = ThemeSnapshot['active']['colorScheme']
-
-function mountShell(current: SessionId | null = 'shell-session' as SessionId, systemScheme: ColorScheme = 'light') {
+function mountShell(current: SessionId | null = 'shell-session' as SessionId) {
   const instance = createLayoutStore().create()
-  let theme: ThemeSnapshot = {
+  const theme: ThemeSnapshot = {
     preference: 'system',
-    active: { id: systemScheme, colorScheme: systemScheme, tokens: {} },
+    active: { id: 'light', colorScheme: 'light', tokens: {} },
     themes: [],
     revision: 1,
   }
-  const themeListeners = new Set<() => void>()
-  const publishTheme = (preference: string, colorScheme: ColorScheme) => {
-    const id = preference === 'system' ? colorScheme : preference
-    theme = { ...theme, preference, active: { ...theme.active, id, colorScheme }, revision: theme.revision + 1 }
-    for (const listener of themeListeners) listener()
-  }
+  const openThemeAppearance = vi.fn()
   const props = {
     actions: instance.actions,
     useStore: selector => selector(useSyncExternalStore(
       listener => instance.subscribe(listener), () => instance.getSnapshot(),
     )),
     useSessions: selector => selector({ current: current ?? undefined } as never),
-    useTheme: selector => selector(useSyncExternalStore(
-      (listener) => { themeListeners.add(listener); return () => { themeListeners.delete(listener) } }, () => theme,
-    )),
-    setTheme: (id: Parameters<WindowShellProps['setTheme']>[0]) => { publishTheme(id, id === 'system' ? systemScheme : id) },
+    useTheme: selector => selector(theme),
+    openThemeAppearance,
     t: key => (zh as Record<string, string>)[key] ?? key,
     renderSlot: (key, owner) => {
       if (key === 'shell.settings') return <button type="button" aria-label="设置" data-compact={'wide' in owner && !owner.wide} />
@@ -60,16 +51,7 @@ function mountShell(current: SessionId | null = 'shell-session' as SessionId, sy
       return null
     },
   } as WindowShellProps
-  return {
-    instance,
-    getTheme: () => theme,
-    publishTheme,
-    setSystemScheme: (scheme: ColorScheme) => {
-      systemScheme = scheme
-      if (theme.preference === 'system') publishTheme('system', scheme)
-    },
-    ...render(<WindowShell {...props} />),
-  }
+  return { instance, openThemeAppearance, ...render(<WindowShell {...props} />) }
 }
 
 describe('窗口外壳', () => {
@@ -87,7 +69,7 @@ describe('窗口外壳', () => {
     // 中部入口排在主页图标之后；桌面开关与设置同在底部控件组。
     const labels = Array.from(view.getByRole('navigation').querySelectorAll('button'))
       .map(button => button.getAttribute('aria-label'))
-    expect(labels).toEqual(['回到对话', '画图', '收起侧边栏', '切换深色主题', '设置'])
+    expect(labels).toEqual(['回到对话', '画图', '收起侧边栏', '主题外观', '设置'])
     expect(view.getByRole('button', { name: '收起侧边栏' }).parentElement?.parentElement?.parentElement
       ?.contains(view.getByRole('button', { name: '设置' }))).toBe(true)
     const draft = view.getByRole('textbox', { name: '对话草稿' }) as HTMLTextAreaElement
@@ -102,52 +84,6 @@ describe('窗口外壳', () => {
     expect(draft.value).toBe('保留这份草稿')
     expect(lifecycle.mount).toHaveBeenCalledOnce()
     expect(lifecycle.unmount).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    { scheme: 'light', opposite: 'dark', firstLabel: '切换深色主题', secondLabel: '切换浅色主题' },
-    { scheme: 'dark', opposite: 'light', firstLabel: '切换浅色主题', secondLabel: '切换深色主题' },
-  ] as const)('从跟随系统（$scheme）先切相反色，再切回同色的固定主题，最后回到跟随系统', ({
-    scheme, opposite, firstLabel, secondLabel,
-  }) => {
-    const view = mountShell(undefined, scheme)
-    const nextButton = (name: string) => view.getByRole('button', { name })
-    const toggle = nextButton(firstLabel)
-    const icons = [toggle.querySelector('svg')?.innerHTML]
-    fireEvent.click(toggle)
-    expect(view.getTheme().preference).toBe(opposite)
-    icons.push(nextButton(secondLabel).querySelector('svg')?.innerHTML)
-    fireEvent.click(nextButton(secondLabel))
-    expect(view.getTheme().preference).toBe(scheme)
-    icons.push(nextButton('跟随系统配色').querySelector('svg')?.innerHTML)
-    expect(icons.every(Boolean)).toBe(true)
-    expect(new Set(icons).size).toBe(3)
-    fireEvent.click(nextButton('跟随系统配色'))
-    expect(view.getTheme()).toMatchObject({ preference: 'system', active: { colorScheme: scheme } })
-    expect(nextButton(firstLabel)).toBe(toggle)
-  })
-
-  it('系统换色不会跳过第二个固定档位，回到跟随后立即应用新的系统配色', () => {
-    const view = mountShell()
-    fireEvent.click(view.getByRole('button', { name: '切换深色主题' }))
-    act(() => { view.setSystemScheme('dark') })
-    fireEvent.click(view.getByRole('button', { name: '切换浅色主题' }))
-    expect(view.getTheme()).toMatchObject({ preference: 'light', active: { colorScheme: 'light' } })
-    fireEvent.click(view.getByRole('button', { name: '跟随系统配色' }))
-    expect(view.getTheme()).toMatchObject({ preference: 'system', active: { colorScheme: 'dark' } })
-    act(() => { view.setSystemScheme('light') })
-    expect(view.getByRole('button', { name: '切换深色主题' })).toBeTruthy()
-  })
-
-  it('设置改选主题后丢弃旧的循环位置，自定义主题仍先切成相反色', () => {
-    const view = mountShell()
-    fireEvent.click(view.getByRole('button', { name: '切换深色主题' }))
-    fireEvent.click(view.getByRole('button', { name: '切换浅色主题' }))
-    expect(view.getByRole('button', { name: '跟随系统配色' })).toBeTruthy()
-    act(() => { view.publishTheme('custom', 'dark') })
-    fireEvent.click(view.getByRole('button', { name: '切换浅色主题' }))
-    expect(view.getTheme().preference).toBe('light')
-    expect(view.getByRole('button', { name: '切换深色主题' })).toBeTruthy()
   })
 
   it('内层窄屏展开时，外层导航入口不随内层侧栏变化', () => {

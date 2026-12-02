@@ -6,14 +6,20 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ThemeSnapshot } from 'coding-client-ui-theme/client'
-import { DARK_ATTRIBUTE, ThemePresenter } from 'coding-client-ui-layout/src/client/theme-presenter.ts'
+import {
+  BACKDROP_VARIABLE, DARK_ATTRIBUTE, ThemePresenter,
+} from 'coding-client-ui-layout/src/client/theme-presenter.ts'
 
 const LIGHT_THEME_COLOR = 'rgb(255, 255, 255)'
 const DARK_THEME_COLOR = 'rgb(21, 21, 23)'
 
-function snapshot(colorScheme: 'light' | 'dark', tokens: Record<string, string> = {}): ThemeSnapshot {
+function snapshot(
+  colorScheme: 'light' | 'dark',
+  tokens: Record<string, string> = {},
+  backdrop?: string,
+): ThemeSnapshot {
   // The presenter must key off colorScheme, not the id — keep them distinct.
-  const active = { id: `${colorScheme}-test`, colorScheme, tokens }
+  const active = { id: `${colorScheme}-test`, colorScheme, tokens, ...(backdrop === undefined ? {} : { backdrop }) }
   return { preference: colorScheme, active, themes: [active], revision: 1 }
 }
 
@@ -87,5 +93,18 @@ describe('ThemePresenter', () => {
     expect(document.body.style.getPropertyValue('--dsw-alias-bg')).toBe('')
     expect(document.body.style.getPropertyValue('--foreign')).toBe('kept')
     expect(meta?.isConnected).toBe(false)
+  })
+
+  it('projects a theme backdrop onto the root and retracts it with dispose', () => {
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('dark', {}, 'linear-gradient(180deg, #101010, #000000)'))
+    expect(document.documentElement.style.getPropertyValue(BACKDROP_VARIABLE)).toBe(
+      'linear-gradient(180deg, #101010, #000000)',
+    )
+    presenter.apply(snapshot('dark'))
+    expect(document.documentElement.style.getPropertyValue(BACKDROP_VARIABLE)).toBe('')
+    presenter.apply(snapshot('dark', {}, 'repeat url(about:blank)'))
+    presenter.dispose()
+    expect(document.documentElement.style.getPropertyValue(BACKDROP_VARIABLE)).toBe('')
   })
 })

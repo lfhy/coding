@@ -7,6 +7,7 @@ import type { SessionId } from 'coding-session/types'
 import type { HostObservable } from 'coding-client-ui-slots'
 import type { ThemeSnapshot } from 'coding-client-ui-theme/client'
 import type {} from 'coding-client-locale/client'
+import type {} from 'coding-client-ui-settings/client'
 import type { AppFrameInjected } from './AppFrame.tsx'
 import type { PanelActions } from './service.ts'
 import { WindowShell } from './WindowShell.tsx'
@@ -55,6 +56,7 @@ declare module 'coding-client-ui-slots' {
     'shell.page': { kind: 'keyed'; scope: 'session'; owner: ShellPageOwnerProps }
     /** 外层窄导航中部的图标入口；排在主页图标之后、底部设置之前。 */
     'shell.navigation.entry': { kind: 'list'; scope: 'root'; owner: ShellNavigationEntryOwnerProps }
+    /** 外层窄导航底部的主题外观入口；不随内层侧栏折叠或卸载。 */
     /** 外层窄导航底部的设置入口；不随内层侧栏折叠或卸载。 */
     'shell.settings': { kind: 'single'; scope: 'root'; owner: ShellSettingsOwnerProps }
   }
@@ -167,7 +169,7 @@ export function apply(ctx: ClientContext): void {
           publishPage: (page) => { layout.publishPage(page) },
           startPageConversation: () => { layout.startPageConversation() },
           hooks: { theme: themeSource, pageConversation: layout.pageConversation },
-          setTheme: (id) => { theme.setTheme(id) },
+          openThemeAppearance: () => { ctx.get('settingsPanel')?.open('appearance') },
         }
       },
     }, WindowShell)

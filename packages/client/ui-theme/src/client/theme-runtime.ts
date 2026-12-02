@@ -52,6 +52,10 @@ export interface ThemeDefinition {
   tokens: ThemeTokens
   /** `auto` 主题的两套令牌；`colorScheme` 为 `auto` 时必填。 */
   palettes?: { light: ThemeTokens; dark: ThemeTokens }
+  /** 主题自带的底纹（CSS `background-image` 值），按明暗各给一份。 */
+  backdrops?: { light?: string; dark?: string }
+  /** 底纹的平铺尺寸，按明暗各给一份；缺省时按图片原始尺寸。 */
+  backdropSizes?: { light?: string; dark?: string }
 }
 
 /** 解析后的生效主题：明暗已定，令牌已合入覆盖层。 */
@@ -62,6 +66,10 @@ export interface ActiveTheme {
   colorScheme: ThemeColorScheme
   /** 合入覆盖层后的令牌。 */
   tokens: ThemeTokens
+  /** 该方案自带的底纹；没有时不绘制。 */
+  backdrop?: string
+  /** 底纹的平铺尺寸；缺省时按图片原始尺寸。 */
+  backdropSize?: string
 }
 
 /** 每次变化发布的不可变主题状态。 */
@@ -313,12 +321,20 @@ export class ThemeRuntime {
     const colorScheme: ThemeColorScheme = definition.colorScheme === 'auto'
       ? (this.systemDark() ? 'dark' : 'light')
       : definition.colorScheme
+    const backdrop = definition.backdrops?.[colorScheme]
+    const backdropSize = definition.backdropSizes?.[colorScheme]
+    const tokens = withBackdrop(
+      this.composeTokens(this.baseTokens(definition, colorScheme), colorScheme),
+      backdrop,
+    )
     return Object.freeze({
       preference: this.preference,
       active: Object.freeze({
         id: definition.id,
         colorScheme,
-        tokens: this.composeTokens(this.baseTokens(definition, colorScheme), colorScheme),
+        tokens,
+        ...(backdrop === undefined ? {} : { backdrop }),
+        ...(backdropSize === undefined ? {} : { backdropSize }),
       }),
       themes: Object.freeze([...this.themes]),
       revision: this.revision,
@@ -354,6 +370,23 @@ export class ThemeRuntime {
     this.ctx.emit('theme/change', this.snapshot)
   }
 }
+
+/**
+ * 有底纹的主题要把画布与侧栏底色让出三分之一透明度，否则纹理被不透明表面
+ * 整个盖住。只稀释这两层：卡片、菜单与气泡仍是实色，文字对比不受影响。
+ */
+function withBackdrop(tokens: ThemeTokens, backdrop: string | undefined): ThemeTokens {
+  if (backdrop === undefined) return tokens
+  const next: ThemeTokens = { ...tokens }
+  for (const name of CANVAS_TOKENS) {
+    const value = next[name]
+    if (value !== undefined) next[name] = `color-mix(in srgb, ${value} 66%, transparent)`
+  }
+  return Object.freeze(next)
+}
+
+/** 让位给底纹的画布层令牌。 */
+const CANVAS_TOKENS: readonly string[] = ['--dsw-alias-bg-base', '--dsw-specific-sidebar-fill']
 
 /**
  * 覆盖层的运行时形状检查（模型作者经动态包门面传的是无类型 JS，静态类型在

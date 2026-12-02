@@ -1,0 +1,10 @@
+/* 主题自带的底纹：主题声明 backdrop 时，ui-layout 的呈现器把当前方案的
+ * background-image 值与平铺尺寸写进 --dsh-theme-backdrop / -size，这里铺在
+ * body 的画布上。画布与侧栏底色由主题运行时稀释到 ~72%，纹理才真的透出来；
+ * 没有底纹时变量缺失，取 none，不绘制任何东西。 */
+body {
+  background-image: var(--dsh-theme-backdrop, none);
+  background-size: var(--dsh-theme-backdrop-size, auto);
+  background-repeat: repeat;
+  background-attachment: fixed;
+}

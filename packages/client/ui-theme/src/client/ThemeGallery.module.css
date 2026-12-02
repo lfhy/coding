@@ -1,5 +1,5 @@
-/* 主题外观页面：标题 + 筛选工具条 + 卡片墙 + 高级外观面板。
- * 宽度与其它设置分区的居中内容列一致；卡片墙按可用宽度自动分列。 */
+/* 主题外观页面：内置外观 + 可下载主题列表。
+ * 宽度与其它设置分区的居中内容列一致；列表按行呈现，一屏一个主行动。 */
 
 .page {
   width: min(860px, 100%);
@@ -29,159 +29,258 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.toolbar {
+.section {
+  margin-top: 28px;
+}
+
+.sectionHead {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 24px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
-.filters {
+.sectionHeading {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
-.filter {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-module-platform);
-  font: inherit;
-  font-size: 12px;
-  line-height: 26px;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
+.sectionTitle {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
 }
 
-.filter:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.filter:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 2px;
-}
-
-.filterOn {
-  color: var(--dsw-alias-label-primary);
-  border-color: var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-3);
-}
-
-.search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.searchLabel {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.searchInput {
-  width: 200px;
-  height: 30px;
-  box-sizing: border-box;
-  padding: 0 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 15px;
-  background: var(--dsw-alias-bg-layer-3);
-  font: inherit;
-  font-size: 12px;
-  line-height: 28px;
-  color: var(--dsw-alias-label-primary);
-}
-
-.searchInput:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 1px;
-}
-
-.count {
-  margin: 12px 0 8px;
+.sectionHint {
+  margin: 0;
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* 内置三项外观：一排同样的选择块，选中态用品牌色描边而非放大。 */
+.baseRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.baseChoice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+  font: inherit;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.baseChoice:hover {
+  border-color: var(--dsw-static-neutral-bluish-400);
+}
+
+.baseChoiceOn {
+  border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-state-business-primary);
+}
+
+.baseChoice:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.baseSwatch {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1);
+}
+
+.baseLabel {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.toolbar {
+  display: flex;
+  margin-top: 12px;
+}
+
+.toolbar > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.error {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
 .empty {
-  margin: 24px 0;
+  margin: 16px 0 0;
   font-size: 13px;
   line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* 主题列表：每行固定行高，名称单行省略，操作固定在右侧。 */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+
+.row:hover {
+  background: var(--dsw-specific-sidebar-nav-item-hover);
+}
+
+.rowActive {
+  background: var(--dsw-specific-sidebar-nav-item-active);
+}
+
+/* 缩略图：轴伊的界面截图，与色块同尺寸同圆角。 */
+.thumb {
+  flex: none;
+  display: block;
+  width: 44px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: cover;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1);
+}
+
+/* 标识字形：dsh-Go 主题的 hero glyph，压在色块右下角。 */
+.swatchGlyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+/* 色块：主题的画布底色 + 一行正文色 + 强调色圆点。 */
+.swatch {
+  position: relative;
+  flex: none;
+  display: block;
+  width: 44px;
+  height: 32px;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l1);
+}
+
+.swatchAccent {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.swatchLine {
+  position: absolute;
+  left: 6px;
+  right: 12px;
+  bottom: 8px;
+  height: 3px;
+  border-radius: 2px;
+  opacity: 0.7;
+}
+
+.rowText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rowName {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rowMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* 卡片墙自己滚动：47 套的主题列表不该把高级外观顶到几屏之外。
- * 区域可聚焦，键盘用户能直接滚动它。 */
-.gridScroll {
-  /* 卡片自带抬升底色，滚动条按高层级表面重绑一组 l2 滑块，避免深色下与
-   * 卡片底色撞在一起（scrollbar 约定见 ui-theme README）。 */
-  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
-  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
-  max-height: min(52vh, 560px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-right: 4px;
-  border-radius: 14px;
+.rowSource {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.gridScroll:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 2px;
+.rowTag {
+  flex: none;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
-  gap: 12px;
+.rowInstalled {
+  flex: none;
+  color: var(--dsw-alias-state-success-primary);
 }
 
-.footerActions {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.action {
-  height: 30px;
-  padding: 0 14px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 15px;
-  background: transparent;
-  font: inherit;
+.rowCurrent {
+  flex: none;
   font-size: 12px;
-  line-height: 28px;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
-}
-
-.action:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.action:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 2px;
-}
-
-.sectionTitle {
-  margin: 32px 0 4px;
-  font-size: 15px;
-  line-height: 22px;
-  font-weight: 600;
+  line-height: 16px;
+  color: var(--dsw-alias-state-success-primary);
 }

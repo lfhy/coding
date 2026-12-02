@@ -1,11 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
+import backdrop from '../styles/backdrop.css?inline'
 import base from '../styles/base.css?inline'
 import designPlatform from '../styles/design-platform.css?inline'
 import scrollbar from '../styles/scrollbar.css?inline'
 import gradientShadowText from '../styles/gradient-shadow-text.css?inline'
 import shiki from '../styles/shiki.css?inline'
 import xterm from '../styles/xterm.css?inline'
-import wallpaper from '../styles/wallpaper.css?inline'
 
 const PLUGIN_ID = 'coding-client-ui-theme'
 
@@ -16,7 +16,7 @@ const STYLES = [
   ['gradient-shadow-text.css', gradientShadowText],
   ['shiki.css', shiki],
   ['xterm.css', xterm],
-  ['wallpaper.css', wallpaper],
+  ['backdrop.css', backdrop],
 ] as const
 
 /**

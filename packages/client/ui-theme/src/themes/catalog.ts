@@ -1,231 +1,214 @@
 /**
- * 内置主题目录：把三个上游来源的数据整理成可注册的主题列表，并提供分组、
- * 预览色和查找。
+ * 内置主题目录：把两个上游来源整理成可下载的主题列表。
  *
- * 目录在模块加载时构建一次，之后只读。数据有问题（`auto` 却只给一套令牌、
- * id 重复）在构建时抛错——这是我们自己的数据，静默降级只会让页面上少一个
- * 主题而无从排查。
+ * 轴伊（dsh-joi-channel-theme）自带两套十六进制令牌，直接用；dsh-Go 只给
+ * 锚点色，这里按中性阶插值推导出完整令牌。目录在模块加载时构建一次，之后
+ * 只读；只有生成脚本引用它，客户端不再包含任何主题数据。
  */
-import { DREAM_SKIN_PRESETS } from './data/dream-skin.ts'
 import { JOI_PRESETS } from './data/joi.ts'
-import { OPENCODE_PRESET_GROUP_A } from './data/opencode-1.ts'
-import { OPENCODE_PRESET_GROUP_B } from './data/opencode-2.ts'
-import { OPENCODE_PRESET_GROUP_C } from './data/opencode-3.ts'
-import { OPENCODE_PRESET_GROUP_D } from './data/opencode-4.ts'
-import { OPENCODE_PRESET_GROUP_E } from './data/opencode-5.ts'
-import { OPENCODE_PRESET_GROUP_F } from './data/opencode-6.ts'
-import { OPENCODE_PRESET_GROUP_G } from './data/opencode-7.ts'
-import { opencodePreset } from './opencode.ts'
-import { THEME_THUMBNAILS } from './thumbnails.generated.ts'
-import { hueOf } from './color.ts'
+import { DSH_GO_THEMES } from './data/dsh-go.ts'
+import { mixHex, readableOn } from './mix.ts'
 import type {
-  OpencodePaletteData, ThemePreset, ThemePresetData, ThemeScheme, ThemeSourceId, ThemeTokens,
+  DshGoColors, DshGoThemeData, ThemePreset, ThemePresetData, ThemeSourceId, ThemeTokens,
 } from './types.ts'
 
 export type { ThemePreset, ThemeSourceId, ThemeTokens } from './types.ts'
 
-/** 三个内置主题来源的展示名与说明。 */
-export interface ThemeSourceDescriptor {
-  /** 来源 id。 */
-  id: ThemeSourceId
-  /** 中文名。 */
-  name: string
-  /** 英文名。 */
-  englishName: string
-  /** 一句话来源说明（页面上作为分区副标题）。 */
-  attribution: string
+/** 来源的展示名与说明。 */
+export const THEME_SOURCES: readonly { id: ThemeSourceId; name: string; attribution: string }[] = [
+  { id: 'joi', name: '轴伊', attribution: '移植自 dsh-joi-channel-theme' },
+  { id: 'dsh-go', name: 'dsh-Go', attribution: '参考 dsh-Go 内置主题' },
+]
+
+/** 中性阶的 19 个档位名（与设计令牌静态尺度同名）。 */
+const NEUTRAL_STEPS = [
+  '00', '50', '60', '75', '100', '150', '200', '300', '400', '500',
+  '600', '700', '750', '800', '850', '875', '900', '950', '1000',
+] as const
+
+/** 一条 dsh-Go 主题的 19 级中性阶：从最浅到最深。 */
+function neutralScale(theme: DshGoThemeData): string[] {
+  const lightest = mixHex(theme.light.top, '#FFFFFF', 0.6)
+  const darkest = mixHex(theme.dark.top, '#000000', 0.35)
+  return NEUTRAL_STEPS.map((_step, index) => mixHex(lightest, darkest, index / (NEUTRAL_STEPS.length - 1)))
 }
 
-/** 页面上的来源分区顺序。 */
-export const THEME_SOURCES: readonly ThemeSourceDescriptor[] = [
-  { id: 'builtin', name: '内置配色', englishName: 'Built-in', attribution: '产品自带的外观' },
-  { id: 'dream-skin', name: '幻梦', englishName: 'Mirage', attribution: '移植自 dsh-dream-skin' },
-  { id: 'joi', name: '轴伊', englishName: 'Joi', attribution: '移植自 dsh-joi-channel-theme' },
-  { id: 'opencode', name: 'OpenCode 调色板', englishName: 'OpenCode', attribution: '移植自 dsh-opencode-palette' },
-  { id: 'imported', name: '导入的主题', englishName: 'Imported', attribution: '从主题包导入' },
-]
-
-/** 色系分组：按主色色相分区，和上游的分组口径一致。 */
-export type ThemeGroupId = 'warm' | 'yellow-green' | 'teal' | 'cyan-blue' | 'cool-blue' | 'violet' | 'neutral'
-
-/** 分组顺序、代表色与两种语言的组名。 */
-export const THEME_GROUPS: readonly {
-  id: ThemeGroupId
-  color: string
-  name: string
-  englishName: string
-}[] = [
-  { id: 'warm', color: '#fab283', name: '暖色', englishName: 'Warm' },
-  { id: 'yellow-green', color: '#a7c080', name: '黄绿', englishName: 'Yellow-green' },
-  { id: 'teal', color: '#2dd5b7', name: '青绿', englishName: 'Teal' },
-  { id: 'cyan-blue', color: '#88c0d0', name: '青蓝', englishName: 'Cyan-blue' },
-  { id: 'cool-blue', color: '#82aaff', name: '冷蓝', englishName: 'Cool blue' },
-  { id: 'violet', color: '#c4a7e7', name: '蓝紫', englishName: 'Violet' },
-  { id: 'neutral', color: '#9e9e9e', name: '中性', englishName: 'Neutral' },
-]
-
-/** 内置的三项外观选择：它们是主题运行时的内置偏好，不注册成预设。 */
-export interface BaseThemeChoice {
-  /** `setTheme` 接受的偏好值。 */
-  id: 'system' | 'light' | 'dark'
-  name: string
-  englishName: string
-  scheme: 'auto' | 'light' | 'dark'
-  preview: { background: string; text: string; accent: string }
+/** 取中性阶里的一档，越界时夹到两端。 */
+function stepOf(scale: readonly string[], index: number): string {
+  const clamped = scale[Math.max(0, Math.min(scale.length - 1, index))]
+  if (clamped === undefined) throw new Error('theme neutral scale is empty')
+  return clamped
 }
-
-/** 跟随系统 / 浅色 / 深色三张卡片。 */
-export const BASE_THEME_CHOICES: readonly BaseThemeChoice[] = [
-  {
-    id: 'system',
-    name: '跟随系统',
-    englishName: 'System',
-    scheme: 'auto',
-    preview: { background: 'linear-gradient(120deg, #f6f7f9 0 50%, #15171b 50% 100%)', text: '#15171b', accent: '#5a6cff' },
-  },
-  {
-    id: 'light',
-    name: '浅色',
-    englishName: 'Light',
-    scheme: 'light',
-    preview: { background: '#ffffff', text: '#15171b', accent: '#5a6cff' },
-  },
-  {
-    id: 'dark',
-    name: '深色',
-    englishName: 'Dark',
-    scheme: 'dark',
-    preview: { background: '#15171b', text: '#f5f6f8', accent: '#5a6cff' },
-  },
-]
 
 /**
- * 缩略图键查表；键不存在时抛错——数据文件与 `thumbnails/` 目录不同步是
- * 笔误级别的错误，静默回落会让卡片无声地少一张截图。
+ * 把一套 dsh-Go 锚点色推成项目设计令牌。
+ * @param colors - 该方案的关键色。
+ * @param scale - 该主题共享的中性阶。
+ * @param mode - 目标明暗。
+ * @returns `--dsw-*` 令牌表。
  */
-function thumbnailUrl(key: string | undefined): string | undefined {
-  if (key === undefined) return undefined
-  const url = THEME_THUMBNAILS[key]
-  if (url === undefined) throw new Error(`theme thumbnail "${key}" is missing from thumbnails.generated.ts`)
-  return url
-}
-
-/** 把数据里的缩略图键解析成 data URL，按方案整理。 */
-function resolveThumbnails(data: ThemePresetData): { light?: string; dark?: string } {
-  if (data.scheme !== 'auto') {
-    const url = thumbnailUrl(data.thumbnail)
-    if (url === undefined) return {}
-    return data.scheme === 'light' ? { light: url } : { dark: url }
+function dshGoPalette(colors: DshGoColors, scale: readonly string[], mode: 'light' | 'dark'): ThemeTokens {
+  const dark = mode === 'dark'
+  const base = stepOf(scale, dark ? 18 : 2)
+  const layer1 = stepOf(scale, dark ? 17 : 0)
+  const layer2 = stepOf(scale, dark ? 16 : 3)
+  const layer3 = stepOf(scale, dark ? 15 : 0)
+  const sidebar = stepOf(scale, dark ? 18 : 1)
+  const ink = colors.ink
+  const inkMuted = colors.inkMuted ?? mixHex(ink, base, 0.35)
+  const rule = colors.rule ?? mixHex(base, ink, 0.12)
+  const [keyword, string, number, comment, fn, type] = colors.syntax
+  const tokens: ThemeTokens = {
+    '--dsw-alias-bg-base': base,
+    '--dsw-alias-bg-layer-1': layer1,
+    '--dsw-alias-bg-layer-2': layer2,
+    '--dsw-alias-bg-layer-3': layer3,
+    '--dsw-alias-bg-overlay': layer3,
+    '--dsw-alias-bg-module-platform': layer2,
+    '--dsw-specific-sidebar-fill': sidebar,
+    '--dsw-specific-menu': layer1,
+    '--dsw-specific-input-major': layer1,
+    '--dsw-specific-login-input': layer1,
+    '--dsw-specific-bubble': colors.bubble,
+    '--dsw-specific-bubble-highlight': mixHex(colors.bubble, colors.brand, 0.12),
+    '--dsw-specific-selector': layer2,
+    '--dsw-specific-tip': layer2,
+    '--dsw-specific-sidebar-nav-item-active': mixHex(base, colors.brand, 0.14),
+    '--dsw-specific-sidebar-nav-item-active-accent': colors.brand,
+    '--dsw-specific-sidebar-nav-item-hover': layer2,
+    '--dsw-alias-button-elevated-fill': layer1,
+    '--dsw-alias-button-floating-fill': layer1,
+    '--dsw-alias-button-floating-hover': layer2,
+    '--dsw-alias-button-contrast-fill': ink,
+    '--dsw-alias-label-primary': ink,
+    '--dsw-alias-label-secondary': inkMuted,
+    '--dsw-alias-label-tertiary': mixHex(ink, base, 0.45),
+    '--dsw-alias-label-caption': mixHex(ink, base, 0.55),
+    '--dsw-alias-label-dimmed': mixHex(ink, base, 0.6),
+    '--dsw-alias-label-primary-bluish': ink,
+    '--dsw-alias-border-l1': rule,
+    '--dsw-alias-border-l2': mixHex(base, ink, dark ? 0.1 : 0.08),
+    '--dsw-alias-border-l3': mixHex(base, ink, dark ? 0.16 : 0.14),
+    '--dsw-alias-brand-primary': colors.brand,
+    '--dsw-alias-brand-text': readableOn(colors.brand),
+    '--dsw-alias-button-primary-fill': colors.brand,
+    '--dsw-alias-button-primary-hover': mixHex(colors.brand, ink, 0.18),
+    '--dsw-alias-button-info-fill': colors.brand,
+    '--dsw-alias-state-business-primary': colors.brand,
+    '--dsw-alias-state-error-primary': dark ? '#F87171' : '#C0392B',
+    '--dsw-alias-state-warn-primary': dark ? '#E8B272' : '#B67A1F',
+    '--dsw-alias-state-warn-label': readableOn(dark ? '#E8B272' : '#B67A1F'),
+    '--dsw-alias-markdown-code-block': colors.codeWell,
+    '--dsw-alias-markdown-inline-code': colors.inlineCode,
+    '--dsw-alias-markdown-code-block-banner': colors.codeHeader,
+    '--shiki-token-keyword': keyword,
+    '--shiki-token-string': string,
+    '--shiki-token-constant': number,
+    '--shiki-token-function': fn,
+    '--shiki-token-parameter': mixHex(fn, base, 0.3),
+    '--shiki-token-comment': comment,
+    '--shiki-token-punctuation': mixHex(inkMuted, base, 0.2),
+    '--shiki-token-string-expression': mixHex(string, base, 0.25),
+    '--shiki-token-link': type,
   }
-  const light = thumbnailUrl(data.thumbnails?.light)
-  const dark = thumbnailUrl(data.thumbnails?.dark)
-  return { ...(light === undefined ? {} : { light }), ...(dark === undefined ? {} : { dark }) }
-}
-
-/** 一条预设数据转成目录条目时的兜底预览色。 */
-const FALLBACK_PREVIEW = { background: '#1b1d21', text: '#f4f4f5', accent: '#5a6cff' }
-
-/** 单套色数据按 scheme 收敛成 palettes；跟随明暗的数据必须两套齐全。 */
-function resolvePalettes(data: ThemePresetData): { light?: ThemeTokens; dark?: ThemeTokens; scheme: ThemeScheme } {
-  if (data.scheme !== 'auto') {
-    if (data.scheme === 'light') {
-      return data.tokens === undefined ? { scheme: 'light' } : { light: data.tokens, scheme: 'light' }
-    }
-    return data.tokens === undefined ? { scheme: 'dark' } : { dark: data.tokens, scheme: 'dark' }
+  for (const [index, step] of NEUTRAL_STEPS.entries()) {
+    tokens[`--dsw-static-neutral-bluish-${step}`] = stepOf(scale, index)
   }
-  const light = data.palettes?.light
-  const dark = data.palettes?.dark
-  if (light !== undefined && dark !== undefined) return { light, dark, scheme: 'auto' }
-  // 只给一套令牌时按那一套的明暗收敛，避免注册一个 tokens 为空的主题。
-  if (dark !== undefined) return { dark, scheme: 'dark' }
-  if (light !== undefined) return { light, scheme: 'light' }
-  throw new Error(`theme preset "${data.id}" declares scheme "auto" without palettes`)
+  return tokens
 }
 
-/** 从一套令牌里挑预览色；缺哪项回落到兜底值。 */
-function previewFrom(tokens: ThemeTokens | undefined): ThemePreset['preview'] {
-  return {
-    background: tokens?.['--dsw-alias-bg-base'] ?? FALLBACK_PREVIEW.background,
-    text: tokens?.['--dsw-alias-label-primary'] ?? FALLBACK_PREVIEW.text,
-    accent: tokens?.['--dsw-alias-brand-primary'] ?? FALLBACK_PREVIEW.accent,
-  }
+/** 轴伊点阵／方格纸的平铺尺寸。 */
+export const PATTERN_TILE = '40px 40px'
+
+/**
+ * 抬高底纹颜色的不透明度。
+ *
+ * 上游的点阵／方格纸按「壁纸压在 55% 不透明画布之后」设计，直接搬到本项目
+ * 只剩几级色差。画布本身已经让出三分之一透明，这里把每层颜色的 alpha 提亮
+ * 到原来的 1.8 倍，纹理才看得出来。
+ * @param value - 上游给的 `background-image` 值。
+ * @returns 提亮后的同形值。
+ */
+function boostPattern(value: string): string {
+  return value
+    .replace(
+      /color-mix\(in srgb, (#[0-9a-fA-F]{6}) (\d+(?:\.\d+)?)%, transparent\)/g,
+      (_match, color: string, alpha: string) => {
+        const raised = Math.min(100, Math.round(Number(alpha) * 1.8))
+        return `color-mix(in srgb, ${color} ${String(raised)}%, transparent)`
+      },
+    )
+    // 点阵半径和线宽也放大 1.6 倍：1.5px 的细点在 100% 缩放下几乎看不见。
+    .replace(/(\d+(?:\.\d+)?)px/g, (_match, size: string) => `${(Number(size) * 1.6).toFixed(1)}px`)
 }
 
-/** 一条上游数据整理成目录条目。 */
-function buildPreset(data: ThemePresetData, source: ThemeSourceId): ThemePreset {
-  const { light, dark, scheme } = resolvePalettes(data)
+/** dsh-Go 主题的底纹：画布顶部的柔光叠到两端渐变上，铺满整屏。 */
+function dshGoBackdrop(colors: DshGoColors): string {
+  return `radial-gradient(circle at 50% -10%, ${mixHex(colors.top, colors.brand, 0.18)} 0%, `
+    + `color-mix(in srgb, ${colors.top} 0%, transparent) 62%),`
+    + ` linear-gradient(180deg, ${colors.top} 0%, ${colors.bottom} 100%)`
+}
+
+/** 轴伊数据整理成目录条目。 */
+function joiPreset(data: ThemePresetData): ThemePreset {
   const backdrop = typeof data.backdrop === 'string'
-    ? { light: data.backdrop, dark: data.backdrop }
-    : (data.backdrop ?? {})
-  const previewTokens = dark ?? light
+    ? { light: boostPattern(data.backdrop), dark: boostPattern(data.backdrop) }
+    : Object.fromEntries(
+      Object.entries(data.backdrop ?? {}).map(([scheme, value]) => [scheme, boostPattern(value)]),
+    )
+  const previewTokens = data.palettes?.dark ?? data.palettes?.light ?? {}
   return {
     id: data.id,
-    source,
+    source: 'joi',
     name: data.name,
     englishName: data.englishName,
-    scheme,
-    palettes: { ...(light === undefined ? {} : { light }), ...(dark === undefined ? {} : { dark }) },
-    backdrop,
-    thumbnails: resolveThumbnails(data),
-    preview: previewFrom(previewTokens),
+    scheme: data.scheme,
+    palettes: data.palettes ?? { light: data.tokens ?? {} },
+    backdrops: backdrop,
+    backdropSizes: backdrop.light === undefined ? {} : { light: PATTERN_TILE, dark: PATTERN_TILE },
+    thumbnails: data.thumbnails ?? {},
+    attribution: THEME_SOURCES[0]?.attribution ?? '',
+    preview: {
+      background: previewTokens['--dsw-alias-bg-base'] ?? '#1b1d21',
+      text: previewTokens['--dsw-alias-label-primary'] ?? '#f4f4f5',
+      accent: previewTokens['--dsw-alias-brand-primary'] ?? '#5a6cff',
+    },
   }
 }
 
-/** 全部可注册的内置预设（不含内置三项外观选择）。 */
+/** dsh-Go 数据整理成目录条目。 */
+function dshGoPreset(theme: DshGoThemeData): ThemePreset {
+  const scale = neutralScale(theme)
+  return {
+    id: theme.id,
+    source: 'dsh-go',
+    name: theme.name,
+    englishName: theme.englishName,
+    scheme: 'auto',
+    palettes: {
+      light: dshGoPalette(theme.light, scale, 'light'),
+      dark: dshGoPalette(theme.dark, scale, 'dark'),
+    },
+    backdrops: { light: dshGoBackdrop(theme.light), dark: dshGoBackdrop(theme.dark) },
+    backdropSizes: { light: 'cover', dark: 'cover' },
+    thumbnails: {},
+    glyph: theme.glyph,
+    attribution: theme.attribution,
+    preview: {
+      background: theme.light.top,
+      text: theme.light.ink,
+      accent: theme.light.brand,
+    },
+  }
+}
+
+/** 全部可下载的内置主题。 */
 export const THEME_PRESETS: readonly ThemePreset[] = [
-  ...DREAM_SKIN_PRESETS.map(data => buildPreset(data, 'dream-skin')),
-  ...JOI_PRESETS.map(data => buildPreset(data, 'joi')),
-  ...([
-    ...OPENCODE_PRESET_GROUP_A,
-    ...OPENCODE_PRESET_GROUP_B,
-    ...OPENCODE_PRESET_GROUP_C,
-    ...OPENCODE_PRESET_GROUP_D,
-    ...OPENCODE_PRESET_GROUP_E,
-    ...OPENCODE_PRESET_GROUP_F,
-    ...OPENCODE_PRESET_GROUP_G,
-  ] satisfies readonly OpencodePaletteData[]).map(opencodePreset),
+  ...JOI_PRESETS.map(joiPreset),
+  ...DSH_GO_THEMES.map(dshGoPreset),
 ]
 
-/** 按 id 建索引：注册、恢复持久偏好和预览都走这里。 */
-const PRESET_BY_ID = new Map(THEME_PRESETS.map(preset => [preset.id, preset]))
-
 {
-  if (PRESET_BY_ID.size !== THEME_PRESETS.length) {
-    throw new Error('theme catalog contains duplicate preset ids')
-  }
-}
-
-/**
- * 按 id 查找内置预设。
- * @param id - 主题 id。
- * @returns 命中的预设；内置三项外观选择与未知 id 返回 undefined。
- */
-export function findThemePreset(id: string): ThemePreset | undefined {
-  return PRESET_BY_ID.get(id)
-}
-
-/**
- * 取一套预设的背景层。
- * @param preset - 目录条目。
- * @param scheme - 当前生效的明暗方案。
- * @returns CSS `background` 值；该方案没有自带背景时返回 undefined。
- */
-export function presetBackdrop(preset: ThemePreset | undefined, scheme: 'light' | 'dark'): string | undefined {
-  return preset?.backdrop[scheme]
-}
-
-/**
- * 按主色色相分组。
- * @param preset - 目录条目。
- * @returns 分组 id；中性主色落在 neutral。
- */
-export function themeGroupOf(preset: ThemePreset): ThemeGroupId {
-  const hue = hueOf(preset.preview.accent)
-  if (hue === -2 || hue === -1) return 'neutral'
-  if (hue < 35) return 'warm'
-  if (hue < 90) return 'yellow-green'
-  if (hue < 160) return 'teal'
-  if (hue < 200) return 'cyan-blue'
-  if (hue < 230) return 'cool-blue'
-  return 'violet'
+  const ids = new Set(THEME_PRESETS.map(preset => preset.id))
+  if (ids.size !== THEME_PRESETS.length) throw new Error('theme catalog contains duplicate preset ids')
 }
