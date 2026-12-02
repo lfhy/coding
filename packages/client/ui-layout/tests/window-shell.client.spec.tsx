@@ -77,7 +77,7 @@ describe('窗口外壳', () => {
     const view = mountShell()
     expect(view.getByRole('navigation', { name: '主导航' })).toBeTruthy()
     expect(view.container.querySelector('[data-window-content] textarea')).toBeTruthy()
-    // 外壳不再自带顶栏：内层顶到窗口上沿，只留导航列顶部的窗口拖拽垫片。
+    // 外壳不再自带顶栏：内层四边各留 8px 窗口底色，只留导航列顶部的窗口拖拽垫片。
     expect(view.container.querySelector('header')).toBeNull()
     expect(view.container.querySelector('[data-window-shell] > [data-window-drag-region]')).toBeTruthy()
     // 交通灯由系统绘制：外壳不再垫装饰托盘，侧栏自己用安全区避让按钮。

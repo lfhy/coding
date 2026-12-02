@@ -33,12 +33,12 @@ describe('Web 窗口外壳', () => {
     const surface = page.locator('[data-window-content]')
     const sidebar = page.locator('#dsh-layout-sidebar')
     const frame = sidebar.locator('..')
-    // 外壳没有自己的顶栏：内层表面贴住窗口上沿，导航列顶部只留窗口拖拽垫片。
+    // 外壳没有自己的顶栏：内层表面四边各留 8px 窗口底色，导航列顶部只留窗口拖拽垫片。
     expect(await shell.locator('header').count()).toBe(0)
     expect(await shell.locator(':scope > [data-window-drag-region]').count()).toBe(1)
     expect(await surface.locator('#dsh-layout-floating-conversation').count()).toBe(1)
-    // 左列 52px 导航卡与内层表面之间留 8px 窗口底色，两侧各 8px 内边距。
-    expect(await surface.boundingBox()).toMatchObject({ x: 68, y: 0, width: 1604, height: 992 })
+    // 左列 52px 导航卡与内层表面之间留 8px 窗口底色，四边各 8px 内边距。
+    expect(await surface.boundingBox()).toMatchObject({ x: 68, y: 8, width: 1604, height: 984 })
     const logo = page.getByTestId('hero-brand-mark').locator('img')
     expect(await logo.evaluate(async (image: HTMLImageElement) => {
       await image.decode()
@@ -141,7 +141,7 @@ describe('Web 窗口外壳', () => {
         }
       })
       expect(safeArea).toEqual({
-        contentTop: 0,
+        contentTop: 8,
         dragInsetHeight: top,
         sidebarSafeTop: `${top}px`,
         sidebarSafeRight: `${right}px`,

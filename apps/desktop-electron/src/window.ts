@@ -176,7 +176,7 @@ export function createHostWindow(origin: string, options: { devTools?: boolean; 
     const top = isMacOS ? '38px' : '0px'
     const right = isWindows ? '138px' : '0px'
     // 交通灯自 x=20 起、总宽约 52px：导航列取 76px，让灯组与卡片左右边框各留 12px；
-    // 灯顶 y=18 高出卡片 16px 圆角，整组按钮落在窄导航的直边之内，不会顶着圆角。
+    // 灯顶 y=18 落在卡片顶部 8px 窗口底色之下，与 16px 圆角和左右边框都不相交。
     const rail = isMacOS ? '--app-rail-inline-size: 76px;' : ''
     const drag = isMacOS || isWindows
       ? '[data-window-drag-region] { -webkit-app-region: drag !important; }'

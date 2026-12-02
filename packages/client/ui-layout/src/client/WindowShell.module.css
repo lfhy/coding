@@ -12,7 +12,8 @@
   height: 100dvh;
   min-width: 0;
   min-height: 0;
-  padding: 0 8px 8px 8px;
+  /* 四边一圈等宽的窗口底色，两张卡片不顶到窗口上沿：顶部留白与底部对称，交通灯仍落在导航列卡片内。 */
+  padding: 8px;
   overflow: hidden;
   background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-primary);
@@ -134,8 +135,7 @@
 @media (max-width: 620px) {
   .shell {
     grid-template-columns: var(--app-rail-inline-size, 44px) minmax(0, 1fr);
-    padding-right: 4px;
-    padding-bottom: 4px;
+    padding: 4px 4px 4px 8px;
   }
 
   .titleDragInset {
