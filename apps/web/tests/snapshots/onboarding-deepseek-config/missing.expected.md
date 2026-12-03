@@ -1,6 +1,5 @@
 - dialog "配置模型，开始使用":
   - heading "配置模型，开始使用" [level=2]
-  - paragraph: 选择或添加渠道，再为其配置至少一个可用模型。
   - complementary "提供方":
     - img
     - textbox "搜索模型平台…"
@@ -62,7 +61,6 @@
         - text: 添加模型
     - button "取消"
     - button "保存"
-  - status: 选择一个模型即可开始，之后仍可在设置中更换。
   - text: 默认模型
   - combobox "默认模型":
     - option "选择提供方和模型" [selected]

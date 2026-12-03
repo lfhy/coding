@@ -53,9 +53,9 @@ describe('Web 窗口外壳', () => {
     const settings = navigation.getByRole('button', { name: 'Settings', exact: true })
     expect(await settings.boundingBox()).toMatchObject({ x: 16, y: 951, width: 36, height: 36 })
     expect(await sidebar.getByRole('button', { name: 'Settings', exact: true }).count()).toBe(0)
-    // 侧栏开关固定在外层导航底部，排在主题切换与设置之前；页内不再渲染第二枚。
+    // 侧栏开关固定在外层导航底部，排在明暗切换、主题外观入口与设置之前；页内不再渲染第二枚。
     const toggle = navigation.getByRole('button', { name: 'Collapse sidebar', exact: true })
-    expect(await toggle.boundingBox()).toMatchObject({ x: 16, y: 863, width: 36, height: 36 })
+    expect(await toggle.boundingBox()).toMatchObject({ x: 16, y: 819, width: 36, height: 36 })
     expect(await sidebar.getByRole('button', { name: 'Collapse sidebar', exact: true }).count()).toBe(0)
     // 键盘聚焦即显示提示，Enter 收起侧栏；鼠标点过的入口不再因聚焦重现提示，
     // 所以键盘路径先于点击验证。

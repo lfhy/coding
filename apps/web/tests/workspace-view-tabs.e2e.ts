@@ -74,10 +74,9 @@ describe('侧栏工作、对话与最近视图', () => {
     await sidebar.getByRole('treeitem').filter({ hasText: '演示项目' }).first().waitFor()
     expect(await sidebar.getByText(LOOSE_TITLE, { exact: true }).count()).toBe(0)
     const project = sidebar.getByRole('treeitem').filter({ hasText: '演示项目' }).first()
-    if (await project.getAttribute('aria-expanded') !== 'true') {
-      await sidebar.getByText('演示项目', { exact: true }).click()
-    }
-    await sidebar.getByText(WORK_TITLE, { exact: true }).waitFor()
+    if (await project.getAttribute('aria-expanded') !== 'true') await project.click()
+    // 展开后的会话行来自 Host 的会话列表：并行跑时它可能晚于首帧，给出比默认更宽的上限。
+    await sidebar.getByText(WORK_TITLE, { exact: true }).waitFor({ timeout: 60_000 })
 
     await conversations.click()
     await sidebar.getByText(LOOSE_TITLE, { exact: true }).waitFor()

@@ -10,9 +10,9 @@
     - button "Models":
       - img
       - text: Models
-    - button "Theme":
+    - button "Appearance":
       - img
-      - text: Theme
+      - text: Appearance
     - button "Web search":
       - img
       - text: Web search
@@ -58,7 +58,6 @@
     - text: Queue
     - img
   - text: Session title Choose which model names new sessions. Inheriting uses the conversation model, a custom model titles sessions on its own, and turning it off keeps only the local fallback title.
-  - status: Applying…
   - status: Title model settings are unavailable in this deployment.
   - text: Session metadata Rebuild list metadata and projection caches from session logs, skipping loaded sessions. Original logs stay unchanged; corrupted log contents cannot be repaired.
   - button "Repair session metadata"

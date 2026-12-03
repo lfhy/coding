@@ -32,7 +32,7 @@ async function openAppearancePage(page: Page) {
   const dialog = settingsPage(page)
   await dialog.waitFor({ timeout: 10_000 })
   await dialog.getByRole('navigation').getByRole('button', { name: '主题外观' }).click()
-  await dialog.getByRole('button', { name: '跟随系统' }).waitFor({ timeout: 10_000 })
+  await dialog.getByRole('button', { name: '跟随系统', exact: true }).waitFor({ timeout: 10_000 })
   return dialog
 }
 const settingsDocument = async (home: string): Promise<string> => readFile(join(home, 'settings.yaml'), 'utf8')
@@ -434,7 +434,7 @@ describe('web e2e: settings page and General preferences', () => {
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     const restoredDialog = await openAppearancePage(page)
-    const systemCube = restoredDialog.getByRole('button', { name: '跟随系统' })
+    const systemCube = restoredDialog.getByRole('button', { name: '跟随系统', exact: true })
     await systemCube.click()
     await expect.poll(() => systemCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
     await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme')), {
@@ -530,7 +530,7 @@ describe('web e2e: settings page and General preferences', () => {
 
     // `system` follows the emulated OS scheme (dark stays dark, light clears).
     const appearancePage = await openAppearancePage(page)
-    const systemCube = appearancePage.getByRole('button', { name: '跟随系统' })
+    const systemCube = appearancePage.getByRole('button', { name: '跟随系统', exact: true })
     await systemCube.click()
     await expect.poll(() => systemCube.getAttribute('aria-pressed'), { timeout: 5_000 }).toBe('true')
     await expect.poll(async () => (await readState()).attr, { timeout: 5_000 }).toBe(false)
@@ -682,6 +682,11 @@ describe('web e2e: settings page and General preferences', () => {
       await expect.poll(() => enPage.evaluate(() => document.documentElement.lang), { timeout: 5_000 }).toBe('en')
       await expect.poll(async () => readFile(join(fresh.harnessHome, 'settings.yaml'), 'utf8'), { timeout: 5_000 })
         .toMatch(/locale:\n\s+preference: en/)
+      // 保存状态是瞬时文案：等它消失再快照，基准里不留「Applying…」这类过程提示。
+      await expect.poll(
+        () => enDialog.getByRole('status').filter({ hasText: 'Applying…' }).count(),
+        { timeout: 10_000 },
+      ).toBe(0)
       const snapshot = await captureStableAria(enPage, 'main[aria-labelledby]:has(> div > nav)', fresh.workspaceCwd)
       await compareOrRefreshGolden(DIALOG_EN_EXPECTED, snapshot, MODE)
       expect(enTripwire.pageErrors).toEqual([])

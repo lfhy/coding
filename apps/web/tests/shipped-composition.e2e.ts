@@ -88,6 +88,8 @@ const EXPECTED_TOOLS = [
   'ralph',
   'read',
   'read_image',
+  'remote_host_exec',
+  'remote_host_list',
   'run_code',
   'send_message',
   'skill',

@@ -843,10 +843,14 @@ function normalizeAria(snapshot: string, workspaceCwd: string): string {
     .replace(/(?:早上好呀，新的一天开始啦|中午好呀，要不要先休息一下|下午好呀，接下来交给我吧|晚上好呀，今天辛苦啦)/g, '{{greeting}}')
 }
 
+/** 稳定判定需要的连续一致帧数。 */
+const STABLE_SAMPLES = 4
+
 /**
- * Capture the region's aria snapshot at a settled milestone: poll until two
+ * Capture the region's aria snapshot at a settled milestone: poll until enough
  * consecutive normalized captures are equal — a single-shot capture races the
- * last React commits.
+ * last React commits, and under load the Host's late data races a two-frame
+ * match as well.
  * @param page - the page under test.
  * @param selector - the region locator selector.
  * @param workspaceCwd - normalization input.
@@ -855,12 +859,15 @@ function normalizeAria(snapshot: string, workspaceCwd: string): string {
 export async function captureStableAria(page: Page, selector: string, workspaceCwd: string): Promise<string> {
   const region = page.locator(selector).first()
   let previous = normalizeAria(await region.ariaSnapshot(), workspaceCwd)
+  let matched = 0
   await expect.poll(async () => {
     const current = normalizeAria(await region.ariaSnapshot(), workspaceCwd)
-    const stable = current === previous
+    matched = current === previous ? matched + 1 : 0
     previous = current
-    return stable
-  }, { timeout: 5_000, message: 'aria snapshot did not stabilize' }).toBe(true)
+    // 连续多帧一致才算稳定：并行跑时 Host 的迟发数据（会话标题、模型名、
+    // Markdown 渲染）常在两帧之后才到，只比一帧就会把它们漏在基准之外。
+    return matched >= STABLE_SAMPLES - 1
+  }, { timeout: 5_000, interval: 120, message: 'aria snapshot did not stabilize' }).toBe(true)
   return previous
 }
 
