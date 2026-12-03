@@ -131,6 +131,7 @@ async function bench() {
   }
   return {
     ctx, fiber, mint, calls, transport,
+    setLocale: (id: string) => { localeRuntime.setLocale(id) },
     contribution: () => contribution!,
     seat: () => seats.get('conversation.input.model')!,
     hostCurrent: () => current,
@@ -152,6 +153,15 @@ describe('ui-model-selection dual entry', () => {
     expect(b.seat().inject).toBeTypeOf('function')
     // Copy rides the standard locale seat.
     expect(b.seat().locale).toBe('model')
+  })
+
+  it('re-registers the /model contribution when the locale changes so its description follows', async () => {
+    const b = await bench()
+    expect(b.contribution().description).toBe('选择本会话使用的模型')
+    b.setLocale('en')
+    expect(b.contribution().description).toBe('Select the model for this conversation')
+    b.setLocale('zh')
+    expect(b.contribution().description).toBe('选择本会话使用的模型')
   })
 
   it('popup options mark the host current active with the provider group in the detail', async () => {

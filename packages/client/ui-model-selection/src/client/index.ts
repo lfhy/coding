@@ -121,37 +121,50 @@ export function apply(ctx: ClientContext): void {
   ctx.plugin(ModelDirectoryResolver, { blockReason: () => t('blocked.composer') })
 
   // Entry 1: the /model popupSelect over the shared directory. The command
-  // description is registry-held text: it reads t() once at registration and
-  // refreshes only on re-registration, not on locale change.
+  // description is registry-held text read through t() at registration, so the
+  // contribution re-registers on a locale switch; otherwise a client that
+  // resolved its language after this plugin mounted keeps the boot language in
+  // the menu row.
   ctx.inject(['commandUi', 'modelDirectories'], (scope: ClientContext) => {
     const command = scope.get('commandUi') as CommandUiContract
     const models = scope.modelDirectories
     const sessions = scope.sessions
-    scope.effect(() => command.register({
-      name: 'model',
-      description: t('command.description'),
-      available: session => sessions.subagentAddress(session.sessionId) === undefined,
-      ui: {
-        kind: 'popupSelect',
-        options: async (session) => {
-          if (sessions.subagentAddress(session.sessionId) !== undefined) {
-            throw new Error('model selection is unavailable for addressed subagent sessions')
-          }
-          return optionsOf(await models.directoryFor(session.sessionId).load(), t)
+    let unregister: (() => void) | undefined
+    const register = (): void => {
+      // 先撤销上一份登记：同一命令名重复登记会直接报错。
+      unregister?.()
+      unregister = command.register({
+        name: 'model',
+        description: t('command.description'),
+        available: session => sessions.subagentAddress(session.sessionId) === undefined,
+        ui: {
+          kind: 'popupSelect',
+          options: async (session) => {
+            if (sessions.subagentAddress(session.sessionId) !== undefined) {
+              throw new Error('model selection is unavailable for addressed subagent sessions')
+            }
+            return optionsOf(await models.directoryFor(session.sessionId).load(), t)
+          },
+          onSelect: async (option, session) => {
+            if (sessions.subagentAddress(session.sessionId) !== undefined) {
+              throw new Error('model selection is unavailable for addressed subagent sessions')
+            }
+            const directory = models.directoryFor(session.sessionId)
+            const selection = selectionOf(directory.store.getSnapshot(), option.id)
+            if (selection === undefined) {
+              throw new Error('this provider\'s catalog failed to load — pick a model from a loaded group')
+            }
+            await directory.select(selection)
+          },
         },
-        onSelect: async (option, session) => {
-          if (sessions.subagentAddress(session.sessionId) !== undefined) {
-            throw new Error('model selection is unavailable for addressed subagent sessions')
-          }
-          const directory = models.directoryFor(session.sessionId)
-          const selection = selectionOf(directory.store.getSnapshot(), option.id)
-          if (selection === undefined) {
-            throw new Error('this provider\'s catalog failed to load — pick a model from a loaded group')
-          }
-          await directory.select(selection)
-        },
-      },
-    }), 'ui-model-selection: /model contribution')
+      })
+    }
+    register()
+    scope.on('locale/change', register)
+    scope.effect(() => () => {
+      unregister?.()
+      unregister = undefined
+    }, 'ui-model-selection: /model contribution')
   })
 
   // Entry 2: the composer's named model seat over the SAME directory.
