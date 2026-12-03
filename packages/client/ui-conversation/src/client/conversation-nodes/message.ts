@@ -11,11 +11,15 @@ import { chatNode } from './common.ts'
 interface ReferencedUserMessageNode extends UserMessageNode {
   /** Labels cited by the immediately following session-reference context. */
   readonly referenceLabels?: readonly string[]
+  /** 另一会话投递这条消息时的发送方会话 id；人类自己输入的消息没有该字段。 */
+  readonly relaySender?: string
 }
 
 interface ReferencedSteeringMessageNode extends SteeringMessageNode {
   /** Labels cited by the immediately following session-reference context. */
   readonly referenceLabels?: readonly string[]
+  /** 另一会话投递这条消息时的发送方会话 id；人类自己输入的消息没有该字段。 */
+  readonly relaySender?: string
 }
 
 type MessageNode = ReferencedUserMessageNode | ReferencedSteeringMessageNode | ContextMessageNode
@@ -37,6 +41,20 @@ function isCompactionCheckpoint(event: Parameters<ConversationNodeDefinition['ma
   return source.kind === 'plugin' && source.plugin === 'compact'
 }
 
+/**
+ * 另一会话投递这条消息时的发送方会话 id。
+ *
+ * 这类消息（`relay` 形态）是某个 agent 说给本会话的话，属于对话内容而不是注入的
+ * 上下文，因此按消息气泡呈现；来源里读不出发送方时返回 null，仍按上下文兜底。
+ * @param source - 该条 `user/message` 记录的来源。
+ * @returns 发送方会话 id，或 null。
+ */
+function relaySenderId(source: unknown): string | null {
+  if (contextForm(source) !== 'relay') return null
+  const sender = (source as { senderSessionId?: unknown }).senderSessionId
+  return typeof sender === 'string' && sender !== '' ? sender : null
+}
+
 /** User, steering, and injected-context message classification Definition. */
 export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
   kind: 'input-message',
@@ -49,7 +67,10 @@ export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
   start: (_context, match, reader) => {
     if (match.event.type !== 'user/message') throw new Error('input-message start requires user/message')
     const event = match.event
-    if (event.data.source.kind !== 'user') {
+    const claimed = reader.previous<InboxState>('inbox-next-step')?.state.claimed.has(String(event.data.id)) === true
+    const relaySender = relaySenderId(event.data.source)
+    // 另一会话发来的消息是对话内容：与人类发言共用气泡，只多一行发送方说明。
+    if (event.data.source.kind !== 'user' && relaySender === null) {
       return {
         kind: 'context',
         seq: event.seq,
@@ -60,7 +81,6 @@ export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
         form: contextForm(event.data.source),
       }
     }
-    const claimed = reader.previous<InboxState>('inbox-next-step')?.state.claimed.has(String(event.data.id)) === true
     return claimed
       ? {
         kind: 'steering',
@@ -69,6 +89,7 @@ export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
         time: event.time,
         content: event.data.content,
         source: event.data.source,
+        ...relaySender === null ? {} : { relaySender },
       }
       : {
         kind: 'user',
@@ -76,6 +97,7 @@ export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
         time: event.time,
         content: event.data.content,
         source: event.data.source,
+        ...relaySender === null ? {} : { relaySender },
       }
   },
   update: context => context.state,

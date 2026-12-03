@@ -249,7 +249,7 @@ function projectUserText(text: string, sessionLabels: readonly string[]): ReactN
 
 /** 普通、插队与发送中消息共用右侧气泡；仅已发送的内容提供正式操作。 */
 function UserStyleBubble({
-  content, renderMessageImages, actions, pending, pendingImageCount = 0, referenceLabels = [], t,
+  content, renderMessageImages, actions, pending, pendingImageCount = 0, referenceLabels = [], relaySender, t,
 }: {
   content: readonly unknown[]
   renderMessageImages: ChatNodeOwnerProps['renderMessageImages']
@@ -259,6 +259,8 @@ function UserStyleBubble({
   pendingImageCount?: number
   /** 相邻召回节点关联的会话名。 */
   referenceLabels?: readonly string[]
+  /** 另一会话投递这条消息时呈现的发送方会话 id。 */
+  relaySender?: string
   t: ChatViewSlotProps['t']
 }): ReactNode {
   const { text, images, rest } = contentParts(content)
@@ -272,6 +274,11 @@ function UserStyleBubble({
       data-time-hover-root
     >
       <div className={css.userStack}>
+        {relaySender !== undefined && (
+          <div className={css.relaySender} data-relay-sender>
+            {t('message.relayFrom', { session: relaySender })}
+          </div>
+        )}
         {renderMessageImages({ images, align: 'end' })}
         {showBubble && <ChatUserBubble>
           {pendingImageCount > 0 && <div className={css.referenceSummary}>
@@ -329,6 +336,7 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
       content={data.content}
       renderMessageImages={renderMessageImages}
       {...data.referenceLabels === undefined ? {} : { referenceLabels: data.referenceLabels }}
+      {...data.relaySender === undefined ? {} : { relaySender: data.relaySender }}
       t={t}
       actions={text => (
         <MessageIconActions

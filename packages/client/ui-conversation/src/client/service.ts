@@ -427,6 +427,9 @@ function openingUserNode(snapshot: ConversationSnapshot, turn: number): UserMess
   const users: UserMessageNode[] = []
   for (const node of snapshot.chat.nodes.values()) {
     if (node.kind !== 'user' || node.visibility === 'hidden') continue
+    // 另一会话投递的消息虽然走用户气泡，却不是人类在本会话里写下的话：重试不能拿它
+    // 当提示词重发。
+    if ((node.data as { relaySender?: string }).relaySender !== undefined) continue
     users.push(node.data as UserMessageNode)
   }
   if (startSeq !== undefined && endSeq !== undefined) {

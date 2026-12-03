@@ -93,6 +93,47 @@ function retryChat(): Partial<ConversationSnapshot> {
   } as Partial<ConversationSnapshot>
 }
 
+/** 轮次 1 由另一会话投递的消息开启：这条消息不是人类在本会话写下的提示词。 */
+function relayChat(): Partial<ConversationSnapshot> {
+  const relayed = {
+    key: 'user:6',
+    kind: 'user',
+    id: 'user-6',
+    target: 'chat',
+    anchorSeq: 6,
+    visibility: 'visible',
+    location: { kind: 'session' },
+    data: {
+      kind: 'user',
+      seq: 6,
+      time: 6,
+      content: [{ type: 'text', text: '检查失败的测试' }],
+      source: { kind: 'coordinator', form: 'relay', senderSessionId: 'parent-1' },
+      relaySender: 'parent-1',
+    },
+  }
+  const nodes = [relayed]
+  const turn: TurnLocation = {
+    turn: 1,
+    status: 'closed',
+    steps: [],
+    start: { seq: 5 } as never,
+    end: { seq: 9 } as never,
+    data: { get: () => undefined },
+  }
+  return {
+    chat: {
+      ...EMPTY_CHAT_SNAPSHOT,
+      order: nodes.map(node => node.key),
+      nodes: {
+        get: key => nodes.find(node => node.key === key),
+        values: () => nodes,
+      },
+      timeline: { turnOrder: [1], turns: new Map([[1, turn]]) },
+    },
+  } as Partial<ConversationSnapshot>
+}
+
 describe('ConversationController', () => {
   it('公开聚焦动作只通知已装载会话，不触发发送或草稿变更', async () => {
     const b = await bench()
@@ -236,6 +277,13 @@ describe('ConversationController', () => {
     await expect(missing.scoped.retryTurn(1)).rejects.toThrow('conversation.retryTurn: attachment-error: gone')
     expect(missing.prompt).not.toHaveBeenCalled()
     await missing.runtime.dispose()
+  })
+
+  it('never resends a message another session delivered as the turn prompt', async () => {
+    const relayed = await bench(undefined, relayChat())
+    await expect(relayed.scoped.retryTurn(1)).rejects.toThrow(/has no user message in the loaded window/)
+    expect(relayed.prompt).not.toHaveBeenCalled()
+    await relayed.runtime.dispose()
   })
 
   it('fails loudly from the root scope, on an unbound session, or without SessionRuntime', async () => {

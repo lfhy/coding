@@ -21,6 +21,12 @@
   font-size: 12px;
   line-height: 18px;
 }
+/* 另一会话投递消息的发送方说明：气泡上方一行弱化文字，与引用汇总同一排版角色。 */
+.relaySender {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
 .contextRow {
   padding: 2px 0;
 }

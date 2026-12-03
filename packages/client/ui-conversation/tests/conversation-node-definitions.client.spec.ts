@@ -528,6 +528,56 @@ describe('built-in conversation node Definitions', () => {
     })
   })
 
+  it('presents a message relayed by another agent as a message with its sender', () => {
+    const relayed = {
+      ...textMessage('relay-arrival', 'check the failing test'),
+      source: { kind: 'coordinator', form: 'relay', senderSessionId: 'parent-1' },
+    }
+    const value = assembler([
+      at(1, 'user/message', relayed, { surfaceOp: 'append' }),
+    ])
+
+    const current = snapshot(value)
+    expect(node(current, 'context')).toBeUndefined()
+    expect(node(current, 'user')?.data).toMatchObject({
+      relaySender: 'parent-1',
+      content: [{ type: 'text', text: 'check the failing test' }],
+    })
+  })
+
+  it('keeps a relay claimed at the next step as steering', () => {
+    const relayed = {
+      ...textMessage('relay-steering', 'use begin/chunk/commit'),
+      source: { kind: 'coordinator', form: 'relay', senderSessionId: 'parent-1' },
+    }
+    const value = assembler([
+      at(1, 'agent/inbox/spliced', { target: 'next-step', start: 0, inserted: [relayed] }),
+      at(2, 'agent/inbox/spliced', {
+        target: 'next-step',
+        start: 0,
+        removedCount: 1,
+        inserted: [],
+      }),
+      at(3, 'user/message', relayed, { surfaceOp: 'append' }),
+    ])
+
+    expect(node(snapshot(value), 'steering')?.data).toMatchObject({
+      messageId: 'relay-steering',
+      relaySender: 'parent-1',
+    })
+  })
+
+  it('keeps a relay without a readable sender as injected context', () => {
+    const value = assembler([
+      at(1, 'user/message', {
+        ...textMessage('opaque-relay', 'who said this'),
+        source: { kind: 'subagent-report', form: 'relay' },
+      }, { surfaceOp: 'append' }),
+    ])
+
+    expect(node(snapshot(value), 'context')?.data).toMatchObject({ form: 'relay' })
+  })
+
   it('associates each direct message with its immediately following session recall', () => {
     const value = assembler([
       at(1, 'user/message', textMessage('citing-research', '@Research notes what changed?'), { surfaceOp: 'append' }),

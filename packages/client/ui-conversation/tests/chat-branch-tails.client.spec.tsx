@@ -49,10 +49,11 @@ interface MessageItemProps {
   readonly node: ConversationNode
   readonly t: ChatNodeViewProps['t']
   readonly referenceLabels?: readonly string[]
+  readonly relaySender?: string
 }
 
 /** Legacy-node fixture adapter for the independently registered renderers. */
-function MessageItem({ node, t: translate, referenceLabels }: MessageItemProps) {
+function MessageItem({ node, t: translate, referenceLabels, relaySender }: MessageItemProps) {
   const kind = node.kind === 'assistant' ? 'assistant-step' : node.kind
   const viewNode: ChatConversationViewNode = {
     key: `fixture:${node.kind}:${node.seq}`,
@@ -64,8 +65,12 @@ function MessageItem({ node, t: translate, referenceLabels }: MessageItemProps) 
     visibility: 'visible',
     data: node.kind === 'model-retry'
       ? { attempts: [node], current: node }
-      : (node.kind === 'user' || node.kind === 'steering') && referenceLabels !== undefined
-        ? { ...node, referenceLabels }
+      : node.kind === 'user' || node.kind === 'steering'
+        ? {
+          ...node,
+          ...referenceLabels === undefined ? {} : { referenceLabels },
+          ...relaySender === undefined ? {} : { relaySender },
+        }
         : node,
   }
   const props = { node: viewNode, t: translate, renderMessageImages } as ChatNodeViewProps
@@ -783,21 +788,23 @@ describe('MessageItem arms', () => {
       .toBe('取代先前的快照')
   })
 
-  it('a relay names the agent that sent it above what it said', () => {
+  it('a message relayed by another agent reads as a bubble naming its sender', () => {
     const view = render(
-      <MessageItem t={t} node={{
-        kind: 'context',
-        seq: 3,
-        content: [{ type: 'text', text: 'child report body' }],
-        source: { kind: 'subagent-report', form: 'relay', senderSessionId: 'child-7' },
-        provenance: { role: 'inject', label: 'subagent-report' },
-        form: 'relay',
-      } as never}
+      <MessageItem
+        t={t}
+        relaySender="child-7"
+        node={{
+          kind: 'user',
+          seq: 3,
+          time: 1_000,
+          content: [{ type: 'text', text: 'child report body' }] as never,
+          source: { kind: 'subagent-report', form: 'relay', senderSessionId: 'child-7' },
+        }}
       />,
     )
-    fireEvent.click(view.getByRole('button', { name: /^上下文注入\s*subagent-report$/ }))
-    expect(view.container.querySelector('[data-context-relay-sender]')?.textContent).toBe('来自会话 child-7')
-    expect(view.container.querySelector('[data-context-text]')?.textContent).toBe('child report body')
+    // 正文不再藏在折叠行里：发送方在气泡上方，内容直接可读。
+    expect(view.container.querySelector('[data-relay-sender]')?.textContent).toBe('来自会话 child-7')
+    expect(view.getByText('child report body')).toBeTruthy()
   })
 
   it('a recall reports how much of each source session survived the read', () => {

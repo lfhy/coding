@@ -425,38 +425,6 @@ export function NoticeBody({ content, t }: {
   return <ModelFacingContent content={content} t={t} />
 }
 
-/**
- * `relay` form: which agent sent this, then what it said.
- *
- * The sender is an opaque session id; it is shown as a field rather than a
- * label, because this client cannot resolve it to a title.
- * @param props - Durable content, its source, and the locale seat.
- * @returns The relay context body.
- */
-export function RelayBody({ content, source, t }: {
-  content: ContextMessageNode['content']
-  source: unknown
-  t: Translate
-}): ReactNode {
-  const sender = relaySender(source)
-  /* v8 ignore next -- contextBody resolves the sender before choosing this body. */
-  if (sender === null) return <OpaqueBody content={content} source={source} t={t} />
-  return (
-    <>
-      <p className={css.relaySender} data-context-relay-sender>
-        {t('message.context.relay.from', { session: sender })}
-      </p>
-      <ModelFacingContent content={content} t={t} />
-    </>
-  )
-}
-
-/** The sending agent's session id, or null when the record does not name one. */
-function relaySender(source: unknown): string | null {
-  const sender = asRecord(source)?.['senderSessionId']
-  return typeof sender === 'string' && sender !== '' ? sender : null
-}
-
 /** One recalled session, as the durable source records it. */
 interface RecalledSession {
   label: string
@@ -571,10 +539,10 @@ export function contextBody(
         ? opaque
         : { rendered: 'notice', summary, body: <NoticeBody {...props} /> }
     }
+    // `relay` 形态的消息由对话流按消息气泡呈现（发送方写在气泡上方），只有读不出
+    // 发送方的残缺记录才落到上下文行，按 opaque 正文展示。
     case 'relay':
-      return relaySender(props.source) === null
-        ? opaque
-        : { rendered: 'relay', summary: null, body: <RelayBody {...props} /> }
+      return opaque
     case 'recall':
       return recalledSessions(props.source) === null
         ? opaque

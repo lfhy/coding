@@ -127,13 +127,6 @@
   overflow-wrap: anywhere;
 }
 
-/* relay: who sent this, above what they said. */
-.relaySender {
-  margin: 0 0 6px;
-  color: var(--dsw-alias-label-caption);
-  overflow-wrap: anywhere;
-}
-
 /* recall: one row per source session, with how much of it survived. */
 .recalls {
   display: flex;
