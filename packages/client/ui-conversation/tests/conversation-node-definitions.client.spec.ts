@@ -545,6 +545,17 @@ describe('built-in conversation node Definitions', () => {
     })
   })
 
+  it('presents a cross-session delivery from another session as a message with its sender', () => {
+    const value = assembler([
+      at(1, 'user/message', {
+        ...textMessage('peer-relay', '看一下失败用例'),
+        source: { kind: 'session-relay', form: 'relay', senderSessionId: 'peer-9' },
+      }, { surfaceOp: 'append' }),
+    ])
+
+    expect(node(snapshot(value), 'user')?.data).toMatchObject({ relaySender: 'peer-9' })
+  })
+
   it('keeps a relay claimed at the next step as steering', () => {
     const relayed = {
       ...textMessage('relay-steering', 'use begin/chunk/commit'),

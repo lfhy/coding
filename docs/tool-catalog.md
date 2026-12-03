@@ -42,6 +42,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `coding-tool-lsp` | `lsp` | `ctx.tools`, `ctx.lsp`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `coding-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema. |
 | `coding-tool-ralph` | `ralph` | `ctx.tools`, `ctx.workflowEngine`, `ctx.subagents`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents every fresh round)` | `tool/call`, `tool/result`, `workflow and child session events during execution` | - | A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap. |
 | `coding-tool-skill` | `skill`, `skill_read` | `ctx.tools`, `ctx.agents`, `ctx.skills` | `tool/call`, `tool/result`, `user/message replacement catalogs via agent.inject()` | - | - |
+| `coding-tool-session-control` | `coding_session_detail`, `coding_session_list`, `coding_session_send` | `ctx.tools`, `ctx.apiProxy`, `a calling Agent for cross-session delivery` | `tool/call`, `tool/result`, `the target session's log when a message is delivered` | - | Cross-session coordination: the list and detail tools read the same gateway the client uses, and delivery resumes a cold session under the preset its log recorded, tagging the admitted message as relayed from the calling session. |
 | `coding-tool-session-query` | `session_event_read`, `session_event_search`, `session_event_trace`, `session_search`, `session_trace` | `ctx.tools`, `ctx.systemPrompt`, `ctx.sessionQuery`, `a calling Agent for workspace authority` | `tool/call`, `tool/result` | - | The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies. |
 | `coding-tool-subagent` | `subagent` | `ctx.tools`, `ctx.subagents`, `ctx.systemPrompt` | `tool/call`, `tool/result`, `child session events through the chosen provider` | `subagent`, `subagent_fork` | The registered tool name is the load-time `toolName` config (default `subagent`); the schema above is that default. The shipped compositions load this package once per subagent backend, so the model additionally sees `subagent_fork` bound to the fork backend. Each instance's description, `run_in_background` parameter, and system-prompt policy follow its own `backgroundMode` and `enableRunInBackground`, so the two shipped schemas are not identical: `subagent` is `continuable` and defaults omitted calls to background with automatic settlement delivery, while `subagent_fork` stays `one-shot` and defaults them to foreground — see `packages/bundle/base/cordis.patch.yml` and `examples/acp-agent/cordis.yml`. |
 | `coding-tool-subagent-control` | `followup_task`, `interrupt_agent`, `list_agents`, `send_message`, `wait_agent` | `ctx.tools`, `ctx.subagents`, `ctx.agents and ctx.sessionProjections (list_agents only); a calling Agent inbox (wait_agent only)` | `tool/call`, `tool/result`, `child session events through ctx.subagents` | - | The globally named control tools over continuable background subagents: provider-bound `tool-subagent` instances register distinct delegation tools, while this package registers `send_message` and `interrupt_agent` once, plus `list_agents` from its separately loaded `/list-agents` plugin (whose catalog rows use the sessionProjections and live Agent registries) and `wait_agent` from `/wait-agent`, which blocks on the inbox of the calling Agent instead of polling. The `wait_agent` schema above is rendered with its default budget; a deployment configures `defaultTimeoutMs`, `minTimeoutMs`, and `maxTimeoutMs`. |
@@ -5335,6 +5336,105 @@ Read a file bundled with a skill (examples, references, recipes, assets). The pa
 ```
 
 Source: [`packages/skill/tool-skill/src/index.ts`](../packages/skill/tool-skill/src/index.ts)
+
+<a id="coding-tool-session-control"></a>
+
+## `coding-tool-session-control`
+
+### `coding_session_detail`
+
+Read one session transcript in pages, newest page first. Rows are the durable conversation content: user messages (labelled human, context, or the sending session), assistant messages, tool calls and tool results, each prefixed with its event seq. Pass the returned next_before_seq back as before_seq to page towards the start; an empty next_before_seq means the log start was reached.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "session_id": {
+      "type": "string",
+      "description": "Session id from coding_session_list."
+    },
+    "before_seq": {
+      "type": "number",
+      "description": "Return events older than this seq. Omit for the newest page."
+    },
+    "max_events": {
+      "type": "number",
+      "description": "Raw events to scan for one page (at most 200)."
+    }
+  },
+  "required": [
+    "session_id"
+  ]
+}
+```
+
+Source: [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts)
+
+### `coding_session_list`
+
+List sessions in this Coding runtime, including sessions in other workspaces. Each row carries the session id to pass to coding_session_detail or coding_session_send, its title, its workspace, whether its agent is running, and when it last changed. Filter with `query` (title, workspace or path substring) and `workspace`. The calling session is marked so it is never mistaken for a coordination target.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Substring to match against session title, workspace name, or path."
+    },
+    "workspace": {
+      "type": "string",
+      "description": "Only sessions whose workspace name or path contains this text."
+    },
+    "include_archived": {
+      "type": "boolean",
+      "description": "Include archived sessions. Defaults to false."
+    },
+    "limit": {
+      "type": "number",
+      "description": "Maximum rows to return (at most 50)."
+    }
+  }
+}
+```
+
+Source: [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts)
+
+### `coding_session_send`
+
+Send a message into another session of this Coding runtime. The message is admitted as a message from the calling session, so the target shows it as a bubble naming this session rather than as human input. mode "next-step" (default) inserts it at the target's next step without interrupting an in-flight request and wakes an idle session immediately; "next-turn" queues it for the next turn. A cold session resumes under the agent preset its log recorded. This confirms acceptance only — read the answer with coding_session_detail.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "session_id": {
+      "type": "string",
+      "description": "Target session id from coding_session_list."
+    },
+    "message": {
+      "type": "string",
+      "description": "Text to deliver."
+    },
+    "mode": {
+      "type": "string",
+      "description": "Delivery mode: \"next-step\" (default, timely, non-interrupting) or \"next-turn\"."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Optional short, user-friendly summary of what this call is doing now. Omit when the action is self-explanatory. Do not include secrets, raw JSON, or internal identifiers."
+    }
+  },
+  "required": [
+    "session_id",
+    "message"
+  ]
+}
+```
+
+Source: [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts)
+
+Cross-session coordination: the list and detail tools read the same gateway the client uses, and delivery resumes a cold session under the preset its log recorded, tagging the admitted message as relayed from the calling session.
 
 <a id="coding-tool-session-query"></a>
 

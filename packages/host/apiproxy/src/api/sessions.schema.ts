@@ -304,7 +304,12 @@ export const sessionPromptRequestSchema = z.object({
   mode: z.union([z.literal('queue'), z.literal('steer')]),
   content: z.array(promptContentPartSchema),
   clientTimeZone: z.string().optional(),
-}) as unknown as z.ZodType<RequestPayload<'session.prompt'>>
+  // 跨会话投递的呈现归属（`coding_session_send`）；自身会话不得自称来自别人。
+  relayFrom: sessionIdSchema.optional(),
+}).refine(
+  payload => payload.relayFrom === undefined || payload.relayFrom !== payload.sessionId,
+  { message: 'session.prompt cannot relay a message from the target session itself' },
+) as unknown as z.ZodType<RequestPayload<'session.prompt'>>
 
 /** session.prompt response value (the command slot appears only when the prompt dispatched a slash command). */
 export const sessionPromptValueSchema = z.object({

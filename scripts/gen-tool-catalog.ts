@@ -74,6 +74,7 @@ import * as ToolSchedule from 'coding-schedule'
 import Lsp from 'coding-lsp'
 import * as ToolLsp from 'coding-tool-lsp'
 import * as ToolSkill from 'coding-tool-skill'
+import * as ToolSessionControl from 'coding-tool-session-control'
 import * as ToolSessionQuery from 'coding-tool-session-query'
 import * as ToolTasks from 'coding-tool-jobs'
 import type TeamService from 'coding-experimental-agent-team'
@@ -696,6 +697,32 @@ const TOOL_PACKAGES: ToolPackage[] = [
       })
       await ctx.plugin(ToolSkill)
     },
+  },
+  {
+    pkg: 'coding-tool-session-control',
+    dir: 'tool-session-control',
+    source: 'packages/session/tool-session-control/src/index.ts',
+    requires: ['ctx.tools', 'ctx.apiProxy', 'a calling Agent for cross-session delivery'],
+    writes: ['tool/call', 'tool/result', 'the target session\'s log when a message is delivered'],
+    async mount(ctx) {
+      await ctx.plugin(SessionStore)
+      // 目录与宿主网关同一形状：这里只要列表/历史/投递三个入口可调用即可。
+      ctx.provide('apiProxy', {
+        sessions: {
+          list: () => Promise.resolve({ rpcId: 'catalog', result: { ok: true, value: { items: [] } } }),
+          history: () => Promise.resolve({
+            rpcId: 'catalog',
+            result: { ok: true, value: { events: [], hasMore: false } },
+          }),
+          prompt: () => Promise.resolve({ rpcId: 'catalog', result: { ok: true, value: { accepted: true } } }),
+        },
+      } as never)
+      await ctx.plugin(ToolSessionControl)
+    },
+    note:
+      'Cross-session coordination: the list and detail tools read the same gateway the client uses, and delivery '
+      + 'resumes a cold session under the preset its log recorded, tagging the admitted message as relayed from '
+      + 'the calling session.',
   },
   {
     pkg: 'coding-tool-session-query',

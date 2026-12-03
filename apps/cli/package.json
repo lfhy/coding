@@ -81,6 +81,7 @@
     "coding-tool-skill": "workspace:^",
     "coding-tool-str-replace-editor": "workspace:^",
     "coding-tool-subagent": "workspace:^",
+    "coding-tool-session-control": "workspace:^",
     "coding-tool-subagent-control": "workspace:^",
     "coding-tool-jobs": "workspace:^",
     "coding-tool-remote-host": "workspace:^",

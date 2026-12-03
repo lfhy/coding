@@ -205,6 +205,10 @@
     - id: tool-subagent-control
       name: 'coding-tool-subagent-control'
 
+    # 跨会话协调：对话模式与标准模式的工具面逐项一致，这里也装同一行。
+    - id: tool-session-control
+      name: 'coding-tool-session-control'
+
     - id: tool-subagent-list-agents
       name: 'coding-tool-subagent-control/list-agents'
 

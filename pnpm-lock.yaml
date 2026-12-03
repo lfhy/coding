@@ -313,6 +313,9 @@ importers:
       coding-tool-remote-host:
         specifier: workspace:^
         version: link:../../packages/subprocess/tool-remote-host
+      coding-tool-session-control:
+        specifier: workspace:^
+        version: link:../../packages/session/tool-session-control
       coding-tool-skill:
         specifier: workspace:^
         version: link:../../packages/skill/tool-skill
@@ -1582,6 +1585,9 @@ importers:
       coding-tool-remote-host:
         specifier: workspace:^
         version: link:../../subprocess/tool-remote-host
+      coding-tool-session-control:
+        specifier: workspace:^
+        version: link:../../session/tool-session-control
       coding-tool-skill:
         specifier: workspace:^
         version: link:../../skill/tool-skill
@@ -8868,6 +8874,34 @@ importers:
       coding-timeout:
         specifier: workspace:^
         version: link:../../util/timeout
+
+  packages/session/tool-session-control:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      coding-host-apiproxy:
+        specifier: workspace:^
+        version: link:../../host/apiproxy
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      coding-session:
+        specifier: workspace:^
+        version: link:../../core/session
+      coding-system-prompt:
+        specifier: workspace:^
+        version: link:../../core/system-prompt
+      coding-tools:
+        specifier: workspace:^
+        version: link:../../core/tools
+      coding-workspace:
+        specifier: workspace:^
+        version: link:../../workspace/workspace
 
   packages/session/tool-status:
     dependencies:

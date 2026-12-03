@@ -3,7 +3,7 @@
 
 # 包清单
 
-workspace 共 286 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
+workspace 共 287 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
 
 模型可见工具的名称与 schema 见 [tool-catalog.md](../tool-catalog.md)，插件可配置项见 [config-catalog.md](../config-catalog.md)，依赖边见 [module-graph.md](../module-graph.md)。
 
@@ -341,6 +341,7 @@ workspace 共 286 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/session/session-title-all-prompts-llm` — 可选的 `ctx.sessionTitle` 提供方，通过 `ctx.llm` 总结所有符合条件的用户消息 入口 `src/index.ts`（tests 1）
 - `packages/session/session-title-first-prompt-llm` — 可选的 `ctx.sessionTitle` 提供方，通过 `ctx.llm` 总结第一条符合条件的用户消息 入口 `src/index.ts`（tests 3）
 - `packages/session/session-title-llm` — 由模型支持的会话标题提供方的共享实现策略 入口 `src/index.ts`（tests 1）
+- `packages/session/tool-session-control` — 跨会话协调的模型工具：`coding_session_list` 列出本运行时任意工作区的会话… 入口 `src/index.ts`（tests 1）
 - `packages/session/tool-status` — 提供模型工具 `set_status`，报告当前工作进度 [client] 入口 `src/index.ts`（tests 5）
 
 ## packages/settings

@@ -85,6 +85,25 @@ export interface SessionProjectionsBlock {
   values: Partial<SessionProjectionMap>
 }
 
+/**
+ * 另一会话的 Agent 经 `coding_session_send` 投递的消息来源。
+ *
+ * `relay` 形态让每个客户端都按“来自另一个会话的消息”呈现，而 `senderSessionId`
+ * 只是呈现用的归属：它不参与授权，任何路由都以调用方的在线身份为准。
+ */
+export interface SessionRelayMessageSource {
+  readonly kind: 'session-relay'
+  readonly form: 'relay'
+  readonly senderSessionId: SessionId
+}
+
+declare module 'coding-llm' {
+  interface MessageSourceMap {
+    /** 跨会话投递：另一个 Agent 说给本会话的话，不是人类输入。 */
+    'session-relay': SessionRelayMessageSource
+  }
+}
+
 /** Browser-submitted prompt content; the host promotes image bytes to durable references. */
 export type PromptContentPart =
   | { type: 'text'; text: string }
@@ -366,6 +385,12 @@ export interface SessionsApi {
     mode: 'queue' | 'steer'
     content: PromptContentPart[]
     clientTimeZone?: string
+    /**
+     * 另一会话的 Agent 代为投递这条消息时它的会话 id（`coding_session_send`）。
+     * 只决定目标会话里的呈现（“来自会话 X”的消息气泡），不授予任何权限；缺省即
+     * 当前这个客户端自己发送的人类消息。
+     */
+    relayFrom?: SessionId
   }>):
   Promise<RpcResponse<{ accepted: true; command?: { kind: 'success'; text?: string } }>>
 

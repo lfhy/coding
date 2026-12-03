@@ -2629,7 +2629,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       },
 
       async prompt(request) {
-        const { sessionId, mode, content, clientTimeZone } = request.payload
+        const { sessionId, mode, content, clientTimeZone, relayFrom } = request.payload
         const canonicalTimeZone = clientTimeZone === undefined
           ? undefined
           : canonicalClientTimeZone(clientTimeZone)
@@ -2640,15 +2640,26 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
             details: { value: clientTimeZone },
           })
         }
+        if (relayFrom !== undefined && relayFrom === sessionId) {
+          return err(request, {
+            code: 'bad-request',
+            message: 'a session cannot relay a message from itself',
+            details: { issues: [] },
+          })
+        }
         const resolved = await turnAgentFor<{ accepted: true }>(request, sessionId)
         if ('refused' in resolved) return resolved.refused
         const agent = resolved.agent
         // Request identity and optional browser zone ride the exact durable user message.
-        const source: MessageSource = {
-          kind: 'user',
-          rpcId: request.rpcId,
-          ...(canonicalTimeZone === undefined ? {} : { clientTimeZone: canonicalTimeZone }),
-        }
+        // 跨会话投递换用 relay 来源：目标会话按“来自另一个会话的消息”呈现，归属不带权限，
+        // 也不带请求身份（没有客户端在等这条消息的回执）。
+        const source: MessageSource = relayFrom === undefined
+          ? {
+            kind: 'user',
+            rpcId: request.rpcId,
+            ...(canonicalTimeZone === undefined ? {} : { clientTimeZone: canonicalTimeZone }),
+          }
+          : { kind: 'session-relay', form: 'relay', senderSessionId: relayFrom }
         const hasImage = content.some(part => part.type === 'image')
         const admit = async (): Promise<RpcResponse<{ accepted: true }>> => {
           try {

@@ -175,7 +175,7 @@ export interface Config {
 
 Depends on: [`AgentOptions`](subsystems/core.md) · [`SessionId`](subsystems/core.md)
 
-Source: [`packages/core/agent-loop/src/index.ts:255`](../packages/core/agent-loop/src/index.ts)
+Source: [`packages/core/agent-loop/src/index.ts:277`](../packages/core/agent-loop/src/index.ts)
 
 <a id="coding-agent-presets"></a>
 
@@ -3004,7 +3004,25 @@ export interface Config {
 }
 ```
 
-Source: [`packages/subprocess/tool-remote-host/src/index.ts:29`](../packages/subprocess/tool-remote-host/src/index.ts)
+Source: [`packages/subprocess/tool-remote-host/src/index.ts:37`](../packages/subprocess/tool-remote-host/src/index.ts)
+
+<a id="coding-tool-session-control"></a>
+
+## `coding-tool-session-control`
+
+Requires: `tools`
+
+```ts config-catalog
+/** 部署可调的列表与详情上限。 */
+export interface Config {
+  /** 未显式请求时的会话条数上限，默认 20，硬上限 50。 */
+  maxListedSessions?: number
+  /** 未显式请求时的详情事件条数，默认 40，硬上限 200。 */
+  maxDetailEvents?: number
+}
+```
+
+Source: [`packages/session/tool-session-control/src/index.ts:36`](../packages/session/tool-session-control/src/index.ts)
 
 <a id="coding-tool-session-query"></a>
 

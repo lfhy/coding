@@ -204,6 +204,12 @@
     - id: tool-subagent-control
       name: 'coding-tool-subagent-control'
 
+    # 跨会话协调：列出本机任意工作区的会话、分页读一个会话、把消息投进另一个
+    # 会话。走宿主网关，所以冷会话按自己的预设恢复，消息在目标侧按“来自另一个
+    # 会话”呈现。
+    - id: tool-session-control
+      name: 'coding-tool-session-control'
+
     - id: tool-subagent-list-agents
       name: 'coding-tool-subagent-control/list-agents'
 

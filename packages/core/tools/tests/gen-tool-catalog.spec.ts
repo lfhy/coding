@@ -38,6 +38,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'browser_snapshot', 'browser_snapshot', 'browser_space_close', 'browser_space_open', 'browser_status',
       'browser_tabs', 'browser_upload', 'browser_upload', 'browser_viewport', 'browser_viewport', 'browser_wait',
       'browser_wait_for_human', 'browser_wait_for_response', 'browser_wait_for_selector', 'browser_wait_for_url', 'canvas_state',
+      'coding_session_detail', 'coding_session_list', 'coding_session_send',
       'computer_click', 'computer_confirm', 'computer_drag', 'computer_list_apps', 'computer_observe',
       'computer_perform_action', 'computer_press_key', 'computer_scroll', 'computer_set_value',
       'computer_type_text', 'computer_wait', 'context_compact', 'cordis_define', 'cordis_inspect_list',

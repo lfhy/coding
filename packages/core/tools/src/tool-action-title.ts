@@ -151,6 +151,9 @@ const ACTION_TITLES: Readonly<Record<string, string>> = {
   schedule_create: '创建提醒',
   schedule_delete: '删除提醒',
   schedule_list: '查看提醒',
+  coding_session_detail: '读取另一个会话的对话',
+  coding_session_list: '列出会话',
+  coding_session_send: '给另一个会话发消息',
   session_event_read: '读取会话事件',
   session_event_search: '搜索会话事件',
   session_event_trace: '追踪会话事件',
@@ -228,6 +231,7 @@ export function toolActionTitle(name: string, argsRaw?: string): string | undefi
  */
 const PREVIEW_KEYS: Readonly<Record<string, readonly string[]>> = {
   browser_click: ['label'],
+  coding_session_send: ['message'],
   browser_navigate: ['url'],
   web_fetch: ['url'],
   remote_host_exec: ['command'],
@@ -348,6 +352,12 @@ export function toolResultPreview(name: string, output: string, isError: boolean
     return ssh === '0'
       ? `${total} 台主机：仅本机`
       : `${total} 台主机：本机 ${local} 台、SSH 主机 ${ssh} 台`
+  }
+  if (name === 'coding_session_send') {
+    if (isError) return '未能确认消息是否送达，请查看详情'
+    return /^message accepted for next-(?:step|turn) delivery to session [^\r\n]+$/.test(output)
+      ? '消息已投递到该会话'
+      : '消息状态未确认，请查看详情'
   }
   if (name === 'send_message' || name === 'followup_task') {
     if (isError) return '未能确认消息是否送达，请查看详情'
