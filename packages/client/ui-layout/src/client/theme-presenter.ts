@@ -65,8 +65,12 @@ export class ThemePresenter {
     }
     // 底纹挂在根元素上：body 的底线由令牌决定，纹理从透明处透出来。
     const root = document.documentElement
-    // 画布底色始终有值：没有底纹时就是画布令牌自己，样式表可以无条件引用。
-    root.style.setProperty(CANVAS_VARIABLE, snapshot.active.canvas ?? 'var(--dsw-alias-bg-base)')
+    // 画布底色必须写成能直接落到每层画布的具体颜色：调色板令牌定义在 body 上，
+    // 在根元素上转发 `var(--dsw-alias-bg-base)` 解析不出来，外壳、会话列与
+    // theme-color 会一起变成透明的。
+    const canvas = snapshot.active.canvas ?? this.effectiveCanvas(body)
+    if (canvas === '') root.style.removeProperty(CANVAS_VARIABLE)
+    else root.style.setProperty(CANVAS_VARIABLE, canvas)
     if (snapshot.active.backdrop === undefined) {
       root.style.removeProperty(BACKDROP_VARIABLE)
       root.style.removeProperty(BACKDROP_SIZE_VARIABLE)
@@ -77,6 +81,16 @@ export class ThemePresenter {
     }
     this.themeColorMeta.content = getComputedStyle(body).backgroundColor
     if (!this.themeColorMeta.isConnected) document.head.append(this.themeColorMeta)
+  }
+
+  /**
+   * 读取当前生效的画布底色，作为根元素上的具体颜色值。
+   * 令牌写在 body 上（内联的生效主题覆盖优先），因此必须在写完令牌之后读。
+   * @param body - 当前文档的 body。
+   * @returns 可用的颜色字面量；令牌缺失时为空字符串。
+   */
+  private effectiveCanvas(body: HTMLElement): string {
+    return getComputedStyle(body).getPropertyValue('--dsw-alias-bg-base').trim()
   }
 
   /** Retract root color-scheme, the palette attribute, token variables, and the owned metadata node. */

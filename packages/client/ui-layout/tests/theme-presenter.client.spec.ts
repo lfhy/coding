@@ -111,7 +111,12 @@ describe('ThemePresenter', () => {
     expect(document.documentElement.style.getPropertyValue(CANVAS_VARIABLE)).toBe('#101010')
     presenter.apply(snapshot('dark'))
     expect(document.documentElement.style.getPropertyValue(BACKDROP_VARIABLE)).toBe('')
-    expect(document.documentElement.style.getPropertyValue(CANVAS_VARIABLE)).toBe('var(--dsw-alias-bg-base)')
+    // 画布底色必须是字面颜色：根元素解析不了 body 作用域的令牌，转发会得到透明。
+    expect(document.documentElement.style.getPropertyValue(CANVAS_VARIABLE)).toBe('')
+    document.body.style.setProperty('--dsw-alias-bg-base', '#202020')
+    presenter.apply(snapshot('dark'))
+    expect(document.documentElement.style.getPropertyValue(CANVAS_VARIABLE)).toBe('#202020')
+    document.body.style.removeProperty('--dsw-alias-bg-base')
     presenter.apply(snapshot('dark', {}, 'repeat url(about:blank)', '#101010'))
     presenter.dispose()
     expect(document.documentElement.style.getPropertyValue(BACKDROP_VARIABLE)).toBe('')
