@@ -1,6 +1,6 @@
 # coding-tool-notes-tabs
 
-本包只在 `notes` 笔记预设挂载，持有临时标签快照、发布路由和 `notes_tabs`、`notes_mindmap`、`notes_office` 模型工具。发布要求同一仍存活的 Agent 与 Session、笔记预设，以及会话工作目录恰为文件库笔记根目录。Host 按该根目录逐项核验浏览器发来的相对路径，供工具使用前再次核验。发布端点仅在 Host 监听 `127.0.0.1`、请求来自本机且通过 connection 同源检查时可用；该检查不是独立的身份认证。
+本包只在 `notes` 笔记预设挂载，持有临时标签快照、发布路由和 `notes_tabs`、`notes_mindmap`、`notes_office` 模型工具。发布要求同一仍存活的 Agent 与 Session、笔记预设，以及会话工作目录恰为文件库笔记根目录。Host 按该根目录逐项核验浏览器发来的相对路径，供工具使用前再次核验。发布端点仅在 Host 监听 `127.0.0.1`、请求来自本机且通过 connection 同源检查时可用；该检查不是独立的身份认证。 `webServer` 与 `connection` 是可选能力：没有浏览器宿主的组合（CLI、无 Web 的部署）照样挂载这三个工具，只是没有发布入口，读取按 `not-published` 作答——否则整份笔记预设会在那种组合里挂不上。
 
 ## 发布协议
 

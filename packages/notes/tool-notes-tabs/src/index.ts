@@ -22,7 +22,12 @@ import type { NotesTabsPublishRequest, NotesTabsPublishResponse } from './protoc
 export type { NotesTabsPublishRequest, NotesTabsPublishResponse } from './protocol.ts'
 
 export const name = 'tool-notes-tabs'
-export const inject = ['tools', 'webServer', 'connection', 'sessions', 'agents', 'fileLibrary', 'sandboxPolicy']
+/**
+ * 只有工具注册表与笔记相关能力是硬依赖。Web 宿主（`webServer`）与浏览器连接
+ * （`connection`）属于可选能力：没有它们的组合（CLI、无浏览器的部署）仍要把这些
+ * 工具装进预设，页面发布入口缺席时工具按「尚未发布」作答，而不是让整份预设挂不上。
+ */
+export const inject = ['tools', 'sessions', 'agents', 'fileLibrary', 'sandboxPolicy']
 
 const ROUTE = '/api/notes/tabs'
 const MAX_BODY_BYTES = 64 * 1024
@@ -151,11 +156,12 @@ function ownsNotes(ctx: Context, sessionId: string): Agent | undefined {
 }
 
 /** 仅本机同源可发布；connection 的 Host 防重绑检查仍先于会话校验。 */
-function trusted(ctx: Context, req: IncomingMessage): boolean {
-  if (ctx.connection.requestRejection(req) !== undefined) return false
+function trusted(ctx: Context, req: IncomingMessage, webServer: { host: string; port: number }): boolean {
+  const connection = ctx.get('connection')
+  if (connection === undefined || connection.requestRejection(req) !== undefined) return false
   const host = req.headers.host
-  const port = ctx.webServer.port
-  return ctx.webServer.host === '127.0.0.1'
+  const port = webServer.port
+  return webServer.host === '127.0.0.1'
     && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')
     && [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(host ?? '')
     && (req.headers.origin === undefined || req.headers.origin === `http://${host}`)
@@ -194,10 +200,11 @@ export function apply(ctx: Context): void {
     bySession.set(body.sessionId, currentWindows)
     return { status: 200, body: { ok: true, sessionId: body.sessionId, windowId: body.windowId, version: body.version } }
   }
-  ctx.effect(() => ctx.webServer.register({
+  const webServer = ctx.get('webServer')
+  if (webServer !== undefined) ctx.effect(() => webServer.register({
     kind: 'exact', path: ROUTE,
     handler: async (req, res) => {
-      if (!trusted(ctx, req)) { res.writeHead(403); res.end(); return }
+      if (!trusted(ctx, req, webServer)) { res.writeHead(403); res.end(); return }
       if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); res.end(); return }
       if (req.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
         res.writeHead(415); res.end(); return

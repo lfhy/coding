@@ -38,7 +38,7 @@ function stubAgent(session: Session): StubAgent {
   return { agent, session }
 }
 
-async function boot(mode: 'workspace-write' | 'read-only' = 'workspace-write') {
+async function boot(mode: 'workspace-write' | 'read-only' = 'workspace-write', web = true) {
   ctx = new Context()
   root = await mkdtemp(join(tmpdir(), 'coding-notes-tabs-'))
   notesRoot = join(root, 'notes')
@@ -70,15 +70,18 @@ async function boot(mode: 'workspace-write' | 'read-only' = 'workspace-write') {
     ...office,
   } as never)
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode }) } as never)
-  ctx.provide('connection', { requestRejection: () => undefined } as never)
   route = undefined
-  ctx.provide('webServer', {
-    port: 0, host: '127.0.0.1',
-    register: (entry: { handler: typeof route }) => {
-      route = entry.handler
-      return () => { route = undefined }
-    },
-  } as never)
+  // 没有浏览器宿主的组合（CLI、无 Web 的部署）不提供这两项能力。
+  if (web) {
+    ctx.provide('connection', { requestRejection: () => undefined } as never)
+    ctx.provide('webServer', {
+      port: 0, host: '127.0.0.1',
+      register: (entry: { handler: typeof route }) => {
+        route = entry.handler
+        return () => { route = undefined }
+      },
+    } as never)
+  }
   const plugin = await ctx.plugin(notesTabs)
   return { agent: live.agent, plugin, readMindmap, createMindmap, editMindmap, office }
 }
@@ -116,12 +119,20 @@ describe('notes tabs protocol', () => {
     const { agent } = await boot()
     expect('default' in notesTabs).toBe(false)
     expect(notesTabs.name).toBe('tool-notes-tabs')
-    expect(notesTabs.inject).toEqual(['tools', 'webServer', 'connection', 'sessions', 'agents', 'fileLibrary', 'sandboxPolicy'])
+    expect(notesTabs.inject).toEqual(['tools', 'sessions', 'agents', 'fileLibrary', 'sandboxPolicy'])
     expect(ctx?.tools.get('notes_tabs')?.name).toBe('notes_tabs')
     expect(ctx?.tools.get('notes_mindmap')?.name).toBe('notes_mindmap')
     expect(ctx?.tools.get('notes_office')?.name).toBe('notes_office')
     expect(ctx?.tools.get('notes_tabs')?.parameters).toEqual({ type: 'object', properties: {} })
     expect(agent.id).toBe(SESSION)
+  })
+
+  it('没有浏览器宿主时仍挂载工具，只是没有发布入口', async () => {
+    const booted = await boot('workspace-write', false)
+    expect(ctx?.tools.get('notes_tabs')?.name).toBe('notes_tabs')
+    expect(ctx?.tools.get('notes_mindmap')?.name).toBe('notes_mindmap')
+    expect(route).toBeUndefined()
+    await booted.plugin.dispose()
   })
 
   it('卸载插件时同时移除模型工具与发布路由', async () => {

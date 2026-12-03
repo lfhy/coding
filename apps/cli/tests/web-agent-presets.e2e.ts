@@ -708,8 +708,9 @@ describe('product Bundle and user-preset intersection', () => {
               .toEqual(productTools)
             expect(tools).toEqual(expect.arrayContaining(['job_kill', 'job_list', 'job_output']))
             for (const productTool of productTools) {
+              // 可选的 `summary` 是代理工具共用的单次动作说明，随预设行配置一并暴露。
               expect(toolParameterNames(productCtx, handle.agent, productTool)).toEqual([
-                'description', 'model', 'model_provider', 'prompt', 'run_in_background',
+                'description', 'model', 'model_provider', 'prompt', 'run_in_background', 'summary',
               ])
             }
           } finally {
