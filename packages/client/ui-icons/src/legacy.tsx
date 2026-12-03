@@ -892,18 +892,15 @@ export const IconArchiveOutline20 = ({ size = 20, className }: IconProps) => (
   </svg>
 )
 
-/** 主题外观：色环加四颗色点，与设置的滑杆图标区分开。 */
-export const IconPaletteOutline16 = ({ size = 16, className }: IconProps) => (
+/** 主题外观：衣装（T 恤）轮廓——换主题就是给界面换一套衣服。 */
+export const IconOutfitOutline16 = ({ size = 16, className }: IconProps) => (
   <svg width={size} height={size} className={className} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
-      fillRule="evenodd"
-      clipRule="evenodd"
-      fill="currentColor"
-      d="M8 1.35a6.65 6.65 0 1 0 0 13.3 6.65 6.65 0 0 0 0-13.3Zm0 1.3a5.35 5.35 0 1 1 0 10.7A5.35 5.35 0 0 1 8 2.65Z"
+      d="M6.05 2.35 3.4 3.5 1.6 6.85l2.4 1.35 1.2-2.05v6.05c0 .33.27.6.6.6h4.4c.33 0 .6-.27.6-.6V6.15l1.2 2.05 2.4-1.35-1.8-3.35-2.65-1.15a2.2 2.2 0 0 1-3.9 0Z"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinejoin="round"
+      strokeLinecap="round"
     />
-    <path fill="currentColor" d="M8 6.6a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3Z" />
-    <path fill="currentColor" d="M4.72 4.96a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3Z" />
-    <path fill="currentColor" d="M8.12 2.31a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3Z" />
-    <path fill="currentColor" d="M11.45 5.32a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3Z" />
   </svg>
 )

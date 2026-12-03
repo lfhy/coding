@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import {
-  AspectRatioGlyph, Icon, IconCloudOutline16, IconPaletteOutline16, IconPanelLeftOutline16, IconTerminalOutline16,
+  AspectRatioGlyph, Icon, IconCloudOutline16, IconOutfitOutline16, IconPanelLeftOutline16, IconTerminalOutline16,
   IconThinkOutline16,
 } from '../src/index.ts'
 
@@ -237,10 +237,10 @@ describe('语义图标适配', () => {
     expect(automatic.container.querySelector('rect')?.getAttribute('stroke-dasharray')).toBe('2 2')
   })
 
-  it('主题外观使用色环图形，区别于设置的滑杆图标', () => {
-    const view = render(<IconPaletteOutline16 size={18} className="appearance-entry" />)
+  it('主题外观使用衣装轮廓，区别于设置的滑杆图标', () => {
+    const view = render(<IconOutfitOutline16 size={18} className="appearance-entry" />)
     const svg = view.container.querySelector('.appearance-entry')
     expect(svg?.getAttribute('width')).toBe('18')
-    expect(svg?.querySelectorAll('path')).toHaveLength(5)
+    expect(svg?.querySelector('path')?.getAttribute('stroke')).toBe('currentColor')
   })
 })
