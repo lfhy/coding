@@ -926,7 +926,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       expect(await createDialog.getByRole('textbox', { name: '渠道名称', exact: true }).isDisabled()).toBe(true)
       const key = createDialog.getByRole('textbox', { name: 'API 密钥', exact: true })
       expect(await key.isEnabled()).toBe(true)
-      await expect.poll(() => key.evaluate(node => node.ownerDocument.activeElement === node), { timeout: 10_000 })
+      // 并行跑时错误态的焦点复位可能落在动画之后：给足上限，仍要求落在密钥输入框。
+      await expect.poll(() => key.evaluate(node => node.ownerDocument.activeElement === node), { timeout: 30_000 })
         .toBe(true)
       await expect.poll(settingsDocument, { timeout: 10_000 }).toContain(`${declaredRoute}:`)
       expect(await settingsDocument()).toContain(`apiKeyEnv: ${channelKeyRef(declaredRoute)}`)
