@@ -211,6 +211,7 @@ function mountFrame(options: {
       usePageConversation={((sel: (available: boolean) => unknown) => sel(pageConversation.available)) as never}
       startPageConversation={startPageConversation}
       openThemeAppearance={() => {}}
+      setTheme={() => {}}
       t={(key, params) => Object.entries(params ?? {}).reduce(
         (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
         layoutLabels[key] ?? key,

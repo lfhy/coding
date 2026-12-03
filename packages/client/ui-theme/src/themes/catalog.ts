@@ -138,8 +138,9 @@ function boostPattern(value: string): string {
         return `color-mix(in srgb, ${color} ${String(raised)}%, transparent)`
       },
     )
-    // 点阵半径和线宽也放大 1.6 倍：1.5px 的细点在 100% 缩放下几乎看不见。
-    .replace(/(\d+(?:\.\d+)?)px/g, (_match, size: string) => `${(Number(size) * 1.6).toFixed(1)}px`)
+    // 点阵半径和线宽放大到整数像素：1.5px 的细点、1px 的网格线在 100% 缩放下
+    // 会被抗锯齿抹成半透明，看起来就像没有纹理。
+    .replace(/(\d+(?:\.\d+)?)px/g, (_match, size: string) => `${String(Math.max(2, Math.round(Number(size) * 1.8)))}px`)
 }
 
 /** dsh-Go 主题的底纹：画布顶部的柔光叠到两端渐变上，铺满整屏。 */

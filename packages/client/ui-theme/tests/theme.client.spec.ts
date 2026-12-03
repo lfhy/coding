@@ -27,23 +27,26 @@ const make = (host = stubSettingsScope<ThemeSettings>()): {
 }
 
 describe('ThemeRuntime', () => {
-  it('lets a theme backdrop through by diluting the two canvas tokens', () => {
+  it('exposes the theme backdrop and its tile size without touching the palette', () => {
     const { theme } = make()
     const dispose = theme.register({
       id: 'patterned',
       colorScheme: 'dark',
       tokens: { '--dsw-alias-bg-base': '#101010', '--dsw-specific-sidebar-fill': '#202020' },
-      backdrops: { dark: 'linear-gradient(180deg, #101010, #000000)' },
+      backdrops: { dark: 'linear-gradient(to right, #101010 0 2px, transparent 2px)' },
+      backdropSizes: { dark: '40px 40px' },
     })
     theme.setTheme('patterned')
     const active = theme.getTheme().active
-    expect(active.backdrop).toBe('linear-gradient(180deg, #101010, #000000)')
-    expect(active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #101010 66%, transparent)')
-    expect(active.tokens['--dsw-specific-sidebar-fill']).toBe('color-mix(in srgb, #202020 66%, transparent)')
+    expect(active.backdrop).toBe('linear-gradient(to right, #101010 0 2px, transparent 2px)')
+    expect(active.backdropSize).toBe('40px 40px')
+    // 画布底稀释到 88%：底纹透得出来，文字仍然清楚；侧栏填充保持原样。
+    expect(active.tokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #101010 88%, transparent)')
+    expect(active.tokens['--dsw-specific-sidebar-fill']).toBe('#202020')
+    expect(active.canvas).toBe('#101010')
     dispose()
     expect(theme.getTheme().active.backdrop).toBeUndefined()
   })
-
 
   it('defaults to the system preference resolved against prefers-color-scheme', () => {
     const { theme } = make()

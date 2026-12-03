@@ -1,10 +1,14 @@
-/* 主题自带的底纹：主题声明 backdrop 时，ui-layout 的呈现器把当前方案的
- * background-image 值与平铺尺寸写进 --dsh-theme-backdrop / -size，这里铺在
- * body 的画布上。画布与侧栏底色由主题运行时稀释到 ~72%，纹理才真的透出来；
- * 没有底纹时变量缺失，取 none，不绘制任何东西。 */
-body {
+/* 主题自带的底纹：主题声明 backdrop 时，呈现器把当前方案的 background-image、
+ * 平铺尺寸与画布底色写进 --dsh-theme-* 变量，这里把它铺在 body 与每一层画布
+ * 上——外壳、框架、会话列各自都画一份底色，只在最外层画会被逐层盖住。
+ * 画布令牌被稀释到 88%，文字清楚的同时纹理看得见；侧栏填充、卡片与菜单是
+ * 不透明表面，纹理不会压到它们上面。没有底纹时变量缺失，取 none／沿用画布色。 */
+html body,
+[data-window-shell][data-window-shell],
+[data-window-content][data-window-content],
+[data-window-frame][data-window-frame] {
+  background-color: var(--dsh-theme-canvas);
   background-image: var(--dsh-theme-backdrop, none);
   background-size: var(--dsh-theme-backdrop-size, auto);
   background-repeat: repeat;
-  background-attachment: fixed;
 }

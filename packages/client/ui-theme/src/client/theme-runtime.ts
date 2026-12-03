@@ -70,6 +70,8 @@ export interface ActiveTheme {
   backdrop?: string
   /** 底纹的平铺尺寸；缺省时按图片原始尺寸。 */
   backdropSize?: string
+  /** 有底纹时画布的真实底色：画布令牌本身被置为透明，颜色由它在 body 上画。 */
+  canvas?: string
 }
 
 /** 每次变化发布的不可变主题状态。 */
@@ -323,10 +325,9 @@ export class ThemeRuntime {
       : definition.colorScheme
     const backdrop = definition.backdrops?.[colorScheme]
     const backdropSize = definition.backdropSizes?.[colorScheme]
-    const tokens = withBackdrop(
-      this.composeTokens(this.baseTokens(definition, colorScheme), colorScheme),
-      backdrop,
-    )
+    const composed = this.composeTokens(this.baseTokens(definition, colorScheme), colorScheme)
+    const tokens = withBackdrop(composed, backdrop)
+    const canvas = backdrop === undefined ? undefined : composed['--dsw-alias-bg-base']
     return Object.freeze({
       preference: this.preference,
       active: Object.freeze({
@@ -335,6 +336,7 @@ export class ThemeRuntime {
         tokens,
         ...(backdrop === undefined ? {} : { backdrop }),
         ...(backdropSize === undefined ? {} : { backdropSize }),
+        ...(canvas === undefined ? {} : { canvas }),
       }),
       themes: Object.freeze([...this.themes]),
       revision: this.revision,
@@ -372,21 +374,22 @@ export class ThemeRuntime {
 }
 
 /**
- * 有底纹的主题要把画布与侧栏底色让出三分之一透明度，否则纹理被不透明表面
- * 整个盖住。只稀释这两层：卡片、菜单与气泡仍是实色，文字对比不受影响。
+ * 有底纹的主题让画布底色透出一点纹理：外壳、框架、会话根都会画同一份底色，
+ * 叠起来会把底纹盖死，所以这里统一稀释到 88%——文字仍然清楚，纹理也看得见。
+ * 侧栏填充、卡片与菜单保持原样，侧栏上的字不会压在纹理上。
  */
 function withBackdrop(tokens: ThemeTokens, backdrop: string | undefined): ThemeTokens {
   if (backdrop === undefined) return tokens
   const next: ThemeTokens = { ...tokens }
   for (const name of CANVAS_TOKENS) {
     const value = next[name]
-    if (value !== undefined) next[name] = `color-mix(in srgb, ${value} 66%, transparent)`
+    if (value !== undefined) next[name] = `color-mix(in srgb, ${value} 88%, transparent)`
   }
   return Object.freeze(next)
 }
 
-/** 让位给底纹的画布层令牌。 */
-const CANVAS_TOKENS: readonly string[] = ['--dsw-alias-bg-base', '--dsw-specific-sidebar-fill']
+/** 有底纹时交给 body 自己画的画布层令牌。 */
+const CANVAS_TOKENS: readonly string[] = ['--dsw-alias-bg-base']
 
 /**
  * 覆盖层的运行时形状检查（模型作者经动态包门面传的是无类型 JS，静态类型在

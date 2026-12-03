@@ -29,12 +29,23 @@ afterEach(() => {
 
 function mountShell(current: SessionId | null = 'shell-session' as SessionId) {
   const instance = createLayoutStore().create()
-  const theme: ThemeSnapshot = {
+  let theme: ThemeSnapshot = {
     preference: 'system',
     active: { id: 'light', colorScheme: 'light', tokens: {} },
     themes: [],
     revision: 1,
   }
+  const themeListeners = new Set<() => void>()
+  const setTheme = vi.fn((id: 'light' | 'dark' | 'system') => {
+    const colorScheme = id === 'dark' ? 'dark' : 'light'
+    theme = {
+      preference: id,
+      active: { id: id === 'system' ? colorScheme : id, colorScheme, tokens: {} },
+      themes: [],
+      revision: theme.revision + 1,
+    }
+    for (const listener of themeListeners) listener()
+  })
   const openThemeAppearance = vi.fn()
   const props = {
     actions: instance.actions,
@@ -42,7 +53,11 @@ function mountShell(current: SessionId | null = 'shell-session' as SessionId) {
       listener => instance.subscribe(listener), () => instance.getSnapshot(),
     )),
     useSessions: selector => selector({ current: current ?? undefined } as never),
-    useTheme: selector => selector(theme),
+    useTheme: selector => selector(useSyncExternalStore(
+      (listener) => { themeListeners.add(listener); return () => { themeListeners.delete(listener) } },
+      () => theme,
+    )),
+    setTheme,
     openThemeAppearance,
     t: key => (zh as Record<string, string>)[key] ?? key,
     renderSlot: (key, owner) => {
@@ -51,7 +66,7 @@ function mountShell(current: SessionId | null = 'shell-session' as SessionId) {
       return null
     },
   } as WindowShellProps
-  return { instance, openThemeAppearance, ...render(<WindowShell {...props} />) }
+  return { instance, openThemeAppearance, setTheme, ...render(<WindowShell {...props} />) }
 }
 
 describe('窗口外壳', () => {
@@ -69,12 +84,12 @@ describe('窗口外壳', () => {
     // 中部入口排在主页图标之后；桌面开关与设置同在底部控件组。
     const labels = Array.from(view.getByRole('navigation').querySelectorAll('button'))
       .map(button => button.getAttribute('aria-label'))
-    expect(labels).toEqual(['回到对话', '画图', '收起侧边栏', '主题外观', '设置'])
+    expect(labels).toEqual(['回到对话', '画图', '收起侧边栏', '切换深色主题', '主题外观', '设置'])
     expect(view.getByRole('button', { name: '收起侧边栏' }).parentElement?.parentElement?.parentElement
       ?.contains(view.getByRole('button', { name: '设置' }))).toBe(true)
     const draft = view.getByRole('textbox', { name: '对话草稿' }) as HTMLTextAreaElement
     fireEvent.change(draft, { target: { value: '保留这份草稿' } })
-    expect(view.getByRole('navigation').querySelectorAll('button')).toHaveLength(5)
+    expect(view.getByRole('navigation').querySelectorAll('button')).toHaveLength(6)
     act(() => { view.instance.actions.toggleSidebar() })
     expect(view.instance.getSnapshot().sidebar).toBe(0)
     expect(view.getByRole('button', { name: '设置' }).getAttribute('data-compact')).toBe('true')
@@ -86,12 +101,26 @@ describe('窗口外壳', () => {
     expect(lifecycle.unmount).not.toHaveBeenCalled()
   })
 
+  it('底部亮暗按钮三档循环，主题入口另开设置的主题页', () => {
+    const view = mountShell()
+    expect(view.getByRole('button', { name: '主题外观' })).toBeDefined()
+    const light = view.getByRole('button', { name: '切换深色主题' })
+    fireEvent.click(light)
+    expect(view.setTheme).toHaveBeenLastCalledWith('dark')
+    fireEvent.click(view.getByRole('button', { name: '切换浅色主题' }))
+    expect(view.setTheme).toHaveBeenLastCalledWith('light')
+    fireEvent.click(view.getByRole('button', { name: '跟随系统配色' }))
+    expect(view.setTheme).toHaveBeenLastCalledWith('system')
+    fireEvent.click(view.getByRole('button', { name: '主题外观' }))
+    expect(view.openThemeAppearance).toHaveBeenCalledOnce()
+  })
+
   it('内层窄屏展开时，外层导航入口不随内层侧栏变化', () => {
     const view = mountShell()
     const width = view.instance.getSnapshot().sidebar
     act(() => { view.instance.actions.setNarrow(true) })
     act(() => { view.instance.actions.toggleSidebar() })
-    expect(view.getByRole('navigation').querySelectorAll('button')).toHaveLength(5)
+    expect(view.getByRole('navigation').querySelectorAll('button')).toHaveLength(6)
     expect(view.instance.getSnapshot().sidebar).toBe(width)
     act(() => { view.instance.actions.toggleSidebar() })
     expect(view.instance.getSnapshot().narrowExpanded).toBe(false)

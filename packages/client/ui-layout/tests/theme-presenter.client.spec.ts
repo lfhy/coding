@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ThemeSnapshot } from 'coding-client-ui-theme/client'
 import {
-  BACKDROP_VARIABLE, DARK_ATTRIBUTE, ThemePresenter,
+  BACKDROP_VARIABLE, CANVAS_VARIABLE, DARK_ATTRIBUTE, ThemePresenter,
 } from 'coding-client-ui-layout/src/client/theme-presenter.ts'
 
 const LIGHT_THEME_COLOR = 'rgb(255, 255, 255)'
@@ -17,9 +17,16 @@ function snapshot(
   colorScheme: 'light' | 'dark',
   tokens: Record<string, string> = {},
   backdrop?: string,
+  canvas?: string,
 ): ThemeSnapshot {
   // The presenter must key off colorScheme, not the id — keep them distinct.
-  const active = { id: `${colorScheme}-test`, colorScheme, tokens, ...(backdrop === undefined ? {} : { backdrop }) }
+  const active = {
+    id: `${colorScheme}-test`,
+    colorScheme,
+    tokens,
+    ...(backdrop === undefined ? {} : { backdrop }),
+    ...(canvas === undefined ? {} : { canvas }),
+  }
   return { preference: colorScheme, active, themes: [active], revision: 1 }
 }
 
@@ -97,14 +104,17 @@ describe('ThemePresenter', () => {
 
   it('projects a theme backdrop onto the root and retracts it with dispose', () => {
     const presenter = new ThemePresenter()
-    presenter.apply(snapshot('dark', {}, 'linear-gradient(180deg, #101010, #000000)'))
+    presenter.apply(snapshot('dark', {}, 'linear-gradient(180deg, #101010, #000000)', '#101010'))
     expect(document.documentElement.style.getPropertyValue(BACKDROP_VARIABLE)).toBe(
       'linear-gradient(180deg, #101010, #000000)',
     )
+    expect(document.documentElement.style.getPropertyValue(CANVAS_VARIABLE)).toBe('#101010')
     presenter.apply(snapshot('dark'))
     expect(document.documentElement.style.getPropertyValue(BACKDROP_VARIABLE)).toBe('')
-    presenter.apply(snapshot('dark', {}, 'repeat url(about:blank)'))
+    expect(document.documentElement.style.getPropertyValue(CANVAS_VARIABLE)).toBe('var(--dsw-alias-bg-base)')
+    presenter.apply(snapshot('dark', {}, 'repeat url(about:blank)', '#101010'))
     presenter.dispose()
     expect(document.documentElement.style.getPropertyValue(BACKDROP_VARIABLE)).toBe('')
+    expect(document.documentElement.style.getPropertyValue(CANVAS_VARIABLE)).toBe('')
   })
 })

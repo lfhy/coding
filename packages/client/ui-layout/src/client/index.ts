@@ -169,6 +169,7 @@ export function apply(ctx: ClientContext): void {
           publishPage: (page) => { layout.publishPage(page) },
           startPageConversation: () => { layout.startPageConversation() },
           hooks: { theme: themeSource, pageConversation: layout.pageConversation },
+          setTheme: (id) => { theme.setTheme(id) },
           openThemeAppearance: () => { ctx.get('settingsPanel')?.open('appearance') },
         }
       },

@@ -21,6 +21,9 @@ export const BACKDROP_VARIABLE = '--dsh-theme-backdrop'
 /** 主题底纹的平铺尺寸变量。 */
 export const BACKDROP_SIZE_VARIABLE = '--dsh-theme-backdrop-size'
 
+/** 有底纹时的画布底色变量：画布令牌已置为透明，颜色由 body 自己画。 */
+export const CANVAS_VARIABLE = '--dsh-theme-canvas'
+
 /** Applies theme snapshots to the document; one instance per plugin fiber. */
 export class ThemePresenter {
   /** Token names this presenter wrote in the last apply (its retraction set). */
@@ -62,6 +65,8 @@ export class ThemePresenter {
     }
     // 底纹挂在根元素上：body 的底线由令牌决定，纹理从透明处透出来。
     const root = document.documentElement
+    // 画布底色始终有值：没有底纹时就是画布令牌自己，样式表可以无条件引用。
+    root.style.setProperty(CANVAS_VARIABLE, snapshot.active.canvas ?? 'var(--dsw-alias-bg-base)')
     if (snapshot.active.backdrop === undefined) {
       root.style.removeProperty(BACKDROP_VARIABLE)
       root.style.removeProperty(BACKDROP_SIZE_VARIABLE)
@@ -83,6 +88,7 @@ export class ThemePresenter {
     this.appliedTokens = []
     document.documentElement.style.removeProperty(BACKDROP_VARIABLE)
     document.documentElement.style.removeProperty(BACKDROP_SIZE_VARIABLE)
+    document.documentElement.style.removeProperty(CANVAS_VARIABLE)
     this.themeColorMeta.remove()
   }
 }

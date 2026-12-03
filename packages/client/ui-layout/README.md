@@ -66,7 +66,7 @@ kind: "package-reference"
 
 ## 主题外观入口
 
-外层窄导航底部有一枚主题外观入口，排在侧栏开关与设置入口之间：图标跟随 `active.colorScheme`（浅色太阳／深色月亮），点击调用 `ctx.settingsPanel.open('appearance')` 直达设置里的「主题外观」页。切换浅色、深色、跟随系统或挑一套内置主题都在那一页完成，外壳不再自带主题循环按钮，也不新增 store、设置 schema 或 API。
+外层窄导航底部有两枚与主题相关的按钮：侧栏开关之后是**明暗切换**，它沿用三档循环（从跟随系统或自定义主题开始点击时先切到相反的基础配色，再切到另一手动档，之后回到 `system`；系统配色在手动期间改变不会重排这两档）；再往后是**主题外观入口**，点击调用 `ctx.settingsPanel.open('appearance')` 直达设置里的「主题外观」页，挑一整套内置配色。两者都只经 `ctx.theme.setTheme` 与设置底座，不新增 store、设置 schema 或 API。
 
 入口复用 `ctx.get('settingsPanel')`（可选服务）：设置底座没有组合时按钮仍在，只是点击没有目标。页面里的外观选择由 [`ui-theme`](../ui-theme/README.md) 的 `ctx.theme.setTheme` 沿既有设置路径持久化，刷新与重启恢复已保存的偏好。
 

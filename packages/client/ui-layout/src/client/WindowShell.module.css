@@ -30,6 +30,7 @@
 
 /* 外层导航底部固定渲染整列唯一的侧栏开关；页内不再显示第二枚。 */
 .sidebarToggle,
+.themeToggle,
 .themeEntry {
   flex: 0 0 auto;
   width: 36px;
@@ -37,13 +38,15 @@
   -webkit-app-region: no-drag;
 }
 
-.sidebarToggleAnchor {
+.sidebarToggleAnchor,
+.themeToggleAnchor {
   display: grid;
   width: 36px;
   height: 36px;
 }
 
 .sidebarToggleButton,
+.themeToggleButton,
 .themeEntryButton {
   width: 36px;
   height: 36px;
@@ -54,8 +57,10 @@
 }
 
 .sidebarToggleButton:hover,
+.themeToggleButton:hover,
 .themeEntryButton:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .sidebarToggleButton:focus-visible,
+.themeToggleButton:focus-visible,
 .themeEntryButton:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); }
 
 .navigation {

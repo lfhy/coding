@@ -56,6 +56,8 @@ export interface AppFrameInjected {
     /** 独立页助手是否存在「新对话」入口；为真时手势交给 startPageConversation。 */
     pageConversation: HostObservable<boolean>
   }
+  /** 切换到外层明暗按钮指定的内置偏好。 */
+  setTheme: (id: 'light' | 'dark' | 'system') => void
   /** 打开设置里的主题外观分区；设置外壳未挂载时无动作。 */
   openThemeAppearance: () => void
   /** 发起独立页助手的「新对话」；页面插件未登记入口时无动作。 */
@@ -396,6 +398,7 @@ export function AppFrame({
     <div
       ref={frameRef}
       className={css.frame}
+      data-window-frame
       style={{
         // 独立页覆盖整行时保留对话侧栏的网格宽度；返回对话不会从零宽重新展开。
         gridTemplateColumns: `${sidebarWidth}px minmax(0, 1fr) ${rightWidth}px`,
