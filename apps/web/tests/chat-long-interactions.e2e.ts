@@ -174,6 +174,9 @@ describe('web e2e: long Chat interaction contract', () => {
 
   it.skipIf(MODE === 'record')('keeps heterogeneous rows and their actions bound to exact semantic identities', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-chat-long-interactions'))
+    // 打开种子会话会在 Host 侧异步挂载 agent：并行跑时它可能晚于页面首帧。
+    await expect.poll(() => scaffold.ctx.agents.get(SessionId(SESSION_ID)) !== undefined,
+      { timeout: 30_000 }).toBe(true)
     const source = scaffold.ctx.agents.get(SessionId(SESSION_ID))
     if (source === undefined) throw new Error('seeded long-history agent is not attached')
 
