@@ -8,7 +8,7 @@ import {
   IconDarkOutline16,
   IconFollowsystemOutline16,
   IconLightOutline16,
-  IconPersonalizationOutline16,
+  IconPaletteOutline16,
   Tooltip,
 } from 'coding-client-ui-primitives'
 import type { PropsRenderSlots } from 'coding-client-ui-slots'
@@ -104,7 +104,7 @@ export function WindowShell(props: WindowShellProps) {
             <Tooltip label={appearanceLabel} delayMs={500}>
               <Button className={css.themeEntryButton} aria-label={appearanceLabel}
                 onClick={() => { props.openThemeAppearance() }}>
-                <IconPersonalizationOutline16 size={18} />
+                <IconPaletteOutline16 size={18} />
               </Button>
             </Tooltip>
           </div>
