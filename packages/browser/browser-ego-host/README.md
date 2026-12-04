@@ -16,6 +16,8 @@
 
 除上游工具外，宿主另有 `emulateViewport`：为当前会话的活动页设置或清除 CDP 设备度量（宽 200–3840、高 200–2160、像素比 0.5–3），并读回页面自己的 `innerWidth`／`innerHeight`／`devicePixelRatio`；参数越界、`reset` 与尺寸同时出现、空间里没有页面都给出可操作说明，不启动浏览器进程。消费方据此注册 `browser_viewport`，让模型在一个普通调用里改尺寸再看布局。
 
+设置页的「登录渠道」使用一个专用浏览器身份 `SETTINGS_BROWSER_SESSION`（`settings-channel-login`）：它不是会话，不进 `ctx.sessions`，因此不会出现在会话列表里，Agent 的会话浏览器也看不到它的页面。Host 路由对这个身份放行入口准入，页面归属仍由任务空间登记复核，所以它只能看到自己空间的页面。
+
 ## 运行位置与交互细节
 
 桌面壳原生呈现网页时，面板使用 `/api/ego/stream?sessionId=<id>&frames=off`；该连接只更新会话页面目录（`spaces`），不会启动后台帧采集。省略 `frames` 时，同一连接同时提供目录和帧流，供 Web 面板显示。原生视图依赖窗口尺寸，由截图临时调整的视口不得用作它的持续画面来源。
