@@ -391,6 +391,8 @@ export default class EgoBrowserHost extends Service {
   ): Promise<readonly { name: string; value: string; domain: string; path: string }[] | undefined> {
     if (urls.length === 0) return undefined
     const space = spaceNameForSession(sessionId)
+    // Network.getAllCookies 读的是该页面所在 context 的全部 cookie，由 Host 按地址过滤；
+    // Storage.getCookies 在桌面壳承载页面的环境里恒返回空，读不到 HttpOnly 的续期凭据。
     const script = `await taskSpaces.useOrCreate(${JSON.stringify(space)})\n`
       + 'const __tabs = await browser.listTabs()\n'
       + 'const __active = __tabs.find(t => t.active) || __tabs[0]\n'
@@ -398,8 +400,15 @@ export default class EgoBrowserHost extends Service {
       + "  console.log('@@DSH_RESULT@@' + JSON.stringify({ ok: false, reason: 'no page is open' }))\n"
       + '} else {\n'
       + '  await browser.switchTab(__active.targetId)\n'
-      + `  const __cookies = await cdp('Storage.getCookies', { urls: ${JSON.stringify(urls)} })\n`
-      + "  console.log('@@DSH_RESULT@@' + JSON.stringify({ ok: true, value: __cookies.cookies ?? [] }))\n"
+      + "  const __cookies = await cdp('Network.getAllCookies', {})\n"
+      + `  const __urls = ${JSON.stringify(urls)}.map((raw) => new URL(raw))\n`
+      + '  const __mine = (__cookies.cookies ?? []).filter((cookie) => __urls.some((url) => {\n'
+      + "    const domain = cookie.domain.replace(/^\\./, '')\n"
+      + '    const host = url.hostname\n'
+      + "    const pathOk = url.pathname === cookie.path || url.pathname.startsWith(cookie.path.endsWith('/') ? cookie.path : cookie.path + '/')\n"
+      + "    return pathOk && (host === domain || host.endsWith('.' + domain))\n"
+      + '  }))\n'
+      + "  console.log('@@DSH_RESULT@@' + JSON.stringify({ ok: true, value: __mine }))\n"
       + '}\n'
     const value = await this.runScript(script, 65_536)
     if (value === null || typeof value !== 'object') return undefined
