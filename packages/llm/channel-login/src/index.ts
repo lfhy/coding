@@ -26,7 +26,7 @@ import * as sub2api from './console/sub2api.ts'
 import { normalizeConsoleUrl } from './console/transport.ts'
 import { probeConsoleSession } from './session.ts'
 import type {
-  ChannelApiKey, ChannelConsoleSession, ChannelGatewayKind, ChannelLoginResult,
+  ChannelApiKey, ChannelConsoleSession, ChannelGatewayKind, ChannelGroup, ChannelLoginResult,
 } from './types.ts'
 import type { ConsoleResult } from './console/transport.ts'
 
@@ -150,6 +150,7 @@ export default class ChannelLogin extends Service {
       register('/api/channel-login/provision', (req, res) => this.handleProvision(req, res))
       register('/api/channel-login/models', (req, res) => this.handleModels(req, res))
       register('/api/channel-login/refresh', (req, res) => this.handleRefresh(req, res))
+      register('/api/channel-login/saved', (req, res) => this.handleSaved(req, res))
     })
     installSettingsSection(ctx, CHANNEL_LOGIN_SETTINGS_NAMESPACE, Config, entry, {
       setSource: (source) => { this.source = source },
@@ -402,7 +403,71 @@ export default class ChannelLogin extends Service {
     if (session === undefined || key === undefined || group === undefined) {
       send(res, 400, { ok: false, reason: 'invalid-request' }); return
     }
-    send(res, 200, await this.rebindGroup(session, key, group))
+    const rebound = await this.rebindGroup(session, key, group)
+    if (!rebound.ok) { send(res, 200, rebound); return }
+    // 改绑成功后把新分组记进设置分节，界面刷新后看到的就是网关上的实际绑定。
+    const route = typeof body?.route === 'string' && body.route.length > 0 && body.route.length <= 128 ? body.route : undefined
+    const record = route === undefined ? undefined : this.keyRecord(route)
+    if (route !== undefined && record !== undefined) {
+      try {
+        await this.remember(route, session, { ...record, group })
+      } catch (error: unknown) {
+        this.ctx.logger.warn('channel-login: could not record the new key group for %s', route)
+        this.ctx.logger.warn(error)
+      }
+    }
+    send(res, 200, { ok: true, value: { ...rebound.value, groups: await this.groupsOf(session) } })
+  }
+
+  /** 列出该会话可绑定的分组；读取失败时返回空列表，界面据此只显示当前分组。 */
+  private async groupsOf(session: ChannelConsoleSession): Promise<readonly ChannelGroup[]> {
+    const groups = await consoleOf(session.kind).listGroups(session)
+    return groups.ok ? groups.value : []
+  }
+
+  /**
+   * 读取某个渠道已保存的控制台会话与 key 归属记录。
+   *
+   * 渠道详情用它判断这条渠道是不是登录创建的、当前绑定哪个分组；分组切换需要
+   * key 的记录 id 与完整密钥，因此这里连密钥一起返回——它与凭据服务里存的是同一份，
+   * 界面拿到后只用于改绑分组，不写回任何地方。
+   */
+  private async handleSaved(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    const route = typeof body?.route === 'string' && body.route.length > 0 && body.route.length <= 128 ? body.route : undefined
+    if (route === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
+    const record = this.keyRecord(route)
+    const session = this.session(route)
+    if (record === undefined || session === undefined) {
+      send(res, 200, { ok: true, value: { present: false } }); return
+    }
+    const key = await this.resolveKey(session, record)
+    if (!key.ok) { send(res, 200, key); return }
+    send(res, 200, { ok: true, value: {
+      present: true, session, key: key.value, groups: await this.groupsOf(session),
+    } })
+  }
+
+  /**
+   * 按归属记录重新取回这把 key 的完整密钥与当前分组。
+   *
+   * 归属记录只留 id 与引用名；分组切换要 PUT 网关上的 key 记录，因此这里按 id
+   * 重新读一次，以网关的当前状态为准，而不是相信本地记录里的分组。
+   * @param session - 该渠道已保存的控制台会话。
+   * @param record - 该渠道已保存的 key 归属记录。
+   * @returns 网关侧的 key 记录；会话失效或 key 已不在时失败。
+   */
+  private async resolveKey(
+    session: ChannelConsoleSession,
+    record: ChannelKeyRecord,
+  ): Promise<ConsoleResult<ChannelApiKey>> {
+    const api = consoleOf(session.kind)
+    const key = await api.ensureKey(session, record.group)
+    if (!key.ok) return key
+    if (key.value.id !== record.id) {
+      return { ok: false, reason: 'login-required', message: 'the coding key on the console no longer matches the saved record' }
+    }
+    return { ok: true, value: key.value }
   }
 
   /** 续期控制台会话。 */

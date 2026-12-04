@@ -36,6 +36,9 @@
 | `provision(session, group?)` | `POST /api/channel-login/provision` | 取得（或新建）名为 `coding` 的 key，列出分组与模型 |
 | `rebindGroup(session, key, group)` | `POST /api/channel-login/models` | 把 key 改绑到另一个分组并重拉模型目录 |
 | `refresh(session)` | `POST /api/channel-login/refresh` | 用续期凭据换新的访问令牌 |
+| — | `POST /api/channel-login/saved` | 读回某个渠道已保存的控制台会话、key 记录与可选分组 |
+
+`/api/channel-login/saved` 供渠道详情判断这条渠道是不是登录创建的、当前绑定哪个分组。它按归属记录重新向网关读一次 key，以网关的当前状态为准；网关上的 key 已不在时返回 `login-required`。`/api/channel-login/models` 改绑成功后会请求体里的 `route` 把新分组记进设置分节，并回传可选分组。
 
 `provision` 复用已存在的 `coding` key 而不是每次新建：重复创建会不断堆积无用 key，而这些 key 都按用户配额计费；复用也让分组切换只需要改绑既有 key。
 

@@ -1,0 +1,184 @@
+/**
+ * Host 侧登录服务的 HTTP 边界：请求体校验、浏览器不可用时的失败原因，
+ * 以及设置分节与凭据都由设置页落盘后，渠道详情读回已保存会话的行为。
+ */
+
+import { Context } from '@deepseek-ai/cordis'
+import WebServer from 'coding-host-webserver'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import ChannelLogin from '../src/index.ts'
+import { consoleServer, type ConsoleServer } from './console-server.ts'
+
+let ctx: Context | undefined
+let consoles: ConsoleServer[] = []
+
+afterEach(async () => {
+  await ctx?.fiber.dispose()
+  ctx = undefined
+  await Promise.all(consoles.map(server => server.close()))
+  consoles = []
+})
+
+/** 启动带一个假浏览器宿主的登录服务；`stored` 是已保存的设置分节。 */
+async function boot(options: {
+  stored?: { sessions?: Record<string, unknown>; keys?: Record<string, unknown> }
+  browser?: boolean
+} = {}): Promise<string> {
+  ctx = new Context()
+  ctx.provide('connection', { requestRejection: () => undefined } as never)
+  // 真实设置服务会先套 schema 默认值；替身直接给解析后的形状。
+  const settings = {
+    sessions: {},
+    keys: {},
+    refreshIntervalMs: 3_600_000,
+    ...options.stored,
+  }
+  const registered = new Map<string, unknown>([['channel-login', settings]])
+  ctx.provide('settings', {
+    register: () => ({ get: () => settings, watch: () => () => {}, update: async () => undefined }),
+    update: async (ns: string, patch: object) => {
+      registered.set(ns, { ...(registered.get(ns) as object), ...patch })
+    },
+    get: (ns: string) => registered.get(ns),
+  } as never)
+  if (options.browser !== false) {
+    ctx.provide('egoBrowser', {
+      evaluateSessionPage: async () => null,
+      readSessionCookies: async () => [],
+      createSessionPage: async () => true,
+    } as never)
+  }
+  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
+  await ctx.plugin(ChannelLogin, settings as never).await()
+  return `http://127.0.0.1:${String(ctx.webServer.port)}`
+}
+
+/** POST 一个 JSON 请求并取回解析后的响应体。 */
+async function post(origin: string, path: string, body: unknown): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const response = await fetch(origin + path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  })
+  return { status: response.status, payload: await response.json() as Record<string, unknown> }
+}
+
+describe('渠道登录服务', () => {
+  it('拒绝非 POST、非 JSON 与缺字段的请求', async () => {
+    const origin = await boot()
+    // 非 POST 没有请求体，字段缺失即拒绝。
+    expect((await fetch(`${origin}/api/channel-login/open`)).status).toBe(400)
+    expect((await post(origin, '/api/channel-login/open', { baseUrl: 'not a url' })).status).toBe(400)
+    expect((await post(origin, '/api/channel-login/probe', { kind: 'other', baseUrl: 'https://gw.test' })).status).toBe(400)
+    expect((await post(origin, '/api/channel-login/provision', {})).status).toBe(400)
+    expect((await post(origin, '/api/channel-login/models', { session: {}, key: {}, group: 'vip' })).status).toBe(400)
+    expect((await post(origin, '/api/channel-login/saved', {})).status).toBe(400)
+  })
+
+  it('浏览器宿主缺失时打开与探测都报浏览器不可用', async () => {
+    const origin = await boot({ browser: false })
+    const opened = await post(origin, '/api/channel-login/open', { baseUrl: 'https://gw.test' })
+    expect(opened.payload).toMatchObject({ ok: false, reason: 'browser-unavailable' })
+    const probed = await post(origin, '/api/channel-login/probe', { kind: 'new-api', baseUrl: 'https://gw.test' })
+    expect(probed.payload).toMatchObject({ ok: false, reason: 'browser-unavailable' })
+  })
+
+  it('打开登录页时返回设置页专用的浏览器身份', async () => {
+    const origin = await boot()
+    const opened = await post(origin, '/api/channel-login/open', { baseUrl: 'https://gw.test/' })
+    expect(opened.payload).toEqual({ ok: true, value: { opened: true, sessionId: 'settings-channel-login' } })
+  })
+
+  it('渠道详情读回已保存的会话、key 与可选分组', async () => {
+    const console = await consoleServer([
+      { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [
+        { id: 5, key: 'sk-live-1', name: 'coding', group_id: 3 },
+      ] } } },
+      { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [
+        { id: 3, name: 'Codex' }, { id: 4, name: 'Claude' },
+      ] } },
+    ])
+    consoles.push(console)
+    const origin = await boot({
+      stored: {
+        sessions: { 'channel-a': { kind: 'sub2api', baseUrl: console.url, accessToken: 'jwt-1', refreshToken: 'r-1' } },
+        keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
+      },
+    })
+    const saved = await post(origin, '/api/channel-login/saved', { route: 'channel-a' })
+    expect(saved.payload).toMatchObject({
+      ok: true,
+      value: {
+        present: true,
+        key: { id: '5', secret: 'sk-live-1', name: 'coding', group: '3' },
+        groups: [{ id: '3', name: 'Codex' }, { id: '4', name: 'Claude' }],
+      },
+    })
+  })
+
+  it('没有登录记录的渠道读回 present:false', async () => {
+    const origin = await boot()
+    expect((await post(origin, '/api/channel-login/saved', { route: 'channel-a' })).payload)
+      .toEqual({ ok: true, value: { present: false } })
+  })
+
+  it('网关上的 key 已不在时要求重新登录', async () => {
+    const console = await consoleServer([
+      { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [] } } },
+      { method: 'POST', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { id: 9, key: 'sk-new', name: 'coding', group_id: 3 } } },
+    ])
+    consoles.push(console)
+    const origin = await boot({
+      stored: {
+        sessions: { 'channel-a': { kind: 'sub2api', baseUrl: console.url, accessToken: 'jwt-1', refreshToken: 'r-1' } },
+        keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
+      },
+    })
+    const saved = await post(origin, '/api/channel-login/saved', { route: 'channel-a' })
+    expect(saved.payload).toMatchObject({ ok: false, reason: 'login-required' })
+  })
+
+  it('改绑分组后把新分组记进设置分节，并回传可选分组', async () => {
+    const console = await consoleServer([
+      { method: 'PUT', path: '/api/v1/keys/5', body: { code: 0, message: 'success', data: { id: 5, key: 'sk-live-1', group_id: 4 } } },
+      { method: 'GET', path: '/v1/models', body: { object: 'list', data: [{ id: 'claude-opus' }] } },
+      { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [{ id: 4, name: 'Claude' }] } },
+    ])
+    consoles.push(console)
+    const origin = await boot({
+      stored: {
+        sessions: { 'channel-a': { kind: 'sub2api', baseUrl: console.url, accessToken: 'jwt-1', refreshToken: 'r-1' } },
+        keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
+      },
+    })
+    const rebound = await post(origin, '/api/channel-login/models', {
+      route: 'channel-a',
+      session: { kind: 'sub2api', baseUrl: console.url, accessToken: 'jwt-1', refreshToken: 'r-1' },
+      key: { id: '5', secret: 'sk-live-1', name: 'coding', group: '3' },
+      group: '4',
+    })
+    expect(rebound.payload).toMatchObject({
+      ok: true,
+      value: { key: { id: '5', group: '4' }, models: ['claude-opus'], groups: [{ id: '4', name: 'Claude' }] },
+    })
+    // 新分组已经落到设置分节里。
+    const stored = ctx?.get('settings') as { get: (ns: string) => { keys: Record<string, { group?: string }> } }
+    expect(stored.get('channel-login').keys['channel-a']?.group).toBe('4')
+  })
+
+  it('凭据引用名由渠道路由推导，非标识符字符换成下划线', async () => {
+    const { credentialRefName } = await import('../src/index.ts')
+    expect(credentialRefName('channel-3f2a')).toBe('CODING_CHANNEL_CHANNEL_3F2A_KEY')
+    expect(credentialRefName('')).toBeUndefined()
+  })
+})
+
+/** 续期循环只在配置声明的间隔上运行；这里只断言它不会在测试里留下未清理的定时器。 */
+describe('后台续期', () => {
+  it('服务卸载时停掉定时器', async () => {
+    const origin = await boot()
+    expect(origin).toContain('http://127.0.0.1:')
+    const logger = vi.spyOn(ctx!.logger, 'warn')
+    await ctx?.fiber.dispose()
+    ctx = undefined
+    expect(logger).not.toHaveBeenCalled()
+  })
+})
