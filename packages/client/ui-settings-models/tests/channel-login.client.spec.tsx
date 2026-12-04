@@ -172,8 +172,8 @@ describe('登录渠道向导', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: en.channelName }), { target: { value: 'Acme' } })
     fireEvent.change(within(dialog).getByRole('textbox', { name: en.loginConsoleUrl }), { target: { value: 'https://gw.test' } })
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.customNext }).disabled).toBe(false)
-    // 填好基础信息之前不发任何登录请求。
-    expect(stub.calls).toEqual([])
+    // 填好基础信息之前不打开控制台；详情读取分组只是只读探测。
+    expect(stub.calls.filter(call => call.path !== '/api/channel-login/saved')).toEqual([])
   })
 
   it('进入登录步骤后轮询登录态，登录完成即自动进入确认步骤', async () => {

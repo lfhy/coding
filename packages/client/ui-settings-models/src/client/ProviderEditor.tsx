@@ -7,6 +7,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { CredentialView, IApiClient, SettingsNamespaceView, SettingsPathOpView } from 'coding-api-remotes/client'
 import { ChannelAdvancedFields, outboundDraftFailure } from './ChannelAdvancedFields.tsx'
+import { ChannelGroupRow } from './ChannelGroupRow.tsx'
 import { modelDrafts, validateModels } from './model-editor-helpers.ts'
 import { apiKeyFailure } from './apiKey.ts'
 import { validChannelUserAgent } from './user-agent.ts'
@@ -626,6 +627,15 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           />
           {shownKeyFailure === undefined ? null : <p className={styles['error']}>{t(shownKeyFailure)}</p>}
         </div>
+        {/* 登录渠道创建的渠道在这里切换 key 绑定的分组：网关改绑与新目录写回一次完成。 */}
+        {props.channelLayout === true && hasModelDirectory ? (
+          <ChannelGroupRow route={props.provider} t={t} disabled={disabled}
+            onModels={async (models) => {
+              const failure = await commitDraft(current => schema.setPath(current, ['models'],
+                models.map(id => ({ id }))))
+              return failure
+            }} />
+        ) : null}
         {props.credentialOnly === true ? null : <Customized
           className={styles['customized']}
           {...props.channelLayout === true ? {} : {
