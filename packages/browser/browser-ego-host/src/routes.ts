@@ -6,7 +6,7 @@ import { recentActions, replayActivity, subscribeActivity } from './activity.ts'
 import { resolveManualUrl } from './address.ts'
 import { parseNavigation } from './navigation.ts'
 import { readPointerState } from './pointer.ts'
-import { pendingRestoreForSession, targetIdsForSession, validId } from './session-space.ts'
+import { pendingRestoreForSession, SETTINGS_BROWSER_SESSION, targetIdsForSession, validId } from './session-space.ts'
 import { ensureWorker, workerGet, workerHover, workerInput, workerPost, workerResize } from './worker.ts'
 
 interface Page {
@@ -43,13 +43,26 @@ export function trusted(ctx: Context, req: IncomingMessage, res: ServerResponse)
   return true
 }
 
+/**
+ * 该身份当前是否仍可驱动浏览器：真实会话要求仍存在；设置页专用身份恒为真。
+ * 页面归属始终由任务空间登记复核，这里只负责入口准入。
+ */
+function sessionAlive(ctx: Context, sessionId: SessionId): boolean {
+  return sessionId === SETTINGS_BROWSER_SESSION || ctx.sessions.get(sessionId) !== undefined
+}
+
 function getSession(ctx: Context, req: IncomingMessage, res: ServerResponse): SessionId | null {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1')
   const id = url.searchParams.get('sessionId')
-  if ((url.searchParams.size !== 1 && url.searchParams.size !== 2) || !validId(id) || !ctx.sessions.get(id as SessionId)) {
+  if ((url.searchParams.size !== 1 && url.searchParams.size !== 2) || !validId(id)) {
     send(res, 404, { ok: false, error: 'session not found' }); return null
   }
-  return id as SessionId
+  const sessionId = id as SessionId
+  // 设置页的专用身份不是会话：它只驱动内置浏览器完成渠道登录，不进入会话列表。
+  if (!sessionAlive(ctx, sessionId)) {
+    send(res, 404, { ok: false, error: 'session not found' }); return null
+  }
+  return sessionId
 }
 
 function pages(value: unknown, targetIds: ReadonlySet<string>): Page[] {
@@ -185,7 +198,7 @@ export function installRoutes(ctx: Context): void {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
       res.write(':ok\n\n')
       subscribeActivity(res)
-      replayActivity(res, sessionId => webCtx.sessions.get(sessionId) !== undefined)
+      replayActivity(res, sessionId => sessionAlive(webCtx, sessionId))
     })
     /** 每个会话最多每 30 秒尝试恢复一次，避免面板轮询反复启动浏览器进程。 */
     const restoreAttempts = new Map<string, number>()
@@ -223,7 +236,7 @@ export function installRoutes(ctx: Context): void {
         send(res, 404, { ok: false }); return
       }
       const result = frame(await workerGet(port, framePath(frameConfig(), targetId)), targetId)
-      if (!result || !webCtx.sessions.get(sessionId) || !(await targetIdsForSession(sessionId)).has(targetId)) {
+      if (!result || !sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(targetId)) {
         send(res, 404, { ok: false }); return
       }
       send(res, 200, result)
@@ -249,7 +262,7 @@ export function installRoutes(ctx: Context): void {
       const pollPages = async (): Promise<void> => {
         if (closed()) return
         try {
-          if (!webCtx.sessions.get(sessionId)) { res.end(); return }
+          if (!sessionAlive(webCtx, sessionId)) { res.end(); return }
           const port = await ensureWorker(webCtx)
           const visible = port === null ? [] : await currentPages(sessionId, port)
           if (closed()) return
@@ -275,7 +288,7 @@ export function installRoutes(ctx: Context): void {
           const wantStill = !upgraded && !stillUnavailable && idleTicks >= 2
           const result = frame(await workerGet(port, framePath(frameConfig(), targetId, wantStill ? undefined : 'lossy')), targetId)
           if (!result || closed() || result.ts <= lastFrameAt) return
-          if (!webCtx.sessions.get(sessionId) || !(await targetIdsForSession(sessionId)).has(targetId)) return
+          if (!sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(targetId)) return
           if (result.mime === 'image/webp') {
             upgraded = true
             lastFrameAt = result.ts
@@ -324,7 +337,7 @@ export function installRoutes(ctx: Context): void {
       if (req.method !== 'POST') { send(res, 405, { ok: false }); return }
       const body = object(await readBody(req))
       if (!body || Object.keys(body).some(key => !['sessionId', 'targetId', 'x', 'y'].includes(key))
-        || !validId(body.sessionId) || !webCtx.sessions.get(body.sessionId as SessionId)
+        || !validId(body.sessionId) || !sessionAlive(webCtx, body.sessionId as SessionId)
         || !validId(body.targetId) || !Number.isSafeInteger(body.x) || !Number.isSafeInteger(body.y)) {
         send(res, 400, { ok: false }); return
       }
@@ -335,7 +348,7 @@ export function installRoutes(ctx: Context): void {
       // 归属已由空间登记确认；视口边界交给持有页面的 worker，避免每次悬停再拉一遍页面目录。
       const x = body.x as number, y = body.y as number
       const result = object(await workerHover(port, { targetId: body.targetId, x, y }))
-      if (!webCtx.sessions.get(sessionId) || !(await targetIdsForSession(sessionId)).has(body.targetId)
+      if (!sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(body.targetId)
         || result?.ok !== true || !['default', 'pointer', 'text', 'wait', 'progress', 'help', 'move', 'grab', 'grabbing',
         'not-allowed', 'crosshair', 'cell', 'vertical-text', 'zoom-in', 'zoom-out', 'ew-resize', 'ns-resize'].includes(result.cursor as string)
         || (result.title !== null && (typeof result.title !== 'string' || result.title.length > 256))
@@ -356,7 +369,7 @@ export function installRoutes(ctx: Context): void {
         || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
         || (pixelRatio !== undefined && (!Number.isFinite(pixelRatio) || pixelRatio < 1 || pixelRatio > 3))
         || width < 320 || width > 3840 || height < 200 || height > 2160
-        || !webCtx.sessions.get(body.sessionId as SessionId)) { send(res, 400, { ok: false }); return }
+        || !sessionAlive(webCtx, body.sessionId as SessionId)) { send(res, 400, { ok: false }); return }
       const sessionId = body.sessionId as SessionId
       if (!(await targetIdsForSession(sessionId)).has(body.targetId)) { send(res, 403, { ok: false }); return }
       const port = await ensureWorker(webCtx)
@@ -365,7 +378,7 @@ export function installRoutes(ctx: Context): void {
       if (!(await currentPages(sessionId, port)).some(page => page.targetId === body.targetId)) {
         send(res, 409, { ok: false }); return
       }
-      if (!webCtx.sessions.get(sessionId) || !(await targetIdsForSession(sessionId)).has(body.targetId)) {
+      if (!sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(body.targetId)) {
         send(res, 409, { ok: false }); return
       }
       const viewport = await workerResize(port, { targetId: body.targetId, width, height,
@@ -376,7 +389,7 @@ export function installRoutes(ctx: Context): void {
     register('/api/ego/input', async (req, res) => {
       if (req.method !== 'POST') { send(res, 405, { ok: false }); return }
       const body = object(await readBody(req))
-      if (!body || !validId(body.sessionId) || !webCtx.sessions.get(body.sessionId as SessionId)
+      if (!body || !validId(body.sessionId) || !sessionAlive(webCtx, body.sessionId as SessionId)
         || !validId(body.targetId)) { send(res, 400, { ok: false }); return }
       const sessionId = body.sessionId as SessionId
       const targetIds = await targetIdsForSession(sessionId)
@@ -386,7 +399,7 @@ export function installRoutes(ctx: Context): void {
       const page = (await currentPages(sessionId, port)).find(item => item.targetId === body.targetId)
       if (!page) { send(res, 409, { ok: false }); return }
       const input = parseInput(body, page)
-      if (!input || !webCtx.sessions.get(sessionId) || !(await targetIdsForSession(sessionId)).has(page.targetId)) {
+      if (!input || !sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(page.targetId)) {
         send(res, 400, { ok: false }); return
       }
       const accepted = await workerInput(port, input)
@@ -396,14 +409,14 @@ export function installRoutes(ctx: Context): void {
       if (req.method !== 'POST') { send(res, 405, { ok: false }); return }
       const body = object(await readBody(req))
       if (!body || Object.keys(body).length !== 1 || !validId(body.sessionId)
-        || !webCtx.sessions.get(body.sessionId as SessionId)) { send(res, 400, { ok: false }); return }
+        || !sessionAlive(webCtx, body.sessionId as SessionId)) { send(res, 400, { ok: false }); return }
       const sessionId = body.sessionId as SessionId
       const targetId = await webCtx.egoBrowser.createBlankPage(sessionId)
       const port = targetId === null ? null : await ensureWorker(webCtx)
       if (!targetId || port === null) { send(res, 503, { ok: false }); return }
       // CLI 可能先于画面 worker 连接浏览器；只等待刚创建且仍归本会话的目标进入目录。
       for (let attempt = 0; attempt < 32; attempt++) {
-        if (!webCtx.sessions.get(sessionId) || !(await targetIdsForSession(sessionId)).has(targetId)) break
+        if (!sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(targetId)) break
         if ((await currentPages(sessionId, port)).some(page => page.targetId === targetId)) {
           send(res, 200, { ok: true, targetId }); return
         }
@@ -417,7 +430,7 @@ export function installRoutes(ctx: Context): void {
       // 地址栏允许不写协议：先探测 https，握手失败退回 http，再进严格校验。
       const command = parseNavigation(body !== null && body.action === 'navigate'
         ? { ...body, url: await resolveManualUrl(body.url) } : body, true)
-      if (!command || !body || !webCtx.sessions.get(body.sessionId as SessionId)) {
+      if (!command || !body || !sessionAlive(webCtx, body.sessionId as SessionId)) {
         send(res, 400, { ok: false }); return
       }
       const sessionId = body.sessionId as SessionId
@@ -439,7 +452,7 @@ export function installRoutes(ctx: Context): void {
       if (!live.some(page => page.targetId === command.targetId)) {
         send(res, 409, { ok: false, reason: 'page is gone' }); return
       }
-      if (!webCtx.sessions.get(sessionId) || !(await targetIdsForSession(sessionId)).has(command.targetId)) {
+      if (!sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(command.targetId)) {
         send(res, 409, { ok: false, reason: 'page is gone' }); return
       }
       const accepted = await workerPost(port, '/api/navigation', {
@@ -451,7 +464,7 @@ export function installRoutes(ctx: Context): void {
     register('/api/ego/close', async (req, res) => {
       if (req.method !== 'POST') { send(res, 405, { ok: false }); return }
       const body = object(await readBody(req))
-      if (!body || !validId(body.sessionId) || !webCtx.sessions.get(body.sessionId as SessionId)
+      if (!body || !validId(body.sessionId) || !sessionAlive(webCtx, body.sessionId as SessionId)
         || !validId(body.targetId)) { send(res, 400, { ok: false }); return }
       const sessionId = body.sessionId as SessionId
       if (!(await targetIdsForSession(sessionId)).has(body.targetId)) { send(res, 403, { ok: false }); return }
@@ -464,12 +477,12 @@ export function installRoutes(ctx: Context): void {
       if (req.method !== 'POST') { send(res, 405, { ok: false }); return }
       const body = object(await readBody(req))
       if (!body || Object.keys(body).some(key => key !== 'sessionId' && key !== 'visible')
-        || !validId(body.sessionId) || !webCtx.sessions.get(body.sessionId as SessionId)
+        || !validId(body.sessionId) || !sessionAlive(webCtx, body.sessionId as SessionId)
         || typeof body.visible !== 'boolean') { send(res, 400, { ok: false }); return }
       const sessionId = body.sessionId as SessionId
       const accepted = await webCtx.egoBrowser.setPointerVisible(sessionId, body.visible)
       // 页面可能在脚本执行期间被关掉或会话结束；那时没有页面可处理，按失败回报。
-      if (!webCtx.sessions.get(sessionId)) { send(res, 404, { ok: false }); return }
+      if (!sessionAlive(webCtx, sessionId)) { send(res, 404, { ok: false }); return }
       send(res, accepted ? 200 : 503, { ok: accepted, visible: body.visible })
     })
     // 用户主动要求时才换上有窗口的浏览器；这是唯一会把窗口带到前台的入口。
@@ -478,7 +491,7 @@ export function installRoutes(ctx: Context): void {
     register('/api/ego/window', async (req, res) => {
       if (req.method !== 'POST') { send(res, 405, { ok: false }); return }
       const body = object(await readBody(req))
-      if (!body || !validId(body.sessionId) || !webCtx.sessions.get(body.sessionId as SessionId)) {
+      if (!body || !validId(body.sessionId) || !sessionAlive(webCtx, body.sessionId as SessionId)) {
         send(res, 400, { ok: false }); return
       }
       const raised = await webCtx.egoBrowser.raiseWindow()

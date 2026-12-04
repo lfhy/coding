@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { markToolStart } from '../src/activity.ts'
 import EgoBrowserHost from '../src/index.ts'
 import { frameInterval, framePath } from '../src/routes.ts'
-import { spaceNameForSession } from '../src/session-space.ts'
+import { SETTINGS_BROWSER_SESSION, spaceNameForSession } from '../src/session-space.ts'
 
 let ctx: Context | undefined
 let stateDir: string | undefined
@@ -91,6 +91,28 @@ describe('会话浏览器 Host 路由', () => {
     expect((await postNavigation({ sessionId: session.id, targetId: 'owned', action: 'navigate', url: 'javascript:alert(1)' })).status).toBe(400)
     expect((await postNavigation({ sessionId: session.id, targetId: 'owned', action: 'reload', cdp: 'Page.navigate' })).status).toBe(400)
     expect(spawns).not.toHaveBeenCalled()
+  })
+
+  it('设置页专用身份不进入会话存储也能驱动浏览器，且只能看到自己的页面', async () => {
+    const origin = await boot()
+    await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [
+      { name: spaceNameForSession(SessionId('another-session')), targetIds: ['foreign'] },
+      { name: spaceNameForSession(session.id), targetIds: ['owned'] },
+      { name: spaceNameForSession(SETTINGS_BROWSER_SESSION), targetIds: ['login'] },
+    ] }))
+    // 它不是会话：sessions.get 返回 undefined，路由仍然准入。
+    const spaces = await (await fetch(`${origin}/api/ego/spaces?sessionId=${SETTINGS_BROWSER_SESSION}`)).json() as {
+      ok: boolean
+      spaces: { targetId: string }[]
+    }
+    expect(spaces.ok).toBe(true)
+    // 目录只列自己空间登记的页面；worker 未启动时为空，看不到任何会话的页面。
+    expect(spaces.spaces).toEqual([])
+    // 跨空间的目标仍然按归属拒绝。
+    expect((await fetch(`${origin}/api/ego/frame?sessionId=${SETTINGS_BROWSER_SESSION}&targetId=owned`)).status).toBe(404)
+    expect((await fetch(`${origin}/api/ego/frame?sessionId=${SETTINGS_BROWSER_SESSION}&targetId=login`)).status).toBe(404)
+    // 真实会话的准入不受影响，未知身份仍然拒绝。
+    expect((await fetch(`${origin}/api/ego/spaces?sessionId=unknown`)).status).toBe(404)
   })
 
   it('单帧画质只转发设置里的合法值，缺失或越界时由 worker 用自身配置兜底', () => {

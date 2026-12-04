@@ -3,9 +3,16 @@ import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
-import type { SessionId } from 'coding-session/types'
+import { SessionId } from 'coding-session/types'
 
 const ID_PATTERN = /^[a-zA-Z0-9._~-]{1,128}$/u
+
+/**
+ * 设置页「登录渠道」专用的浏览器身份：不属于任何会话，也不进入会话列表。
+ * 它只用于让设置页驱动内置浏览器完成渠道控制台登录，页面与登录态都留在
+ * 这一个空间里，Agent 的会话浏览器看不到它。
+ */
+export const SETTINGS_BROWSER_SESSION = SessionId('settings-channel-login')
 
 /** 省略空间与旧版的默认别名都归当前会话；显式指定别的空间仍拒绝。 */
 export function sessionSpaceArgs(value: unknown, sessionId: SessionId, name: string): Record<string, unknown> {
