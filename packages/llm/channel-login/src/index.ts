@@ -214,17 +214,20 @@ export default class ChannelLogin extends Service {
 
   /**
    * 在设置页专用身份里打开控制台登录页。
+   *
+   * 返回值带上该浏览器身份：设置页要用它订阅画面、转发输入，身份本身由 Host 持有，
+   * 客户端不自己拼这个标识。
    * @param baseUrl - 控制台根地址。
-   * @returns 是否已打开；浏览器不可用时失败。
+   * @returns 该浏览器身份与是否已打开；浏览器不可用时失败。
    */
-  async open(baseUrl: string): Promise<ConsoleResult<{ opened: boolean }>> {
+  async open(baseUrl: string): Promise<ConsoleResult<{ opened: boolean; sessionId: string }>> {
     const browser = this.browser()
     if (browser === undefined) {
       return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
     }
     const opened = await browser.createSessionPage(SETTINGS_BROWSER_SESSION, baseUrl, { pagesGone: true })
     return opened
-      ? { ok: true, value: { opened: true } }
+      ? { ok: true, value: { opened: true, sessionId: SETTINGS_BROWSER_SESSION } }
       : { ok: false, reason: 'browser-unavailable', message: 'the built-in browser could not open the console' }
   }
 
