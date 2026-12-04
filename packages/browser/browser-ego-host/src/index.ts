@@ -344,6 +344,35 @@ export default class EgoBrowserHost extends Service {
   }
 
   /**
+   * 在指定身份的活动页里求值一段 Host 提供的表达式，并取回 JSON 结果。
+   *
+   * 只接受本进程拼装的表达式，不接受模型或客户端传来的 JS：设置页的渠道登录用它
+   * 在已登录的控制台页面里读取登录态、创建 key 与拉取目录，表达式内容由 Host 常量
+   * 与已校验的字段拼成。
+   * @param sessionId - 页面所属身份；可以是会话，也可以是设置页专用身份。
+   * @param expression - 在页面上下文求值的表达式字符串。
+   * @param maxBytes - stdout/stderr 各自的字节上限。
+   * @returns 页面返回的可序列化值；没有页面、进程失败或结果不可解析时为 undefined。
+   */
+  async evaluateSessionPage(sessionId: SessionId, expression: string, maxBytes = 65_536): Promise<unknown> {
+    const space = spaceNameForSession(sessionId)
+    const script = `await taskSpaces.useOrCreate(${JSON.stringify(space)})\n`
+      + 'const __tabs = await browser.listTabs()\n'
+      + 'const __active = __tabs.find(t => t.active) || __tabs[0]\n'
+      + 'if (!__active) {\n'
+      + "  console.log('@@DSH_RESULT@@' + JSON.stringify({ ok: false, reason: 'no page is open' }))\n"
+      + '} else {\n'
+      + '  await browser.switchTab(__active.targetId)\n'
+      + `  const __value = await page.evaluate(${JSON.stringify(expression)})\n`
+      + "  console.log('@@DSH_RESULT@@' + JSON.stringify({ ok: true, value: __value ?? null }))\n"
+      + '}\n'
+    const value = await this.runScript(script, maxBytes)
+    if (value === null || typeof value !== 'object') return undefined
+    const result = value as { ok?: unknown; value?: unknown }
+    return result.ok === true ? result.value : undefined
+  }
+
+  /**
    * 在会话空间执行一段由 Host 常量拼装的脚本，并解析它的结果标记。
    * @param script - 完整脚本，不接受模型提供的 JS。
    * @param maxBytes - stdout/stderr 各自的字节上限。
