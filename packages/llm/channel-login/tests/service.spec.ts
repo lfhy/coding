@@ -21,7 +21,7 @@ afterEach(async () => {
 
 /** 启动带一个假浏览器宿主的登录服务；`stored` 是已保存的设置分节。 */
 async function boot(options: {
-  stored?: { sessions?: Record<string, unknown>; keys?: Record<string, unknown> }
+  stored?: { sessions?: Record<string, unknown>; keys?: Record<string, unknown>; refreshIntervalMs?: number }
   browser?: boolean
 } = {}): Promise<string> {
   ctx = new Context()
