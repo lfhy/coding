@@ -69,6 +69,7 @@ beforeEach(() => {
       return respond(stub.signedIn() ? { ok: true, value: stub.session } : { ok: false, reason: 'not-logged-in' })
     }
     if (path === '/api/channel-login/provision') return respond({ ok: true, value: stub.provision })
+    if (path === '/api/channel-login/remember') return respond({ ok: true, value: { remembered: true } })
     if (path === '/api/channel-login/models') {
       const group = (body as { group?: string } | undefined)?.group ?? 'default'
       return respond({ ok: true, value: {
@@ -239,6 +240,12 @@ describe('登录渠道向导', () => {
 
     await waitFor(() => { expect(set).toHaveBeenCalledOnce() })
     expect(set.mock.calls[0]?.[0]).toMatchObject({ ref: profile.apiKeyEnv, value: 'sk-coding-1' })
+    // 渠道与凭据落盘后，把控制台会话与 key 归属交给 Host，供后台续期与分组切换用。
+    await waitFor(() => {
+      expect(stub.calls.some(call => call.path === '/api/channel-login/remember')).toBe(true)
+    })
+    const remembered = stub.calls.findLast(call => call.path === '/api/channel-login/remember')
+    expect(remembered?.body).toMatchObject({ credentialRef: profile.apiKeyEnv, key: { id: '12', secret: 'sk-coding-1' } })
     await waitFor(() => { expect(screen.queryByRole('dialog', { name: en.loginChannel })).toBeNull() })
     // 新渠道出现在渠道栏里。
     await act(async () => { await controller.load() })

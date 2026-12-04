@@ -196,6 +196,7 @@ export const en = {
   loginGroupNone: 'No group',
   loginGroupFailed: 'The console refused to switch the key to that group.',
   loginModels: 'Models in this group',
+  loginRememberFailed: 'The channel was created, but its console session could not be saved. Sign in again to switch groups later.',
 }
 
 /** The settings.models namespace key union. */
@@ -397,4 +398,5 @@ export const zh: { [Key in keyof typeof en]: string } = {
   loginGroupNone: '不绑定分组',
   loginGroupFailed: '控制台拒绝把密钥切换到该分组。',
   loginModels: '该分组下的模型',
+  loginRememberFailed: '渠道已创建，但控制台会话未能保存；之后切换分组需要重新登录。',
 }

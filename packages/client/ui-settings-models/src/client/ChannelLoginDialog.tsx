@@ -285,6 +285,10 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
       }
       const stored = await api.credentials.set({ ref: keyRef, value: result.key.secret })
       if (!stored.result.ok) { setFailure(stored.result.error.message); return }
+      // 渠道与凭据都落盘后才记控制台会话：后台续期与分组切换都靠这条记录。
+      await call('/api/channel-login/remember', {
+        route, session: result.session, key: result.key, credentialRef: keyRef,
+      }, t('loginRememberFailed'))
       await props.onClose(true, route)
     } catch (error) {
       setFailure(messageOf(error))
