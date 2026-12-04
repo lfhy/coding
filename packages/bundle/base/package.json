@@ -49,6 +49,7 @@
     "coding-attachment-local": "workspace:^",
     "coding-bash-sandbox": "workspace:^",
     "coding-browser-ego-host": "workspace:^",
+    "coding-channel-login": "workspace:^",
     "coding-command-compact": "workspace:^",
     "coding-command-feedback": "workspace:^",
     "coding-command-goal": "workspace:^",

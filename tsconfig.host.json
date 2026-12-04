@@ -274,6 +274,7 @@
     { "path": "./packages/browser/browser-playwright" },
     { "path": "./packages/browser/tool-browser" },
     { "path": "./packages/browser/browser-ego-host" },
+    { "path": "./packages/llm/channel-login" },
     { "path": "./packages/browser/tool-browser-ego" },
     { "path": "./packages/web/web-search-exa" },
     { "path": "./packages/web/web-search-perplexity" },

@@ -3,7 +3,7 @@
 
 # 包清单
 
-workspace 共 287 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
+workspace 共 288 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
 
 模型可见工具的名称与 schema 见 [tool-catalog.md](../tool-catalog.md)，插件可配置项见 [config-catalog.md](../config-catalog.md)，依赖边见 [module-graph.md](../module-graph.md)。
 
@@ -250,6 +250,7 @@ workspace 共 287 个包，按 group 分节。每行给出包目录、职责（R
 
 ## packages/llm
 
+- `packages/llm/channel-login` — 本包只在 Host 侧做两件事：在设置页专用浏览器身份的活动页里探测登录态并读出凭据；用这些凭据调用网关控制台 入口 `src/index.ts`（tests 2）
 - `packages/llm/llm` — 提供方无关的 LLM（大语言模型）词汇与抽象服务 入口 `src/index.ts`（tests 13）
 - `packages/llm/llm-deepseek` — 本包为内置 `deepseek-official` 路由提供存量兼容，保留 `llm-deepseek` 配置分节… 入口 `src/index.ts`（tests 7）
 - `packages/llm/llm-opencode` — 内置 **Free** 渠道适配器：把本项目维护的免费模型注册成 harness 的一个原生 LLM 提供方 入口 `src/index.ts`（tests 2）

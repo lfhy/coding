@@ -1,0 +1,84 @@
+# 渠道控制台登录
+
+`coding-channel-login` 让设置页的「登录渠道」用内置浏览器登录 **New API** 与 **Sub2API** 的控制台，登录后在该控制台创建一把名为 `coding` 的推理 key、列出可绑定的分组与模型目录，并按保存的续期凭据在后台续期控制台会话。
+
+本包只在 Host 侧做两件事：在设置页专用浏览器身份的活动页里探测登录态并读出凭据；用这些凭据调用网关控制台。渠道 profile、推理 key 与控制台会话都由设置页按用户确认后的结果落盘——本包不写会话日志，也不参与设置与凭据的写入时序。
+
+## 网关接口
+
+两种网关的控制台鉴权形态不同，因此探测与续期分别实现。接口形态对照 `../new-api` 与 `../sub2api` 的源码。
+
+| | New API | Sub2API |
+| --- | --- | --- |
+| 访问令牌 | 响应体 `data.access_token`，放 `Authorization: Bearer` | JWT，页面存在 `localStorage.auth_token` |
+| 用户标识 | `New-Api-User: <user_id>` 头 | 不需要 |
+| 续期凭据 | HttpOnly cookie `new_api_refresh` | `localStorage.refresh_token`，放请求体 |
+| 续期 | `POST /api/user/auth/refresh`（读 cookie，写轮换后的 cookie） | `POST /api/v1/auth/refresh` |
+| 当前用户 | `GET /api/user/self` | `GET /api/v1/user/profile` |
+| 分组 | `GET /api/user/self/groups` → `{名: {ratio, desc}}` | `GET /api/v1/groups/available` → `[{id, name, ...}]` |
+| 已有 key | `GET /api/token/?p=1&page_size=100`，完整值经 `POST /api/token/:id/key` 取 | `GET /api/v1/keys?page=1&page_size=100`，响应直接带 `key` |
+| 新建 key | `POST /api/token/`，body 带 `name`/`group`/`unlimited_quota` | `POST /api/v1/keys`，body 带 `name`/`group_id` |
+| 改绑分组 | `PUT /api/token/` | `PUT /api/v1/keys/:id` |
+| 模型目录 | `GET /v1/models`（带推理 key） | `GET /v1/models`（带推理 key） |
+
+模型目录一律走网关侧的 `/v1/models` 并带上推理 key，而不是控制台侧的目录接口：它反映的是这把 key 实际能调用的模型，与真正发起对话时的判定一致。
+
+两种网关续期时都会轮换续期凭据，旧值立刻失效；因此每次续期结果都必须落盘，否则下一次续期会被判为重放而撤销整个登录会话。New API 的 cookie 是 `SameSite=Strict`，但续期请求由 Host 直接构造 `Cookie` 头，不经过浏览器，因此不受同站限制。
+
+## 服务
+
+`ctx.channelLogin` 提供四个动作，全部经本机回环与同源栅栏暴露为 `/api/channel-login/*`：
+
+| 方法 | 路由 | 作用 |
+| --- | --- | --- |
+| `open(baseUrl)` | `POST /api/channel-login/open` | 在设置页专用身份里打开控制台登录页 |
+| `probe(kind, baseUrl)` | `POST /api/channel-login/probe` | 探测是否已登录；已登录时返回会话凭据 |
+| `provision(session, group?)` | `POST /api/channel-login/provision` | 取得（或新建）名为 `coding` 的 key，列出分组与模型 |
+| `rebindGroup(session, key, group)` | `POST /api/channel-login/models` | 把 key 改绑到另一个分组并重拉模型目录 |
+| `refresh(session)` | `POST /api/channel-login/refresh` | 用续期凭据换新的访问令牌 |
+
+`provision` 复用已存在的 `coding` key 而不是每次新建：重复创建会不断堆积无用 key，而这些 key 都按用户配额计费；复用也让分组切换只需要改绑既有 key。
+
+`session(route)` 与 `keyRecord(route)` 读取设置分节里按渠道路由保存的控制台会话与 key 归属记录；`remember(route, session, record?)` 写入它们。`credentialRefName(route)` 推导该渠道推理 key 在凭据服务里的引用名（`CODING_CHANNEL_<路由>_KEY`）。
+
+## 设置分节
+
+命名空间 `channel-login`：
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `sessions` | `Record<路由, ChannelConsoleSession>` | `{}` | 各渠道的控制台会话，按用户要求明文保存 |
+| `keys` | `Record<路由, {id, name, group?, credentialRef}>` | `{}` | 推理 key 的归属记录；密钥本身只在凭据服务里 |
+| `refreshIntervalMs` | `5000`–`3600000` | `60000` | 后台续期的检查间隔 |
+
+后台续期是唯一的后台动作。访问令牌短效（New API 15 分钟），不续期则分组切换与重新拉取模型会在十几分钟后失效。续期失败时不动已保存的凭据：推理 key 与渠道本身保持可用，用户可以继续对话，只是分组切换与重新拉取模型需要重新登录。
+
+## 验证
+
+从仓库根运行：
+
+```sh
+pnpm exec tsc -b packages/llm/channel-login/tsconfig.json
+pnpm exec oxlint packages/llm/channel-login
+pnpm exec vitest run packages/llm/channel-login/tests
+```
+
+## Model Experience
+
+### What the model sees
+
+无。本包不向模型注册工具、提示词或上下文；它的全部动作都由设置页的用户操作触发，结果只写进设置与凭据。
+
+#### Token effect
+
+无直接 token 影响。
+
+#### KV Cache effect
+
+本包不修改模型请求前缀；渠道 profile 与模型目录的变更经 `llm-pi-ai` 生效，与本包无关。
+
+## Known Limitations and Deferred Work
+
+- 只支持 New API 与 Sub2API 两种控制台；其余网关的鉴权形态不同，需要各自实现探测与续期。
+- New API 的续期凭据在 HttpOnly cookie 里，页面内读不到，因此登录探测必须经 CDP 读 cookie；这要求内置浏览器宿主在位。没有浏览器宿主时 `probe` 与 `open` 报 `browser-unavailable`。
+- 渠道被删除后，设置分节里对应的会话与 key 归属记录不会被自动清理；重新登录同一路由会覆盖它们。

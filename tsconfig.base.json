@@ -101,6 +101,7 @@
       "coding-jobs/brand": ["./packages/jobs/jobs/src/brand.ts"],
       "coding-credentials/types": ["./packages/credentials/credentials/src/types.ts"],
       "coding-settings/types": ["./packages/settings/settings/src/types.ts"],
+      "coding-channel-login/types": ["./packages/llm/channel-login/src/types.ts"],
       "coding-api-remotes/types": ["./packages/api/remotes/src/types.ts"],
       "coding-api-remotes/invariant": ["./packages/api/remotes/src/invariant.ts"],
       "coding-compaction/checkpoint": ["./packages/compaction/compaction/src/checkpoint.ts"],

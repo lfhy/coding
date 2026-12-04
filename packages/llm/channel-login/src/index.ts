@@ -1,0 +1,434 @@
+/**
+ * 渠道控制台登录：让设置页用内置浏览器登录 New API / Sub2API 控制台，
+ * 登录后创建推理 key、列出分组与模型目录，并按保存的续期凭据后台续期。
+ *
+ * 服务在 Host 侧只做浏览器探测与控制台调用；渠道 profile、推理 key 与控制台会话
+ * 都由设置页按用户确认后的结果落盘。续期是唯一的后台动作：访问令牌短效，
+ * 不续期则分组切换与重新拉取模型会在十几分钟后失效。续期失败只标记该渠道需要
+ * 重新登录，不影响其余渠道，也不撤回已经能用的推理 key。
+ * @module coding-channel-login
+ */
+
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Context, Service } from '@deepseek-ai/cordis'
+import type {} from 'coding-browser-ego-host'
+import type {} from 'coding-client-connection'
+import type {} from 'coding-host-webserver'
+import type { SessionId } from 'coding-session/types'
+import { SETTINGS_BROWSER_SESSION } from 'coding-browser-ego-host/src/session-space.ts'
+import { trusted } from 'coding-browser-ego-host/src/routes.ts'
+import { installSettingsSection } from 'coding-settings'
+import {
+  CHANNEL_LOGIN_SETTINGS_NAMESPACE, Config, type ChannelKeyRecord,
+} from './config.ts'
+import * as newApi from './console/new-api.ts'
+import * as sub2api from './console/sub2api.ts'
+import { normalizeConsoleUrl } from './console/transport.ts'
+import { probeConsoleSession } from './session.ts'
+import type {
+  ChannelApiKey, ChannelConsoleSession, ChannelGatewayKind, ChannelLoginResult,
+} from './types.ts'
+import type { ConsoleResult } from './console/transport.ts'
+
+export type {
+  ChannelApiKey, ChannelConsoleSession, ChannelGatewayKind, ChannelGroup, ChannelLoginFailure,
+  ChannelLoginResult,
+} from './types.ts'
+export {
+  CHANNEL_LOGIN_SETTINGS_NAMESPACE, type ChannelKeyRecord, type Config,
+} from './config.ts'
+
+/** 浏览器能力的最小形状：页面求值、按地址读 cookie 与建页。 */
+interface ConsoleBrowser {
+  evaluateSessionPage(sessionId: SessionId, expression: string): Promise<unknown>
+  readSessionCookies(
+    sessionId: SessionId,
+    urls: readonly string[],
+  ): Promise<readonly { name: string; value: string }[] | undefined>
+  createSessionPage(sessionId: SessionId, url: string, options?: { pagesGone?: boolean }): Promise<boolean>
+}
+
+/** 单次 HTTP 请求体的字节上限；这些请求只带地址与凭据，不需要更大。 */
+const MAX_BODY_BYTES = 65_536
+
+/** 访问令牌在到期前多少毫秒就视为需要续期。 */
+const REFRESH_MARGIN_MS = 60_000
+
+/** 按网关种类选择控制台调用实现。 */
+function consoleOf(kind: ChannelGatewayKind): typeof newApi | typeof sub2api {
+  return kind === 'new-api' ? newApi : sub2api
+}
+
+/** 取对象字段；非对象时返回 undefined。 */
+function object(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined
+}
+
+/** 校验网关种类。 */
+function gatewayKind(value: unknown): ChannelGatewayKind | undefined {
+  return value === 'new-api' || value === 'sub2api' ? value : undefined
+}
+
+/** 校验并归一化一份控制台会话；字段缺失或越界时返回 undefined。 */
+function parseSession(value: unknown): ChannelConsoleSession | undefined {
+  const raw = object(value)
+  if (raw === undefined) return undefined
+  const kind = gatewayKind(raw.kind)
+  const baseUrl = typeof raw.baseUrl === 'string' ? normalizeConsoleUrl(raw.baseUrl) : undefined
+  if (kind === undefined || baseUrl === undefined) return undefined
+  if (typeof raw.accessToken !== 'string' || raw.accessToken.length === 0 || raw.accessToken.length > 8192) return undefined
+  if (typeof raw.refreshToken !== 'string' || raw.refreshToken.length > 8192) return undefined
+  const expiresAt = typeof raw.accessExpiresAt === 'number' && Number.isFinite(raw.accessExpiresAt) ? raw.accessExpiresAt : undefined
+  const userId = typeof raw.userId === 'number' && Number.isSafeInteger(raw.userId) ? raw.userId : undefined
+  const username = typeof raw.username === 'string' && raw.username.length <= 256 ? raw.username : undefined
+  return {
+    kind,
+    baseUrl,
+    accessToken: raw.accessToken,
+    refreshToken: raw.refreshToken,
+    ...expiresAt === undefined ? {} : { accessExpiresAt: expiresAt },
+    ...userId === undefined ? {} : { userId },
+    ...username === undefined ? {} : { username },
+  }
+}
+
+/** 校验一份推理 key 记录；用于改绑分组与拉取模型。 */
+function parseKey(value: unknown): ChannelApiKey | undefined {
+  const raw = object(value)
+  if (raw === undefined) return undefined
+  if (typeof raw.id !== 'string' || raw.id.length === 0 || raw.id.length > 64) return undefined
+  if (typeof raw.secret !== 'string' || raw.secret.length === 0 || raw.secret.length > 8192) return undefined
+  const name = typeof raw.name === 'string' && raw.name.length <= 64 ? raw.name : 'coding'
+  const group = typeof raw.group === 'string' && raw.group.length <= 128 ? raw.group : undefined
+  return { id: raw.id, secret: raw.secret, name, ...group === undefined ? {} : { group } }
+}
+
+/** 校验凭据引用名：与凭据服务的引用名校验保持一致。 */
+function credentialRefOf(value: string): string | undefined {
+  return /^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(value) ? value : undefined
+}
+
+/**
+ * 由渠道路由推导推理 key 的凭据引用名。
+ * @param route - 渠道路由；非标识符字符统一换成下划线。
+ * @returns 可用的引用名；推导结果不合法时为 undefined。
+ */
+export function credentialRefName(route: string): string | undefined {
+  const normalized = route.replace(/[^A-Za-z0-9_]/gu, '_').toUpperCase()
+  if (normalized.length === 0 || normalized.length > 96) return undefined
+  return credentialRefOf(`CODING_CHANNEL_${normalized}_KEY`)
+}
+
+/**
+ * 渠道控制台登录服务：浏览器探测、控制台调用与后台续期。
+ */
+export default class ChannelLogin extends Service {
+  static inject = ['webServer', 'connection']
+
+  /** 后台续期定时器。 */
+  private timer: ReturnType<typeof setInterval> | undefined
+  /** 正在续期的渠道路由；同一路由不并发续期。 */
+  private readonly refreshing = new Set<string>()
+  /**
+   * 当前配置来源：设置服务在位时读已解析分节，否则读组合配置。
+   * 字段初始化器直接闭包构造参数，因此不需要可选。
+   */
+  private source: () => Config
+
+  constructor(ctx: Context, private readonly entry: Config) {
+    super(ctx, 'channelLogin')
+    this.source = () => this.entry
+    ctx.inject(['webServer', 'connection'], (webCtx) => {
+      const register = (path: string, handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>): void => {
+        webCtx.effect(() => webCtx.webServer.register({ kind: 'exact', path,
+          handler: (req, res) => { if (trusted(webCtx, req, res)) void handler(req, res) },
+        }), `channel-login: ${path}`)
+      }
+      register('/api/channel-login/open', (req, res) => this.handleOpen(req, res))
+      register('/api/channel-login/probe', (req, res) => this.handleProbe(req, res))
+      register('/api/channel-login/provision', (req, res) => this.handleProvision(req, res))
+      register('/api/channel-login/models', (req, res) => this.handleModels(req, res))
+      register('/api/channel-login/refresh', (req, res) => this.handleRefresh(req, res))
+    })
+    installSettingsSection(ctx, CHANNEL_LOGIN_SETTINGS_NAMESPACE, Config, entry, {
+      setSource: (source) => { this.source = source },
+      onChange: () => { this.restartRefreshLoop() },
+    })
+    ctx.effect(() => () => { this.stopRefreshLoop() }, 'channel-login: refresh loop')
+  }
+
+  /** 当前生效的配置；设置服务未挂载时为组合配置。 */
+  private config(): Config {
+    return this.source()
+  }
+
+  /** 该身份的浏览器能力；浏览器宿主未挂载时为 undefined。 */
+  private browser(): ConsoleBrowser | undefined {
+    const host = this.ctx.get('egoBrowser') as ConsoleBrowser | undefined
+    return typeof host?.evaluateSessionPage === 'function'
+      && typeof host.readSessionCookies === 'function'
+      && typeof host.createSessionPage === 'function' ? host : undefined
+  }
+
+  /** 启动或重启后台续期循环。 */
+  private restartRefreshLoop(): void {
+    this.stopRefreshLoop()
+    this.timer = setInterval(() => { void this.refreshDue() }, this.config().refreshIntervalMs)
+  }
+
+  /** 停止后台续期循环。 */
+  private stopRefreshLoop(): void {
+    if (this.timer !== undefined) clearInterval(this.timer)
+    this.timer = undefined
+  }
+
+  /**
+   * 给所有快到期的控制台会话续期。
+   *
+   * 续期失败时不动已保存的凭据：推理 key 与渠道本身保持可用，用户可以继续对话，
+   * 只是分组切换与重新拉取模型需要重新登录。
+   */
+  private async refreshDue(): Promise<void> {
+    const settings = this.ctx.get('settings')
+    if (settings === undefined) return
+    const config = this.config()
+    const now = Date.now()
+    for (const [route, session] of Object.entries(config.sessions)) {
+      if (this.refreshing.has(route)) continue
+      if (session.accessExpiresAt !== undefined && session.accessExpiresAt - REFRESH_MARGIN_MS > now) continue
+      this.refreshing.add(route)
+      try {
+        const renewed = await this.refresh(session)
+        if (!renewed.ok) continue
+        const sessions = { ...this.config().sessions, [route]: renewed.value }
+        await settings.update(CHANNEL_LOGIN_SETTINGS_NAMESPACE, { sessions })
+      } catch (error: unknown) {
+        this.ctx.logger.warn('channel-login: could not store the renewed console session for %s', route)
+        this.ctx.logger.warn(error)
+      } finally {
+        this.refreshing.delete(route)
+      }
+    }
+  }
+
+  /**
+   * 在设置页专用身份里打开控制台登录页。
+   * @param baseUrl - 控制台根地址。
+   * @returns 是否已打开；浏览器不可用时失败。
+   */
+  async open(baseUrl: string): Promise<ConsoleResult<{ opened: boolean }>> {
+    const browser = this.browser()
+    if (browser === undefined) {
+      return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
+    }
+    const opened = await browser.createSessionPage(SETTINGS_BROWSER_SESSION, baseUrl, { pagesGone: true })
+    return opened
+      ? { ok: true, value: { opened: true } }
+      : { ok: false, reason: 'browser-unavailable', message: 'the built-in browser could not open the console' }
+  }
+
+  /**
+   * 探测控制台是否已登录；已登录时返回会话凭据。
+   * @param kind - 网关种类。
+   * @param baseUrl - 控制台根地址。
+   * @param signal - 取消信号。
+   * @returns 已登录的会话凭据，或尚未登录的判定。
+   */
+  async probe(
+    kind: ChannelGatewayKind,
+    baseUrl: string,
+    signal?: AbortSignal,
+  ): Promise<ConsoleResult<ChannelConsoleSession>> {
+    const browser = this.browser()
+    if (browser === undefined) {
+      return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
+    }
+    return probeConsoleSession({
+      evaluate: expression => browser.evaluateSessionPage(SETTINGS_BROWSER_SESSION, expression),
+      cookies: async urls => browser.readSessionCookies(SETTINGS_BROWSER_SESSION, urls),
+    }, kind, baseUrl, signal)
+  }
+
+  /**
+   * 用已登录的会话创建（或复用）名为 `coding` 的推理 key，并列出分组与模型。
+   * @param session - 已登录的控制台会话。
+   * @param group - 要绑定的分组标识；省略则沿用 key 当前的分组。
+   * @param signal - 取消信号。
+   * @returns 会话、key、分组与模型目录。
+   */
+  async provision(
+    session: ChannelConsoleSession,
+    group?: string,
+    signal?: AbortSignal,
+  ): Promise<ConsoleResult<ChannelLoginResult>> {
+    const api = consoleOf(session.kind)
+    const key = await api.ensureKey(session, group, signal)
+    if (!key.ok) return key
+    const groups = await api.listGroups(session, signal)
+    if (!groups.ok) return groups
+    const models = await api.listModels(session.baseUrl, key.value.secret, signal)
+    if (!models.ok) return models
+    return {
+      ok: true,
+      value: {
+        session,
+        key: key.value,
+        groups: groups.value,
+        models: models.value,
+        ...key.value.group === undefined ? {} : { group: key.value.group },
+      },
+    }
+  }
+
+  /**
+   * 把 key 改绑到另一个分组，并拉取该分组下的模型目录。
+   * @param session - 已登录的控制台会话。
+   * @param key - 既有推理 key。
+   * @param group - 目标分组标识。
+   * @param signal - 取消信号。
+   * @returns 改绑后的 key 与该分组的模型目录。
+   */
+  async rebindGroup(
+    session: ChannelConsoleSession,
+    key: ChannelApiKey,
+    group: string,
+    signal?: AbortSignal,
+  ): Promise<ConsoleResult<{ key: ChannelApiKey; models: readonly string[] }>> {
+    const api = consoleOf(session.kind)
+    const rebound = await api.updateKeyGroup(session, key, group, signal)
+    if (!rebound.ok) return rebound
+    const models = await api.listModels(session.baseUrl, rebound.value.secret, signal)
+    if (!models.ok) return models
+    return { ok: true, value: { key: rebound.value, models: models.value } }
+  }
+
+  /**
+   * 用保存的续期凭据换新的访问令牌；续期凭据失效时要求重新登录。
+   * @param session - 已保存的控制台会话。
+   * @param signal - 取消信号。
+   * @returns 续期后的会话。
+   */
+  async refresh(
+    session: ChannelConsoleSession,
+    signal?: AbortSignal,
+  ): Promise<ConsoleResult<ChannelConsoleSession>> {
+    const renewed = await consoleOf(session.kind).refreshSession(session, signal)
+    if (!renewed.ok) return renewed
+    return {
+      ok: true,
+      value: {
+        ...session,
+        accessToken: renewed.value.accessToken,
+        refreshToken: renewed.value.refreshToken,
+        ...renewed.value.accessExpiresAt === undefined ? {} : { accessExpiresAt: renewed.value.accessExpiresAt },
+      },
+    }
+  }
+
+  /**
+   * 读取某个渠道已保存的控制台会话。
+   * @param route - 渠道路由。
+   * @returns 会话；未保存时为 undefined。
+   */
+  session(route: string): ChannelConsoleSession | undefined {
+    return this.config().sessions[route]
+  }
+
+  /**
+   * 读取某个渠道已保存的 key 归属记录。
+   * @param route - 渠道路由。
+   * @returns 归属记录；未保存时为 undefined。
+   */
+  keyRecord(route: string): ChannelKeyRecord | undefined {
+    return this.config().keys[route]
+  }
+
+  /**
+   * 记下一个渠道的控制台会话与 key 归属，供后台续期与分组切换使用。
+   * @param route - 渠道路由。
+   * @param session - 控制台会话。
+   * @param record - key 归属记录；省略则只更新会话。
+   */
+  async remember(
+    route: string,
+    session: ChannelConsoleSession,
+    record?: ChannelKeyRecord,
+  ): Promise<void> {
+    const settings = this.ctx.get('settings')
+    if (settings === undefined) return
+    const current = this.config()
+    await settings.update(CHANNEL_LOGIN_SETTINGS_NAMESPACE, {
+      sessions: { ...current.sessions, [route]: session },
+      ...record === undefined ? {} : { keys: { ...current.keys, [route]: record } },
+    })
+  }
+
+  /** 打开控制台登录页。 */
+  private async handleOpen(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    const baseUrl = typeof body?.baseUrl === 'string' ? normalizeConsoleUrl(body.baseUrl) : undefined
+    if (baseUrl === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
+    send(res, 200, await this.open(baseUrl))
+  }
+
+  /** 探测登录态。 */
+  private async handleProbe(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    const kind = gatewayKind(body?.kind)
+    const baseUrl = typeof body?.baseUrl === 'string' ? normalizeConsoleUrl(body.baseUrl) : undefined
+    if (kind === undefined || baseUrl === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
+    send(res, 200, await this.probe(kind, baseUrl))
+  }
+
+  /** 创建 key 并列出分组与模型。 */
+  private async handleProvision(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    const session = parseSession(body?.session)
+    if (session === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
+    const group = typeof body?.group === 'string' && body.group.length <= 128 ? body.group : undefined
+    send(res, 200, await this.provision(session, group))
+  }
+
+  /** 改绑分组并重拉模型。 */
+  private async handleModels(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    const session = parseSession(body?.session)
+    const key = parseKey(body?.key)
+    const group = typeof body?.group === 'string' && body.group.length > 0 && body.group.length <= 128 ? body.group : undefined
+    if (session === undefined || key === undefined || group === undefined) {
+      send(res, 400, { ok: false, reason: 'invalid-request' }); return
+    }
+    send(res, 200, await this.rebindGroup(session, key, group))
+  }
+
+  /** 续期控制台会话。 */
+  private async handleRefresh(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    const session = parseSession(body?.session)
+    if (session === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
+    send(res, 200, await this.refresh(session))
+  }
+}
+
+/** 统一 JSON 响应；业务失败也带 200，界面按 `ok` 分支。 */
+function send(res: ServerResponse, status: number, payload: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(JSON.stringify(payload))
+}
+
+/** 读取并解析 JSON 请求体；超长或非 JSON 时返回 null。 */
+async function readBody(req: IncomingMessage): Promise<Record<string, unknown> | null> {
+  if (req.method !== 'POST') return null
+  if (String(req.headers['content-type']).split(';')[0]?.trim().toLowerCase() !== 'application/json') return null
+  const chunks: Buffer[] = []
+  let length = 0
+  try {
+    for await (const chunk of req) {
+      length += (chunk as Buffer).byteLength
+      if (length > MAX_BODY_BYTES) { req.resume(); return null }
+      chunks.push(Buffer.from(chunk as Uint8Array))
+    }
+    return object(JSON.parse(Buffer.concat(chunks).toString('utf8'))) ?? null
+  } catch { return null }
+}

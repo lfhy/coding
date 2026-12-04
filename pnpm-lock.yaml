@@ -1393,6 +1393,9 @@ importers:
       coding-browser-ego-host:
         specifier: workspace:^
         version: link:../../browser/browser-ego-host
+      coding-channel-login:
+        specifier: workspace:^
+        version: link:../../llm/channel-login
       coding-command-compact:
         specifier: workspace:^
         version: link:../../compaction/command-compact
@@ -7340,6 +7343,37 @@ importers:
       coding-tools:
         specifier: workspace:^
         version: link:../../core/tools
+
+  packages/llm/channel-login:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      coding-browser-ego-host:
+        specifier: workspace:^
+        version: link:../../browser/browser-ego-host
+      coding-client-connection:
+        specifier: workspace:^
+        version: link:../../client/connection
+      coding-credentials:
+        specifier: workspace:^
+        version: link:../../credentials/credentials
+      coding-host-webserver:
+        specifier: workspace:^
+        version: link:../../host/webserver
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      coding-session:
+        specifier: workspace:^
+        version: link:../../core/session
+      coding-settings:
+        specifier: workspace:^
+        version: link:../../settings/settings
 
   packages/llm/llm:
     dependencies:

@@ -499,6 +499,11 @@
     - id: browser-ego-host
       name: 'coding-browser-ego-host'
 
+    # 设置页的「登录渠道」：用内置浏览器登录 New API / Sub2API 控制台，
+    # 登录后创建推理 key、拉分组与模型目录，并按保存的续期凭据后台续期。
+    - id: channel-login
+      name: 'coding-channel-login'
+
     - id: tool-web
       name: 'coding-tool-web'
       config:

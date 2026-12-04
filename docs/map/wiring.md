@@ -599,6 +599,7 @@
 - `web-search-deepseek` → `coding-web-search-deepseek`
 - `web-search-tavily` → `coding-web-search-tavily`
 - `browser-ego-host` → `coding-browser-ego-host`
+- `channel-login` → `coding-channel-login`
 - `tool-web` → `coding-tool-web`
 - `computer-use` → `coding-computer-use`
 - `tools` → `coding-tools`
