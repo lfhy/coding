@@ -136,9 +136,11 @@ export default class ChannelLogin extends Service {
    */
   private source: () => Config
 
-  constructor(ctx: Context, private readonly entry: Config) {
+  constructor(ctx: Context, config: Config) {
     super(ctx, 'channelLogin')
-    this.source = () => this.entry
+    // Config() 在运行时套用 schema 默认值：组合配置省略字段时，缺省值也必须生效。
+    const entry = Config(config)
+    this.source = () => entry
     ctx.inject(['webServer', 'connection'], (webCtx) => {
       const register = (path: string, handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>): void => {
         webCtx.effect(() => webCtx.webServer.register({ kind: 'exact', path,

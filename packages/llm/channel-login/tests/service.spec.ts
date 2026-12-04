@@ -27,6 +27,7 @@ async function boot(options: {
   ctx = new Context()
   ctx.provide('connection', { requestRejection: () => undefined } as never)
   // 真实设置服务会先套 schema 默认值；替身直接给解析后的形状。
+  // 真实服务在构造函数里套用 schema 默认值；替身直接给解析后的形状。
   const settings = {
     sessions: {},
     keys: {},

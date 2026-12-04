@@ -69,6 +69,8 @@ pnpm exec oxlint packages/llm/channel-login
 pnpm exec vitest run packages/llm/channel-login/tests
 ```
 
+`tests/loader-composition.spec.ts` 经真实 Loader 启动 `channel-login` 与 `browser-ego-host` 行，确认登录端点注册到真实 WebServer、卸载后随之撤销。
+
 ## Model Experience
 
 ### What the model sees
