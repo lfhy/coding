@@ -19,6 +19,12 @@ import { pointerScript, readPointerState, writePointerState } from './pointer.ts
 import { viewportRequest, viewportScript, type ViewportOutcome } from './viewport.ts'
 import { apply as applyUpstream } from 'coding-browser-ego-host/upstream'
 
+// 这些是 Host 内其它能力需要的稳定边界；不要让消费方依赖未随生产包分发的 `src/*`。
+/** 设置页渠道登录使用的专用浏览器身份。 */
+export { SETTINGS_BROWSER_SESSION } from './session-space.ts'
+/** 校验 Host WebServer 请求的连接与回环来源。 */
+export { trusted } from './routes.ts'
+
 /** 上游 apply 只按结构使用 Context，本地适配层集中在这里。 */
 type UpstreamContext = {
   tools: { register(definition: unknown): void }

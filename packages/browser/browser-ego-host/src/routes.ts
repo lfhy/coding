@@ -30,6 +30,13 @@ function send(res: ServerResponse, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload))
 }
 
+/**
+ * 校验来自 Host WebServer 的回环请求与连接授权。
+ * @param ctx - 提供连接拒绝器与 WebServer 绑定信息的 Host 上下文。
+ * @param req - 待校验的 HTTP 请求。
+ * @param res - 校验失败时写入拒绝状态的响应。
+ * @returns 请求通过连接、来源和回环地址校验时为 true。
+ */
 export function trusted(ctx: Context, req: IncomingMessage, res: ServerResponse): boolean {
   const rejection = ctx.connection.requestRejection(req)
   if (rejection !== undefined) { res.writeHead(rejection); res.end(); return false }

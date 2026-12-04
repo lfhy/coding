@@ -15,8 +15,7 @@ import type {} from 'coding-browser-ego-host'
 import type {} from 'coding-client-connection'
 import type {} from 'coding-host-webserver'
 import type { SessionId } from 'coding-session/types'
-import { SETTINGS_BROWSER_SESSION } from 'coding-browser-ego-host/src/session-space.ts'
-import { trusted } from 'coding-browser-ego-host/src/routes.ts'
+import { SETTINGS_BROWSER_SESSION, trusted } from 'coding-browser-ego-host'
 import { installSettingsSection } from 'coding-settings'
 import {
   CHANNEL_LOGIN_SETTINGS_NAMESPACE, Config, type ChannelKeyRecord,
