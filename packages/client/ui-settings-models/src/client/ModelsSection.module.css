@@ -1101,6 +1101,8 @@ select.input {
 .channelAdd:disabled { opacity: .45; cursor: default; }
 
 .customChannelDialog { width: min(640px, 100%); max-height: calc(100dvh - 48px); }
+/* 登录向导要放下一整页控制台画面，比添加渠道的表单宽一些。 */
+.loginChannelDialog { width: min(880px, 100%); max-height: calc(100dvh - 48px); }
 .customChannelContent { min-height: 0; overflow-y: auto; }
 .customChannelForm { display: flex; flex-direction: column; min-width: 0; gap: 14px; }
 
@@ -1146,6 +1148,80 @@ select.input {
 .customChannelPanel > .modelCatalog { padding-top: 0; border-top: 0; }
 .customChannelActions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .customChannelActions > .editorActions { margin-left: auto; }
+
+/* 登录渠道向导：步骤序号贴在步骤名右侧，浏览器画面占满面板。 */
+.loginStepIndex {
+  margin-left: 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.loginHint { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 20px; }
+.loginBrowserStage {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 360px;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-base);
+}
+.loginBrowserLoading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.loginBrowserFrame {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+.loginBrowserFrame:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
+}
+.loginBrowserImage { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.loginBrowserNotice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 120px;
+  padding: 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.loginBrowserNotice p { margin: 0; }
+.loginModelList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.loginModelList li {
+  padding: 2px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+}
 
 .channelDetail {
   min-width: 0;

@@ -7,8 +7,9 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { IApiClient } from 'coding-api-remotes/client'
 import { Button, Modal } from 'coding-client-ui-primitives'
-import { IconChevronLeftOutline14, IconPlusOutline16, IconSearchOutline16, IconTrashOutline16 } from 'coding-client-ui-icons'
+import { IconBrowseOutline16, IconChevronLeftOutline14, IconPlusOutline16, IconSearchOutline16, IconTrashOutline16 } from 'coding-client-ui-icons'
 import type { InjectFace } from 'coding-client-ui-slots'
+import { ChannelLoginDialog } from './ChannelLoginDialog.tsx'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { describeModelSchema } from './model-editor-schema.ts'
 import { BuiltinChannelCard } from './BuiltinChannelCard.tsx'
@@ -165,21 +166,28 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
   const [deleting, setDeleting] = useState(false)
   const [deleteFailure, setDeleteFailure] = useState<string | undefined>(undefined)
   const [declaring, setDeclaring] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
   const [selected, setSelected] = useState<string | undefined>(undefined)
   const [providerQuery, setProviderQuery] = useState('')
   const [mobileDetail, setMobileDetail] = useState(false)
   const [editorEpoch, setEditorEpoch] = useState(0)
   const addButtonRef = useRef<HTMLButtonElement>(null)
+  const loginButtonRef = useRef<HTMLButtonElement>(null)
   const detailRef = useRef<HTMLElement>(null)
   const restoreTriggerFocus = useRef(false)
   const focusCreatedDetail = useRef(false)
   const customBusy = useRef(false)
   const committedRoute = useRef<string | undefined>(undefined)
   const closingCustom = useRef(false)
+  const loginBusy = useRef(false)
+  const focusLoginTrigger = useRef(false)
 
   useLayoutEffect(() => {
-    if (declaring) return
-    if (restoreTriggerFocus.current) {
+    if (declaring || signingIn) return
+    if (focusLoginTrigger.current) {
+      focusLoginTrigger.current = false
+      loginButtonRef.current?.focus()
+    } else if (restoreTriggerFocus.current) {
       restoreTriggerFocus.current = false
       addButtonRef.current?.focus()
     } else if (focusCreatedDetail.current) {
@@ -189,7 +197,37 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
       const focusTarget = detail?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)') ?? detail
       focusTarget?.focus()
     }
-  }, [declaring, mobileDetail])
+  }, [declaring, signingIn, mobileDetail])
+
+  /** 关闭登录向导；渠道已创建时重新联接目录并选中它。 */
+  const closeLogin = useCallback(async (provider?: string): Promise<void> => {
+    if (closingCustom.current) return
+    closingCustom.current = true
+    try {
+      if (provider !== undefined) {
+        await controller.load()
+        setProviderQuery('')
+        setSelected(provider)
+        setMobileDetail(true)
+        focusCreatedDetail.current = true
+      } else {
+        restoreTriggerFocus.current = false
+        focusLoginTrigger.current = true
+      }
+      setSigningIn(false)
+    } finally {
+      closingCustom.current = false
+    }
+  }, [controller])
+
+  const dismissLogin = useCallback((): void => {
+    if (loginBusy.current) return
+    // 模型设置也会打开 Modal；其 Escape 不能顺带关闭登录向导。
+    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]')
+    if (!dialogs[dialogs.length - 1]?.classList.contains(styles['loginChannelDialog'] as string)) return
+    void closeLogin()
+  }, [closeLogin])
+
 
   const closeCustom = useCallback(async (provider?: string): Promise<void> => {
     if (closingCustom.current) return
@@ -220,6 +258,10 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
 
   const recordCustomBusy = useCallback((busy: boolean): void => {
     customBusy.current = busy
+  }, [])
+
+  const recordLoginBusy = useCallback((busy: boolean): void => {
+    loginBusy.current = busy
   }, [])
 
   const closeDelete = (): void => {
@@ -334,6 +376,15 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
             ))}
           </div>
           <div className={styles['channelAddActions']}>
+            <button ref={loginButtonRef} type="button" className={styles['channelAdd']}
+              disabled={!state.writable || state.status !== 'ready'}
+              onClick={() => {
+                loginBusy.current = false
+                closingCustom.current = false
+                setSigningIn(true)
+              }}>
+              <IconBrowseOutline16 size={16} />{t('loginChannel')}
+            </button>
             <button ref={addButtonRef} type="button" className={styles['channelAdd']}
               disabled={protocols.length === 0 || !state.writable || state.status !== 'ready'}
               onClick={() => {
@@ -395,6 +446,22 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
               committedRoute.current = provider
             }}
             onClose={(_changed, provider) => closeCustom(provider)} /> : null}
+        </Modal>
+        <Modal open={signingIn} trapFocus onClose={dismissLogin} title={t('loginChannel')}
+          closeLabel={t('close')} description={t('loginModalDescription')}
+          className={styles['loginChannelDialog'] as string}
+          contentClassName={styles['customChannelContent'] as string}>
+          {signingIn ? <ChannelLoginDialog taken={[...takenRoutes]}
+            revision={customNamespace?.revision ?? 0}
+            api={api} t={t} readOnly={!state.writable || state.status !== 'ready'}
+            schema={schema} onBusyChange={recordLoginBusy}
+            onSettingsCommitted={(view, provider) => {
+              controller.acceptSettingsView(view)
+              committedRoute.current = provider
+            }}
+            onClose={(_changed, provider) => {
+              void closeLogin(provider ?? committedRoute.current)
+            }} /> : null}
         </Modal>
         <Modal open={deleteTarget !== undefined} onClose={closeDelete}
           title={deleteTarget === undefined ? '' : providerCopy(t('deleteTitle'), deleteTarget)} closeLabel={t('close')}

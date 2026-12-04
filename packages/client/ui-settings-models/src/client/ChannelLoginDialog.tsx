@@ -1,0 +1,431 @@
+/**
+ * 「登录渠道」向导：先填基础信息，再在内置浏览器里登录控制台，
+ * 最后确认分组与模型并创建渠道。
+ *
+ * 向导不持有任何持久状态：登录态探测、key 创建与模型目录都在 Host 侧，
+ * 渠道 profile、推理 key 与控制台会话只在用户确认创建时才落盘。
+ */
+
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { IApiClient, SettingsNamespaceView } from 'coding-api-remotes/client'
+import { IconChevronDownOutline14 } from 'coding-client-ui-icons'
+import { Menu } from 'coding-client-ui-primitives'
+import { ChannelLoginBrowser } from './ChannelLoginBrowser.tsx'
+import { generateChannelId } from './channel-id.ts'
+import { EditorFooter } from './EditorFooter.tsx'
+import { deriveKeyRef, messageOf } from './store.ts'
+import type { SettingsSchemaOperations } from './schema-operations.ts'
+import type { en } from './locales.ts'
+import styles from './ModelsSection.module.css'
+
+/** 支持控制台登录的网关种类。 */
+type GatewayKind = 'new-api' | 'sub2api'
+
+/** 控制台会话凭据；按用户要求明文保存。 */
+interface ConsoleSession {
+  kind: GatewayKind
+  baseUrl: string
+  accessToken: string
+  refreshToken: string
+  accessExpiresAt?: number
+  userId?: number
+  username?: string
+}
+
+/** key 可绑定的一个分组。 */
+interface ConsoleGroup {
+  id: string
+  name: string
+  description?: string
+}
+
+/** 一次控制台登录的结果。 */
+interface LoginResult {
+  session: ConsoleSession
+  key: { id: string; secret: string; name: string; group?: string }
+  groups: readonly ConsoleGroup[]
+  models: readonly string[]
+  group?: string
+}
+
+/** 两种网关在界面上的名称。 */
+const GATEWAY_LABELS: Readonly<Record<GatewayKind, string>> = {
+  'new-api': 'New API',
+  'sub2api': 'Sub2API',
+}
+
+/** 渠道 profile 写入的设置分节。 */
+const NS = 'llm-pi-ai'
+
+/** 探测登录态的轮询间隔（毫秒）；用户扫码与二次验证都要时间。 */
+const PROBE_INTERVAL_MS = 1500
+
+/** 渠道名称长度上限，与添加渠道表单一致。 */
+const MAX_CHANNEL_NAME_LENGTH = 64
+
+/** 登录向导的属性。 */
+export interface ChannelLoginDialogProps {
+  /** 全部已占用路由，用于生成不冲突的路由 ID。 */
+  taken: readonly string[]
+  /** 打开时的设置 revision；之后的并发改动必须拒绝创建。 */
+  revision: number
+  /** 设置与凭据写入接口。 */
+  api: Pick<IApiClient, 'settings' | 'credentials'>
+  /** 分区文案。 */
+  t: (key: keyof typeof en) => string
+  /** 设置只读时禁止写入。 */
+  readOnly: boolean
+  /** 读取设置镜像中精确路径的操作。 */
+  schema?: SettingsSchemaOperations
+  /** 关闭向导；渠道已创建时返回其路由 ID。 */
+  onClose: (changed: boolean, provider?: string) => void | Promise<void>
+  /** 渠道 profile 已提交时折入共享设置镜像。 */
+  onSettingsCommitted?: (view: SettingsNamespaceView, provider: string) => void
+  /** 提交开始和结束时同步上报；外层关闭路径据此拒绝中途卸载。 */
+  onBusyChange?: (busy: boolean) => void
+}
+
+/** 读取 JSON 响应体；非 JSON 时按失败处理。 */
+async function readJson(response: Response): Promise<unknown> {
+  try { return await response.json() as unknown } catch { return undefined }
+}
+
+/** 取对象字段。 */
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined
+}
+
+/** 调用一个登录端点；网络失败与业务失败都折成一句可展示的诊断。 */
+async function call(path: string, body: unknown, failure: string): Promise<{ ok: true; value: unknown } | { ok: false; message: string }> {
+  try {
+    const response = await fetch(path, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const payload = recordOf(await readJson(response))
+    if (payload === undefined) return { ok: false, message: failure }
+    if (payload.ok !== true) return { ok: false, message: failure }
+    return { ok: true, value: payload.value }
+  } catch (error) {
+    return { ok: false, message: messageOf(error) }
+  }
+}
+
+/** 把 Host 返回的登录结果收敛成向导需要的形状；形状不对时返回 undefined。 */
+function loginResultOf(value: unknown): LoginResult | undefined {
+  const raw = recordOf(value)
+  const session = recordOf(raw?.session)
+  const key = recordOf(raw?.key)
+  if (raw === undefined || session === undefined || key === undefined) return undefined
+  if ((session.kind !== 'new-api' && session.kind !== 'sub2api')
+    || typeof session.baseUrl !== 'string' || typeof session.accessToken !== 'string'
+    || typeof session.refreshToken !== 'string'
+    || typeof key.id !== 'string' || typeof key.secret !== 'string' || typeof key.name !== 'string') return undefined
+  const groups = Array.isArray(raw.groups) ? raw.groups.flatMap((entry: unknown) => {
+    const group = recordOf(entry)
+    if (group === undefined || typeof group.id !== 'string' || typeof group.name !== 'string') return []
+    const description = typeof group.description === 'string' ? group.description : undefined
+    return [{ id: group.id, name: group.name, ...description === undefined ? {} : { description } }]
+  }) : []
+  const models = Array.isArray(raw.models) ? raw.models.filter((id: unknown): id is string => typeof id === 'string') : []
+  return {
+    session: {
+      kind: session.kind,
+      baseUrl: session.baseUrl,
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
+      ...typeof session.accessExpiresAt === 'number' ? { accessExpiresAt: session.accessExpiresAt } : {},
+      ...typeof session.userId === 'number' ? { userId: session.userId } : {},
+      ...typeof session.username === 'string' ? { username: session.username } : {},
+    },
+    key: {
+      id: key.id, secret: key.secret, name: key.name,
+      ...typeof key.group === 'string' ? { group: key.group } : {},
+    },
+    groups,
+    models,
+    ...typeof raw.group === 'string' ? { group: raw.group } : {},
+  }
+}
+
+/**
+ * 绘制登录渠道向导。
+ * @param props - 已占用路由、写入接口与呈现配置。
+ * @returns 三步向导：基础信息、内嵌登录、确认创建。
+ */
+export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
+  const { api, t } = props
+  const [openedAt] = useState(() => props.revision)
+  const [route] = useState(() => generateChannelId(props.taken))
+  const [step, setStep] = useState<'info' | 'login' | 'confirm'>('info')
+  const [displayName, setDisplayName] = useState('')
+  const [kind, setKind] = useState<GatewayKind>('new-api')
+  const [baseUrl, setBaseUrl] = useState('')
+  const [gatewayOpen, setGatewayOpen] = useState(false)
+  const [browserSessionId, setBrowserSessionId] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState(false)
+  const [result, setResult] = useState<LoginResult | null>(null)
+  const [group, setGroup] = useState<string | undefined>(undefined)
+  const [groupOpen, setGroupOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | undefined>(undefined)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const gatewayTrigger = useRef<HTMLButtonElement>(null)
+  const groupTrigger = useRef<HTMLButtonElement>(null)
+  const submitting = useRef(false)
+  const profileCommitted = useRef(false)
+
+  useEffect(() => { nameRef.current?.focus() }, [])
+
+  const nameValue = displayName.trim()
+  const nameInvalid = nameValue.length === 0 || nameValue.length > MAX_CHANNEL_NAME_LENGTH
+  const routeTaken = !profileCommitted.current && props.taken.includes(route)
+  const infoReady = !nameInvalid && baseUrl.trim().length > 0 && !routeTaken
+
+  /** 打开控制台登录页并进入第二步。 */
+  const openConsole = async (): Promise<void> => {
+    if (!infoReady || busy) return
+    setBusy(true)
+    setFailure(undefined)
+    try {
+      const opened = await call('/api/channel-login/open', { baseUrl: baseUrl.trim() }, t('loginOpenFailed'))
+      if (!opened.ok) { setFailure(opened.message); return }
+      const value = recordOf(opened.value)
+      if (typeof value?.sessionId !== 'string') { setFailure(t('loginOpenFailed')); return }
+      setBrowserSessionId(value.sessionId)
+      setWaiting(true)
+      setStep('login')
+    } finally { setBusy(false) }
+  }
+
+  // 登录页开着时轮询登录态：用户扫码、输密码或过二次验证都要时间。
+  useEffect(() => {
+    if (step !== 'login' || !waiting) return
+    const lifecycle = { stopped: false }
+    let timer: ReturnType<typeof setTimeout> | null = null
+    // 读生命周期要走函数：跨 await 之后 TS 的控制流收窄会认为它仍停在旧值。
+    const alive = (): boolean => !lifecycle.stopped
+    const poll = async (): Promise<void> => {
+      const probed = await call('/api/channel-login/probe', { kind, baseUrl: baseUrl.trim() }, t('loginProbeFailed'))
+      if (!alive()) return
+      if (probed.ok) {
+        const session = recordOf(probed.value)
+        if (session !== undefined) {
+          const provisioned = await call('/api/channel-login/provision', { session }, t('loginProvisionFailed'))
+          if (!alive()) return
+          if (provisioned.ok) {
+            const parsed = loginResultOf(provisioned.value)
+            if (parsed !== undefined) {
+              setResult(parsed)
+              setGroup(parsed.group ?? parsed.groups[0]?.id)
+              setWaiting(false)
+              setStep('confirm')
+              return
+            }
+            setFailure(t('loginProvisionFailed'))
+            return
+          }
+          setFailure(provisioned.message)
+          return
+        }
+      }
+      if (alive()) timer = setTimeout(() => { void poll() }, PROBE_INTERVAL_MS)
+    }
+    void poll()
+    return () => {
+      lifecycle.stopped = true
+      if (timer !== null) clearTimeout(timer)
+    }
+  }, [step, waiting, kind, baseUrl, t])
+
+  /** 切换分组：改绑网关上的 key 并重拉该分组的模型目录。 */
+  const rebind = async (next: string): Promise<void> => {
+    setGroup(next)
+    if (result === null || busy) return
+    setBusy(true)
+    setFailure(undefined)
+    try {
+      const rebound = await call('/api/channel-login/models', { session: result.session, key: result.key, group: next }, t('loginGroupFailed'))
+      if (!rebound.ok) { setFailure(rebound.message); return }
+      const value = recordOf(rebound.value)
+      const key = recordOf(value?.key)
+      const models = Array.isArray(value?.models) ? value.models.filter((id: unknown): id is string => typeof id === 'string') : []
+      if (key === undefined || typeof key.id !== 'string' || typeof key.secret !== 'string') {
+        setFailure(t('loginGroupFailed'))
+        return
+      }
+      setResult({ ...result, key: { ...result.key, id: key.id, secret: key.secret }, models, group: next })
+    } finally { setBusy(false) }
+  }
+
+  /** 写入渠道 profile、推理 key 与控制台会话。 */
+  const create = async (): Promise<void> => {
+    if (result === null || busy || submitting.current || props.readOnly) return
+    submitting.current = true
+    props.onBusyChange?.(true)
+    setBusy(true)
+    setFailure(undefined)
+    const keyRef = deriveKeyRef(route)
+    try {
+      if (!profileCommitted.current) {
+        const profile = {
+          displayName: nameValue,
+          apiKeyEnv: keyRef,
+          baseURL: `${result.session.baseUrl}/v1`,
+          models: result.models.map(id => ({ id })),
+        }
+        const response = await api.settings.mutate({
+          ns: NS,
+          ops: [{ op: 'set', path: ['providers', route], value: profile }],
+          expectedRevision: openedAt,
+        })
+        if (!response.result.ok) { setFailure(response.result.error.message); return }
+        profileCommitted.current = true
+        props.onSettingsCommitted?.(response.result.value, route)
+      }
+      const stored = await api.credentials.set({ ref: keyRef, value: result.key.secret })
+      if (!stored.result.ok) { setFailure(stored.result.error.message); return }
+      await props.onClose(true, route)
+    } catch (error) {
+      setFailure(messageOf(error))
+    } finally {
+      submitting.current = false
+      props.onBusyChange?.(false)
+      setBusy(false)
+    }
+  }
+
+  const gatewayLabel = GATEWAY_LABELS[kind]
+  const groupLabel = result?.groups.find(entry => entry.id === group)?.name ?? t('loginGroupNone')
+
+  return (
+    <div className={styles['customChannelForm']}>
+      <div className={styles['customChannelTabs']} role="tablist" aria-label={t('loginSteps')}>
+        {(['info', 'login', 'confirm'] as const).map((entry, index) => (
+          <button key={entry} type="button" role="tab" aria-selected={step === entry} tabIndex={step === entry ? 0 : -1}
+            className={styles['customChannelTab']} disabled>
+            {t(entry === 'info' ? 'loginStepInfo' : entry === 'login' ? 'loginStepLogin' : 'loginStepConfirm')}
+            <span className={styles['loginStepIndex']}>{String(index + 1)}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className={styles['customChannelPanel']} role="tabpanel">
+        {step === 'info' ? <>
+          <div className={styles['field']}>
+            <label className={styles['fieldLabel']} htmlFor="channel-login-name">{t('channelName')}</label>
+            <input ref={nameRef} id="channel-login-name" className={styles['input']} type="text"
+              value={displayName} placeholder={t('channelName')} required
+              aria-invalid={displayName.length > 0 && nameInvalid}
+              disabled={props.readOnly || busy}
+              onChange={(event) => { setDisplayName(event.target.value) }} />
+            {displayName.length > 0 && nameInvalid
+              ? <p className={styles['error']} role="alert">{t('channelNameInvalid')}</p> : null}
+          </div>
+          <div className={styles['field']}>
+            <span className={styles['fieldLabel']}>{t('loginGateway')}</span>
+            <span className={styles['protocolMenu']} onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !gatewayOpen) return
+              event.preventDefault()
+              event.stopPropagation()
+              setGatewayOpen(false)
+              gatewayTrigger.current?.focus({ preventScroll: true })
+            }}>
+              <Menu open={gatewayOpen && !busy} portal portalContainer={gatewayTrigger.current?.closest('[role="dialog"]') ?? null}
+                compact matchAnchorWidth highlightSelected keyboardNavigation
+                items={(['new-api', 'sub2api'] as const).map(id => ({ id, label: GATEWAY_LABELS[id] }))}
+                selectedId={kind}
+                onSelect={(id) => {
+                  setKind(id as GatewayKind)
+                  setGatewayOpen(false)
+                  gatewayTrigger.current?.focus({ preventScroll: true })
+                }}
+                onClose={() => { setGatewayOpen(false) }}
+                anchor={<button ref={gatewayTrigger} type="button" className={`${styles['input']} ${styles['protocolTrigger']}`}
+                  aria-label={t('loginGateway')} aria-haspopup="menu" aria-expanded={gatewayOpen && !busy}
+                  disabled={props.readOnly || busy}
+                  onClick={() => { setGatewayOpen(open => !open) }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+                    event.preventDefault()
+                    setGatewayOpen(true)
+                  }}>
+                  <span>{gatewayLabel}</span><IconChevronDownOutline14 size={14} />
+                </button>} />
+            </span>
+          </div>
+          <div className={styles['field']}>
+            <label className={styles['fieldLabel']} htmlFor="channel-login-base-url">{t('loginConsoleUrl')}</label>
+            <input id="channel-login-base-url" className={styles['input']} type="text" value={baseUrl}
+              placeholder="https://gateway.example.com" required disabled={props.readOnly || busy}
+              onChange={(event) => { setBaseUrl(event.target.value) }} />
+            <p className={styles['advancedHint']}>{t('loginConsoleUrlHint')}</p>
+          </div>
+          {routeTaken ? <p className={styles['error']} role="alert">{t('customRouteTaken')}</p> : null}
+        </> : null}
+
+        {step === 'login' && browserSessionId !== null ? <>
+          <p className={styles['loginHint']}>{t('loginBrowserHint')}</p>
+          <ChannelLoginBrowser sessionId={browserSessionId} t={t} />
+        </> : null}
+
+        {step === 'confirm' && result !== null ? <>
+          <div className={styles['field']}>
+            <span className={styles['fieldLabel']}>{t('loginGroup')}</span>
+            <span className={styles['protocolMenu']} onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !groupOpen) return
+              event.preventDefault()
+              event.stopPropagation()
+              setGroupOpen(false)
+              groupTrigger.current?.focus({ preventScroll: true })
+            }}>
+              <Menu open={groupOpen && !busy} portal portalContainer={groupTrigger.current?.closest('[role="dialog"]') ?? null}
+                compact matchAnchorWidth highlightSelected keyboardNavigation
+                items={result.groups.map(entry => ({ id: entry.id, label: entry.name }))}
+                selectedId={group ?? ''}
+                onSelect={(id) => {
+                  setGroupOpen(false)
+                  groupTrigger.current?.focus({ preventScroll: true })
+                  void rebind(id)
+                }}
+                onClose={() => { setGroupOpen(false) }}
+                anchor={<button ref={groupTrigger} type="button" className={`${styles['input']} ${styles['protocolTrigger']}`}
+                  aria-label={t('loginGroup')} aria-haspopup="menu" aria-expanded={groupOpen && !busy}
+                  disabled={busy || result.groups.length === 0}
+                  onClick={() => { setGroupOpen(open => !open) }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+                    event.preventDefault()
+                    setGroupOpen(true)
+                  }}>
+                  <span>{groupLabel}</span><IconChevronDownOutline14 size={14} />
+                </button>} />
+            </span>
+          </div>
+          <div className={styles['field']}>
+            <span className={styles['fieldLabel']}>{t('loginModels')}</span>
+            <ul className={styles['loginModelList']}>
+              {result.models.map(id => <li key={id}>{id}</li>)}
+            </ul>
+          </div>
+        </> : null}
+      </div>
+
+      {failure !== undefined ? <p className={styles['error']} role="alert">{failure}</p> : null}
+
+      <div className={styles['customChannelActions']}>
+        {step === 'login' ? <button type="button" className={styles['secondaryButton']} disabled={busy}
+          onClick={() => { setWaiting(false); setStep('info') }}>{t('customBack')}</button> : null}
+        <EditorFooter t={t} busy={busy}
+          submitDisabled={props.readOnly || busy || (step === 'info' ? !infoReady : result === null)}
+          submitLabel={step === 'info' ? 'customNext' : 'create'}
+          submitBusyLabel="creating"
+          onCancel={() => { void props.onClose(profileCommitted.current, profileCommitted.current ? route : undefined) }}
+          onSubmit={() => {
+            if (step === 'info') void openConsole()
+            else void create()
+          }} />
+      </div>
+    </div>
+  )
+}
