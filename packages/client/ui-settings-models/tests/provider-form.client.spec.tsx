@@ -1817,7 +1817,7 @@ describe('model-specific mode settings', () => {
 
   it('does not write an orphan mode for a model removed after its mode was drafted', async () => {
     const profile = { models: [{ id: 'old' }, { id: 'survivor' }] }
-    const mutate = vi.fn(() => Promise.resolve(ok(piAiNamespace({ openai: profile }))))
+    const mutate = vi.fn((_: MutateCall) => Promise.resolve(ok(piAiNamespace({ openai: profile }))))
     await mountSection({ providers: { openai: profile }, presetNamespace, presets, mutate })
     openEditor('openai')
     expandModel(1)
