@@ -151,6 +151,7 @@ export default class ChannelLogin extends Service {
       register('/api/channel-login/models', (req, res) => this.handleModels(req, res))
       register('/api/channel-login/refresh', (req, res) => this.handleRefresh(req, res))
       register('/api/channel-login/saved', (req, res) => this.handleSaved(req, res))
+      register('/api/channel-login/remember', (req, res) => this.handleRemember(req, res))
     })
     installSettingsSection(ctx, CHANNEL_LOGIN_SETTINGS_NAMESPACE, Config, entry, {
       setSource: (source) => { this.source = source },
@@ -423,6 +424,34 @@ export default class ChannelLogin extends Service {
   private async groupsOf(session: ChannelConsoleSession): Promise<readonly ChannelGroup[]> {
     const groups = await consoleOf(session.kind).listGroups(session)
     return groups.ok ? groups.value : []
+  }
+
+  /**
+   * 记下一个渠道的控制台会话与 key 归属，供后台续期与分组切换使用。
+   *
+   * 只在设置页写完渠道 profile 与凭据之后调用：渠道还没落盘时先记会话，后续续期会
+   * 去找一个不存在的渠道。密钥本身不写进设置分节，这里只留记录 id 与凭据引用名。
+   */
+  private async handleRemember(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    const route = typeof body?.route === 'string' && body.route.length > 0 && body.route.length <= 128 ? body.route : undefined
+    const session = parseSession(body?.session)
+    const key = parseKey(body?.key)
+    const credentialRef = typeof body?.credentialRef === 'string' ? credentialRefOf(body.credentialRef) : undefined
+    if (route === undefined || session === undefined || key === undefined || credentialRef === undefined) {
+      send(res, 400, { ok: false, reason: 'invalid-request' }); return
+    }
+    try {
+      await this.remember(route, session, {
+        id: key.id, name: key.name, credentialRef,
+        ...key.group === undefined ? {} : { group: key.group },
+      })
+      send(res, 200, { ok: true, value: { remembered: true } })
+    } catch (error: unknown) {
+      this.ctx.logger.warn('channel-login: could not record the console session for %s', route)
+      this.ctx.logger.warn(error)
+      send(res, 200, { ok: false, reason: 'invalid-request', message: 'the console session could not be saved' })
+    }
   }
 
   /**

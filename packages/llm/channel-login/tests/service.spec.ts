@@ -164,6 +164,28 @@ describe('渠道登录服务', () => {
     expect(stored.get('channel-login').keys['channel-a']?.group).toBe('4')
   })
 
+  it('渠道创建后记下控制台会话与 key 归属，密钥不进设置分节', async () => {
+    const origin = await boot()
+    const remembered = await post(origin, '/api/channel-login/remember', {
+      route: 'channel-a',
+      session: { kind: 'sub2api', baseUrl: 'https://gw.test', accessToken: 'jwt-1', refreshToken: 'r-1' },
+      key: { id: '5', secret: 'sk-live-1', name: 'coding', group: '3' },
+      credentialRef: 'CHANNEL_A_API_KEY',
+    })
+    expect(remembered.payload).toEqual({ ok: true, value: { remembered: true } })
+    const stored = ctx?.get('settings') as { get: (ns: string) => { keys: Record<string, unknown>; sessions: Record<string, unknown> } }
+    const section = stored.get('channel-login')
+    expect(section.keys['channel-a']).toEqual({ id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' })
+    expect(JSON.stringify(section)).not.toContain('sk-live-1')
+    // 凭据引用名不是合法标识符时拒绝，而不是写一个解析不到的引用。
+    expect((await post(origin, '/api/channel-login/remember', {
+      route: 'channel-a',
+      session: { kind: 'sub2api', baseUrl: 'https://gw.test', accessToken: 'jwt-1', refreshToken: 'r-1' },
+      key: { id: '5', secret: 'sk-live-1', name: 'coding' },
+      credentialRef: 'not a ref',
+    })).status).toBe(400)
+  })
+
   it('凭据引用名由渠道路由推导，非标识符字符换成下划线', async () => {
     const { credentialRefName } = await import('../src/index.ts')
     expect(credentialRefName('channel-3f2a')).toBe('CODING_CHANNEL_CHANNEL_3F2A_KEY')

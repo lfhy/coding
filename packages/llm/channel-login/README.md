@@ -37,6 +37,9 @@
 | `rebindGroup(session, key, group)` | `POST /api/channel-login/models` | 把 key 改绑到另一个分组并重拉模型目录 |
 | `refresh(session)` | `POST /api/channel-login/refresh` | 用续期凭据换新的访问令牌 |
 | — | `POST /api/channel-login/saved` | 读回某个渠道已保存的控制台会话、key 记录与可选分组 |
+| — | `POST /api/channel-login/remember` | 渠道落盘后记下控制台会话与 key 归属 |
+
+`/api/channel-login/remember` 只在设置页写完渠道 profile 与凭据之后调用；它只留 key 的记录 id 与凭据引用名，密钥本身不写进设置分节。
 
 `/api/channel-login/saved` 供渠道详情判断这条渠道是不是登录创建的、当前绑定哪个分组。它按归属记录重新向网关读一次 key，以网关的当前状态为准；网关上的 key 已不在时返回 `login-required`。`/api/channel-login/models` 改绑成功后会请求体里的 `route` 把新分组记进设置分节，并回传可选分组。
 
