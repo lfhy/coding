@@ -402,12 +402,14 @@ export default class EgoBrowserHost extends Service {
       + '  await browser.switchTab(__active.targetId)\n'
       + "  const __cookies = await cdp('Network.getAllCookies', {})\n"
       + `  const __urls = ${JSON.stringify(urls)}.map((raw) => new URL(raw))\n`
-      + '  const __mine = (__cookies.cookies ?? []).filter((cookie) => __urls.some((url) => {\n'
+      + '  const __mine = (__cookies.cookies ?? []).filter((cookie) => {\n'
       + "    const domain = cookie.domain.replace(/^\\./, '')\n"
-      + '    const host = url.hostname\n'
-      + "    const pathOk = url.pathname === cookie.path || url.pathname.startsWith(cookie.path.endsWith('/') ? cookie.path : cookie.path + '/')\n"
-      + "    return pathOk && (host === domain || host.endsWith('.' + domain))\n"
-      + '  }))\n'
+      + "    const hostOk = __urls.some((url) => url.hostname === domain || url.hostname.endsWith('.' + domain))\n"
+      + '    if (!hostOk) return false\n'
+      + '    // 路径匹配是 cookie 作用域的语义：请求路径要么正好等于 cookie 路径，要么在它之下。\n'
+      + "    const prefix = cookie.path.endsWith('/') ? cookie.path : cookie.path + '/'\n"
+      + '    return __urls.some((url) => url.pathname === cookie.path || url.pathname.startsWith(prefix))\n'
+      + '  })\n'
       + "  console.log('@@DSH_RESULT@@' + JSON.stringify({ ok: true, value: __mine }))\n"
       + '}\n'
     const value = await this.runScript(script, 65_536)
