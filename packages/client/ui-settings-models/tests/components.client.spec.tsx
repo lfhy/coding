@@ -1442,6 +1442,19 @@ describe('ModelsSection', () => {
     })
   })
 
+  it('keeps the destructive action in the same action row as cancel and apply', async () => {
+    await mountSection()
+    selectChannel('openai')
+    const remove = screen.getByRole('button', { name: en.remove })
+    const cancel = screen.getByRole('button', { name: en.cancel })
+    const apply = screen.getByRole('button', { name: en.apply })
+    // 三个操作同属详情底部的一个操作区，删除不再单独漂在表单顶部。
+    expect(remove.parentElement).toBe(cancel.parentElement?.parentElement)
+    expect(apply.parentElement).toBe(cancel.parentElement)
+    expect(remove.closest('main')?.querySelectorAll('button').length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: en.remove })).toHaveLength(1)
+  })
+
   it('clears the saved notice after removing that same provider', async () => {
     const { mutate } = await mountSection()
     selectChannel('openai')

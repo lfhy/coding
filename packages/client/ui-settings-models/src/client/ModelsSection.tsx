@@ -380,13 +380,14 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
             </div>
           ) : currentTarget !== undefined && currentNamespace !== undefined ? (
             <div className={styles['channelEditor']}>
-              {/* 渠道名已由中列选中项标出，详情不再重复标题；只保留无法撤销的删除入口。 */}
-              {current?.removable ? <div className={styles['channelActions']}>
-                <button type="button" className={styles['dangerButton']} disabled={!state.writable || state.status !== 'ready'}
-                  onClick={() => { setDeleteTarget(currentTarget) }}>{t('remove')}</button>
-              </div> : null}
+              {/* 删除与取消、保存同处底部操作区；详情顶部不再单独放危险入口。 */}
               <ProviderEditor key={`${currentTarget.provider}:${editorEpoch}`} {...currentTarget} namespace={currentNamespace}
                 schema={schema} api={api} t={t} readOnly={!state.writable || state.status !== 'ready'} hideTitle channelLayout
+                {...current?.removable ? { danger: {
+                  label: 'remove' as const,
+                  disabled: !state.writable || state.status !== 'ready',
+                  onClick: () => { setDeleteTarget(currentTarget) },
+                } } : {}}
                 presetNamespace={state.namespaces.get('agent-presets')} presets={state.presets}
                 presetsError={state.presetsError}
                 catalogModels={state.catalog.get(currentTarget.provider)}

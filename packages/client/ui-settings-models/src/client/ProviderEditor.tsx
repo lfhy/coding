@@ -11,6 +11,7 @@ import { modelDrafts, validateModels } from './model-editor-helpers.ts'
 import { apiKeyFailure } from './apiKey.ts'
 import { validChannelUserAgent } from './user-agent.ts'
 import { EditorFooter } from './EditorFooter.tsx'
+import type { EditorFooterProps } from './EditorFooter.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
 import { describeModelSchema } from './model-editor-schema.ts'
 import { ProtocolPicker, protocolName } from './ProtocolPicker.tsx'
@@ -63,6 +64,8 @@ export interface ProviderEditorProps {
   submitLabel?: keyof typeof en
   /** Override the in-flight commit action copy. */
   submitBusyLabel?: keyof typeof en
+  /** 低频危险操作；由页面提供，渲染在操作区最左侧，与取消、提交同处一行。 */
+  danger?: EditorFooterProps['danger']
   /** Close the editor; `changed` reports whether an Apply committed. */
   onClose: (changed: boolean) => void | Promise<void>
   /** 本卡片成功写入后的脱敏分节应答，交给设置镜像而非另读文档。 */
@@ -588,6 +591,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           || (props.credentialRequired === true && !keyCommitted && keyValue.length === 0)}
         submitLabel={props.submitLabel ?? 'apply'}
         submitBusyLabel={props.submitBusyLabel ?? 'applying'}
+        {...props.danger === undefined ? {} : { danger: props.danger }}
         {...props.cancelLabel === undefined ? {} : { cancelLabel: props.cancelLabel }}
         onCancel={() => { void props.onClose(false) }}
         onSubmit={() => { void apply() }}

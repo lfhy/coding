@@ -1,14 +1,7 @@
 /**
- * The action row every provider card ends with: dismiss on the left, commit on
- * the right.
+ * 每个渠道卡片结尾的统一操作区：左侧是可选的低频危险操作，右侧是取消与提交。
  *
- * The two cards commit different things — one creates a route, one edits an
- * existing profile — but the row itself carries no such knowledge. It renders
- * what it is handed, so the cards keep sole ownership of when a commit is
- * allowed and what the in-flight wording is.
- *
- * Cancel refuses input only while a commit is in flight, never because the card
- * is disabled: a card the deployment cannot write to must still be dismissable.
+ * 取消只在该次提交进行中拒绝输入，不因卡片整体禁用而失效：部署不可写时卡片仍必须能关闭。
  *
  * @module dsh-client-ui-settings-models/client/EditorFooter
  */
@@ -31,6 +24,15 @@ export interface EditorFooterProps {
   submitBusyLabel: keyof typeof en
   /** Dismiss label; defaults to the settings editor copy. */
   cancelLabel?: keyof typeof en
+  /** 低频危险操作；由拥有该卡片的页面提供，渲染在操作区最左侧。 */
+  danger?: {
+    /** 危险操作文案。 */
+    label: keyof typeof en
+    /** 提交进行中或部署不可写时禁用。 */
+    disabled: boolean
+    /** 触发该操作。 */
+    onClick: () => void
+  }
   /** Dismiss the card without committing. */
   onCancel: () => void
   /** Run the card's commit. */
@@ -40,28 +42,40 @@ export interface EditorFooterProps {
 /**
  * Render one provider card's action row.
  * @param props - the labels, commit gating, and handlers the owning card supplies.
- * @returns the cancel/commit row.
+ * @returns the action row.
  */
 export function EditorFooter(props: EditorFooterProps): ReactNode {
   const { t } = props
   return (
     <div className={styles['editorActions']}>
-      <button
-        type="button"
-        className={styles['secondaryButton']}
-        disabled={props.busy}
-        onClick={props.onCancel}
-      >
-        {t(props.cancelLabel ?? 'cancel')}
-      </button>
-      <button
-        type="button"
-        className={styles['primaryButton']}
-        disabled={props.submitDisabled}
-        onClick={props.onSubmit}
-      >
-        {props.busy ? t(props.submitBusyLabel) : t(props.submitLabel)}
-      </button>
+      {props.danger === undefined ? null : (
+        <button
+          type="button"
+          className={styles['dangerButton']}
+          disabled={props.busy || props.danger.disabled}
+          onClick={props.danger.onClick}
+        >
+          {t(props.danger.label)}
+        </button>
+      )}
+      <span className={styles['editorActionsMain']}>
+        <button
+          type="button"
+          className={styles['secondaryButton']}
+          disabled={props.busy}
+          onClick={props.onCancel}
+        >
+          {t(props.cancelLabel ?? 'cancel')}
+        </button>
+        <button
+          type="button"
+          className={styles['primaryButton']}
+          disabled={props.submitDisabled}
+          onClick={props.onSubmit}
+        >
+          {props.busy ? t(props.submitBusyLabel) : t(props.submitLabel)}
+        </button>
+      </span>
     </div>
   )
 }
