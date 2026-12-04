@@ -370,7 +370,7 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
 
         {step === 'login' && browserSessionId !== null ? <>
           <p className={styles['loginHint']}>{t('loginBrowserHint')}</p>
-          <ChannelLoginBrowser sessionId={browserSessionId} t={t} />
+          <ChannelLoginBrowser sessionId={browserSessionId} baseUrl={baseUrl.trim()} t={t} />
         </> : null}
 
         {step === 'confirm' && result !== null ? <>

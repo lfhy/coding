@@ -26,6 +26,8 @@ export type BrowserStage = 'opening' | 'ready' | 'unavailable'
 export interface ChannelLoginBrowserProps {
   /** Host 返回的浏览器身份；页面与登录态都留在它自己的空间里。 */
   sessionId: string
+  /** 控制台根地址；同源页面优先，避免显示这个身份里遗留的其它页面。 */
+  baseUrl: string
   /** 分区文案。 */
   t: (key: 'loginBrowserOpening' | 'loginBrowserUnavailable' | 'loginBrowserReload' | 'loginBrowserPreview') => string
 }
@@ -60,6 +62,11 @@ function pageOf(value: unknown): BrowserPage | null {
   }
 }
 
+/** 两个地址是否同源；解析失败时视为不同源。 */
+function sameOrigin(left: string, right: string): boolean {
+  try { return new URL(left).origin === new URL(right).origin } catch { return false }
+}
+
 /** 校验一帧画面；只接受受限 base64 与正整数视口。 */
 function frameOf(value: unknown): BrowserFrame | null {
   if (value === null || typeof value !== 'object') return null
@@ -76,7 +83,7 @@ function frameOf(value: unknown): BrowserFrame | null {
  * @param props - 浏览器身份与文案。
  * @returns 画面、刷新入口或不可用提示。
  */
-export function ChannelLoginBrowser({ sessionId, t }: ChannelLoginBrowserProps): ReactNode {
+export function ChannelLoginBrowser({ sessionId, baseUrl, t }: ChannelLoginBrowserProps): ReactNode {
   const [stage, setStage] = useState<BrowserStage>('opening')
   const [page, setPage] = useState<BrowserPage | null>(null)
   const [frame, setFrame] = useState<BrowserFrame | null>(null)
@@ -97,7 +104,10 @@ export function ChannelLoginBrowser({ sessionId, t }: ChannelLoginBrowserProps):
         throw new Error('invalid page list')
       }
       const pages = (payload as { spaces: unknown[] }).spaces.map(pageOf)
-      const first = pages.find((entry): entry is BrowserPage => entry !== null) ?? null
+        .filter((entry): entry is BrowserPage => entry !== null)
+      // 这个身份的空间里可能留着上一次向导的页面；控制台同源的页面才是要显示的那张。
+      const own = pages.find(entry => sameOrigin(entry.url, baseUrl))
+      const first = own ?? pages.find(entry => entry.url !== 'about:blank') ?? pages[0] ?? null
       setPage(first)
       setStage(first === null ? 'unavailable' : 'ready')
       return first
@@ -105,7 +115,7 @@ export function ChannelLoginBrowser({ sessionId, t }: ChannelLoginBrowserProps):
       if (generation === epoch.current) setStage('unavailable')
       return null
     }
-  }, [sessionId])
+  }, [sessionId, baseUrl])
 
   // 目录与画面都由本组件自己轮询：登录页只需要一张活动页，不必为它开一条 SSE。
   useEffect(() => {

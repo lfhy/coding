@@ -169,19 +169,22 @@ export default class EgoBrowserHost extends Service {
    * @param sessionId - 已在 sessions 服务中确认存在的会话。
    * @param url - Host 已验证的绝对导航地址。
    * @param options.pagesGone - 调用方已确认该会话没有活页面，旧 id 不阻止重新开页。
+   * @param options.reuse - 空间里已有页面时导航第一张而不是再开一张。
    * @returns 页面归属写入会话空间并确认仍存在时为 true。
    */
   async createSessionPage(sessionId: SessionId, url: string,
-    options: { readonly pagesGone?: boolean } = {}): Promise<boolean> {
-    if (options.pagesGone !== true && (await targetIdsForSession(sessionId)).size !== 0) return false
+    options: { readonly pagesGone?: boolean; readonly reuse?: boolean } = {}): Promise<boolean> {
     const space = spaceNameForSession(sessionId)
-    // CLI 的脚本以 page 为预置形参；局部变量不能重名，否则在运行前就解析失败。
+    if (options.pagesGone !== true && (await targetIdsForSession(sessionId)).size !== 0) return false
+    // 复用时把本空间已有的第一张页面导航到新地址：向导第二次打开同一身份时
+    // 空间里已经有控制台页面，再开一张会让用户面对两个同样的登录页。
     const script = `await taskSpaces.useOrCreate(${JSON.stringify(space)})\n` +
       'const __tabs = await browser.listTabs()\n' +
       // 新建空间的锚页在首次导航前目标 URL 为空串，按空白页一并复用。
       'const __anchor = __tabs.find(t => t.url === "" || t.url === "about:blank")\n' +
       'let createdTab\n' +
       `if (__anchor) { await browser.switchTab(__anchor.targetId); await page.goto(${JSON.stringify(url)}); createdTab = __anchor }\n` +
+      `else if (${options.reuse === true ? '__tabs[0]' : 'false'}) { await browser.switchTab(__tabs[0].targetId); await page.goto(${JSON.stringify(url)}); createdTab = __tabs[0] }\n` +
       `else createdTab = await ego.createTab(${JSON.stringify(url)})\n` +
       'console.log(\'@@DSH_RESULT@@\' + JSON.stringify({ ok: true, targetId: createdTab.targetId }))\n'
     const env = this.spawnEnv()

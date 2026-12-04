@@ -45,7 +45,7 @@ interface ConsoleBrowser {
     sessionId: SessionId,
     urls: readonly string[],
   ): Promise<readonly { name: string; value: string }[] | undefined>
-  createSessionPage(sessionId: SessionId, url: string, options?: { pagesGone?: boolean }): Promise<boolean>
+  createSessionPage(sessionId: SessionId, url: string, options?: { pagesGone?: boolean; reuse?: boolean }): Promise<boolean>
 }
 
 /** 单次 HTTP 请求体的字节上限；这些请求只带地址与凭据，不需要更大。 */
@@ -229,7 +229,8 @@ export default class ChannelLogin extends Service {
     if (browser === undefined) {
       return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
     }
-    const opened = await browser.createSessionPage(SETTINGS_BROWSER_SESSION, baseUrl, { pagesGone: true })
+    // 向导每次打开都复用这个身份已有的页面：否则第二次登录会面对两张同样的登录页。
+    const opened = await browser.createSessionPage(SETTINGS_BROWSER_SESSION, baseUrl, { pagesGone: true, reuse: true })
     return opened
       ? { ok: true, value: { opened: true, sessionId: SETTINGS_BROWSER_SESSION } }
       : { ok: false, reason: 'browser-unavailable', message: 'the built-in browser could not open the console' }
