@@ -373,6 +373,45 @@ export default class EgoBrowserHost extends Service {
   }
 
   /**
+   * 读取指定身份活动页所在浏览器上下文的 cookie。
+   *
+   * 登录渠道需要把控制台留在 HttpOnly cookie 里的续期凭据带到后台续期，页面内的
+   * `document.cookie` 读不到它，只有 CDP 能取到。读取范围由调用方给出的地址限定，
+   * 不会把整个 Profile 的 cookie 带出来。
+   * @param sessionId - 页面所属身份；可以是会话，也可以是设置页专用身份。
+   * @param urls - 只读取这些地址下的 cookie；必须是非空的无凭据 HTTP(S) 地址。
+   * @returns 属于这些地址的 cookie 列表；没有页面、进程失败或结果不可解析时为 undefined。
+   */
+  async readSessionCookies(
+    sessionId: SessionId,
+    urls: readonly string[],
+  ): Promise<readonly { name: string; value: string; domain: string; path: string }[] | undefined> {
+    if (urls.length === 0) return undefined
+    const space = spaceNameForSession(sessionId)
+    const script = `await taskSpaces.useOrCreate(${JSON.stringify(space)})\n`
+      + 'const __tabs = await browser.listTabs()\n'
+      + 'const __active = __tabs.find(t => t.active) || __tabs[0]\n'
+      + 'if (!__active) {\n'
+      + "  console.log('@@DSH_RESULT@@' + JSON.stringify({ ok: false, reason: 'no page is open' }))\n"
+      + '} else {\n'
+      + '  await browser.switchTab(__active.targetId)\n'
+      + `  const __cookies = await cdp('Storage.getCookies', { urls: ${JSON.stringify(urls)} })\n`
+      + "  console.log('@@DSH_RESULT@@' + JSON.stringify({ ok: true, value: __cookies.cookies ?? [] }))\n"
+      + '}\n'
+    const value = await this.runScript(script, 65_536)
+    if (value === null || typeof value !== 'object') return undefined
+    const result = value as { ok?: unknown; value?: unknown }
+    if (result.ok !== true || !Array.isArray(result.value)) return undefined
+    return result.value.flatMap((entry: unknown) => {
+      if (entry === null || typeof entry !== 'object') return []
+      const cookie = entry as Record<string, unknown>
+      if (typeof cookie.name !== 'string' || typeof cookie.value !== 'string'
+        || typeof cookie.domain !== 'string' || typeof cookie.path !== 'string') return []
+      return [{ name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path }]
+    })
+  }
+
+  /**
    * 在会话空间执行一段由 Host 常量拼装的脚本，并解析它的结果标记。
    * @param script - 完整脚本，不接受模型提供的 JS。
    * @param maxBytes - stdout/stderr 各自的字节上限。
