@@ -201,6 +201,8 @@ export default class ChannelLogin extends Service {
     for (const [route, session] of Object.entries(config.sessions)) {
       if (this.refreshing.has(route)) continue
       if (session.accessExpiresAt !== undefined && session.accessExpiresAt - REFRESH_MARGIN_MS > now) continue
+      // 没有续期凭据的会话无法续期：访问令牌过期后只能重新登录。
+      if (session.refreshToken.length === 0) continue
       this.refreshing.add(route)
       try {
         const renewed = await this.refresh(session)
