@@ -82,6 +82,7 @@ export function Tooltip({ label, side = 'right', delayMs = 0, disabled = false, 
   const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 悬停与键盘焦点相互独立；点击后由调用方的页面动作恢复焦点时，仍需压住刚点击的提示。
   const triggers = useRef({ hover: false, focus: false, clicked: false, clickFocused: false })
+  const wasDisabled = useRef(disabled)
 
   // 操作期间禁用锚点时不会收到 mouseleave，需立即撤回已显示的提示。
   const cancelShow = useCallback(() => {
@@ -94,7 +95,13 @@ export function Tooltip({ label, side = 'right', delayMs = 0, disabled = false, 
       cancelShow()
       triggers.current = { hover: false, focus: false, clicked: false, clickFocused: false }
       setPos(null)
+    } else if (wasDisabled.current) {
+      // 恢复可用时锚点可能仍持有焦点，或正被页面动作（如关闭二级页面后归还焦点）重新聚焦；
+      // 这类焦点不是用户来看说明的，压到下一次悬停或失焦为止。
+      triggers.current = { hover: false, focus: false, clicked: true, clickFocused: false }
+      setPos(null)
     }
+    wasDisabled.current = disabled
     return cancelShow
   }, [cancelShow, disabled])
 

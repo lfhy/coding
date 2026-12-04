@@ -401,4 +401,48 @@ describe('Tooltip', () => {
     )
     expect(screen.queryByRole('tooltip')).toBeNull()
   })
+
+  it('keeps a focus returned after re-enabling from showing the bubble', () => {
+    // 二级页面关闭后把焦点还给导航入口；这次聚焦不是用户来看说明的。
+    const { rerender } = render(
+      <Tooltip label="Settings" disabled>
+        <button type="button">anchor</button>
+      </Tooltip>,
+    )
+    const anchor = screen.getByText('anchor')
+    fireEvent.click(anchor)
+    rerender(
+      <Tooltip label="Settings">
+        <button type="button">anchor</button>
+      </Tooltip>,
+    )
+    fireEvent.focus(anchor)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    // 失焦再聚焦或重新悬停时恢复。
+    fireEvent.blur(anchor)
+    fireEvent.focus(anchor)
+    expect(screen.getByRole('tooltip').textContent).toBe('Settings')
+    fireEvent.blur(anchor)
+    fireEvent.mouseEnter(anchor)
+    expect(screen.getByRole('tooltip').textContent).toBe('Settings')
+  })
+
+  it('stays silent when re-enabled while the anchor already holds focus', () => {
+    const { rerender } = render(
+      <Tooltip label="Settings" disabled>
+        <button type="button">anchor</button>
+      </Tooltip>,
+    )
+    const anchor = screen.getByText('anchor')
+    fireEvent.focus(anchor)
+    rerender(
+      <Tooltip label="Settings">
+        <button type="button">anchor</button>
+      </Tooltip>,
+    )
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.blur(anchor)
+    fireEvent.focus(anchor)
+    expect(screen.getByRole('tooltip').textContent).toBe('Settings')
+  })
 })
