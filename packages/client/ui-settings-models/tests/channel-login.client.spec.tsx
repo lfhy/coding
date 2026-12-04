@@ -107,7 +107,7 @@ async function mount() {
     revision: 2, applies: 'live' as const, secrets: [],
   }
   const stored = new Set(['READY_API_KEY'])
-  const mutate = vi.fn(async (request: { expectedRevision?: number; ops: { op: 'set' | 'unset'; path: string[]; value?: unknown }[] }) => {
+  const mutate = vi.fn(async (request: { ns: string; expectedRevision?: number; ops: { op: 'set' | 'unset'; path: string[]; value?: unknown }[] }) => {
     if (request.expectedRevision !== namespace.revision) {
       return { result: { ok: false, error: { code: 'settings-conflict', message: 'stale revision' } } }
     }

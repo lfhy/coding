@@ -161,7 +161,7 @@ describe('渠道登录服务', () => {
       value: { key: { id: '5', group: '4' }, models: ['claude-opus'], groups: [{ id: '4', name: 'Claude' }] },
     })
     // 新分组已经落到设置分节里。
-    const stored = ctx?.get('settings') as { get: (ns: string) => { keys: Record<string, { group?: string }> } }
+    const stored = ctx?.get('settings') as unknown as { get: (ns: string) => { keys: Record<string, { group?: string }> } }
     expect(stored.get('channel-login').keys['channel-a']?.group).toBe('4')
   })
 
@@ -174,7 +174,7 @@ describe('渠道登录服务', () => {
       credentialRef: 'CHANNEL_A_API_KEY',
     })
     expect(remembered.payload).toEqual({ ok: true, value: { remembered: true } })
-    const stored = ctx?.get('settings') as { get: (ns: string) => { keys: Record<string, unknown>; sessions: Record<string, unknown> } }
+    const stored = ctx?.get('settings') as unknown as { get: (ns: string) => { keys: Record<string, unknown>; sessions: Record<string, unknown> } }
     const section = stored.get('channel-login')
     expect(section.keys['channel-a']).toEqual({ id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' })
     expect(JSON.stringify(section)).not.toContain('sk-live-1')
