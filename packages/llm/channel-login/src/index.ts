@@ -188,12 +188,14 @@ export default class ChannelLogin extends Service {
   }
 
   /**
-   * 给所有快到期的控制台会话续期。
+   * 给所有快到期的控制台会话续期；供后台循环与测试直接调用。
    *
-   * 续期失败时不动已保存的凭据：推理 key 与渠道本身保持可用，用户可以继续对话，
-   * 只是分组切换与重新拉取模型需要重新登录。
+   * 续期成功就把轮换后的新凭据落盘；续期凭据已失效时把会话记录清掉——推理 key 与
+   * 渠道本身保持可用，用户可以继续对话，只是分组切换与重新拉取模型需要重新登录。
+   * 清掉而不是留着，是因为两种网关都对续期接口限流，留着它会让每一轮都去撞同一个
+   * 已失效的凭据，把用户的登录额度耗光。
    */
-  private async refreshDue(): Promise<void> {
+  async refreshDue(): Promise<void> {
     const settings = this.ctx.get('settings')
     if (settings === undefined) return
     const config = this.config()
@@ -206,9 +208,19 @@ export default class ChannelLogin extends Service {
       this.refreshing.add(route)
       try {
         const renewed = await this.refresh(session)
-        if (!renewed.ok) continue
-        const sessions = { ...this.config().sessions, [route]: renewed.value }
+        if (renewed.ok) {
+          const sessions = { ...this.config().sessions, [route]: renewed.value }
+          await settings.update(CHANNEL_LOGIN_SETTINGS_NAMESPACE, { sessions })
+          continue
+        }
+        // 续期凭据已失效：控制台会话作废，但推理 key 与渠道本身保持可用，
+        // 用户可以继续对话，只是分组切换与重新拉取模型需要重新登录。
+        // 这里必须把记录清掉，否则每一轮都会去撞同一个已失效的凭据，
+        // 两种网关都对续期接口限流，反复重试只会把用户的登录额度耗光。
+        const sessions = { ...this.config().sessions }
+        Reflect.deleteProperty(sessions, route)
         await settings.update(CHANNEL_LOGIN_SETTINGS_NAMESPACE, { sessions })
+        this.ctx.logger.info('channel-login: the console session for %s expired; sign in again to switch groups', route)
       } catch (error: unknown) {
         this.ctx.logger.warn('channel-login: could not store the renewed console session for %s', route)
         this.ctx.logger.warn(error)

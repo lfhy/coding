@@ -35,10 +35,19 @@ async function boot(options: {
     ...options.stored,
   }
   const registered = new Map<string, unknown>([['channel-login', settings]])
+  const watchers = new Set<() => void>()
   ctx.provide('settings', {
-    register: () => ({ get: () => settings, watch: () => () => {}, update: async () => undefined }),
+    register: () => ({
+      get: () => registered.get('channel-login'),
+      watch: (callback: () => void) => { watchers.add(callback); return () => { watchers.delete(callback) } },
+      update: async (patch: object) => {
+        registered.set('channel-login', { ...(registered.get('channel-login') as object), ...patch })
+        for (const notify of watchers) notify()
+      },
+    }),
     update: async (ns: string, patch: object) => {
       registered.set(ns, { ...(registered.get(ns) as object), ...patch })
+      for (const notify of watchers) notify()
     },
     get: (ns: string) => registered.get(ns),
   } as never)
@@ -194,8 +203,33 @@ describe('渠道登录服务', () => {
   })
 })
 
-/** 续期循环只在配置声明的间隔上运行；这里只断言它不会在测试里留下未清理的定时器。 */
+/** 后台续期：到期的会话续一次，失效的会话清掉而不是每轮重试。 */
 describe('后台续期', () => {
+  it('续期凭据失效时把会话记录清掉，不留它在每轮里反复重试', async () => {
+    const console = await consoleServer([
+      { method: 'POST', path: '/api/user/auth/refresh', status: 401, body: { success: false } },
+    ])
+    consoles.push(console)
+    const origin = await boot({
+      stored: {
+        sessions: { 'channel-a': { kind: 'new-api', baseUrl: console.url, accessToken: 'old', refreshToken: 'gone', accessExpiresAt: 1000 } },
+        keys: { 'channel-a': { id: '5', name: 'coding', credentialRef: 'CHANNEL_A_API_KEY' } },
+        refreshIntervalMs: 5000,
+      },
+    })
+    expect(origin).toContain('http://127.0.0.1:')
+    const read = (): { sessions: Record<string, unknown>; keys: Record<string, unknown> } =>
+      (ctx?.get('settings') as unknown as { get: (ns: string) => { sessions: Record<string, unknown>; keys: Record<string, unknown> } })
+        .get('channel-login')
+    // 直接触发一轮续期：失效的凭据要清掉，而不是留着每轮重试。
+    await (ctx?.get('channelLogin') as { refreshDue: () => Promise<void> }).refreshDue()
+    expect(read().sessions['channel-a']).toBeUndefined()
+    // key 归属记录保留：推理 key 与渠道本身仍然可用。
+    expect(read().keys['channel-a']).toBeDefined()
+    // 只续期一次：失效的凭据不会被反复重试。
+    expect(console.requests.filter(request => request.path === '/api/user/auth/refresh')).toHaveLength(1)
+  })
+
   it('服务卸载时停掉定时器', async () => {
     const origin = await boot()
     expect(origin).toContain('http://127.0.0.1:')
