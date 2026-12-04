@@ -152,7 +152,8 @@ describe('内置渠道与用户渠道并存', () => {
     fireEvent.click(within(rail).getByRole('button', { name: 'My gateway' }))
     expect(screen.getByRole('main', { name: 'My gateway' })).toBeTruthy()
     expect(screen.getByLabelText<HTMLInputElement>(en.baseUrl).value).toBe('https://gateway.example/v1')
-    expect(screen.getByRole('button', { name: en.apply })).toBeTruthy()
+    // 渠道详情逐项即时写入，页面不再有保存操作区。
+    expect(screen.queryByRole('button', { name: en.apply })).toBeNull()
     // 内置渠道的只读目录不再出现。
     expect(screen.queryByText('mimo-v2.6-flash-free')).toBeNull()
   })

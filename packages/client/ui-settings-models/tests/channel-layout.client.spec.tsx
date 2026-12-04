@@ -123,7 +123,7 @@ describe('channel settings layout', () => {
   it('lists configured channels but never offers dormant built-in routes for addition', async () => {
     const { mutate } = await mount()
     const rail = screen.getByRole('complementary', { name: en.provider })
-    expect(within(rail).getByRole('button', { name: /Ready/ }).getAttribute('aria-current')).toBe('true')
+    expect(within(rail).getByRole('button', { name: 'Ready' }).getAttribute('aria-current')).toBe('true')
     expect(within(rail).queryByRole('button', { name: 'Dormant' })).toBeNull()
     expect(within(rail).queryByRole('button', { name: 'Reserve' })).toBeNull()
     expect(screen.getByRole('textbox', { name: en.baseUrl })).toBeTruthy()
@@ -132,39 +132,53 @@ describe('channel settings layout', () => {
     expect(document.body.textContent).toContain(en.advancedSettings)
 
     fireEvent.change(within(rail).getByRole('textbox', { name: en.searchProviders }), { target: { value: 'Dormant' } })
-    expect(within(rail).queryByRole('button', { name: /Ready/ })).toBeNull()
+    expect(within(rail).queryByRole('button', { name: 'Ready' })).toBeNull()
     expect(within(rail).queryByRole('button', { name: 'Dormant' })).toBeNull()
     fireEvent.change(within(rail).getByRole('textbox', { name: en.searchProviders }), { target: { value: '' } })
     fireEvent.click(within(rail).getByRole('button', { name: en.add }))
     const dialog = screen.getByRole('dialog', { name: en.add })
     expect(within(dialog).getByRole('textbox', { name: en.channelName })).toBeTruthy()
     expect(within(dialog).queryByRole('textbox', { name: 'Provider ID' })).toBeNull()
-    expect(within(dialog).queryByRole('button', { name: /Dormant/ })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Dormant' })).toBeNull()
     expect(within(dialog).queryByRole('button', { name: /Reserve/ })).toBeNull()
     expect(within(dialog).queryByRole('textbox', { name: en.searchProviders })).toBeNull()
     expect(mutate).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
     expect(screen.queryByRole('dialog', { name: en.add })).toBeNull()
-    expect(within(rail).getByRole('button', { name: /Ready/ }).getAttribute('aria-current')).toBe('true')
+    expect(within(rail).getByRole('button', { name: 'Ready' }).getAttribute('aria-current')).toBe('true')
     expect(within(rail).queryByRole('button', { name: 'Reserve' })).toBeNull()
   })
 
-  it('preserves a saved detail across custom-modal cancellation', async () => {
-    await mount({ dormantConfigured: true })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(screen.getByRole('status').textContent).toContain('Ready') })
+  it('keeps an instantly saved detail across custom-modal cancellation and channel switches', async () => {
+    const { mutate, controller } = await mount({ dormantConfigured: true })
     const rail = screen.getByRole('complementary', { name: en.provider })
+    const baseUrl = screen.getByRole('textbox', { name: en.baseUrl })
+    fireEvent.change(baseUrl, { target: { value: 'https://ready-next.test' } })
+    fireEvent.blur(baseUrl)
+    // 渠道详情没有操作区：字段失焦即写，写入后详情不再出现「已保存」提示。
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(mutate.mock.calls[0]?.[0].ops).toEqual([
+      { op: 'set', path: ['providers', 'ready', 'baseURL'], value: 'https://ready-next.test' },
+    ])
+    expect(screen.queryByRole('status')).toBeNull()
+
     fireEvent.click(within(rail).getByRole('button', { name: en.add }))
     const dialog = screen.getByRole('dialog', { name: en.add })
-    expect(screen.getByRole('status').textContent).toContain('Ready')
     fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
-    expect(screen.getByRole('status').textContent).toContain('Ready')
-    fireEvent.click(within(rail).getByRole('button', { name: /Dormant/ }))
-    expect(screen.queryByRole('status')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(screen.getByRole('status').textContent).toContain('Dormant') })
-    fireEvent.click(within(rail).getByRole('button', { name: /Ready/ }))
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByRole('dialog', { name: en.add })).toBeNull()
+    // 取消添加渠道不改动已写入的详情。
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://ready-next.test')
+    expect(mutate).toHaveBeenCalledOnce()
+
+    fireEvent.click(within(rail).getByRole('button', { name: 'Dormant' }))
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://dormant.test')
+    // 重新联接目录后回到 Ready：详情读的是刚写入的端点，而不是只留在草稿里的值。
+    await controller.load()
+    fireEvent.click(within(rail).getByRole('button', { name: 'Ready' }))
+    expect(mutate).toHaveBeenCalledOnce()
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://ready-next.test')
+    })
   })
 
   it('moves between accessible local draft tabs without writing or discarding fields', async () => {
@@ -211,7 +225,7 @@ describe('channel settings layout', () => {
     expect(mutate).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
-    expect(within(rail).getByRole('button', { name: /Ready/ }).getAttribute('aria-current')).toBe('true')
+    expect(within(rail).getByRole('button', { name: 'Ready' }).getAttribute('aria-current')).toBe('true')
     expect(screen.getByRole('main', { name: 'Ready' })).toBeTruthy()
     expect(mutate).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
@@ -296,7 +310,7 @@ describe('channel settings layout', () => {
     expect(set).toHaveBeenCalledTimes(2)
     expect(set).toHaveBeenLastCalledWith({ ref: deriveKeyRef(route), value: 'sk-corrected' })
     expect(within(screen.getByRole('complementary', { name: en.provider }))
-      .getByRole('button', { name: `Acme${en.configuredShort}` }).getAttribute('aria-current')).toBe('true')
+      .getByRole('button', { name: 'Acme' }).getAttribute('aria-current')).toBe('true')
     expect(screen.getByRole('main', { name: 'Acme' })).toBeTruthy()
     expect(controller.store.getSnapshot().rows.find(row => row.entry.provider === route)?.credential?.configured).toBe(true)
   })
@@ -325,28 +339,46 @@ describe('channel settings layout', () => {
   })
 
   it('uses each local commit revision for the next key, URL, and model save without losing the current catalog', async () => {
-    const { mutate, set, controller } = await mount({ dormantConfigured: true })
+    const { mutate, set } = await mount({ dormantConfigured: true })
     fireEvent.click(within(screen.getByRole('complementary', { name: en.provider })).getByRole('button', { name: 'Dormant' }))
     expect(screen.getByRole('main', { name: 'Dormant' })).toBeTruthy()
     expect(within(screen.getByRole('complementary', { name: en.provider }))
       .getByRole('button', { name: 'Dormant' }).getAttribute('aria-current')).toBe('true')
 
-    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'key-two' } })
-    fireEvent.change(screen.getByRole('textbox', { name: en.baseUrl }), { target: { value: 'https://dormant-next.test' } })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    // 端点失焦即写；这次写入推进本卡片自己的 revision 基线。
+    const baseUrl = screen.getByRole('textbox', { name: en.baseUrl })
+    fireEvent.change(baseUrl, { target: { value: 'https://dormant-next.test' } })
+    fireEvent.blur(baseUrl)
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(mutate.mock.calls[0]?.[0].expectedRevision).toBe(2)
-    await waitFor(() => { expect(set).toHaveBeenCalledWith({ ref: 'DORMANT_API_KEY', value: 'key-two' }) })
-    await waitFor(() => { expect(controller.store.getSnapshot().namespaces.get('llm-pi-ai')?.revision).toBe(3) })
+    expect(mutate.mock.calls[0]?.[0].ops).toEqual([
+      { op: 'set', path: ['providers', 'dormant', 'baseURL'], value: 'https://dormant-next.test' },
+    ])
+    // 下一次写入沿用本次提交推进后的 revision（3），而不是过期基线。
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://dormant-next.test')
+    })
 
+    // 密钥失焦即写凭据，不再依赖保存按钮。
+    const keyInput = screen.getByLabelText(en.keyInput)
+    fireEvent.change(keyInput, { target: { value: 'key-two' } })
+    fireEvent.blur(keyInput)
+    await waitFor(() => { expect(set).toHaveBeenCalledWith({ ref: 'DORMANT_API_KEY', value: 'key-two' }) })
+    expect(mutate).toHaveBeenCalledTimes(1)
+
+    // 目录改动即时写入，并沿用上一次成功提交推进后的 revision。
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByRole('textbox', { name: `${en.modelId} 1` }), { target: { value: 'cerebras-one' } })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
     expect(mutate.mock.calls[1]?.[0].expectedRevision).toBe(3)
+    expect(mutate.mock.calls[1]?.[0].ops).toEqual([
+      { op: 'set', path: ['providers', 'dormant', 'models'], value: [{ id: 'cerebras-one' }] },
+    ])
     await waitFor(() => {
       expect(screen.getByRole<HTMLInputElement>('textbox', { name: `${en.modelId} 1` }).value).toBe('cerebras-one')
     })
+    // 写入只带目录这一条路径，端点与凭据引用没有被整节重建抹掉。
+    expect(mutate.mock.calls[1]?.[0].ops).toHaveLength(1)
     expect(screen.queryByText(en.modelsCustomized)).toBeNull()
     expect(screen.queryByRole('button', { name: en.resetModels })).toBeNull()
     expect(screen.queryByText(en.conflict)).toBeNull()
@@ -354,13 +386,25 @@ describe('channel settings layout', () => {
 
   it('retains a draft and rejects a true external revision change while the card stays open', async () => {
     const { mutate, set, externallySetBaseUrl } = await mount()
-    fireEvent.change(screen.getByRole('textbox', { name: en.baseUrl }), { target: { value: 'https://my-draft.test' } })
+    const baseUrl = screen.getByRole('textbox', { name: en.baseUrl })
+    // 草稿只键入不失焦：即时保存的语义下，失焦就已经写入。
+    fireEvent.change(baseUrl, { target: { value: 'https://my-draft.test' } })
     await externallySetBaseUrl('https://another-tab.test')
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://my-draft.test')
-    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'must-not-store' } })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    expect(mutate).not.toHaveBeenCalled()
+
+    const keyInput = screen.getByLabelText(en.keyInput)
+    fireEvent.change(keyInput, { target: { value: 'must-not-store' } })
+    fireEvent.blur(baseUrl)
     expect(await screen.findByText(en.conflict)).toBeTruthy()
     expect(mutate.mock.calls[0]?.[0].expectedRevision).toBe(2)
+    expect(set).not.toHaveBeenCalled()
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://my-draft.test')
+
+    // 冲突后仍不接受凭据写入：密钥失焦同样落在过期 revision 上。
+    fireEvent.blur(keyInput)
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
+    expect(mutate.mock.calls[1]?.[0].expectedRevision).toBe(2)
     expect(set).not.toHaveBeenCalled()
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://my-draft.test')
   })

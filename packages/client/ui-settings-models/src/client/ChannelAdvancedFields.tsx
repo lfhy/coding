@@ -28,6 +28,8 @@ interface ChannelAdvancedFieldsProps {
   userAgent: string
   userAgentFailure: 'userAgentInvalid' | undefined
   onUserAgentChange: (value: string) => void
+  /** 离开 User-Agent 输入框时提交；省略时由外层在保存时一并提交。 */
+  onUserAgentCommit?: (value: string) => void
 }
 
 /**
@@ -89,6 +91,7 @@ export function ChannelAdvancedFields(props: ChannelAdvancedFieldsProps): ReactN
             spellCheck={false}
             autoComplete="off"
             onChange={(event) => { onUserAgentChange(event.target.value) }}
+            onBlur={(event) => { props.onUserAgentCommit?.(event.target.value) }}
           />
           {userAgentFailure === undefined
             ? <p className={styles['advancedHint']}>{t('userAgentHint')}</p>

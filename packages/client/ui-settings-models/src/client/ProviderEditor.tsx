@@ -11,7 +11,6 @@ import { modelDrafts, validateModels } from './model-editor-helpers.ts'
 import { apiKeyFailure } from './apiKey.ts'
 import { validChannelUserAgent } from './user-agent.ts'
 import { EditorFooter } from './EditorFooter.tsx'
-import type { EditorFooterProps } from './EditorFooter.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
 import { describeModelSchema } from './model-editor-schema.ts'
 import { ProtocolPicker, protocolName } from './ProtocolPicker.tsx'
@@ -64,8 +63,6 @@ export interface ProviderEditorProps {
   submitLabel?: keyof typeof en
   /** Override the in-flight commit action copy. */
   submitBusyLabel?: keyof typeof en
-  /** 低频危险操作；由页面提供，渲染在操作区最左侧，与取消、提交同处一行。 */
-  danger?: EditorFooterProps['danger']
   /** Close the editor; `changed` reports whether an Apply committed. */
   onClose: (changed: boolean) => void | Promise<void>
   /** 本卡片成功写入后的脱敏分节应答，交给设置镜像而非另读文档。 */
@@ -87,6 +84,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const { namespace, schema, settingsPath, api, t } = props
   const channelNameId = useId()
   const [draft, setDraft] = useState<Record<string, unknown>>(() => draftAt(schema, namespace, settingsPath))
+  // 即时保存下连续改动会连续提交；ref 始终持有最新草稿，提交不再读旧渲染的闭包值。
+  const draftRef = useRef(draft)
+  draftRef.current = draft
   const [channelNameDraft, setChannelNameDraft] = useState<string | undefined>(undefined)
   const [keyDraft, setKeyDraft] = useState('')
   const [keyState, setKeyState] = useState<CredentialView | undefined>(undefined)
@@ -98,8 +98,16 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     () => schema.getPath(namespace.user, settingsPath),
   )
   const [expectedRevision, setExpectedRevision] = useState(() => namespace.revision)
+  // 即时保存下连续两次改动可能并发在途：共用同一个 revision 会让后一次被拒，
+  // 因此提交前先等前一次落盘，再用它推进后的 revision。
+  const writing = useRef(Promise.resolve())
   const [presetView, setPresetView] = useState(() => props.presetNamespace)
+  const presetViewRef = useRef(presetView)
+  presetViewRef.current = presetView
   const [presetChanges, setPresetChanges] = useState<ReadonlyMap<string, string | undefined>>(() => new Map())
+  // 与草稿同理：即时提交不能读旧渲染的模式映射。
+  const presetRef = useRef(presetChanges)
+  presetRef.current = presetChanges
   const modelIdentity = useRef(new Map<number, ModelIdentity>())
   const [keyCommitted, setKeyCommitted] = useState(false)
   const root = useMemo(() => schema.rehydrate(namespace.schema), [namespace.schema, schema])
@@ -214,16 +222,31 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    * descriptor, so a wholesale replace rebuilt from it could delete fields
    * outside the card. Ops name only the fields this card can see.
    */
-  const applyOnce = async (): Promise<string | undefined> => {
+  const applyOnce = async (options: {
+    mutate?: (draft: Record<string, unknown>) => Record<string, unknown>
+    credential?: string
+    /** 渠道详情没有操作区：字段失焦后由调用方决定如何收尾。 */
+    close?: boolean
+    /** 已推进的草稿；即时保存下按它计算差异，避免读到旧渲染的草稿。 */
+    draft?: Record<string, unknown>
+    /** 本次一并提交的模式映射；即时保存下不能读旧渲染的状态。 */
+    presetChanges?: ReadonlyMap<string, string | undefined>
+  } = {}): Promise<string | undefined> => {
+    const { mutate, credential, close = true } = options
     const ns = namespace.ns
-    const withChannelName = hasField('channelName') && channelNameDraft !== undefined
-      ? schema.setPath(draft, ['channelName'], channelNameDraft.trim())
-      : draft
+    const source = options.draft ?? draft
+    const base = mutate === undefined ? source : mutate(source)
+    // 渠道详情逐项即时写入：名称走 mutate，不复用页面上尚未失焦的草稿。
+    const withChannelName = props.channelLayout !== true && hasField('channelName') && channelNameDraft !== undefined
+      ? schema.setPath(base, ['channelName'], channelNameDraft.trim())
+      : base
+    // 失焦提交的密钥只在这次写入里生效，不留在表单状态中。
+    const submittedKey = credential === undefined ? keyValue : credential
     // 只有 schema 把凭据引用当作显式字段（没有默认引用）时，键入的密钥才需要写回
     // 该字段；有默认引用的渠道仍由部署决定环境变量名，留空也照常使用提供方原生认证。
     const withKeyRef = !rootChannel && hasField('apiKeyEnv')
-      && stringAt(draft, 'apiKeyEnv') === undefined
-      && stringAt(fallback, 'apiKeyEnv') === undefined && keyValue.length > 0
+      && stringAt(withChannelName, 'apiKeyEnv') === undefined
+      && stringAt(fallback, 'apiKeyEnv') === undefined && submittedKey.length > 0
       ? schema.setPath(withChannelName, ['apiKeyEnv'], keyRef)
       : withChannelName
     const next = withKeyRef
@@ -267,19 +290,24 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       setExpectedRevision(response.result.value.revision)
       setDraft(next)
     }
-    if (keyValue.length > 0) {
-      const stored = await api.credentials.set({ ref: keyRef, value: keyValue })
+    if (submittedKey.length > 0) {
+      const stored = await api.credentials.set({ ref: keyRef, value: submittedKey })
       if (!stored.result.ok) return stored.result.error.message
       setKeyCommitted(true)
       setKeyDraft('')
     }
-    const presetResult = await saveModelPresetChanges(api, presetView, presetChanges, props.provider,
+    const presetResult = await saveModelPresetChanges(api, presetViewRef.current,
+      options.presetChanges ?? presetRef.current, props.provider,
       props.onSettingsCommitted, t('conflict'))
     if (presetResult.failure !== undefined) return presetResult.failure
     if (presetResult.view !== undefined) {
+      // 即时保存下后续提交不能读旧渲染的模式分节；ref 与状态一起推进。
+      presetViewRef.current = presetResult.view
       setPresetView(presetResult.view)
+      presetRef.current = new Map()
       setPresetChanges(new Map())
     }
+    if (close) await props.onClose(true)
     return undefined
   }
 
@@ -290,9 +318,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       const failure = await applyOnce()
       if (failure !== undefined) {
         setFailure(failure)
-        return
       }
-      await props.onClose(true)
     } catch (error) {
       // A transport failure (disconnect, a request the host refuses) rejects
       // rather than answering; without this the card would stay busy forever
@@ -301,6 +327,67 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     } finally {
       setBusy(false)
     }
+  }
+
+  /**
+   * 渠道详情的写入口：字段失焦后逐项提交，目录改动即时提交。
+   * 详情没有操作区，因此提交后不关闭卡片，失败诊断留在详情里。
+   * 连续改动串行执行，后一次等前一次推进 revision 后再发，避免自相冲突。
+   */
+  const commitDetail = async (
+    mutate?: (draft: Record<string, unknown>) => Record<string, unknown>,
+    credential?: string,
+    draft?: Record<string, unknown>,
+    presetChanges?: ReadonlyMap<string, string | undefined>,
+  ): Promise<string | undefined> => {
+    const run = writing.current.then(async () => {
+      setBusy(true)
+      setFailure(undefined)
+      try {
+        const failure = await applyOnce({
+          ...mutate === undefined ? {} : { mutate },
+          ...credential === undefined ? {} : { credential },
+          ...draft === undefined ? {} : { draft },
+          ...presetChanges === undefined ? {} : { presetChanges },
+          close: false,
+        })
+        if (failure !== undefined) setFailure(failure)
+        return failure
+      } catch (error) {
+        setFailure(messageOf(error))
+        return messageOf(error)
+      } finally {
+        setBusy(false)
+      }
+    })
+    // 队列不因单次失败而中断；拒绝也留在详情诊断里。
+    writing.current = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  /**
+   * 渠道详情里改草稿并立即提交：先推进本地草稿，再按同一变更写入，
+   * 避免提交基于旧渲染的草稿而覆盖上一次改动。
+   */
+  const commitDraft = async (
+    update: (current: Record<string, unknown>) => Record<string, unknown>,
+    credential?: string,
+  ): Promise<string | undefined> => {
+    const next = update(draftRef.current)
+    draftRef.current = next
+    setDraft(next)
+    // 目录改动与随之迁移的模式映射在同一次提交里落盘。
+    return commitDetail(undefined, credential, next, presetRef.current)
+  }
+
+  /** 渠道详情里改模式映射并立即提交；同一变更同时推进本地状态。 */
+  const commitPresets = async (
+    update: (current: ReadonlyMap<string, string | undefined>) => ReadonlyMap<string, string | undefined>,
+  ): Promise<string | undefined> => {
+    const next = update(presetRef.current)
+    presetRef.current = next
+    setPresetChanges(next)
+    return commitDetail(undefined, undefined, undefined, next)
   }
 
   if (node === undefined) {
@@ -356,45 +443,57 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       : keyState?.configured === true && props.credentialRequired !== true
         ? t('keyStored')
         : t(rootChannel ? 'keyPlaceholder' : 'keyPlaceholderNative')
+    // 渠道详情没有操作区：目录每改一次就提交一次，失败诊断留在详情里。
+    // 就地编辑目录行只提交用户层字段，不能回写部署层字段。
+    const applyCatalogRows = (
+      current: Record<string, unknown>,
+      nextRows: readonly Record<string, unknown>[],
+    ): Record<string, unknown> => {
+      if (!catalogOnly || nextRows.length !== models.length) {
+        // 导入时整份目录具化，用户的模型覆盖随行迁移。
+        const updated = schema.setPath(current, ['models'], nextRows)
+        return catalogOnly ? schema.deletePath(updated, ['modelOverrides']) : updated
+      }
+      let updated = current
+      for (const [index, before] of models.entries()) {
+        const after = nextRows[index]
+        const id = before['id']
+        if (after === undefined || typeof id !== 'string' || after['id'] !== id) continue
+        const stored = schema.getPath(updated, ['modelOverrides', id])
+        const override = typeof stored === 'object' && stored !== null && !Array.isArray(stored)
+          ? { ...stored as Record<string, unknown> } : {}
+        for (const key of ['name', 'api', 'contextWindow', 'maxTokens', modelSchema.modalityKey, 'reasoningEfforts']) {
+          if (key === undefined || JSON.stringify(before[key]) === JSON.stringify(after[key])) continue
+          const value = after[key]
+          if (value === undefined) Reflect.deleteProperty(override, key)
+          else override[key] = value
+        }
+        updated = Object.keys(override).length === 0
+          ? schema.deletePath(updated, ['modelOverrides', id])
+          : schema.setPath(updated, ['modelOverrides', id], override)
+      }
+      return updated
+    }
     const catalogProps = {
       models,
       overridden: modelsOverridden,
       t,
       disabled,
-      onChange: (next: Record<string, unknown>[]) => {
-        if (!catalogOnly || next.length !== models.length) {
-          // 导入时整份目录具化，用户的模型覆盖随行迁移。
-          setDraft((current) => {
-            const updated = schema.setPath(current, ['models'], next)
-            return catalogOnly ? schema.deletePath(updated, ['modelOverrides']) : updated
-          })
+      onChange: (nextRows: Record<string, unknown>[]) => {
+        if (props.channelLayout === true) {
+          void commitDraft(current => applyCatalogRows(current, nextRows))
           return
         }
-        // 就地编辑目录行只提交用户层字段，不能回写部署层字段。
-        setDraft((current) => {
-          let updated = current
-          for (const [index, before] of models.entries()) {
-            const after = next[index]
-            const id = before['id']
-            if (after === undefined || typeof id !== 'string' || after['id'] !== id) continue
-            const stored = schema.getPath(updated, ['modelOverrides', id])
-            const override = typeof stored === 'object' && stored !== null && !Array.isArray(stored)
-              ? { ...stored as Record<string, unknown> } : {}
-            for (const key of ['name', 'api', 'contextWindow', 'maxTokens', modelSchema.modalityKey, 'reasoningEfforts']) {
-              if (key === undefined || JSON.stringify(before[key]) === JSON.stringify(after[key])) continue
-              const value = after[key]
-              if (value === undefined) Reflect.deleteProperty(override, key)
-              else override[key] = value
-            }
-            updated = Object.keys(override).length === 0
-              ? schema.deletePath(updated, ['modelOverrides', id])
-              : schema.setPath(updated, ['modelOverrides', id], override)
-          }
-          return updated
-        })
+        setDraft(current => applyCatalogRows(current, nextRows))
       },
       ...defaults.length === 0 ? {} : {
-        onReset: () => { setDraft(current => schema.deletePath(current, ['models'])) },
+        onReset: () => {
+          if (props.channelLayout === true) {
+            void commitDraft(current => schema.deletePath(current, ['models']))
+            return
+          }
+          setDraft(current => schema.deletePath(current, ['models']))
+        },
       },
       onModelIdChange: (index: number, oldId: string, newId: string, duplicate: boolean) => {
         const prior = modelIdentity.current.get(index)
@@ -402,38 +501,47 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         const invalid = duplicate || newId.length === 0
         if (newId === prior.original && !invalid) modelIdentity.current.delete(index)
         else modelIdentity.current.set(index, { original: prior.original, invalid, lastValid: invalid ? prior.lastValid : newId })
-        setPresetChanges(current => renameModelPreset(current, presetView, schema, props.provider,
-          prior.original, prior.invalid ? prior.lastValid : oldId, newId, invalid))
+        // 目录行改动紧接着触发 onChange，由它连同迁移后的模式映射一起提交。
+        const renamed = renameModelPreset(presetRef.current, presetViewRef.current, schema, props.provider,
+          prior.original, prior.invalid ? prior.lastValid : oldId, newId, invalid)
+        presetRef.current = renamed
+        setPresetChanges(renamed)
       },
       onModelRemove: (index: number, id: string) => {
         const identity = modelIdentity.current.get(index)
         const original = identity?.original ?? id
         const { shifted, recovered } = identitiesAfterRemoval(modelIdentity.current, models, index)
         modelIdentity.current = shifted
-        setPresetChanges((current) => {
-          let next = removeModelPreset(current, presetView, schema, props.provider,
-            original, identity?.invalid === true ? identity.lastValid : id)
-          for (const row of recovered) {
-            next = renameModelPreset(next, presetView, schema, props.provider,
-              row.identity.original, row.identity.lastValid, row.id, false)
-          }
-          return next
-        })
+        let removed = removeModelPreset(presetRef.current, presetViewRef.current, schema, props.provider,
+          original, identity?.invalid === true ? identity.lastValid : id)
+        for (const row of recovered) {
+          removed = renameModelPreset(removed, presetViewRef.current, schema, props.provider,
+            row.identity.original, row.identity.lastValid, row.id, false)
+        }
+        presetRef.current = removed
+        setPresetChanges(removed)
       },
       presets: props.presets ?? [],
       presetsError: props.presetsError,
-      presetForModel: (id: string) => presetChanges.has(id)
-        ? presetChanges.get(id) : modelPresetOf(presetView, schema, props.provider, id),
+      // 迁移后的选择要立刻反映在弹窗里，不能读旧渲染的模式映射。
+      presetForModel: (id: string) => presetRef.current.has(id)
+        ? presetRef.current.get(id) : modelPresetOf(presetViewRef.current, schema, props.provider, id),
       onPresetChange: (id: string, preset: string | undefined) => {
-        setPresetChanges((current) => {
+        const change = (current: ReadonlyMap<string, string | undefined>): ReadonlyMap<string, string | undefined> => {
           const next = new Map(current)
-          if (preset === modelPresetOf(presetView, schema, props.provider, id)) next.delete(id)
+          if (preset === modelPresetOf(presetViewRef.current, schema, props.provider, id)) next.delete(id)
           else next.set(id, preset)
           return next
-        })
+        }
+        if (props.channelLayout === true) {
+          void commitPresets(change)
+          return
+        }
+        setPresetChanges(change)
       },
       presetDisabled: presetView === undefined,
     }
+    // 渠道详情常显自定义区；引导卡片仍用折叠布局。
     const Customized = props.channelLayout === true ? 'div' : 'details'
     return (
       <>
@@ -450,6 +558,14 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
               disabled={disabled}
               onChange={(event) => {
                 setChannelNameDraft(event.target.value)
+              }}
+              onBlur={(event) => {
+                // 渠道详情没有操作区：离开字段时写入，空白或超长名称不落盘。
+                if (props.channelLayout !== true) return
+                const next = event.target.value.trim()
+                if (next.length === 0 || next.length > MAX_CHANNEL_NAME_LENGTH) return
+                if (next === (stringAt(committedOriginal, 'channelName') ?? props.displayName.trim())) return
+                void commitDraft(current => schema.setPath(current, ['channelName'], next))
               }}
             />
             {channelNameFailure === undefined ? null : (
@@ -474,6 +590,17 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 onChange={(event) => {
                   setField('baseURL', event.target.value === '' ? undefined : event.target.value)
                 }}
+                onBlur={(event) => {
+                  if (props.channelLayout !== true) return
+                  const next = event.target.value.trim()
+                  if (next === (stringAt(committedOriginal, 'baseURL') ?? '')) return
+                  void commitDraft((current) => {
+                    if (next.length > 0) return schema.setPath(current, ['baseURL'], next)
+                    const cleared = { ...current }
+                    Reflect.deleteProperty(cleared, 'baseURL')
+                    return cleared
+                  })
+                }}
               />
             </div>
           )}
@@ -491,6 +618,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
             autoFocus={props.autoFocusCredential === true}
             disabled={disabled || keyLocked}
             onChange={(event) => { setKeyDraft(event.target.value) }}
+            onBlur={() => {
+              // 渠道详情没有操作区：离开字段时把键入的密钥写入凭据，空值表示保持已存密钥。
+              if (props.channelLayout !== true || keyFailure !== undefined || keyValue.length === 0) return
+              void commitDraft(current => current, keyValue)
+            }}
           />
           {shownKeyFailure === undefined ? null : <p className={styles['error']}>{t(shownKeyFailure)}</p>}
         </div>
@@ -519,6 +651,17 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                     aria-label={t('customDisplayName')}
                     disabled={disabled}
                     onChange={(event) => { setField('displayName', event.target.value) }}
+                    onBlur={(event) => {
+                      if (props.channelLayout !== true) return
+                      const next = event.target.value.trim()
+                      if (next === (stringAt(committedOriginal, 'displayName') ?? '')) return
+                      void commitDraft((current) => {
+                        if (next.length > 0) return schema.setPath(current, ['displayName'], next)
+                        const cleared = { ...current }
+                        Reflect.deleteProperty(cleared, 'displayName')
+                        return cleared
+                      })
+                    }}
                   />
                 </div>
               )
@@ -528,7 +671,20 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 <div className={styles['field']}>
                   <span className={styles['fieldLabel']}>{t('customApi')}</span>
                   <ProtocolPicker label={t('customApi')} unsetLabel={unsetApiLabel} protocols={protocols}
-                    value={stringAt(draft, 'api')} disabled={disabled} onChange={(value) => { setField('api', value) }} />
+                    value={stringAt(draft, 'api')} disabled={disabled}
+                    onChange={(value) => {
+                      if (props.channelLayout !== true) {
+                        setField('api', value)
+                        return
+                      }
+                      // 渠道详情没有操作区：选中格式后立即写入。
+                      void commitDraft((current) => {
+                        if (value !== undefined) return schema.setPath(current, ['api'], value)
+                        const cleared = { ...current }
+                        Reflect.deleteProperty(cleared, 'api')
+                        return cleared
+                      })
+                    }} />
                 </div>
               )
               : null}
@@ -536,10 +692,26 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 端点与模型目录这类常用字段。 */}
             <ChannelAdvancedFields t={t} disabled={disabled} outbound={outboundDraft} outboundFailure={outboundFailure}
               {...hasField('outbound') ? { onOutboundChange: (next) => {
-                setDraft(current => schema.setPath(current, ['outbound'], next))
+                if (props.channelLayout !== true) {
+                  setDraft(current => schema.setPath(current, ['outbound'], next))
+                  return
+                }
+                void commitDraft(current => schema.setPath(current, ['outbound'], next))
               } } : {}}
               userAgent={typeof draftUserAgent === 'string' ? draftUserAgent : ''} userAgentFailure={userAgentFailure}
-              onUserAgentChange={(value) => { setField('userAgent', value) }} />
+              onUserAgentChange={(value) => { setField('userAgent', value) }}
+              {...props.channelLayout === true ? { onUserAgentCommit: (value) => {
+                const next = value.trim()
+                if (next.length > 0 && !validChannelUserAgent(next)) return
+                if (next === (stringAt(committedOriginal, 'userAgent') ?? '')) return
+                // 清空要让路径操作真正 unset：键必须从草稿里消失。
+                void commitDraft((current) => {
+                  if (next.length > 0) return schema.setPath(current, ['userAgent'], next)
+                  const cleared = { ...current }
+                  Reflect.deleteProperty(cleared, 'userAgent')
+                  return cleared
+                })
+              } } : {}} />
             <ModelListEditor {...catalogProps} probe={probe} modelSchema={modelSchema}
               capacityHints={{ contextWindow: '256K', maxTokens: hasField('defaultMaxTokens') ? '32K' : '256K' }}
               probeBlocked={keyFailure ?? (catalogManaged ? 'catalogManaged' : undefined)} api={api}
@@ -579,23 +751,25 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
             {`${t('model')} ${String(modelFailure.index + 1)}: ${t(modelFailure.key)}`}
           </p>
         )}
-      <EditorFooter
-        t={t}
-        busy={busy}
-        submitDisabled={disabled || !hasModelDirectory
-          || (props.credentialOnly !== true && modelFailure !== undefined)
-          || channelNameFailure !== undefined
-          || outboundFailure !== undefined
-          || userAgentFailure !== undefined
-          || shownKeyFailure !== undefined
-          || (props.credentialRequired === true && !keyCommitted && keyValue.length === 0)}
-        submitLabel={props.submitLabel ?? 'apply'}
-        submitBusyLabel={props.submitBusyLabel ?? 'applying'}
-        {...props.danger === undefined ? {} : { danger: props.danger }}
-        {...props.cancelLabel === undefined ? {} : { cancelLabel: props.cancelLabel }}
-        onCancel={() => { void props.onClose(false) }}
-        onSubmit={() => { void apply() }}
-      />
+      {/* 渠道详情不再有页面级操作区：连接字段走弹窗确认，模型目录自带保存，删除在渠道列表。 */}
+      {props.channelLayout === true ? null : (
+        <EditorFooter
+          t={t}
+          busy={busy}
+          submitDisabled={disabled || !hasModelDirectory
+            || (props.credentialOnly !== true && modelFailure !== undefined)
+            || channelNameFailure !== undefined
+            || outboundFailure !== undefined
+            || userAgentFailure !== undefined
+            || shownKeyFailure !== undefined
+            || (props.credentialRequired === true && !keyCommitted && keyValue.length === 0)}
+          submitLabel={props.submitLabel ?? 'apply'}
+          submitBusyLabel={props.submitBusyLabel ?? 'applying'}
+          {...props.cancelLabel === undefined ? {} : { cancelLabel: props.cancelLabel }}
+          onCancel={() => { void props.onClose(false) }}
+          onSubmit={() => { void apply() }}
+        />
+      )}
     </div>
   )
 }

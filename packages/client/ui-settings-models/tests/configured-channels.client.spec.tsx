@@ -125,14 +125,15 @@ describe('configured channel projection', () => {
   it.each(existingCases)('retains an existing channel with $name', async (options) => {
     const { controller } = await mount(options)
     const rail = screen.getByRole('complementary', { name: en.provider })
-    expect(within(rail).getByRole('button', { name: /Existing/ }).getAttribute('aria-current')).toBe('true')
+    expect(within(rail).getByRole('button', { name: 'Existing' }).getAttribute('aria-current')).toBe('true')
     expect(within(rail).queryByRole('button', { name: 'Catalog' })).toBeNull()
     expect(screen.getByRole('main', { name: 'Existing' })).toBeTruthy()
     expect(screen.getByLabelText(en.keyInput)).toBeTruthy()
     const existing = controller.store.getSnapshot().rows.find(row => row.entry.provider === 'existing')
     expect(existing?.configured).toBe(true)
     expect(existing?.removable).toBe(options.baseProfile !== true)
-    expect(within(rail).queryByText(en.configuredShort) !== null).toBe(options.credential?.configured === true)
+    // 渠道行不再展示「已配置」徽标，凭据状态只由密钥输入框的占位文案表达。
+    expect(within(rail).queryByText(en.configuredShort)).toBeNull()
   })
 
   it('keeps an empty channel list empty when the custom form opens', async () => {

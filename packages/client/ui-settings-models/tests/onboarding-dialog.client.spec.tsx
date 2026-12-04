@@ -241,11 +241,15 @@ describe('ModelsOnboardingDialog', () => {
     const h = harness()
     render(<ModelsOnboardingDialog {...h.props} />)
     await screen.findByText(en.onboardingCredentialMissing)
-    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
-    fireEvent.change(key, { target: { value: 'sk-unsaved' } })
+    // 渠道详情没有保存按钮：目录每改一次就写一次，因此先落模型行，再留下未失焦的密钥草稿。
+    expect(screen.queryByRole('button', { name: en.apply })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     const model = screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`)
     fireEvent.change(model, { target: { value: 'manual-unsaved' } })
+    await waitFor(() => { expect(h.mutate).toHaveBeenCalledOnce() })
+    const writes = h.mutate.mock.calls.length
+    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    fireEvent.change(key, { target: { value: 'sk-unsaved' } })
     h.setDirectoryError('directory offline')
     await act(async () => { await h.controller.load() })
     expect(screen.getByText(text => text.includes('directory offline'))).toBeTruthy()
@@ -254,15 +258,19 @@ describe('ModelsOnboardingDialog', () => {
     expect(key.disabled).toBe(true)
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`)).toBe(model)
     expect(model.value).toBe('manual-unsaved')
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(true)
+    expect(model.disabled).toBe(true)
+    // 刷新失败期间写入入口不可用：既没有凭据写入，也没有新的设置写入。
     expect(h.set).not.toHaveBeenCalled()
-    expect(h.mutate).not.toHaveBeenCalled()
+    expect(h.mutate).toHaveBeenCalledTimes(writes)
     h.setDirectoryError(undefined)
     fireEvent.click(screen.getAllByRole('button', { name: en.retry })[0]!)
     await waitFor(() => { expect(key.disabled).toBe(false) })
     expect(screen.getByLabelText<HTMLInputElement>(en.keyInput)).toBe(key)
     expect(key.value).toBe('sk-unsaved')
     expect(model.value).toBe('manual-unsaved')
+    // 重试成功后恢复可写：离开密钥字段即把草稿写入凭据服务。
+    fireEvent.blur(key)
+    await waitFor(() => { expect(h.set).toHaveBeenCalledWith({ ref: 'DEEPSEEK_API_KEY', value: 'sk-unsaved' }) })
   })
 
   it('preserves drafts and refuses completion when the held settings mirror fails to refresh', async () => {
@@ -290,11 +298,21 @@ describe('ModelsOnboardingDialog', () => {
     render(<ModelsOnboardingDialog {...h.props} />)
     await screen.findByText(en.onboardingCredentialMissing)
     expect(screen.getByLabelText(en.baseUrl)).toBeTruthy()
-    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-first-run' } })
+    // 渠道详情没有保存操作区：密钥离开字段即写入，模型目录改动即时写入。
+    expect(screen.queryByRole('button', { name: en.apply })).toBeNull()
+    fireEvent.change(screen.getByLabelText<HTMLInputElement>(en.keyInput), { target: { value: 'sk-first-run' } })
+    fireEvent.blur(screen.getByLabelText(en.keyInput))
+    await waitFor(() => { expect(h.set).toHaveBeenCalledWith({ ref: 'DEEPSEEK_API_KEY', value: 'sk-first-run' }) })
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'model-one' } })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(h.set).toHaveBeenCalledWith({ ref: 'DEEPSEEK_API_KEY', value: 'sk-first-run' }) })
+    await waitFor(() => {
+      expect(h.mutate).toHaveBeenCalledWith(expect.objectContaining({
+        ns: 'llm-deepseek',
+        ops: [expect.objectContaining({ op: 'set', path: ['models'] })],
+      }))
+    })
+    // 宿主在设置与凭据写入后推送失效，引导据此重新联接可用模型目录。
+    await act(async () => { await h.controller.load() })
     const selector = await screen.findByLabelText<HTMLSelectElement>(en.onboardingModel)
     await waitFor(() => { expect(selector.options.length).toBe(2) })
     expect(h.complete).not.toHaveBeenCalled()

@@ -285,7 +285,13 @@ async function mountDeepSeekCard(overrides: Parameters<typeof scriptedFace>[0] =
 /** 从目录选择已有渠道，右侧常显该渠道详情。 */
 function selectChannel(name: string): void {
   const rail = screen.getByRole('complementary', { name: en.provider })
-  fireEvent.click(within(rail).getByRole('button', { name: new RegExp(`^${name}(?:${en.configuredShort})?$`) }))
+  fireEvent.click(within(rail).getByRole('button', { name: new RegExp(`^${name}$`) }))
+}
+
+/** 渠道列表行上的删除入口：hover 时出现，可访问名称带渠道显示名。 */
+function removeChannel(displayName: string): void {
+  const rail = screen.getByRole('complementary', { name: en.provider })
+  fireEvent.click(within(rail).getByRole('button', { name: `${en.remove} ${displayName}` }))
 }
 
 function openCustomChannel(): HTMLElement {
@@ -364,7 +370,7 @@ describe('ModelsSection', () => {
   it('shows only credential-confirmed badges and retains always-visible detail', async () => {
     await mountSection()
     const rail = screen.getByRole('complementary', { name: en.provider })
-    expect(within(rail).getByRole('button', { name: `openai${en.configuredShort}` })).toBeTruthy()
+    expect(within(rail).getByRole('button', { name: 'openai' })).toBeTruthy()
     expect(within(rail).getByRole('button', { name: 'DeepSeek' })).toBeTruthy()
     expect(screen.getByLabelText(en.keyInput)).toBeTruthy()
     selectChannel('openai')
@@ -379,7 +385,7 @@ describe('ModelsSection', () => {
     const { mutate } = await mountSection({ discover, mutate: vi.fn(() => Promise.resolve(ok(wireNamespaces()[0]))) })
     const rail = screen.getByRole('complementary', { name: en.provider })
     fireEvent.change(within(rail).getByRole('textbox', { name: en.searchProviders }), { target: { value: 'open' } })
-    expect(within(rail).getByRole('button', { name: `openai${en.configuredShort}` })).toBeTruthy()
+    expect(within(rail).getByRole('button', { name: 'openai' })).toBeTruthy()
     expect(within(rail).queryByRole('button', { name: 'DeepSeek' })).toBeNull()
     fireEvent.change(within(rail).getByRole('textbox', { name: en.searchProviders }), { target: { value: '' } })
     selectChannel('DeepSeek')
@@ -391,12 +397,13 @@ describe('ModelsSection', () => {
     })
     const candidate = within(dialog).getByRole<HTMLInputElement>('checkbox', { name: 'deepseek-v5-preview' })
     expect(candidate.checked).toBe(false)
+    // 勾选只停留在发现弹窗里，导入之前不写设置。
     expect(mutate).not.toHaveBeenCalled()
     fireEvent.click(candidate)
+    expect(mutate).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: en.fetchAdopt }))
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 3`).value).toBe('deepseek-v5-preview')
-    expect(mutate).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    // 渠道详情的目录改动即时写入：导入即提交，不再等待任何保存按钮。
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(mutate.mock.calls[0]?.[0]).toEqual({ ns: 'llm-deepseek', expectedRevision: 0, ops: [{
       op: 'set', path: ['models'], value: [
@@ -424,11 +431,10 @@ describe('ModelsSection', () => {
 
     const rail = screen.getByRole('complementary', { name: en.provider })
     expect(within(rail).getByRole('button', { name: 'openai' })).toBeTruthy()
-    expect(within(rail).queryByText(en.configuredShort)).toBeNull()
     expect(within(rail).getByRole('button', { name: 'zombie' })).toBeTruthy()
   })
 
-  it('adds the confirmed badge when a credential becomes configured', async () => {
+  it('keeps the credential placeholder honest when a credential becomes configured', async () => {
     const { face } = await mountFirstRun()
     face.credentials.describe.mockImplementation((payload: { refs: string[] }) => Promise.resolve(ok({
       credentials: Object.fromEntries(payload.refs.map(ref => [ref, { configured: true, writable: true }])),
@@ -444,8 +450,9 @@ describe('ModelsSection', () => {
       t={t}
     />)
     expect(within(screen.getByRole('complementary', { name: en.provider }))
-      .getByRole('button', { name: `DeepSeek${en.configuredShort}` })).toBeTruthy()
-    expect(screen.getByLabelText(en.keyInput)).toBeTruthy()
+      .getByRole('button', { name: 'DeepSeek' })).toBeTruthy()
+    // 渠道行不再展示「已配置」徽标；凭据状态仍由密钥输入框的占位文案表达。
+    expect(await screen.findByLabelText<HTMLInputElement>(en.keyInput)).toBeTruthy()
   })
 
   it('decides setup need from the joined credential state and the first-run posture', () => {
@@ -471,10 +478,11 @@ describe('ModelsSection', () => {
     expect(deriveKeyRef('minimax-cn')).toBe('MINIMAX_CN_API_KEY')
   })
 
-  it('uses one stable provider identity in action copy', () => {
+  it('names a provider by its display name in action copy', () => {
     const target = { provider: 'deepseek-official', displayName: 'DeepSeek' }
-    expect(providerTargetLabel(target)).toBe('DeepSeek (deepseek-official)')
-    expect(providerCopy(en.deleteTitle, target)).toBe('Delete DeepSeek (deepseek-official)?')
+    // 确认弹窗不展示自动生成的路由 ID，避免长串破坏排版。
+    expect(providerTargetLabel(target)).toBe('DeepSeek')
+    expect(providerCopy(en.deleteTitle, target)).toBe('Delete DeepSeek?')
     expect(providerTargetLabel(OPENAI_TARGET)).toBe('openai')
   })
 
@@ -488,21 +496,18 @@ describe('ModelsSection', () => {
   })
 
   it('stores a typed key write-only from the setup card without touching settings', async () => {
-    const { set, update, mutate, face } = await mountFirstRun()
+    const { set, update, mutate } = await mountFirstRun()
     const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
     fireEvent.change(key, { target: { value: '  sk-live  ' } })
-    fireEvent.click(screen.getByText(en.apply))
+    // 渠道详情没有保存按钮：密钥在失焦时直接写入凭据服务。
+    fireEvent.blur(key)
     await waitFor(() => { expect(set).toHaveBeenCalledWith({ ref: 'DEEPSEEK_API_KEY', value: 'sk-live' }) })
     expect(update).not.toHaveBeenCalled()
     expect(mutate).not.toHaveBeenCalled()
-    // 保存密钥后的联接复用设置镜像，只需重读渠道目录。
-    await waitFor(() => { expect(face.llm.providers.mock.calls.length).toBeGreaterThan(1) })
-    expect((await screen.findByRole('status')).textContent).toBe(
-      providerCopy(en.savedProvider, { provider: 'deepseek-official', displayName: 'DeepSeek' }),
-    )
-    fireEvent.change(screen.getByLabelText(en.channelName), { target: { value: 'New unsaved name' } })
-    expect(screen.queryByText(providerCopy(en.savedProvider,
-      { provider: 'deepseek-official', displayName: 'DeepSeek' }))).toBeNull()
+    // 写入成功后输入框清空，避免把已提交的密钥留在表单里。
+    await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).value).toBe('') })
+    // 渠道详情不再展示「已保存」提示。
+    expect(screen.queryByRole('status')).toBeNull()
     const dialog = openCustomChannel()
     expect(within(dialog).getByRole('textbox', { name: en.channelName })).toBeTruthy()
     expect(screen.getByRole('main', { name: 'DeepSeek' })).toBeTruthy()
@@ -577,7 +582,8 @@ describe('ModelsSection', () => {
     // 公开端点占位提示保持稳定，不回显可能来自启动环境的生效地址。
     expect(baseURL.placeholder).toBe('https://api.deepseek.com')
     fireEvent.change(baseURL, { target: { value: 'https://next2' } })
-    fireEvent.click(screen.getByText(en.apply))
+    // 渠道详情没有保存按钮：地址在失焦时写入。
+    fireEvent.blur(baseURL)
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(mutate.mock.calls[0]?.[0]).toEqual({
       ns: 'llm-deepseek',
@@ -590,7 +596,15 @@ describe('ModelsSection', () => {
     const original = wireNamespaces()[0]!
     const stored = { api: 'openai-responses', models: [{ id: 'deepseek-custom', api: 'anthropic-messages' }] }
     const namespace = { ...original, user: stored, value: { ...original.value as object, ...stored } }
-    const mutate = vi.fn(() => Promise.resolve(ok(original)))
+    // 即时保存会连续写两次：每次应答都必须回显当前用户层，否则编辑器会把
+    // 宿主答复里的无关字段当成「已被删除」而补一条 unset。
+    const user: Record<string, unknown> = { ...stored }
+    const mutate = vi.fn((payload: { ops: { op: string; path: string[] }[] }) => {
+      for (const op of payload.ops) {
+        if (op.op === 'unset') Reflect.deleteProperty(user, op.path[0] as string)
+      }
+      return Promise.resolve(ok({ ...namespace, user, revision: 0 }))
+    })
     await mountDeepSeekCard({ mutate, namespaces: () => [namespace, ...wireNamespaces().slice(1)] })
 
     const channel = screen.getByRole('button', { name: en.customApi })
@@ -598,6 +612,11 @@ describe('ModelsSection', () => {
     fireEvent.click(channel)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Automatic (OpenAI Chat Completions)' }))
     expect(channel.textContent).toBe('Automatic (OpenAI Chat Completions)')
+    // 渠道详情里选中格式即写：渠道级协议清空覆盖立刻落盘。
+    await waitFor(() => { expect(mutate).toHaveBeenCalledWith({
+      ns: 'llm-deepseek', expectedRevision: 0, ops: [{ op: 'unset', path: ['api'] }],
+    }) })
+    expect(mutate).toHaveBeenCalledTimes(1)
 
     expandRow(1)
     const dialog = screen.getByRole('dialog', { name: `${en.modelAdvanced} 1` })
@@ -606,14 +625,13 @@ describe('ModelsSection', () => {
     fireEvent.click(model)
     fireEvent.click(within(dialog).getByRole('menuitem', { name: 'Use channel format (OpenAI Chat Completions)' }))
     expect(model.textContent).toBe('Use channel format (OpenAI Chat Completions)')
+    // 「模型设置」保存即提交目录，这一行不再需要额外的保存动作。
     saveRow(1)
-    expect(mutate).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
 
-    await waitFor(() => { expect(mutate).toHaveBeenCalledWith({ ns: 'llm-deepseek', expectedRevision: 0, ops: [
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
+    expect(mutate.mock.calls[1]?.[0]).toEqual({ ns: 'llm-deepseek', expectedRevision: 0, ops: [
       { op: 'set', path: ['models'], value: [{ id: 'deepseek-custom' }] },
-      { op: 'unset', path: ['api'] },
-    ] }) })
+    ] })
   })
 
   it('writes the channel User-Agent only when it changes and refuses unprintable values', async () => {
@@ -629,11 +647,12 @@ describe('ModelsSection', () => {
     // 单行输入会剥掉折行，因此用非 ASCII 字符验证「不符 HTTP 标头值」这一类拒绝。
     fireEvent.change(ua, { target: { value: '编码/2' } })
     expect(screen.getByRole('alert').textContent).toBe(en.userAgentInvalid)
-    fireEvent.click(screen.getByText(en.apply))
+    // 非法值在失焦时被拦下，不产生任何写入。
+    fireEvent.blur(ua)
     expect(mutate).not.toHaveBeenCalled()
 
     fireEvent.change(ua, { target: { value: 'acme-gateway/2 (+https://acme.test)' } })
-    fireEvent.click(screen.getByText(en.apply))
+    fireEvent.blur(ua)
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(mutate.mock.calls[0]?.[0]).toEqual({
       ns: 'llm-deepseek',
@@ -655,8 +674,8 @@ describe('ModelsSection', () => {
     ])
     expect(within(group).getByRole('button', { name: en.channelOutboundDirect }).getAttribute('aria-pressed')).toBe('true')
 
+    // 渠道详情里选择即写：切到代理池立刻落盘。
     fireEvent.click(within(group).getByRole('button', { name: en.channelOutboundPool }))
-    fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(mutate.mock.calls[0]?.[0]).toEqual({
       ns: 'llm-deepseek',
@@ -664,23 +683,28 @@ describe('ModelsSection', () => {
       expectedRevision: 0,
     })
 
-    // 自定义模式展开同一个地址输入；地址不合法时保存被拦住并就地报错。
-    // 保存成功后详情按新快照重画，因此控件要重新取一次。
+    // 自定义模式展开同一个地址输入；地址不合法时就地报错。
     fireEvent.click(within(screen.getByRole('group', { name: en.channelOutbound }))
       .getByRole('button', { name: en.channelOutboundCustom }))
-    const url = screen.getByLabelText<HTMLInputElement>(en.channelOutboundUrl)
-    fireEvent.change(url, { target: { value: 'ftp://proxy.test' } })
-    expect(screen.getByRole('alert').textContent).toBe(en.channelOutboundInvalid)
-    fireEvent.click(screen.getByText(en.apply))
-    expect(mutate).toHaveBeenCalledTimes(1)
-    fireEvent.change(url, { target: { value: 'http://10.0.0.1:8080' } })
-    fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
     expect(mutate.mock.calls[1]?.[0]).toEqual({
       ns: 'llm-deepseek',
-      ops: [{ op: 'set', path: ['outbound'], value: { mode: 'custom', customUrl: 'http://10.0.0.1:8080' } }],
+      ops: [{ op: 'set', path: ['outbound'], value: { mode: 'custom', customUrl: '' } }],
       expectedRevision: 0,
     })
+    const url = screen.getByLabelText<HTMLInputElement>(en.channelOutboundUrl)
+    fireEvent.change(url, { target: { value: 'ftp://proxy.test' } })
+    expect(screen.getByRole('alert').textContent).toBe(en.channelOutboundInvalid)
+    // 地址键入同样即时写入，合法地址写完即不再报错。
+    fireEvent.change(url, { target: { value: 'http://10.0.0.1:8080' } })
+    await waitFor(() => {
+      expect(mutate).toHaveBeenLastCalledWith({
+        ns: 'llm-deepseek',
+        ops: [{ op: 'set', path: ['outbound'], value: { mode: 'custom', customUrl: 'http://10.0.0.1:8080' } }],
+        expectedRevision: 0,
+      })
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('edits and reloads the DeepSeek channel name without changing route or credential', async () => {
@@ -703,7 +727,8 @@ describe('ModelsSection', () => {
     expect(screen.getByRole('main', { name: name.value })).toBeTruthy()
     expect(screen.queryByLabelText(zh.channelName)).toBeNull()
     fireEvent.change(name, { target: { value: '  团队 渠道  ' } })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    // 渠道详情没有保存按钮：名称在失焦时写入，两端空白被裁掉。
+    fireEvent.blur(name)
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(mutate.mock.calls[0]?.[0]).toEqual({
       ns: 'llm-deepseek', expectedRevision: 0,
@@ -731,18 +756,25 @@ describe('ModelsSection', () => {
   it('validates a blank or overlong channel name before any write', async () => {
     const { mutate, set } = await mountDeepSeekCard()
     const name = screen.getByLabelText<HTMLInputElement>(en.channelName)
-    const save = screen.getByRole<HTMLButtonElement>('button', { name: en.apply })
     fireEvent.change(name, { target: { value: '   ' } })
     expect(name.getAttribute('aria-invalid')).toBe('true')
     expect(screen.getByRole('alert').textContent).toBe(en.channelNameInvalid)
-    expect(save.disabled).toBe(true)
+    // 空白名称在失焦时既不写设置也不写凭据。
+    fireEvent.blur(name)
     fireEvent.change(name, { target: { value: 'a'.repeat(65) } })
-    expect(save.disabled).toBe(true)
+    expect(name.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.blur(name)
     expect(mutate).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
     fireEvent.change(name, { target: { value: 'a'.repeat(64) } })
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(save.disabled).toBe(false)
+    // 边界长度可以落盘，长度上限仍是 64。
+    fireEvent.blur(name)
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(mutate.mock.calls[0]?.[0]).toEqual({
+      ns: 'llm-deepseek', expectedRevision: 0,
+      ops: [{ op: 'set', path: ['channelName'], value: 'a'.repeat(64) }],
+    })
     expect(screen.queryByRole('button', { name: /reset channel name/i })).toBeNull()
   })
 
@@ -821,6 +853,8 @@ describe('ModelsSection', () => {
       .toEqual(['deepseek-v4-flash', 'deepseek-v4-pro'])
 
     fireEvent.click(screen.getByText(en.addModel))
+    // 新增的空行还缺模型 ID，目录校验拦下这次写入。
+    expect(mutate).not.toHaveBeenCalled()
     const ids = screen.getAllByLabelText(new RegExp(en.modelId))
     const names = screen.getAllByLabelText(new RegExp(en.modelName))
     expandRow(3)
@@ -828,23 +862,22 @@ describe('ModelsSection', () => {
     fireEvent.change(names[2] as HTMLInputElement, { target: { value: 'Private Preview' } })
     // 只有第三行打开，可直接通过该行的可访问名称找到容量输入框。
     fireEvent.change(screen.getByLabelText(`${en.contextWindow} 3`), { target: { value: '131072' } })
-    expect(mutate).not.toHaveBeenCalled()
     saveRow(3)
-    fireEvent.click(screen.getByText(en.apply))
 
-    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
-    expect(mutate.mock.calls[0]?.[0]).toEqual({
-      ns: 'llm-deepseek',
-      ops: [{
-        op: 'set',
-        path: ['models'],
-        value: [
-          ...DEFAULT_DEEPSEEK_MODELS,
-          { id: 'private-preview', name: 'Private Preview', contextWindow: 131_072,
-            inputModalities: ['text', 'image'], reasoningEfforts: ['off', 'low', 'high', 'max'] },
-        ],
-      }],
-      expectedRevision: 0,
+    await waitFor(() => {
+      expect(mutate).toHaveBeenLastCalledWith({
+        ns: 'llm-deepseek',
+        ops: [{
+          op: 'set',
+          path: ['models'],
+          value: [
+            ...DEFAULT_DEEPSEEK_MODELS,
+            { id: 'private-preview', name: 'Private Preview', contextWindow: 131_072,
+              inputModalities: ['text', 'image'], reasoningEfforts: ['off', 'low', 'high', 'max'] },
+          ],
+        }],
+        expectedRevision: 0,
+      })
     })
   })
 
@@ -853,8 +886,8 @@ describe('ModelsSection', () => {
     openAdvanced()
     fireEvent.click(screen.getByText(en.addModel))
     const ids = screen.getAllByLabelText(new RegExp(en.modelId))
+    // 目录改动即时写入，但重复的模型 ID 被校验拦下，不产生任何写入。
     fireEvent.change(ids[2] as HTMLInputElement, { target: { value: 'deepseek-v4-flash' } })
-    fireEvent.click(screen.getByText(en.apply))
 
     await screen.findByText(`Model 3: ${en.modelIdDuplicate}`)
     expect(mutate).not.toHaveBeenCalled()
@@ -933,20 +966,11 @@ describe('ModelsSection', () => {
     expect(first.value).toBe('1000')
     fireEvent.change(first, { target: { value: '1000K' } })
     expect(first.value).toBe('1000K')
-    // 悬浮表单保留用户键入的拼写，局部保存后转换为数值。
+    // 悬浮表单保留用户键入的拼写，局部保存后转换为数值并即时写入。
     fireEvent.blur(first)
     expect(first.value).toBe('1000K')
     saveRow(1)
-
-    expandRow(2)
-    const second = screen.getByLabelText<HTMLInputElement>(`${en.contextWindow} 2`)
-    fireEvent.change(second, { target: { value: '256K' } })
-    fireEvent.blur(second)
-    saveRow(2)
-    expect(mutate).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByText(en.apply))
-
-    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(mutate.mock.calls[0]?.[0]).toEqual({
       ns: 'llm-deepseek',
       ops: [{
@@ -954,10 +978,31 @@ describe('ModelsSection', () => {
         path: ['models'],
         value: [
           { ...DEFAULT_DEEPSEEK_MODELS[0], contextWindow: 1_000_000 },
-          { ...DEFAULT_DEEPSEEK_MODELS[1], contextWindow: 256_000 },
+          DEFAULT_DEEPSEEK_MODELS[1],
         ],
       }],
       expectedRevision: 0,
+    })
+
+    expandRow(2)
+    const second = screen.getByLabelText<HTMLInputElement>(`${en.contextWindow} 2`)
+    fireEvent.change(second, { target: { value: '256K' } })
+    fireEvent.blur(second)
+    saveRow(2)
+
+    await waitFor(() => {
+      expect(mutate).toHaveBeenLastCalledWith({
+        ns: 'llm-deepseek',
+        ops: [{
+          op: 'set',
+          path: ['models'],
+          value: [
+            { ...DEFAULT_DEEPSEEK_MODELS[0], contextWindow: 1_000_000 },
+            { ...DEFAULT_DEEPSEEK_MODELS[1], contextWindow: 256_000 },
+          ],
+        }],
+        expectedRevision: 0,
+      })
     })
   })
 
@@ -1101,25 +1146,38 @@ describe('ModelsSection', () => {
     fireEvent.change(screen.getByLabelText(`${en.maxTokens} 2`), { target: { value: '64K' } })
     fireEvent.blur(screen.getByLabelText(`${en.maxTokens} 2`))
     expect(screen.getByLabelText<HTMLInputElement>(`${en.maxTokens} 2`).value).toBe('64K')
+    // 「模型设置」保存即写：这一行的输出上限立刻落盘。
     saveRow(2)
-
-    // 删除前一行后，已保存的输出上限跟随原模型移动。
-    fireEvent.click(screen.getAllByLabelText(new RegExp(en.removeModel))[0] as HTMLElement)
-    expandRow(1)
-    expect(screen.getByLabelText<HTMLInputElement>(`${en.maxTokens} 1`).value).toBe('64K')
-    cancelRow(1)
-
-    fireEvent.click(screen.getByText(en.apply))
-    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(mutate.mock.calls[0]?.[0]).toEqual({
       ns: 'llm-deepseek',
       ops: [{
         op: 'set',
         path: ['models'],
-        value: [{ ...DEFAULT_DEEPSEEK_MODELS[1], maxTokens: 64_000 }],
+        value: [
+          DEFAULT_DEEPSEEK_MODELS[0],
+          { ...DEFAULT_DEEPSEEK_MODELS[1], maxTokens: 64_000 },
+        ],
       }],
       expectedRevision: 0,
     })
+
+    // 删除前一行即时写入，已保存的输出上限跟随原模型移动。
+    fireEvent.click(screen.getAllByLabelText(new RegExp(en.removeModel))[0] as HTMLElement)
+    await waitFor(() => {
+      expect(mutate).toHaveBeenLastCalledWith({
+        ns: 'llm-deepseek',
+        ops: [{
+          op: 'set',
+          path: ['models'],
+          value: [{ ...DEFAULT_DEEPSEEK_MODELS[1], maxTokens: 64_000 }],
+        }],
+        expectedRevision: 0,
+      })
+    })
+    expandRow(1)
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.maxTokens} 1`).value).toBe('64K')
+    cancelRow(1)
   })
 
   it('keeps a pasted id visible while validation refuses whitespace duplicates', async () => {
@@ -1150,23 +1208,38 @@ describe('ModelsSection', () => {
     const names = screen.getAllByLabelText(new RegExp(en.modelName))
     expandRow(1)
     const windows = capacityInputs(en.contextWindow)
+    // 清空名称即时写入；隐藏的 description 字段必须随行保留。
     fireEvent.change(names[0] as HTMLInputElement, { target: { value: '' } })
-    fireEvent.change(windows[0] as HTMLInputElement, { target: { value: '' } })
-    saveRow(1)
-    fireEvent.click(screen.getByText(en.apply))
-
-    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(mutate.mock.calls[0]?.[0]).toEqual({
       ns: 'llm-deepseek',
       ops: [{
         op: 'set',
         path: ['models'],
         value: [
-          { id: 'deepseek-v4-flash', description: 'Preserved hidden detail' },
+          { id: 'deepseek-v4-flash', description: 'Preserved hidden detail', contextWindow: 1_000_000 },
           DEFAULT_DEEPSEEK_MODELS[1],
         ],
       }],
       expectedRevision: 0,
+    })
+    // 「模型设置」里清空容量同样即时写入。
+    fireEvent.change(windows[0] as HTMLInputElement, { target: { value: '' } })
+    saveRow(1)
+
+    await waitFor(() => {
+      expect(mutate).toHaveBeenLastCalledWith({
+        ns: 'llm-deepseek',
+        ops: [{
+          op: 'set',
+          path: ['models'],
+          value: [
+            { id: 'deepseek-v4-flash', description: 'Preserved hidden detail' },
+            DEFAULT_DEEPSEEK_MODELS[1],
+          ],
+        }],
+        expectedRevision: 0,
+      })
     })
   })
 
@@ -1177,7 +1250,8 @@ describe('ModelsSection', () => {
     const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
     expect(url.value).toBe('https://base')
     fireEvent.change(url, { target: { value: '' } })
-    fireEvent.click(screen.getByText(en.apply))
+    // 渠道详情没有保存按钮：清空地址在失焦时以 unset 落盘。
+    fireEvent.blur(url)
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(replace).not.toHaveBeenCalled()
     expect(update).not.toHaveBeenCalled()
@@ -1220,11 +1294,14 @@ describe('ModelsSection', () => {
   })
 
   it('rejects an invalid draft before writing', async () => {
-    const { update } = await mountDeepSeekCard()
+    const { update, mutate } = await mountDeepSeekCard()
     openAdvanced()
-    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'not-a-url' } })
-    fireEvent.click(screen.getByText(en.apply))
+    const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
+    fireEvent.change(url, { target: { value: 'not-a-url' } })
+    // 渠道详情没有保存按钮：失焦即提交，schema 校验拦住非法地址。
+    fireEvent.blur(url)
     await screen.findByText(/baseURL/)
+    expect(mutate).not.toHaveBeenCalled()
     expect(update).not.toHaveBeenCalled()
   })
 
@@ -1240,7 +1317,8 @@ describe('ModelsSection', () => {
     const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
     expect(url.value).toBe('https://proxy')
     fireEvent.change(url, { target: { value: 'https://proxy/v2' } })
-    fireEvent.click(screen.getByText(en.apply))
+    // 渠道详情没有保存按钮：地址在失焦时写入。
+    fireEvent.blur(url)
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     // Only the edited field travels: apiKeyEnv and headers were already stored
     // with these values, so no op restates them.
@@ -1353,8 +1431,10 @@ describe('ModelsSection', () => {
       mutate: vi.fn(() => Promise.resolve(fail('changed since it was read', 'settings-conflict'))),
     })
     openAdvanced()
-    fireEvent.change(screen.getByLabelText<HTMLInputElement>(en.baseUrl), { target: { value: 'https://mine' } })
-    fireEvent.click(screen.getByText(en.apply))
+    const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
+    fireEvent.change(url, { target: { value: 'https://mine' } })
+    // 渠道详情没有保存按钮：失焦即提交，revision 冲突的诊断留在详情里。
+    fireEvent.blur(url)
     await screen.findByText(en.conflict)
     expect(set).not.toHaveBeenCalled()
   })
@@ -1365,11 +1445,13 @@ describe('ModelsSection', () => {
     // failed envelope: without a catch the card would stay busy forever.
     await mountDeepSeekCard({ mutate: vi.fn(() => Promise.reject(new Error('connection lost'))) })
     openAdvanced()
-    fireEvent.change(screen.getByLabelText<HTMLInputElement>(en.baseUrl), { target: { value: 'https://next' } })
-    fireEvent.click(screen.getByText(en.apply))
+    const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
+    fireEvent.change(url, { target: { value: 'https://next' } })
+    fireEvent.blur(url)
     await screen.findByText('connection lost')
-    // Not stuck in `applying…`: the finally cleared busy, so Apply is live again.
-    expect(screen.getByText(en.apply)).toBeTruthy()
+    // Not stuck in a pending write: the finally cleared busy, so fields are live again.
+    expect(url.disabled).toBe(false)
+    expect(url.value).toBe('https://next')
   })
 
   it('surfaces a shadowed credential write on the card', async () => {
@@ -1378,7 +1460,8 @@ describe('ModelsSection', () => {
     })
     const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
     fireEvent.change(key, { target: { value: 'sk-live' } })
-    fireEvent.click(screen.getByText(en.apply))
+    // 渠道详情没有保存按钮：密钥在失焦时写入，被拒的诊断留在详情里。
+    fireEvent.blur(key)
     await screen.findByText(/shadowed by the read-only environment/)
     expect(screen.queryByRole('status')).toBeNull()
   })
@@ -1403,14 +1486,15 @@ describe('ModelsSection', () => {
     const editorKey = await screen.findByLabelText<HTMLInputElement>(en.keyInput)
     expect(editorKey.placeholder).toBe(en.keyPlaceholderNative)
     fireEvent.change(editorKey, { target: { value: 'sk-live' } })
-    fireEvent.click(screen.getByText(en.apply))
+    // 渠道详情没有保存按钮：密钥在失焦时写入。
+    fireEvent.blur(editorKey)
     await waitFor(() => { expect(set).toHaveBeenCalledTimes(1) })
   })
 
   it('requires confirmation before removing a user-added provider', async () => {
     const { replace, mutate, unset } = await mountSection()
     selectChannel('openai')
-    fireEvent.click(screen.getByRole('button', { name: en.remove }))
+    removeChannel('openai')
     const dialog = screen.getByRole('dialog', { name: openaiCopy(en.deleteTitle) })
     expect(dialog.textContent).toContain(openaiCopy(en.deleteDescriptionWithCredential))
     expect(within(dialog).getByRole('button', { name: en.cancel })).toBeTruthy()
@@ -1421,14 +1505,14 @@ describe('ModelsSection', () => {
     expect(mutate).not.toHaveBeenCalled()
 
     selectChannel('openai')
-    fireEvent.click(screen.getByRole('button', { name: en.remove }))
+    removeChannel('openai')
     fireEvent.click(within(screen.getByRole('dialog', { name: openaiCopy(en.deleteTitle) }))
       .getByRole('button', { name: en.close }))
     expect(screen.queryByRole('dialog', { name: openaiCopy(en.deleteTitle) })).toBeNull()
     expect(mutate).not.toHaveBeenCalled()
 
     selectChannel('openai')
-    fireEvent.click(screen.getByRole('button', { name: en.remove }))
+    removeChannel('openai')
     fireEvent.click(within(screen.getByRole('dialog', { name: openaiCopy(en.deleteTitle) }))
       .getByRole('button', { name: openaiCopy(en.deleteConfirm) }))
     await waitFor(() => { expect(unset).toHaveBeenCalledWith({ ref: 'OPENAI_API_KEY' }) })
@@ -1445,27 +1529,29 @@ describe('ModelsSection', () => {
   it('keeps the destructive action in the same action row as cancel and apply', async () => {
     await mountSection()
     selectChannel('openai')
-    const remove = screen.getByRole('button', { name: en.remove })
-    const cancel = screen.getByRole('button', { name: en.cancel })
-    const apply = screen.getByRole('button', { name: en.apply })
-    // 三个操作同属详情底部的一个操作区，删除不再单独漂在表单顶部。
-    expect(remove.parentElement).toBe(cancel.parentElement?.parentElement)
-    expect(apply.parentElement).toBe(cancel.parentElement)
-    expect(remove.closest('main')?.querySelectorAll('button').length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: en.remove })).toHaveLength(1)
+    const rail = screen.getByRole('complementary', { name: en.provider })
+    // 删除入口属于渠道列表的那一行，详情里不再有底部操作区。
+    const remove = within(rail).getByRole('button', { name: `${en.remove} openai` })
+    expect(remove.closest('main')).toBeNull()
+    expect(screen.queryByRole('button', { name: en.apply })).toBeNull()
+    expect(screen.queryByRole('button', { name: en.cancel })).toBeNull()
+    expect(screen.getAllByRole('button', { name: `${en.remove} openai` })).toHaveLength(1)
   })
 
   it('clears the saved notice after removing that same provider', async () => {
     const { mutate } = await mountSection()
     selectChannel('openai')
-    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://changed' } })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(screen.getByText(openaiCopy(en.savedProvider))).toBeTruthy() })
-    fireEvent.click(screen.getByRole('button', { name: en.remove }))
+    const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
+    fireEvent.change(url, { target: { value: 'https://changed' } })
+    // 渠道详情没有保存按钮：地址失焦即写，也不产生「已保存」提示。
+    fireEvent.blur(url)
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(screen.queryByRole('status')).toBeNull()
+    removeChannel('openai')
     fireEvent.click(within(screen.getByRole('dialog', { name: openaiCopy(en.deleteTitle) }))
       .getByRole('button', { name: openaiCopy(en.deleteConfirm) }))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
-    await waitFor(() => { expect(screen.queryByText(openaiCopy(en.savedProvider))).toBeNull() })
+    await waitFor(() => { expect(screen.queryByRole('status')).toBeNull() })
   })
 
   it('blocks duplicate deletion while the confirmed removal is pending', async () => {
@@ -1475,7 +1561,7 @@ describe('ModelsSection', () => {
     }))
     await mountSection({ mutate })
     selectChannel('openai')
-    fireEvent.click(screen.getByRole('button', { name: en.remove }))
+    removeChannel('openai')
     const dialog = screen.getByRole('dialog', { name: openaiCopy(en.deleteTitle) })
     const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: openaiCopy(en.deleteConfirm) })
     fireEvent.click(confirm)
@@ -1521,8 +1607,9 @@ describe('ModelsSection', () => {
     const alert = screen.getByRole('alert')
     expect(alert.textContent).toContain('directory refresh unavailable')
     expect(screen.getByRole('main', { name: 'openai' })).toBeTruthy()
-    expect(url.value).toBe('https://unsaved.test')
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(true)
+    // 目录刷新失败时详情仍保留未失焦的草稿；状态不是 ready，字段不可写。
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://unsaved.test')
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).disabled).toBe(true)
 
     view.rerender(<ModelsSection {...injected} hideHeader />)
     expect(screen.queryByRole('alert')).toBeNull()
@@ -1530,8 +1617,9 @@ describe('ModelsSection', () => {
     view.rerender(<ModelsSection {...injected} />)
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: en.retry }))
     await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull() })
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl }).value).toBe('https://unsaved.test')
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(false)
+    const restored = screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl })
+    expect(restored.value).toBe('https://unsaved.test')
+    expect(restored.disabled).toBe(false)
     expect(face.settings.describe).toHaveBeenCalledTimes(2)
   })
 
@@ -1555,18 +1643,28 @@ describe('ModelsSection', () => {
     expect(screen.getByText(en.readOnly)).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: en.add }).disabled).toBe(true)
     selectChannel('openai')
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.remove }).disabled).toBe(true)
+    const rail = screen.getByRole('complementary', { name: en.provider })
+    expect(within(rail).getByRole<HTMLButtonElement>('button', { name: `${en.remove} openai` }).disabled).toBe(true)
   })
 
-  it('keeps a selected detail visible and cancels a draft without writing', async () => {
-    const { update } = await mountSection()
+  it('keeps a selected detail visible and holds an unblurred draft without writing', async () => {
+    const { update, mutate } = await mountSection()
     selectChannel('openai')
     const url = screen.getByLabelText<HTMLInputElement>(en.baseUrl)
-    fireEvent.change(url, { target: { value: 'https://discard' } })
-    fireEvent.click(screen.getByText(en.cancel))
+    fireEvent.change(url, { target: { value: 'https://draft-only' } })
+    // 渠道详情没有取消按钮：未失焦的键入只是草稿，不产生任何写入。
     expect(screen.getByRole('main', { name: 'openai' })).toBeTruthy()
-    expect(screen.getByLabelText<HTMLInputElement>(en.baseUrl).value).toBe('https://proxy')
+    expect(url.value).toBe('https://draft-only')
     expect(update).not.toHaveBeenCalled()
+    expect(mutate).not.toHaveBeenCalled()
+    // 失焦才落盘。
+    fireEvent.blur(url)
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(mutate.mock.calls[0]?.[0]).toEqual({
+      ns: 'llm-pi-ai',
+      ops: [{ op: 'set', path: ['providers', 'openai', 'baseURL'], value: 'https://draft-only' }],
+      expectedRevision: 0,
+    })
   })
 
   it('keeps the selected channel draft and returns focus after modal dismissal', async () => {
@@ -1752,7 +1850,7 @@ describe('ModelsSection', () => {
       .mockResolvedValueOnce(ok(wireNamespaces()[2]!))
     const { unset } = await mountSection({ mutate })
     selectChannel('openai')
-    fireEvent.click(screen.getByRole('button', { name: en.remove }))
+    removeChannel('openai')
     const dialog = screen.getByRole('dialog', { name: openaiCopy(en.deleteTitle) })
     const confirm = within(dialog).getByRole('button', { name: openaiCopy(en.deleteConfirm) })
     fireEvent.click(confirm)
@@ -1773,7 +1871,7 @@ describe('ModelsSection', () => {
     const { unset, mutate } = await mountSection()
     const target = { provider: 'zombie', displayName: 'zombie' }
     selectChannel('zombie')
-    fireEvent.click(screen.getByRole('button', { name: en.remove }))
+    removeChannel('zombie')
     const dialog = screen.getByRole('dialog', { name: providerCopy(en.deleteTitle, target) })
     expect(dialog.textContent).toContain(providerCopy(en.deleteDescription, target))
     fireEvent.click(within(dialog).getByRole('button', { name: providerCopy(en.deleteConfirm, target) }))

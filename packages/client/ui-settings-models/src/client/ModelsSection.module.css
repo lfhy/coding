@@ -30,13 +30,6 @@
   color: var(--dsw-alias-state-warn-label);
 }
 
-.savedNotice {
-  margin: 0;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-state-success-primary);
-}
-
 .rows {
   list-style: none;
   /* Extra air between the title/intro block and the first provider card. */
@@ -297,16 +290,8 @@
 .editorActions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
-}
-
-/* 取消与提交成组靠右；危险操作独占左侧，三者仍处在同一操作区内。 */
-.editorActionsMain {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
 }
 
 .addBlock {
@@ -1000,13 +985,21 @@ select.input {
   overflow-y: auto;
 }
 
+/* 渠道行与它的删除入口共用一个相对容器：删除按钮只在 hover 或键盘聚焦时出现。 */
+.channelRowWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
 .channelRow {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
   min-height: 44px;
-  padding: 6px 10px;
+  /* 右侧留出删除图标的位置，hover 时图标不压住「已配置」徽标。 */
+  padding: 6px 40px 6px 10px;
   border: 0;
   border-radius: 22px;
   background: transparent;
@@ -1021,6 +1014,7 @@ select.input {
 .channelRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .channelRow.channelSelected { background: var(--dsw-alias-interactive-bg-active); }
 .channelRow:focus-visible,
+.channelRemove:focus-visible,
 .channelAdd:focus-visible,
 .channelBack:focus-visible,
 .candidateGroupHead button:focus-visible,
@@ -1028,6 +1022,33 @@ select.input {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
 }
+
+.channelRemove {
+  position: absolute;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.channelRowWrap:hover .channelRemove,
+.channelRowWrap:focus-within .channelRemove { opacity: 1; }
+.channelRemove:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  color: var(--dsw-alias-state-error-primary);
+}
+.channelRemove:disabled { cursor: default; opacity: 0; }
+.channelRowWrap:hover .channelRemove:disabled,
+.channelRowWrap:focus-within .channelRemove:disabled { opacity: 0.4; }
 
 .channelAvatar {
   display: grid;
@@ -1051,6 +1072,7 @@ select.input {
 }
 
 .channelConfigured {
+  flex: none;
   border: 1px solid var(--dsw-alias-state-success-primary);
   border-radius: 12px;
   padding: 0 5px;
@@ -1149,12 +1171,7 @@ select.input {
 .channelFields .modelListHead { align-items: center; flex-wrap: wrap; }
 .channelFields .modelCatalogHeading { flex-direction: row; align-items: center; gap: 8px; }
 .channelFields .modelEntry { padding: 8px; }
-/* 渠道详情的操作区与表单内容用分隔线隔开，删除、取消、保存同处一条。 */
-.channelFields > .editorActions {
-  margin-top: 2px;
-  padding-top: 16px;
-  border-top: 1px solid var(--dsw-alias-border-l2);
-}
+
 .channelBack { display: none; }
 
 .expandedChevron { transform: rotate(180deg); }

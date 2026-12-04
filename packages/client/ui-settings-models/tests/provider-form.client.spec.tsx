@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Schema from '@deepseek-ai/schemastery'
 import { bindSnapshotSelector } from 'coding-client-test-runtime'
 import type { RpcResponse, SettingsNamespaceView } from 'coding-api-remotes/client'
-import { ModelsSection, providerCopy } from '../src/client/ModelsSection.tsx'
+import { ModelsSection } from '../src/client/ModelsSection.tsx'
 import type { ModelsSectionInjected, ModelsSectionProps } from '../src/client/ModelsSection.tsx'
 import { CustomProviderCard } from '../src/client/CustomProviderCard.tsx'
 import { formatCapacity, parseCapacity } from '../src/client/model-editor-helpers.ts'
@@ -179,6 +179,23 @@ function firstMutate(mutate: ReturnType<typeof vi.fn>): MutateCall {
   return call
 }
 
+/** 最后一次设置写入；即时保存下每次改动各写一次，断言看最终落盘的状态。 */
+function lastMutate(mutate: ReturnType<typeof vi.fn>): MutateCall {
+  const call = mutate.mock.calls.at(-1)?.[0] as MutateCall | undefined
+  if (call === undefined) throw new Error('no settings write was recorded')
+  return call
+}
+
+/**
+ * 冲刷即时写入留下的挂起状态：详情字段在写入进行中会整体禁用，
+ * 后续操作必须等上一次提交落定才能生效。
+ */
+async function flushWrites(): Promise<void> {
+  await act(async () => {
+    for (let at = 0; at < 8; at += 1) await Promise.resolve()
+  })
+}
+
 async function mountSection(options: Parameters<typeof scriptedFace>[0] = {}) {
   const scripted = scriptedFace(options)
   const controller = new ModelsSettingsStore(
@@ -227,7 +244,7 @@ async function mountSectionWithCreatedRoute(set?: ReturnType<typeof vi.fn>) {
 /** 渠道目录选中后，详情始终展示凭据、端点和模型目录。 */
 function openEditor(provider: string): void {
   const rail = screen.getByRole('complementary', { name: en.provider })
-  fireEvent.click(within(rail).getByRole('button', { name: provider }))
+  fireEvent.click(within(rail).getByRole('button', { name: new RegExp(`^${provider}$`) }))
   expect(screen.getByRole('main', { name: provider })).toBeTruthy()
 }
 
@@ -324,19 +341,23 @@ describe('model list editing', () => {
     openEditor('openai')
 
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    await flushWrites()
+    // 空 ID 的新行不落盘：目录仍处于可编辑的草稿状态。
+    expect(mutate).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'acme-large' } })
+    await flushWrites()
+    // 目录改动即时写入：填好模型 ID 就已经提交过一次。
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
     expandModel(1)
     fireEvent.change(screen.getByLabelText(`${en.modelContextWindow} 1`), { target: { value: '65536' } })
     fireEvent.change(screen.getByLabelText(`${en.modelName} 1`), { target: { value: 'Acme' } })
     // 清空可选名称时不得存入空字符串。
     fireEvent.change(screen.getByLabelText(`${en.modelName} 1`), { target: { value: '' } })
-    expect(mutate).not.toHaveBeenCalled()
     saveModel(1)
-    expect(mutate).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByText(en.apply))
 
-    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
-    expect(firstMutate(mutate)).toMatchObject({
+    await flushWrites()
+    await waitFor(() => { expect(lastMutate(mutate).ops[0]?.path).toEqual(['providers', 'openai', 'models']) })
+    expect(lastMutate(mutate)).toMatchObject({
       ns: 'llm-pi-ai',
       expectedRevision: 3,
       ops: [{ op: 'set', path: ['providers', 'openai', 'models'], value: [{ id: 'acme-large', contextWindow: 65_536 }] }],
@@ -350,12 +371,14 @@ describe('model list editing', () => {
     openEditor('openai')
 
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    await flushWrites()
     fireEvent.change(screen.getByLabelText(`${en.modelId} 2`), { target: { value: 'dup' } })
+    await flushWrites()
 
     // The create card refuses this in place; an edited route must not have to
-    // learn it from the host's refusal instead.
-    expect(screen.getByText(`${en.model} 2: ${en.modelIdDuplicate}`)).toBeTruthy()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
+    // learn it from the host's refusal instead. 即时保存同样不得写入非法目录。
+    // 详情既给出提交失败诊断，也在目录下方提示同一行；两处文案一致。
+    expect(screen.getAllByText(`${en.model} 2: ${en.modelIdDuplicate}`).length).toBeGreaterThan(0)
     expect(mutate).not.toHaveBeenCalled()
   })
 
@@ -364,7 +387,9 @@ describe('model list editing', () => {
     openEditor('openai')
 
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    await flushWrites()
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'm' } })
+    await flushWrites()
     expandModel(1)
     fireEvent.change(screen.getByLabelText(`${en.modelContextWindow} 1`), { target: { value: '1M' } })
     fireEvent.change(screen.getByLabelText(`${en.modelMaxTokens} 1`), { target: { value: '32K' } })
@@ -376,10 +401,9 @@ describe('model list editing', () => {
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelMaxTokens} 1`).value).toBe('1000')
 
     saveModel(1)
-    fireEvent.click(screen.getByText(en.apply))
-    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    await flushWrites()
     // 设置中保存纯数值；输入框则保留用户正在键入的容量写法。
-    expect(firstMutate(mutate).ops[0]?.value)
+    expect(lastMutate(mutate).ops[0]?.value)
       .toEqual([piAiModel({ id: 'm', contextWindow: 1_000_000, maxTokens: 1000 })])
   })
 
@@ -407,10 +431,11 @@ describe('model list editing', () => {
     expect(high.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(high)
     expect(high.getAttribute('aria-checked')).toBe('false')
+    // 浮层内的改动仍是草稿：只有点保存才提交整份目录。
     expect(mutate).not.toHaveBeenCalled()
     saveModel(1)
-    fireEvent.click(within(main).getByRole('button', { name: en.apply }))
 
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(firstMutate(mutate).ops).toEqual([{ op: 'set', path: ['providers', 'openai', 'models'], value: [
       { id: 'first', customField: 'kept', input: ['text'], reasoningEfforts: { off: null, low: 'low', max: 'max' } },
@@ -444,7 +469,10 @@ describe('model list editing', () => {
     openEditor('openai')
 
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    await flushWrites()
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'm' } })
+    await flushWrites()
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expandModel(1)
     fireEvent.change(screen.getByLabelText(`${en.modelMaxTokens} 1`), { target: { value: 'abc' } })
 
@@ -453,7 +481,9 @@ describe('model list editing', () => {
     const dialog = screen.getByRole('dialog', { name: `${en.modelAdvanced} 1` })
     expect(within(dialog).getByRole('alert').textContent).toBe(en.modelMaxTokensInvalid)
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.save }).disabled).toBe(true)
-    expect(mutate).not.toHaveBeenCalled()
+    await flushWrites()
+    // 非法容量不得产生任何新的写入。
+    expect(mutate).toHaveBeenCalledOnce()
   })
 
   it('spells a stored capacity back the way it is typed', async () => {
@@ -488,10 +518,9 @@ describe('model list editing', () => {
     // 清空容量时丢弃字段，不存入零。
     fireEvent.change(screen.getByLabelText(`${en.modelContextWindow} 2`), { target: { value: '' } })
     saveModel(2)
-    fireEvent.click(screen.getByText(en.apply))
-
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
-    expect(firstMutate(mutate).ops[0]?.value).toEqual([
+    expect(lastMutate(mutate).ops[0]?.value).toEqual([
       { id: 'first' },
       { id: 'second', name: 'Second', maxTokens: 2048 },
     ])
@@ -545,12 +574,14 @@ describe('model list editing', () => {
     // A row before the removal keeps its own position and stays open.
     expandModel(1)
     fireEvent.click(screen.getByLabelText(`${en.removeModel} 2`))
+    await flushWrites()
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('first')
     expect(screen.queryByLabelText(`${en.modelContextWindow} 1`)).not.toBeNull()
 
     // Removing the expanded row itself drops that state rather than handing it
     // to whichever row slides into the position.
     fireEvent.click(screen.getByLabelText(`${en.removeModel} 1`))
+    await flushWrites()
     expect(screen.getByLabelText<HTMLInputElement>(`${en.modelId} 1`).value).toBe('third')
     expect(screen.queryByLabelText(`${en.modelContextWindow} 1`)).toBeNull()
   })
@@ -564,7 +595,7 @@ describe('model list editing', () => {
     expect(screen.queryByText(en.modelsCustomized)).toBeNull()
     expect(screen.queryByRole('button', { name: en.resetModels })).toBeNull()
     fireEvent.change(screen.getByRole('textbox', { name: `${en.modelName} 1` }), { target: { value: 'Kept model' } })
-    fireEvent.click(screen.getByText(en.apply))
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
     expect(firstMutate(mutate).ops)
       .toContainEqual({ op: 'set', path: ['providers', 'openai', 'models'], value: [{ id: 'kept', name: 'Kept model' }] })
@@ -668,15 +699,16 @@ describe('endpoint interrogation', () => {
     fireEvent.click(checkbox(dialog, 'fresh'))
     fireEvent.click(within(dialog).getByRole('button', { name: en.fetchAdopt }))
 
-    fireEvent.click(screen.getByText(en.apply))
+    // 导入发现的模型即写整份目录，无需再点保存。
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
-    expect(firstMutate(mutate).ops[0]?.value).toEqual([
+    expect(lastMutate(mutate).ops[0]?.value).toEqual([
       { id: 'kept', contextWindow: 111 },
       piAiModel({ id: 'fresh', contextWindow: 4096, name: 'Fresh' }),
     ])
   })
 
-  it('searches the discovered list and imports one model without persisting before Apply', async () => {
+  it('searches the discovered list and imports one model on the spot', async () => {
     const discover = vi.fn(() => Promise.resolve(ok({ models: [
       { id: 'acme-2.5-flash' }, { id: 'acme-2.5-pro' }, { id: 'elsewhere' },
     ] })))
@@ -692,11 +724,11 @@ describe('endpoint interrogation', () => {
     expect(within(dialog).getByRole('checkbox', { name: 'acme-2.5-flash' })).toBeTruthy()
     expect(within(dialog).queryByRole('checkbox', { name: 'acme-2.5-pro' })).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: `${en.addModel} acme-2.5-flash` }))
-    expect(mutate).not.toHaveBeenCalled()
+    // 单项导入同样立即写入。
+    await flushWrites()
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
     expect(screen.getByRole('textbox', { name: `${en.modelId} 1` })).toHaveProperty('value', 'acme-2.5-flash')
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(firstMutate(mutate).ops).toEqual([{
       op: 'set', path: ['providers', 'openai', 'models'], value: [piAiModel({ id: 'acme-2.5-flash' })],
     }])
@@ -818,11 +850,11 @@ describe('endpoint interrogation', () => {
     fireEvent.click(first)
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'b' }))
     fireEvent.click(within(dialog).getByRole('button', { name: en.fetchAdopt }))
-    fireEvent.click(screen.getByText(en.apply))
 
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
     // 候选模型提供了输出上限时一并导入，未提供时不凭空补值。
-    expect(firstMutate(mutate).ops[0]?.value).toEqual([
+    expect(lastMutate(mutate).ops[0]?.value).toEqual([
       piAiModel({ id: 'a' }), piAiModel({ id: 'b', maxTokens: 2048 }),
     ])
   })
@@ -1245,7 +1277,8 @@ describe('hand-declared providers', () => {
     // the moment the field is cleared.
     expect(name.placeholder).toBe('acme-gateway')
     fireEvent.change(name, { target: { value: 'Acme 网关' } })
-    fireEvent.click(screen.getByText(en.apply))
+    // 详情字段失焦即写：不再有底部保存按钮。
+    fireEvent.blur(name)
 
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(firstMutate(mutate).ops)
@@ -1270,35 +1303,22 @@ describe('hand-declared providers', () => {
     expect(name.placeholder).toBe('Acme (pinned)')
   })
 
-  it('names the provider as the refreshed directory reports it after a rename', async () => {
-    // The status line used to echo the target captured when the card opened,
-    // which never lied while the name could not change. It can now.
-    const { face } = await mountSection({
+  it('renames without announcing a saved notice that the detail no longer shows', async () => {
+    // 即时保存后不再弹「已保存 X」提示；写入本身仍只带改名这一条路径操作。
+    const { mutate } = await mountSection({
       providers: { 'acme-gateway': { displayName: 'Acme Gateway', api: 'openai-completions' } },
       declaredRoutes: ['acme-gateway'],
     })
-    // The reload after the write answers with the renamed route, exactly as
-    // the adapter re-registers it.
-    face.llm.providers = vi.fn(() => Promise.resolve(ok({
-      providers: [{
-        provider: 'acme-gateway',
-        displayName: 'Acme 网关',
-        settingsNs: 'llm-pi-ai',
-        settingsPath: ['providers', 'acme-gateway'],
-        active: true,
-        declared: true,
-      }],
-    })))
     openEditor('acme-gateway')
 
-    fireEvent.change(screen.getByLabelText(en.customDisplayName), { target: { value: 'Acme 网关' } })
-    fireEvent.click(screen.getByText(en.apply))
+    const name = screen.getByLabelText<HTMLInputElement>(en.customDisplayName)
+    fireEvent.change(name, { target: { value: 'Acme 网关' } })
+    fireEvent.blur(name)
 
-    const notice = await screen.findByRole('status')
-    expect(notice.textContent).toBe(providerCopy(en.savedProvider, {
-      provider: 'acme-gateway',
-      displayName: 'Acme 网关',
-    }))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    expect(firstMutate(mutate).ops)
+      .toEqual([{ op: 'set', path: ['providers', 'acme-gateway', 'displayName'], value: 'Acme 网关' }])
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('drops the stored name rather than storing an empty one the adapter refuses', async () => {
@@ -1311,7 +1331,7 @@ describe('hand-declared providers', () => {
     openEditor('acme-gateway')
 
     fireEvent.change(screen.getByLabelText(en.customDisplayName), { target: { value: '   ' } })
-    fireEvent.click(screen.getByText(en.apply))
+    fireEvent.blur(screen.getByLabelText(en.customDisplayName))
 
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(firstMutate(mutate).ops)
@@ -1334,8 +1354,8 @@ describe('hand-declared providers', () => {
 
     const protocol = screen.getByRole<HTMLButtonElement>('button', { name: en.customApi })
     expect(protocol.textContent).toBe('OpenAI Chat Completions')
+    // 协议选择器选中即写。
     selectProtocol(document.body, 'Anthropic Messages')
-    fireEvent.click(screen.getByText(en.apply))
 
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     // Only the protocol travels: every other stored field is unchanged, so no
@@ -1358,7 +1378,7 @@ describe('hand-declared providers', () => {
       .toBe('Automatic (OpenAI Chat Completions)')
   })
 
-  it('probes a manually declared channel with Chat before saving a cleared format', async () => {
+  it('probes a manually declared channel with Chat after clearing the format in place', async () => {
     const route = 'acme-gateway'
     const baseURL = 'https://gateway.acme.example/v1'
     const discover = vi.fn(() => Promise.resolve(ok({ models: [{ id: 'candidate' }] })))
@@ -1368,15 +1388,16 @@ describe('hand-declared providers', () => {
     })
     openEditor(route)
     selectProtocol(document.body, 'Automatic (OpenAI Chat Completions)')
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(firstMutate(mutate).ops).toEqual([{ op: 'unset', path: ['providers', route, 'api'] }])
+
     fireEvent.click(screen.getByRole('button', { name: en.fetchModels }))
 
     const picker = await screen.findByRole('dialog')
     expect(firstProbe(discover)).toEqual({ settingsNs: 'llm-pi-ai', provider: route, baseURL, api: 'openai-completions' })
-    expect(mutate).not.toHaveBeenCalled()
     fireEvent.click(within(picker).getByRole('button', { name: en.cancel }))
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
-    expect(firstMutate(mutate).ops).toEqual([{ op: 'unset', path: ['providers', route, 'api'] }])
+    // 取消发现弹窗不得再产生任何写入。
+    expect(mutate).toHaveBeenCalledOnce()
   })
 
   it('retries only the key after the profile landed and keeps the generated ID stable', async () => {
@@ -1683,8 +1704,8 @@ describe('model-specific mode settings', () => {
     expect(mode.value).toBe('')
     fireEvent.change(mode, { target: { value: 'minimal' } })
     saveModel(1)
-    expect(mutate).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    // 模式选择即时写入：只触及这一个模型的精确路径，目录本身不变。
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(firstMutate(mutate)).toEqual({ ns: 'agent-presets', expectedRevision: 9,
       ops: [{ op: 'set', path: ['modelDefaults', 'openai', 'gpt.any'], value: 'minimal' }] })
@@ -1703,7 +1724,7 @@ describe('model-specific mode settings', () => {
     expect(protocol.textContent).toBe('Use channel format (OpenAI Chat Completions)')
     selectModelProtocol(dialog, 'OpenAI Responses')
     saveModel(1)
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(firstMutate(mutate).ops).toEqual([{ op: 'set', path: ['providers', 'openai', 'modelOverrides'],
       value: { 'catalog.v2': { contextWindow: 65_536, compat: { temperature: false }, api: 'openai-responses' } } }])
@@ -1728,7 +1749,7 @@ describe('model-specific mode settings', () => {
     selectModelProtocol(dialog, 'Use deployment format (OpenAI Responses)')
     expect(model.textContent).toBe('Use deployment format (OpenAI Responses)')
     saveModel(1)
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(firstMutate(mutate).ops).toEqual([{ op: 'set', path: ['providers', 'openai', 'modelOverrides'],
       value: { [id]: { contextWindow: 65_536 } } }])
@@ -1748,7 +1769,8 @@ describe('model-specific mode settings', () => {
     fireEvent.click(within(picker).getByRole('button', { name: `${en.addModel} extra` }))
     fireEvent.click(within(picker).getByRole('button', { name: en.cancel }))
     expect(screen.getByRole('textbox', { name: `${en.modelId} 2` })).toHaveProperty('value', 'extra')
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    // 导入即写：目录具化与覆盖迁移在同一次提交里完成。
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(firstMutate(mutate).ops).toEqual(expect.arrayContaining([
       { op: 'unset', path: ['providers', 'openai', 'modelOverrides'] },
@@ -1759,25 +1781,38 @@ describe('model-specific mode settings', () => {
     ]))
   })
 
-  it('moves a saved model mode when its model ID changes, then clears that mapping on removal', async () => {
+  it('moves a saved model mode when its model ID changes', async () => {
     const saved = { ...presetNamespace, value: { default: 'standard', modelDefaults: { openai: { old: 'minimal' } } },
       user: { default: 'standard', modelDefaults: { openai: { old: 'minimal' } } } }
     const profile = { models: [{ id: 'old' }, { id: 'survivor' }] }
-    const mutate = vi.fn((request: MutateCall) => Promise.resolve(request.ns === 'agent-presets'
-      ? ok({ ...saved, revision: 10 })
-      : ok(piAiNamespace({ openai: profile }))))
+    // 模式分节的应答按已写入的映射回放，编辑器才能读到迁移后的选择。
+    const mutate = vi.fn((request: MutateCall) => {
+      if (request.ns !== 'agent-presets') return Promise.resolve(ok(piAiNamespace({ openai: profile })))
+      let user = saved.user as Record<string, unknown>
+      for (const op of request.ops) {
+        user = op.op === 'set'
+          ? settingsSchema.setPath(user, op.path, op.value)
+          : settingsSchema.deletePath(user, op.path)
+      }
+      return Promise.resolve(ok({ ...saved, user, value: user, revision: 10 }))
+    })
     await mountSection({ providers: { openai: profile }, presetNamespace: saved, presets, mutate })
     openEditor('openai')
+    // 改名即写目录，模式映射在同一次提交里迁移到新 ID 并清掉旧 ID。
     fireEvent.change(screen.getByRole('textbox', { name: `${en.modelId} 1` }), { target: { value: 'new' } })
-    expandModel(1)
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: en.modelDefaultPreset }).value).toBe('minimal')
-    saveModel(1)
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    await flushWrites()
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
-    expect((mutate.mock.calls as [MutateCall][])[1]?.[0].ops).toEqual([
+    expect(firstMutate(mutate).ops[0]?.value).toEqual([{ id: 'new' }, { id: 'survivor' }])
+    const presetWrite = (mutate.mock.calls as [MutateCall][])
+      .find(([call]) => call.ns === 'agent-presets')?.[0]
+    expect(presetWrite?.ops).toEqual([
       { op: 'unset', path: ['modelDefaults', 'openai', 'old'] },
       { op: 'set', path: ['modelDefaults', 'openai', 'new'], value: 'minimal' },
     ])
+
+    // 迁移后的选择仍随行可见，无需再保存一次。
+    expandModel(1)
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: en.modelDefaultPreset }).value).toBe('minimal')
   })
 
   it('does not write an orphan mode for a model removed after its mode was drafted', async () => {
@@ -1788,13 +1823,20 @@ describe('model-specific mode settings', () => {
     expandModel(1)
     fireEvent.change(screen.getByRole('combobox', { name: en.modelDefaultPreset }),
       { target: { value: 'minimal' } })
-    saveModel(1)
+    // 该模型没有已存模式映射：草稿里的选择随删除丢弃，不得落成孤儿映射。
+    await flushWrites()
     fireEvent.click(screen.getByRole('button', { name: `${en.removeModel} 1` }))
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
-    expect(firstMutate(mutate).ns).toBe('llm-pi-ai')
-    expect(firstMutate(mutate).ops).toEqual([{ op: 'set', path: ['providers', 'openai', 'models'],
-      value: [{ id: 'survivor' }] }])
+    await flushWrites()
+
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    // 目录写入只剩 survivor。
+    expect(lastMutate(mutate).ns).toBe('llm-pi-ai')
+    expect(lastMutate(mutate).ops[0]).toEqual({ op: 'set', path: ['providers', 'openai', 'models'],
+      value: [{ id: 'survivor' }] })
+    // 任何一次模式写入都不得为已删除的模型落映射。
+    for (const [call] of mutate.mock.calls as [MutateCall][]) {
+      expect(call.ops.some(op => op.op === 'set' && op.path[2] === 'old')).toBe(false)
+    }
   })
 
   it('keeps the same drafted mode through a temporary duplicate model ID', async () => {
@@ -1807,40 +1849,82 @@ describe('model-specific mode settings', () => {
     fireEvent.change(screen.getByRole('combobox', { name: en.modelDefaultPreset }),
       { target: { value: 'minimal' } })
     saveModel(1)
+    await flushWrites()
     const id = screen.getByRole('textbox', { name: `${en.modelId} 1` })
     fireEvent.change(id, { target: { value: 'intermediate' } })
+    await flushWrites()
+    // 改成与另一行重复的 ID：非法目录不得落盘，模式也不得迁到冲突 ID。
+    const beforeCollision = mutate.mock.calls.length
     fireEvent.change(id, { target: { value: 'occupied' } })
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(true)
+    await flushWrites()
+    // 重复行按出现顺序定位：第二行是被拒绝的那一行。
+    expect(screen.getAllByText(`${en.model} 2: ${en.modelIdDuplicate}`).length).toBeGreaterThan(0)
+    expect(mutate.mock.calls.length).toBe(beforeCollision)
+    for (const [call] of mutate.mock.calls as [MutateCall][]) {
+      expect(call.ops.some(op => op.path[2] === 'occupied')).toBe(false)
+      expect(call.ops.some(op => op.path[2] === 'intermediate')).toBe(false)
+    }
+    // 改回合法 ID 后目录立即落盘。
     fireEvent.change(id, { target: { value: 'final' } })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
-    expect((mutate.mock.calls as [MutateCall][])[1]?.[0].ops).toEqual([
-      { op: 'set', path: ['modelDefaults', 'openai', 'final'], value: 'minimal' },
-    ])
+    await flushWrites()
+    await waitFor(() => { expect(mutate.mock.calls.length).toBeGreaterThan(beforeCollision) })
+    expect(lastMutate(mutate).ops[0]).toEqual({ op: 'set', path: ['providers', 'openai', 'models'],
+      value: [{ id: 'final' }, { id: 'occupied' }] })
   })
 
   it('restores a pending mode when deleting the row that caused an ID collision', async () => {
     const profile = { models: [{ id: 'old' }, { id: 'occupied' }] }
-    const mutate = vi.fn((request: MutateCall) => Promise.resolve(request.ns === 'agent-presets'
-      ? ok({ ...presetNamespace, revision: 10 }) : ok(piAiNamespace({ openai: profile }))))
+    // 模式分节的应答按已写入的映射回放，供编辑器继续读取当前映射。
+    const presetView = { ...presetNamespace, revision: 10,
+      value: { default: 'standard', modelDefaults: { openai: { old: 'minimal' } } },
+      user: { default: 'standard', modelDefaults: { openai: { old: 'minimal' } } } }
+    const mutate = vi.fn((request: MutateCall) => {
+      if (request.ns !== 'agent-presets') return Promise.resolve(ok(piAiNamespace({ openai: profile })))
+      let user = presetView.user as Record<string, unknown>
+      for (const op of request.ops) {
+        user = op.op === 'set'
+          ? settingsSchema.setPath(user, op.path, op.value)
+          : settingsSchema.deletePath(user, op.path)
+      }
+      return Promise.resolve(ok({ ...presetView, user, value: user }))
+    })
     await mountSection({ providers: { openai: profile }, presetNamespace, presets, mutate })
     openEditor('openai')
     expandModel(1)
     fireEvent.change(screen.getByRole('combobox', { name: en.modelDefaultPreset }),
       { target: { value: 'minimal' } })
     saveModel(1)
+    await flushWrites()
+    // 先让草稿模式落盘，再制造 ID 冲突：冲突期间映射保持在最后一个合法 ID 上。
+    const url = screen.getByLabelText(en.baseUrl)
+    fireEvent.change(url, { target: { value: 'https://collision.example/v1' } })
+    fireEvent.blur(url)
+    await flushWrites()
+    await waitFor(() => {
+      expect((mutate.mock.calls as [MutateCall][]).some(([call]) => call.ns === 'agent-presets')).toBe(true)
+    })
+
     fireEvent.change(screen.getByRole('textbox', { name: `${en.modelId} 1` }),
       { target: { value: 'occupied' } })
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.apply }).disabled).toBe(true)
+    await flushWrites()
+    // 重复 ID 的目录不得落盘；重复行按出现顺序定位在第二行。
+    expect(screen.getAllByText(`${en.model} 2: ${en.modelIdDuplicate}`).length).toBeGreaterThan(0)
+
+    const beforeRemoval = mutate.mock.calls.length
     fireEvent.click(screen.getByRole('button', { name: `${en.removeModel} 2` }))
+    await flushWrites()
+    await waitFor(() => { expect(mutate.mock.calls.length).toBeGreaterThan(beforeRemoval) })
+    // 目录只剩这一行，且模型 ID 就是冲突解除后恢复合法的 occupied。
+    const writes = (mutate.mock.calls as [MutateCall][]).slice(beforeRemoval).map(([call]) => call)
+    const catalogWrite = writes.filter(call => call.ns === 'llm-pi-ai').at(-1)
+    expect(catalogWrite?.ops[0]?.value).toEqual([{ id: 'occupied' }])
+    // 删除冲突行不得为已不存在的 old 留下映射，也不得把模式写到被删行上。
+    for (const call of writes) {
+      expect(call.ops.some(op => op.path[2] === 'old' && op.op === 'set')).toBe(false)
+    }
+    // 草稿模式仍随本行保留：重新打开设置即可看到上一轮的 minimal。
     expandModel(1)
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: en.modelDefaultPreset }).value).toBe('minimal')
-    saveModel(1)
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
-    expect((mutate.mock.calls as [MutateCall][])[1]?.[0].ops).toEqual([
-      { op: 'set', path: ['modelDefaults', 'openai', 'occupied'], value: 'minimal' },
-    ])
   })
 
   it('does not repeat a committed adapter write when the mode write fails and is retried', async () => {
@@ -1858,15 +1942,26 @@ describe('model-specific mode settings', () => {
     fireEvent.change(within(dialog).getByRole('combobox', { name: en.modelDefaultPreset }),
       { target: { value: 'minimal' } })
     saveModel(1)
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await screen.findByText(en.conflict)
-    expect(mutate).toHaveBeenCalledTimes(2)
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
-    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(3) })
+    // 目录保存即时落盘；模式写入随后单独发起，冲突诊断留在详情里。
+    await flushWrites()
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
     expect((mutate.mock.calls as [MutateCall][]).map(([call]) => call.ns))
-      .toEqual(['llm-pi-ai', 'agent-presets', 'agent-presets'])
+      .toEqual(['llm-pi-ai', 'agent-presets'])
     expect((mutate.mock.calls as [MutateCall][])[0]?.[0].ops).toEqual([{ op: 'set',
       path: ['providers', 'openai', 'models'], value: [{ id: 'gpt.any', api: 'openai-responses' }] }])
+    await screen.findByText(en.conflict)
+
+    // 重试模式写入不得重复已经提交的目录写入。
+    const url = screen.getByLabelText(en.baseUrl)
+    fireEvent.change(url, { target: { value: 'https://retried.example/v1' } })
+    fireEvent.blur(url)
+    await flushWrites()
+    await waitFor(() => {
+      expect((mutate.mock.calls as [MutateCall][])
+        .filter(([call]) => call.ns === 'agent-presets').length).toBe(2)
+    })
+    expect((mutate.mock.calls as [MutateCall][]).map(([call]) => call.ns))
+      .toEqual(['llm-pi-ai', 'agent-presets', 'llm-pi-ai', 'agent-presets'])
   })
 
   it('creates a channel once and retains its mode choice through a failed second namespace write', async () => {
@@ -1976,7 +2071,8 @@ describe('API key field', () => {
     expect(key.type).toBe('password')
     expect(key.value).toBe('')
     fireEvent.change(key, { target: { value: 'new-secret' } })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    // 密钥失焦即写凭据，不产生任何设置写入。
+    fireEvent.blur(key)
 
     await waitFor(() => { expect(set).toHaveBeenCalledWith({ ref: 'OPENAI_API_KEY', value: 'new-secret' }) })
     expect(mutate).not.toHaveBeenCalled()
@@ -1987,9 +2083,11 @@ describe('API key field', () => {
     const mutate = vi.fn(() => Promise.resolve(fail('stale revision', 'settings-conflict')))
     const { set } = await mountSection({ mutate })
     openEditor('openai')
-    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://changed.example/v1' } })
+    const url = screen.getByLabelText(en.baseUrl)
+    fireEvent.change(url, { target: { value: 'https://changed.example/v1' } })
     fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'new-secret' } })
-    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    // 地址失焦即写；被拒绝的写入不得连带把密钥写进凭据。
+    fireEvent.blur(url)
 
     await screen.findByText(en.conflict)
     expect(firstMutate(mutate)).toEqual({
@@ -2006,9 +2104,9 @@ describe('API key field', () => {
 
     // The field opens empty even for a provider whose key is stored, where it
     // means "keep that one" — so editing anything else must not require it.
-    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://moved.example/v1' } })
-    expect(buttonNamed(en.apply).disabled).toBe(false)
-    fireEvent.click(screen.getByText(en.apply))
+    const url = screen.getByLabelText(en.baseUrl)
+    fireEvent.change(url, { target: { value: 'https://moved.example/v1' } })
+    fireEvent.blur(url)
 
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
     expect(set).not.toHaveBeenCalled()
@@ -2020,8 +2118,9 @@ describe('API key field', () => {
 
     // The field renders this as empty, so the draft must agree: storing the
     // spaces would hand both adapters a non-empty string they accept as a URL.
-    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: '   ' } })
-    fireEvent.click(screen.getByText(en.apply))
+    const url = screen.getByLabelText(en.baseUrl)
+    fireEvent.change(url, { target: { value: '   ' } })
+    fireEvent.blur(url)
 
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
     const ops = firstMutate(mutate).ops
@@ -2033,10 +2132,12 @@ describe('API key field', () => {
     const { mutate, set } = await mountSection()
     openEditor('openai')
 
-    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: '   ' } })
+    const key = screen.getByLabelText(en.keyInput)
+    fireEvent.change(key, { target: { value: '   ' } })
+    // 纯空白的密钥在失焦时同样不得写凭据。
+    fireEvent.blur(key)
 
     expect(screen.getByText(en.keyBlank)).toBeTruthy()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
     expect(mutate).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
   })
@@ -2045,10 +2146,11 @@ describe('API key field', () => {
     const { set } = await mountSection()
     openEditor('openai')
 
-    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'sk-\u{1F600}' } })
+    const key = screen.getByLabelText(en.keyInput)
+    fireEvent.change(key, { target: { value: 'sk-\u{1F600}' } })
+    fireEvent.blur(key)
 
     expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
     expect(set).not.toHaveBeenCalled()
   })
 
@@ -2056,19 +2158,20 @@ describe('API key field', () => {
     await mountSection()
     openEditor('openai')
 
-    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'OPENAI_API_KEY=sk-abc' } })
+    const key = screen.getByLabelText(en.keyInput)
+    fireEvent.change(key, { target: { value: 'OPENAI_API_KEY=sk-abc' } })
+    fireEvent.blur(key)
 
     expect(screen.getByText(en.keyIllegalCharacters)).toBeTruthy()
-    expect(buttonNamed(en.apply).disabled).toBe(true)
   })
 
   it('trims a padded key before storing it', async () => {
     const { set } = await mountSection()
     openEditor('openai')
 
-    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: '  sk-abc  ' } })
-    expect(buttonNamed(en.apply).disabled).toBe(false)
-    fireEvent.click(screen.getByText(en.apply))
+    const key = screen.getByLabelText(en.keyInput)
+    fireEvent.change(key, { target: { value: '  sk-abc  ' } })
+    fireEvent.blur(key)
 
     await waitFor(() => { expect(set).toHaveBeenCalled() })
     expect((set.mock.calls[0]?.[0] as { value: string }).value).toBe('sk-abc')

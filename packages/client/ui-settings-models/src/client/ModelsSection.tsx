@@ -7,7 +7,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { IApiClient } from 'coding-api-remotes/client'
 import { Button, Modal } from 'coding-client-ui-primitives'
-import { IconChevronLeftOutline14, IconPlusOutline16, IconSearchOutline16 } from 'coding-client-ui-icons'
+import { IconChevronLeftOutline14, IconPlusOutline16, IconSearchOutline16, IconTrashOutline16 } from 'coding-client-ui-icons'
 import type { InjectFace } from 'coding-client-ui-slots'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { describeModelSchema } from './model-editor-schema.ts'
@@ -134,11 +134,9 @@ function targetOf(row: ProviderRow): EditorTarget {
   }
 }
 
-/** Stable visible and accessible identity for one provider target. */
+/** 用户可读的渠道名；确认弹窗与提示只用显示名，不暴露自动生成的路由 ID。 */
 export function providerTargetLabel(target: ProviderIdentity): string {
-  return target.provider === target.displayName
-    ? target.provider
-    : `${target.displayName} (${target.provider})`
+  return target.displayName
 }
 
 /** Replace the one provider placeholder in localized destructive-action copy. */
@@ -166,7 +164,6 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
   const [deleteTarget, setDeleteTarget] = useState<EditorTarget | undefined>(undefined)
   const [deleting, setDeleting] = useState(false)
   const [deleteFailure, setDeleteFailure] = useState<string | undefined>(undefined)
-  const [savedTarget, setSavedTarget] = useState<ProviderIdentity | undefined>(undefined)
   const [declaring, setDeclaring] = useState(false)
   const [selected, setSelected] = useState<string | undefined>(undefined)
   const [providerQuery, setProviderQuery] = useState('')
@@ -200,7 +197,6 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
     try {
       if (provider !== undefined) {
         await controller.load()
-        setSavedTarget(undefined)
         setProviderQuery('')
         setSelected(provider)
         setMobileDetail(true)
@@ -226,12 +222,6 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
     customBusy.current = busy
   }, [])
 
-  const announceSaved = async (target: ProviderIdentity): Promise<void> => {
-    // 等待镜像与渠道目录联接完成，再让保存提示和新的编辑器读取同一 revision。
-    await controller.load()
-    setSavedTarget(target)
-  }
-
   const closeDelete = (): void => {
     if (deleting) return
     setDeleteTarget(undefined)
@@ -250,7 +240,6 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
           return
         }
         setDeleteTarget(undefined)
-        setSavedTarget(undefined)
       })
       .finally(() => { setDeleting(false) })
   }
@@ -268,17 +257,6 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
       </div>
     )
   }
-
-  // The saved provider as the directory currently names it. The route id is
-  // what the apply cannot change, so it is what the notice is keyed by; a row
-  // the same apply removed keeps the captured identity, since nothing newer
-  // exists to name it with.
-  const savedRow = savedTarget === undefined
-    ? undefined
-    : state.rows.find(row => row.entry.provider === savedTarget.provider)
-  const savedIdentity = savedRow === undefined
-    ? savedTarget
-    : { provider: savedRow.entry.provider, displayName: savedRow.entry.displayName }
 
   const directory = state.rows.filter(row => row.entry.settingsNs !== '' && state.namespaces.has(row.entry.settingsNs))
   // 主列表只显示已有 profile；未配置目录路由不能在此创建。
@@ -332,18 +310,27 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
           </label>
           <div className={styles['channelRows']}>
             {visibleProviders.map(row => (
-              <button key={row.entry.provider} type="button"
-                className={`${styles['channelRow']} ${current?.entry.provider === row.entry.provider ? styles['channelSelected'] : ''}`}
-                aria-current={current?.entry.provider === row.entry.provider ? 'true' : undefined}
-                onClick={() => {
-                  setSavedTarget(undefined)
-                  setSelected(row.entry.provider)
-                  setMobileDetail(true)
-                }}>
-                <span className={styles['channelAvatar']} aria-hidden="true">{row.entry.displayName.charAt(0).toLocaleUpperCase()}</span>
-                <span className={styles['channelName']}>{row.entry.displayName}</span>
-                {row.credential?.configured === true ? <span className={styles['channelConfigured']}>{t('configuredShort')}</span> : null}
-              </button>
+              <div key={row.entry.provider} className={styles['channelRowWrap']}>
+                <button type="button"
+                  className={`${styles['channelRow']} ${current?.entry.provider === row.entry.provider ? styles['channelSelected'] : ''}`}
+                  aria-current={current?.entry.provider === row.entry.provider ? 'true' : undefined}
+                  onClick={() => {
+                    setSelected(row.entry.provider)
+                    setMobileDetail(true)
+                  }}>
+                  <span className={styles['channelAvatar']} aria-hidden="true">{row.entry.displayName.charAt(0).toLocaleUpperCase()}</span>
+                  <span className={styles['channelName']}>{row.entry.displayName}</span>
+                </button>
+                {/* 删除是不可撤销的低频操作：只在 hover 时出现在这条渠道上，点击后仍需确认。 */}
+                {row.removable ? (
+                  <button type="button" className={styles['channelRemove']}
+                    aria-label={`${t('remove')} ${row.entry.displayName}`} title={t('remove')}
+                    disabled={!state.writable || state.status !== 'ready'}
+                    onClick={() => { setDeleteTarget(targetOf(row)) }}>
+                    <IconTrashOutline16 size={16} />
+                  </button>
+                ) : null}
+              </div>
             ))}
           </div>
           <div className={styles['channelAddActions']}>
@@ -360,12 +347,10 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
           </div>
         </aside>
         <main ref={detailRef} tabIndex={-1} aria-label={current?.entry.displayName}
-          className={`${styles['channelDetail']} ${!mobileDetail ? styles['mobileHiddenDetail'] : ''}`}
-          onChangeCapture={() => { setSavedTarget(undefined) }}>
+          className={`${styles['channelDetail']} ${!mobileDetail ? styles['mobileHiddenDetail'] : ''}`}>
           <button type="button" className={styles['channelBack']} onClick={() => { setMobileDetail(false) }}>
             <IconChevronLeftOutline14 size={16} />{t('provider')}
           </button>
-          {savedIdentity === undefined ? null : <p role="status" className={styles['savedNotice']}>{providerCopy(t('savedProvider'), savedIdentity)}</p>}
           {!state.writable ? <p className={styles['notice']}>{t('readOnly')}</p> : null}
           {current !== undefined && isBuiltinChannel(current) ? (
             <div className={styles['channelEditor']}>
@@ -380,22 +365,17 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
             </div>
           ) : currentTarget !== undefined && currentNamespace !== undefined ? (
             <div className={styles['channelEditor']}>
-              {/* 删除与取消、保存同处底部操作区；详情顶部不再单独放危险入口。 */}
               <ProviderEditor key={`${currentTarget.provider}:${editorEpoch}`} {...currentTarget} namespace={currentNamespace}
                 schema={schema} api={api} t={t} readOnly={!state.writable || state.status !== 'ready'} hideTitle channelLayout
-                {...current?.removable ? { danger: {
-                  label: 'remove' as const,
-                  disabled: !state.writable || state.status !== 'ready',
-                  onClick: () => { setDeleteTarget(currentTarget) },
-                } } : {}}
                 presetNamespace={state.namespaces.get('agent-presets')} presets={state.presets}
                 presetsError={state.presetsError}
                 catalogModels={state.catalog.get(currentTarget.provider)}
-                onSettingsCommitted={(view) => { controller.acceptSettingsView(view) }}
-                onClose={async (changed) => {
-                  if (changed) await announceSaved(currentTarget)
-                  setEditorEpoch(n => n + 1)
-                }} />
+                onSettingsCommitted={(view) => {
+                  controller.acceptSettingsView(view)
+                  // 详情逐项即时写入：重新联接目录，让左侧行名与凭据状态跟上。
+                  void controller.load()
+                }}
+                onClose={() => { setEditorEpoch(n => n + 1) }} />
             </div>
           ) : <p className={styles['intro']}>{t('intro')}</p>}
         </main>
