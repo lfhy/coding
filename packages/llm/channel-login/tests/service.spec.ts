@@ -145,6 +145,8 @@ describe('渠道登录服务', () => {
     })
     const refreshed = await post(origin, '/api/channel-login/groups', { route: 'channel-a' })
     expect(refreshed.payload).toMatchObject({ ok: true, value: { groups: [{ id: '3', name: 'Codex' }], stale: true } })
+    // 原因要一起带回来：会话失效和连不上控制台要给的提示不同。
+    expect((refreshed.payload as { value: { reason: string } }).value.reason).toBeTypeOf('string')
     // 详情本身只读缓存，离线时照样可用。
     const saved = await post(origin, '/api/channel-login/saved', { route: 'channel-a' })
     expect(saved.payload).toMatchObject({ ok: true, value: { present: true, groups: [{ id: '3', name: 'Codex' }] } })

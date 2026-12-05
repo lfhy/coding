@@ -23,6 +23,8 @@ interface SavedStub {
   switchFailure?: string
   /** 让刷新分组这一步直接失败。 */
   groupsFailure?: string
+  /** 控制台连不上（会话还在，只是请求打不通）。 */
+  unreachable?: boolean
 }
 
 let stub: SavedStub
@@ -57,7 +59,10 @@ beforeEach(() => {
       if (stub.groupsFailure !== undefined) {
         return respond({ ok: false, reason: 'group-listing-failed', message: stub.groupsFailure })
       }
-      if (stub.expired) return respond({ ok: true, value: { groups: [], stale: true } })
+      if (stub.unreachable) {
+        return respond({ ok: true, value: { groups: stub.groups, stale: true, reason: 'unreachable' } })
+      }
+      if (stub.expired) return respond({ ok: true, value: { groups: [], stale: true, reason: 'not-logged-in' } })
       return respond({ ok: true, value: { groups: stub.groups } })
     }
     if (path === '/api/channel-login/open') return respond({ ok: true, value: { opened: true, sessionId: 'settings-channel-login' } })
@@ -194,6 +199,17 @@ describe('渠道详情的密钥分组', () => {
     // 报错不能把恢复动作一起藏起来：否则用户没有下一步可点。
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('HTTP 502') })
     expect(screen.getByRole('button', { name: en.loginGroupOpenConsole })).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.loginGroupRelogin })).toBeTruthy()
+  })
+
+  it('只是连不上控制台时提示再刷新一次，不误报会话失效', async () => {
+    mount()
+    await waitFor(() => { expect(screen.getByText('Codex')).toBeTruthy() })
+    stub.unreachable = true
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroupRefresh }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(en.loginGroupRefreshFailed) })
+    // 缓存的分组仍在，恢复动作也在。
+    expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('Codex')
     expect(screen.getByRole('button', { name: en.loginGroupRelogin })).toBeTruthy()
   })
 

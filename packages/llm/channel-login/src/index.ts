@@ -566,7 +566,10 @@ export default class ChannelLogin extends Service {
     }
     const listed = await consoleOf(session.kind).listGroups(session)
     if (!listed.ok) {
-      send(res, 200, { ok: true, value: { groups: this.cachedGroups(route), stale: true } }); return
+      // 把失败原因带回去：会话失效和连不上控制台是两件事，界面要给的提示也不同。
+      send(res, 200, { ok: true, value: {
+        groups: this.cachedGroups(route), stale: true, reason: listed.reason,
+      } }); return
     }
     const groups = await this.groupsFor(route, session, listed.value)
     send(res, 200, { ok: true, value: { groups } })
