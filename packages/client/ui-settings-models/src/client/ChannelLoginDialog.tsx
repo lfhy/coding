@@ -219,6 +219,7 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
         if (parsed !== undefined) {
           setResult(parsed)
           setGroup(parsed.group ?? parsed.groups[0]?.id)
+          setFailure(undefined)
           setStep('confirm')
           return
         }
@@ -254,6 +255,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
           if (parsed !== undefined) {
             setResult(parsed)
             setGroup(parsed.group ?? parsed.groups[0]?.id)
+            // 之前手动确认留下的「还没识别到」在这时候已经过时了。
+            setFailure(undefined)
             setWaiting(false)
             setStep('confirm')
             return
