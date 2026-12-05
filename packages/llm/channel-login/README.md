@@ -21,7 +21,7 @@
 | 改绑分组 | `PUT /api/token/` | `PUT /api/v1/keys/:id` |
 | 模型目录 | `GET /v1/models`（带推理 key） | `GET /v1/models`（带推理 key） |
 
-New API 家族的两代分支鉴权方式不同，本包都支持，并允许调用方直接指定版本：请求体带 `apiVersion: 'v1' | 'v2'` 就只走对应那条路；不带时先试 v2 的续期交换，失败再回退 v1 的会话 cookie。界面默认就是「自动检测」，同时在控制台类型里提供 `New API V1` / `New API V2` 两个显式选项。
+New API 家族的两代分支鉴权方式不同，本包都支持，并允许调用方直接指定版本：请求体带 `apiVersion: 'v1' | 'v2'` 就只走对应那条路；不带时先试 v2 的续期交换，失败再回退 v1 的会话 cookie。控制台类型的默认选项就是「自动检测」：按 New API V2、New API V1、Sub2API 的顺序逐个试，第一个登录成功的就是要用的网关；也可以显式指定 `New API V1` / `New API V2` / `Sub2API`，这时不再自动猜。
 
 v2 用 JWT 访问令牌加 `new_api_refresh` 续期 cookie；v1 系分支（`../osca-ai` 这类分支）没有续期接口，登录态是 gin sessions 下发的 `session` cookie，且要求 `New-Api-User` 与登录用户一致，因此 Host 侧改带该 cookie、用户 id 取自页面里的 `localStorage.user`。这类会话没有可续期的令牌，后台续期会跳过它，cookie 过期后重新登录即可。
 

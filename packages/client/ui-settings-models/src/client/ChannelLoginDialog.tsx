@@ -55,20 +55,20 @@ interface LoginResult {
  * 控制台类型选项：New API 的两代分支鉴权方式不同，直接让用户选版本，
  * 比选一个笼统的「New API」再自动猜要明确。
  */
-type GatewayChoice = 'new-api' | 'new-api-v1' | 'new-api-v2' | 'sub2api'
+type GatewayChoice = 'auto' | 'new-api-v1' | 'new-api-v2' | 'sub2api'
 
 const GATEWAY_LABELS: Readonly<Record<GatewayChoice, string>> = {
-  // 默认不区分版本：先按 V2 走，失败自动回退到 V1 的会话 cookie。
-  'new-api': 'New API（自动检测）',
+  // 默认不挑网关也不挑版本：Host 依次试 New API V2、V1、Sub2API，第一个成功的就是它。
+  auto: '自动检测',
   'new-api-v1': 'New API V1',
   'new-api-v2': 'New API V2',
   sub2api: 'Sub2API',
 }
 
-/** 选项对应的网关种类与分支版本。 */
-function gatewayOf(choice: GatewayChoice): { kind: GatewayKind; apiVersion?: 'v1' | 'v2' } {
+/** 选项对应的网关种类与分支版本；`auto` 交给 Host 逐个试。 */
+function gatewayOf(choice: GatewayChoice): { kind: GatewayKind | 'auto'; apiVersion?: 'v1' | 'v2' } {
+  if (choice === 'auto') return { kind: 'auto' }
   if (choice === 'sub2api') return { kind: 'sub2api' }
-  if (choice === 'new-api') return { kind: 'new-api' }
   return { kind: 'new-api', apiVersion: choice === 'new-api-v1' ? 'v1' : 'v2' }
 }
 
@@ -182,7 +182,7 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   const [route] = useState(() => generateChannelId(props.taken))
   const [step, setStep] = useState<'info' | 'login' | 'confirm'>('info')
   const [displayName, setDisplayName] = useState('')
-  const [choice, setChoice] = useState<GatewayChoice>('new-api')
+  const [choice, setChoice] = useState<GatewayChoice>('auto')
   const { kind, apiVersion } = gatewayOf(choice)
   const [baseUrl, setBaseUrl] = useState('')
   const [gatewayOpen, setGatewayOpen] = useState(false)
@@ -220,6 +220,7 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   // 手动模式按选定的版本校验：V1 只认会话 cookie + 用户 id，V2 与 Sub2API 认访问令牌。
   const manualReady = choice === 'new-api-v1'
     ? manualCookie.trim().length > 0 && manualUserIdValue !== undefined
+    // 自动检测与 V2 / Sub2API：访问令牌，或会话 cookie 加用户 id。
     : manualToken.trim().length > 0
       || (manualCookie.trim().length > 0 && manualUserIdValue !== undefined)
   const infoReady = !nameInvalid && baseUrl.trim().length > 0 && !routeTaken
@@ -455,7 +456,7 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
             }}>
               <Menu open={gatewayOpen && !busy} portal portalContainer={gatewayTrigger.current?.closest('[role="dialog"]') ?? null}
                 compact matchAnchorWidth highlightSelected keyboardNavigation
-                items={(['new-api', 'new-api-v1', 'new-api-v2', 'sub2api'] as const)
+                items={(['auto', 'new-api-v1', 'new-api-v2', 'sub2api'] as const)
                   .map(id => ({ id, label: GATEWAY_LABELS[id] }))}
                 selectedId={choice}
                 onSelect={(id) => {

@@ -182,6 +182,31 @@ describe('渠道登录服务', () => {
       .toEqual({ ok: true, value: { present: false } })
   })
 
+  it('自动检测按 New API、Sub2API 的顺序逐个试', async () => {
+    const console = await consoleServer([
+      // New API 家族在这里认不出来（页面里没有 New API 的登录痕迹）。
+      { method: 'GET', path: '/api/user/self', status: 401, body: { success: false } },
+      // Sub2API 认得出。
+      { method: 'GET', path: '/api/v1/user/profile', body: { code: 0, message: 'success', data: { id: 9, email: 'bob@example.com' } } },
+      { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [] } } },
+      { method: 'POST', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { id: 3, key: 'sk-new', name: 'coding', group_id: 1 } } },
+      { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [{ id: 1, name: 'default' }] } },
+      { method: 'GET', path: '/v1/models', body: { object: 'list', data: [{ id: 'gpt-5-codex' }] } },
+    ])
+    consoles.push(console)
+    const origin = await boot()
+    // 手动认证走自动检测：New API 的令牌不被接受，Sub2API 的接受。
+    const provisioned = await post(origin, '/api/channel-login/provision', {
+      kind: 'auto',
+      baseUrl: console.url,
+      credentials: { accessToken: 'jwt-1' },
+    })
+    expect(provisioned.payload).toMatchObject({
+      ok: true,
+      value: { session: { kind: 'sub2api' }, models: ['gpt-5-codex'] },
+    })
+  })
+
   it('重新登录把浏览器里当前的登录态换进这个渠道', async () => {
     const console = await consoleServer([
       { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [{ id: 4, name: 'Claude' }] } },

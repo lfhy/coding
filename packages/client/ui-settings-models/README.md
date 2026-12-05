@@ -12,7 +12,7 @@
 
 **登录渠道**按钮在添加渠道之上，打开三步向导：先填渠道名称、控制台类型（New API / Sub2API）与控制台根地址，再在内置浏览器视图里手动登录控制台，最后确认密钥绑定的分组与该分组下的模型。登录态探测、key 创建与模型目录都在 Host 侧（[channel-login](../../llm/channel-login/README.md)）完成：登录成功后向导自动创建（或复用）一把名为 `coding` 的 key、拉取可选分组与模型目录；确认创建才写入渠道 profile、推理 key 与明文保存的控制台会话。
 
-控制台类型默认是 **New API（自动检测）**：Host 先按 V2 的续期交换走，失败再回退 V1 的会话 cookie。也可以显式选 `New API V1` / `New API V2`，这时登录与后续调用都只走那一条路，不再自动猜。
+控制台类型默认是 **自动检测**：Host 依次按 New API V2、New API V1、Sub2API 试一遍，第一个登录成功的就是要用的网关。也可以显式选 `New API V1` / `New API V2` / `Sub2API`，这时登录与后续调用都只走那一条路，不再自动猜。
 
 自动判断只读现成的痕迹：New API 家族看页面痕迹（v2 的 `new_api_has_session` cookie、v1 系分支的 `localStorage.user`）以及浏览器里的登录 cookie（`new_api_refresh`、`session`），Sub2API 看 `localStorage`。因此被改造过的控制台也能认出登录。
 

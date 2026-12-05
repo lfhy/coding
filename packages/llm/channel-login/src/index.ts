@@ -64,15 +64,26 @@ function object(value: unknown): Record<string, unknown> | undefined {
     ? value as Record<string, unknown> : undefined
 }
 
+/** 用户在界面上选的控制台类型：具体的网关，或「自动检测」。 */
+export type ConsoleChoice = ChannelGatewayKind | 'auto'
+
+/** 校验控制台类型。 */
+function consoleChoice(value: unknown): ConsoleChoice | undefined {
+  return value === 'new-api' || value === 'sub2api' || value === 'auto' ? value : undefined
+}
+
 /** 校验网关种类。 */
 function gatewayKind(value: unknown): ChannelGatewayKind | undefined {
   return value === 'new-api' || value === 'sub2api' ? value : undefined
 }
 
+/** 「自动检测」按什么顺序试：New API 家族在前，Sub2API 在后。 */
+const AUTO_ORDER: readonly ChannelGatewayKind[] = ['new-api', 'sub2api']
+
 /** `provision` 的入参：一次登录要建渠道所需的全部信息。 */
 export interface ProvisionOptions {
-  /** 网关种类。 */
-  readonly kind: ChannelGatewayKind
+  /** 控制台类型；`auto` 表示按 New API、Sub2API 的顺序逐个试。 */
+  readonly kind: ConsoleChoice
   /** 控制台根地址。 */
   readonly baseUrl: string
   /** 要绑定的分组标识；省略则沿用 key 当前的分组。 */
@@ -386,7 +397,7 @@ export default class ChannelLogin extends Service {
    * @returns 已登录的会话凭据，或尚未登录的判定。
    */
   async signedIn(
-    kind: ChannelGatewayKind,
+    choice: ConsoleChoice,
     baseUrl: string,
     apiVersion?: 'v1' | 'v2',
   ): Promise<ConsoleResult<{ ready: boolean }>> {
@@ -394,8 +405,14 @@ export default class ChannelLogin extends Service {
     if (browser === undefined) {
       return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
     }
-    const ready = await consoleSignedIn(this.probeBrowser(browser), kind, baseUrl, apiVersion)
-    return { ok: true, value: { ready } }
+    const probe = this.probeBrowser(browser)
+    // 自动检测：任意一种网关认得出登录就算就绪，具体是哪一种留给建渠道那一步。
+    const kinds = choice === 'auto' ? AUTO_ORDER : [choice]
+    for (const kind of kinds) {
+      const ready = await consoleSignedIn(probe, kind, baseUrl, kind === 'new-api' ? apiVersion : undefined)
+      if (ready) return { ok: true, value: { ready: true } }
+    }
+    return { ok: true, value: { ready: false } }
   }
 
   /**
@@ -406,6 +423,27 @@ export default class ChannelLogin extends Service {
    * @returns 会话、key、分组与模型目录。
    */
   async provision(options: ProvisionOptions): Promise<ConsoleResult<ChannelLoginResult>> {
+    const { baseUrl, group, manual, apiVersion, signal } = options
+    // 自动检测：按顺序试每一种网关，第一个登录成功的就用来建渠道。
+    const kinds = options.kind === 'auto' ? AUTO_ORDER : [options.kind]
+    let last: ConsoleResult<ChannelLoginResult> = { ok: false, reason: 'not-logged-in', message: 'sign in to the console in the browser view first' }
+    for (const kind of kinds) {
+      const attempt = await this.provisionOne({
+        kind,
+        baseUrl,
+        ...group === undefined ? {} : { group },
+        ...manual === undefined ? {} : { manual },
+        ...apiVersion === undefined ? {} : { apiVersion },
+        ...signal === undefined ? {} : { signal },
+      })
+      if (attempt.ok) return attempt
+      last = attempt
+    }
+    return last
+  }
+
+  /** 按单一网关建渠道；自动检测时被逐个调用。 */
+  private async provisionOne(options: ProvisionOptions & { kind: ChannelGatewayKind }): Promise<ConsoleResult<ChannelLoginResult>> {
     const { kind, baseUrl, group, manual, apiVersion, signal } = options
     const session = manual === undefined
       // 浏览器登录：读一次会话凭据。New API 会在这里用页面的登录态换一次访问
@@ -559,7 +597,7 @@ export default class ChannelLogin extends Service {
   /** 创建 key 并列出分组与模型。 */
   private async handleProvision(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readBody(req)
-    const kind = gatewayKind(body?.kind)
+    const kind = consoleChoice(body?.kind)
     const baseUrl = typeof body?.baseUrl === 'string' ? normalizeConsoleUrl(body.baseUrl) : undefined
     if (kind === undefined || baseUrl === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
     const group = typeof body?.group === 'string' && body.group.length <= 128 ? body.group : undefined

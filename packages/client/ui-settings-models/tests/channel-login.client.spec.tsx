@@ -291,7 +291,8 @@ describe('登录渠道向导', () => {
     })
     const provision = stub.calls.find(call => call.path === '/api/channel-login/provision')
     expect(provision?.body).toMatchObject({ credentials: { accessToken: 'Bearer-token-1', userId: 7 } })
-    // 默认「自动检测」不发版本，由 Host 先试 V2 再回退 V1。
+    // 默认「自动检测」不指定网关也不指定版本，交给 Host 逐个试。
+    expect(provision?.body).toMatchObject({ kind: 'auto' })
     expect(provision?.body).not.toHaveProperty('apiVersion')
     // 手动模式不碰浏览器。
     expect(stub.calls.some(call => call.path === '/api/channel-login/open')).toBe(false)
