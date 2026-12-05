@@ -138,6 +138,20 @@ describe('渠道详情的密钥分组', () => {
     expect(written).toEqual([])
   })
 
+  it('目标分组没有模型时把 key 切回原分组并提示', async () => {
+    stub.modelsByGroup = { '3': ['gpt-4o', 'claude'], '4': [] }
+    const { written } = mount()
+    await waitFor(() => { expect(screen.getByRole('button', { name: en.loginGroup })).toBeTruthy() })
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroup }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Claude' }))
+
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(en.loginGroupEmpty) })
+    // 不写空目录；网关上的 key 被切回原分组。
+    expect(written).toEqual([])
+    expect(stub.calls.findLast(call => call.path === '/api/channel-login/models')?.body).toMatchObject({ group: '3' })
+    expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('Codex')
+  })
+
   it('设置只读时不接受切换', async () => {
     render(<ChannelGroupRow route="channel-a" t={key => en[key]} disabled onModels={async () => undefined} />)
     await waitFor(() => {

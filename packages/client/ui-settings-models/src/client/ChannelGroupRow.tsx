@@ -102,8 +102,9 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
   if (session === null || key === null) return null
 
   const switchGroup = async (next: string): Promise<void> => {
+    const previous = group
     setGroup(next)
-    if (busy || disabled || next === group) return
+    if (busy || disabled || next === previous) return
     setBusy(true)
     setFailure(undefined)
     try {
@@ -118,8 +119,20 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
         setFailure(t('loginGroupFailed'))
         return
       }
-      setKey(rebound)
       const models = value.models.filter((id: unknown): id is string => typeof id === 'string')
+      if (models.length === 0) {
+        // 这个分组没有可用模型：把网关上的 key 切回原分组，否则渠道会拿着空目录发请求。
+        if (previous !== undefined && previous !== next) {
+          await fetch('/api/channel-login/models', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ route, session, key: rebound, group: previous }),
+          }).catch(() => undefined)
+        }
+        setGroup(previous)
+        setFailure(t('loginGroupEmpty'))
+        return
+      }
+      setKey(rebound)
       // 新目录必须写回渠道 profile，否则渠道仍按旧目录发请求。
       const written = await onModels(models)
       if (written !== undefined) setFailure(written)
