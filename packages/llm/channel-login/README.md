@@ -10,7 +10,7 @@
 
 | | New API | Sub2API |
 | --- | --- | --- |
-| 访问令牌 | 响应体 `data.access_token`，放 `Authorization: Bearer` | JWT，页面存在 `localStorage.auth_token` |
+| 访问令牌 | v2：响应体 `data.access_token`，放 `Authorization: Bearer`；v1 系分支：浏览器会话 cookie `session` | JWT，页面存在 `localStorage.auth_token` |
 | 用户标识 | `New-Api-User: <user_id>` 头 | 不需要 |
 | 续期凭据 | HttpOnly cookie `new_api_refresh` | `localStorage.refresh_token`，放请求体 |
 | 续期 | `POST /api/user/auth/refresh`（读 cookie，写轮换后的 cookie） | `POST /api/v1/auth/refresh` |
@@ -20,6 +20,8 @@
 | 新建 key | `POST /api/token/`，body 带 `name`/`group`/`unlimited_quota` | `POST /api/v1/keys`，body 带 `name`/`group_id` |
 | 改绑分组 | `PUT /api/token/` | `PUT /api/v1/keys/:id` |
 | 模型目录 | `GET /v1/models`（带推理 key） | `GET /v1/models`（带推理 key） |
+
+New API 家族的两代分支鉴权方式不同，本包都支持：v2 用 JWT 访问令牌加 `new_api_refresh` 续期 cookie；v1 系分支（`../osca-ai` 这类分支）没有续期接口，登录态是 gin sessions 下发的 `session` cookie，且要求 `New-Api-User` 与登录用户一致，因此 Host 侧改带该 cookie、用户 id 取自页面里的 `localStorage.user`。这类会话没有可续期的令牌，后台续期会跳过它，cookie 过期后重新登录即可。
 
 模型目录一律走网关侧的 `/v1/models` 并带上推理 key，而不是控制台侧的目录接口：它反映的是这把 key 实际能调用的模型，与真正发起对话时的判定一致。
 
