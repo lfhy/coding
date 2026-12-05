@@ -1,9 +1,13 @@
 /**
- * 「登录渠道」弹窗里的内嵌浏览器视图：显示设置页专用身份的活动页画面，
- * 并把点击、滚轮、按键与粘贴转发给 Host。
+ * 「登录渠道」弹窗里的内嵌浏览器视图。
  *
- * 只做画面与输入两件事：登录状态的判定与凭据读取都在 Host 侧，这里不读页面内容，
- * 也不把任何凭据带回客户端。
+ * 桌面端把页面放进窗口自己的原生视图（preload 提供的 `codingDesktop.egoBrowser`），
+ * 用户在页面里直接操作、输入由原生视图自己处理——这就是这里的「webview 模式」；
+ * Web 与 CLI 没有这个入口，退回按帧流绘制并转发人工输入。两条路径的登录判定与凭据
+ * 读取都在 Host 侧，组件不读页面内容，也不把任何凭据带回客户端。
+ *
+ * 原生入口与 `ui-browser-ego` 的 `native.ts` 是同一个 preload 桥；这里直接读
+ * `globalThis` 而不是跨插件值导入，客户端包之间不建立值依赖。
  */
 
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type CompositionEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type WheelEvent } from 'react'
@@ -12,6 +16,34 @@ import styles from './ModelsSection.module.css'
 
 /** 一次取帧的间隔（毫秒）；登录页多为静态画面，不需要更快。 */
 const FRAME_INTERVAL_MS = 400
+
+/** 桌面壳的原生呈现入口：只接受页面标识与矩形，不传递页面内容。 */
+/** 原生呈现请求：页面标识、显隐与相对窗口内容区的矩形。 */
+interface NativePresentRequest {
+  targetId: string
+  visible: boolean
+  bounds: { x: number; y: number; width: number; height: number }
+}
+
+interface NativeSurface {
+  present(request: NativePresentRequest): Promise<unknown>
+}
+
+/**
+ * 读取桌面端原生呈现入口。
+ * @returns 桌面壳提供了该能力时为入口对象，否则为 null（走帧流）。
+ */
+function nativeSurface(): NativeSurface | null {
+  const desktop = (globalThis as { codingDesktop?: { egoBrowser?: unknown } }).codingDesktop
+  const candidate = desktop?.egoBrowser
+  if (typeof candidate !== 'object' || candidate === null) return null
+  const present = (candidate as { present?: unknown }).present
+  if (typeof present !== 'function') return null
+  return { present: input => (present as NativeSurface['present']).call(candidate, input) }
+}
+
+/** 撤回原生视图时上报的空矩形。 */
+const EMPTY_BOUNDS = { x: 0, y: 0, width: 0, height: 0 } as const
 
 /** 允许转发的导航键；其余按键不进入页面，避免把弹窗快捷键送进网页。 */
 const NAVIGATION_KEYS: Readonly<Record<string, number>> = {
@@ -92,6 +124,9 @@ export function ChannelLoginBrowser({ sessionId, baseUrl, t }: ChannelLoginBrows
   const epoch = useRef(0)
   const inputQueue = useRef(Promise.resolve())
   const reportedSize = useRef<string>('')
+  // 桌面端有原生呈现入口时就不再画帧：那是同一次会话里更省、也能直接输入的显示方式。
+  const surface = useRef<NativeSurface | null>(nativeSurface())
+  const native = surface.current !== null
 
   const loadPages = useCallback(async (): Promise<BrowserPage | null> => {
     const generation = epoch.current
@@ -128,7 +163,8 @@ export function ChannelLoginBrowser({ sessionId, baseUrl, t }: ChannelLoginBrows
     const tick = async (): Promise<void> => {
       const current = await loadPages()
       if (!alive()) return
-      if (current !== null) {
+      // 原生视图自己显示页面，不需要再取帧。
+      if (current !== null && !native) {
         try {
           const url = `/api/ego/frame?${new URLSearchParams({ sessionId, targetId: current.targetId }).toString()}`
           const response = await fetch(url, { cache: 'no-store' })
@@ -148,12 +184,60 @@ export function ChannelLoginBrowser({ sessionId, baseUrl, t }: ChannelLoginBrows
       epoch.current++
       if (timer !== null) clearTimeout(timer)
     }
-  }, [loadPages, sessionId])
+  }, [loadPages, sessionId, native])
+
+  /**
+   * 原生模式下把页面按占位区的位置呈现出来。
+   *
+   * 矩形相对窗口内容区，弹窗滚动或窗口尺寸变化都要重新上报；组件卸载时撤回，
+   * 否则页面会留在已经关掉的弹窗下面。
+   */
+  useEffect(() => {
+    const entry = surface.current
+    const node = stageRef.current
+    const targetId = page?.targetId
+    if (entry === null || node === null || targetId === undefined) return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let last = ''
+    const send = (visible: boolean, bounds: NativePresentRequest['bounds']): void => {
+      const key = `${targetId}|${String(visible)}|${String(bounds.x)},${String(bounds.y)},${String(bounds.width)},${String(bounds.height)}`
+      if (key === last) return
+      last = key
+      void entry.present({ targetId, visible, bounds }).catch(() => undefined)
+    }
+    const report = (): void => {
+      const rect = node.getBoundingClientRect()
+      const bounds = {
+        x: Math.round(rect.left), y: Math.round(rect.top),
+        width: Math.round(rect.width), height: Math.round(rect.height),
+      }
+      // 放不下时撤回：留着旧矩形会把页面压在别的控件上。
+      if (bounds.width < 1 || bounds.height < 1) send(false, EMPTY_BOUNDS)
+      else send(true, bounds)
+    }
+    const schedule = (): void => {
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(() => { timer = null; report() }, 60)
+    }
+    report()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    observer?.observe(node)
+    // 弹窗内容可滚动：滚动容器变化时占位区相对窗口的位置也变了。
+    document.addEventListener('scroll', schedule, true)
+    globalThis.addEventListener('resize', schedule)
+    return () => {
+      if (timer !== null) clearTimeout(timer)
+      observer?.disconnect()
+      document.removeEventListener('scroll', schedule, true)
+      globalThis.removeEventListener('resize', schedule)
+      void entry.present({ targetId, visible: false, bounds: EMPTY_BOUNDS }).catch(() => undefined)
+    }
+  }, [page?.targetId])
 
   // 画面容器尺寸变化时同步给 Host，让采集视口与弹窗里的显示区域一致。
   useEffect(() => {
     const node = stageRef.current
-    if (node === null || page === null) return
+    if (node === null || page === null || native) return
     const report = (): void => {
       const width = Math.round(node.clientWidth)
       const height = Math.round(node.clientHeight)
@@ -171,7 +255,7 @@ export function ChannelLoginBrowser({ sessionId, baseUrl, t }: ChannelLoginBrows
     const observer = new ResizeObserver(report)
     observer.observe(node)
     return () => { observer.disconnect() }
-  }, [page, sessionId])
+  }, [page, sessionId, native])
 
   const send = useCallback((input: Record<string, unknown>): Promise<boolean> => {
     if (page === null) return Promise.resolve(false)
@@ -255,21 +339,22 @@ export function ChannelLoginBrowser({ sessionId, baseUrl, t }: ChannelLoginBrows
 
   return (
     <div ref={stageRef} className={styles['loginBrowserStage']}>
-      {frame === null
-        ? <p className={styles['loginBrowserLoading']}><IconLoadingOutline16 size={16} />{t('loginBrowserOpening')}</p>
-        : (
-          <button type="button" className={styles['loginBrowserFrame']} aria-label={t('loginBrowserPreview')}
-            onClick={(event) => { void click(event) }}
-            onWheel={(event) => { void wheel(event) }}
-            onKeyDown={(event) => { void key(event) }}
-            onPaste={(event: ClipboardEvent<HTMLButtonElement>) => {
-              event.preventDefault()
-              insert(event.clipboardData.getData('text/plain'))
-            }}
-            onCompositionEnd={(event: CompositionEvent<HTMLButtonElement>) => { insert(event.data) }}>
-            <img ref={image} className={styles['loginBrowserImage']} src={frame.src} alt="" draggable={false} />
-          </button>
-        )}
+      {/* 原生模式下页面由桌面壳画在这块占位区上；这里只在等到页面之前显示一句进度。 */}
+      {frame === null && (!native || stage === 'opening') ? (
+        <p className={styles['loginBrowserLoading']}><IconLoadingOutline16 size={16} />{t('loginBrowserOpening')}</p>
+      ) : frame === null ? null : (
+        <button type="button" className={styles['loginBrowserFrame']} aria-label={t('loginBrowserPreview')}
+          onClick={(event) => { void click(event) }}
+          onWheel={(event) => { void wheel(event) }}
+          onKeyDown={(event) => { void key(event) }}
+          onPaste={(event: ClipboardEvent<HTMLButtonElement>) => {
+            event.preventDefault()
+            insert(event.clipboardData.getData('text/plain'))
+          }}
+          onCompositionEnd={(event: CompositionEvent<HTMLButtonElement>) => { insert(event.data) }}>
+          <img ref={image} className={styles['loginBrowserImage']} src={frame.src} alt="" draggable={false} />
+        </button>
+      )}
     </div>
   )
 }

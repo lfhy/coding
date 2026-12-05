@@ -23,7 +23,7 @@ import {
 import * as newApi from './console/new-api.ts'
 import * as sub2api from './console/sub2api.ts'
 import { normalizeConsoleUrl } from './console/transport.ts'
-import { probeConsoleSession } from './session.ts'
+import { consoleSignedIn, readConsoleSession, type ConsoleProbeBrowser } from './session.ts'
 import type {
   ChannelApiKey, ChannelConsoleSession, ChannelGatewayKind, ChannelGroup, ChannelLoginResult,
 } from './types.ts'
@@ -166,6 +166,18 @@ export default class ChannelLogin extends Service {
     return this.source()
   }
 
+  /**
+   * 把浏览器宿主收窄成渠道登录需要的那两个动作。
+   * @param browser - 已在位的浏览器宿主能力。
+   * @returns 供会话探测使用的浏览器门面。
+   */
+  private probeBrowser(browser: ConsoleBrowser): ConsoleProbeBrowser {
+    return {
+      evaluate: expression => browser.evaluateSessionPage(SETTINGS_BROWSER_SESSION, expression),
+      cookies: async urls => browser.readSessionCookies(SETTINGS_BROWSER_SESSION, urls),
+    }
+  }
+
   /** 该身份的浏览器能力；浏览器宿主未挂载时为 undefined。 */
   private browser(): ConsoleBrowser | undefined {
     const host = this.ctx.get('egoBrowser') as ConsoleBrowser | undefined
@@ -256,19 +268,13 @@ export default class ChannelLogin extends Service {
    * @param signal - 取消信号。
    * @returns 已登录的会话凭据，或尚未登录的判定。
    */
-  async probe(
-    kind: ChannelGatewayKind,
-    baseUrl: string,
-    signal?: AbortSignal,
-  ): Promise<ConsoleResult<ChannelConsoleSession>> {
+  async signedIn(kind: ChannelGatewayKind): Promise<ConsoleResult<{ ready: boolean }>> {
     const browser = this.browser()
     if (browser === undefined) {
       return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
     }
-    return probeConsoleSession({
-      evaluate: expression => browser.evaluateSessionPage(SETTINGS_BROWSER_SESSION, expression),
-      cookies: async urls => browser.readSessionCookies(SETTINGS_BROWSER_SESSION, urls),
-    }, kind, baseUrl, signal)
+    const ready = await consoleSignedIn(this.probeBrowser(browser), kind)
+    return { ok: true, value: { ready } }
   }
 
   /**
@@ -279,10 +285,20 @@ export default class ChannelLogin extends Service {
    * @returns 会话、key、分组与模型目录。
    */
   async provision(
-    session: ChannelConsoleSession,
+    kind: ChannelGatewayKind,
+    baseUrl: string,
     group?: string,
     signal?: AbortSignal,
   ): Promise<ConsoleResult<ChannelLoginResult>> {
+    const browser = this.browser()
+    if (browser === undefined) {
+      return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
+    }
+    // 读一次会话凭据：New API 会在这里用页面的登录态换一次访问令牌，因此整个
+    // 登录流程只走这一步，轮询用的 `signedIn` 不碰它。
+    const read = await readConsoleSession(this.probeBrowser(browser), kind, baseUrl, signal)
+    if (!read.ok) return read
+    const session = read.value
     const api = consoleOf(session.kind)
     const key = await api.ensureKey(session, group, signal)
     if (!key.ok) return key
@@ -397,18 +413,18 @@ export default class ChannelLogin extends Service {
   private async handleProbe(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readBody(req)
     const kind = gatewayKind(body?.kind)
-    const baseUrl = typeof body?.baseUrl === 'string' ? normalizeConsoleUrl(body.baseUrl) : undefined
-    if (kind === undefined || baseUrl === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
-    send(res, 200, await this.probe(kind, baseUrl))
+    if (kind === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
+    send(res, 200, await this.signedIn(kind))
   }
 
   /** 创建 key 并列出分组与模型。 */
   private async handleProvision(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readBody(req)
-    const session = parseSession(body?.session)
-    if (session === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
+    const kind = gatewayKind(body?.kind)
+    const baseUrl = typeof body?.baseUrl === 'string' ? normalizeConsoleUrl(body.baseUrl) : undefined
+    if (kind === undefined || baseUrl === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
     const group = typeof body?.group === 'string' && body.group.length <= 128 ? body.group : undefined
-    send(res, 200, await this.provision(session, group))
+    send(res, 200, await this.provision(kind, baseUrl, group))
   }
 
   /** 改绑分组并重拉模型。 */

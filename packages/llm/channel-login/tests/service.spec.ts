@@ -79,6 +79,11 @@ describe('渠道登录服务', () => {
     expect((await post(origin, '/api/channel-login/open', { baseUrl: 'not a url' })).status).toBe(400)
     expect((await post(origin, '/api/channel-login/probe', { kind: 'other', baseUrl: 'https://gw.test' })).status).toBe(400)
     expect((await post(origin, '/api/channel-login/provision', {})).status).toBe(400)
+    // 只有种类与地址、没有会话凭据的创建请求：先读会话，读不到就如实报尚未登录。
+    const unread = await post(origin, '/api/channel-login/provision', { kind: 'new-api', baseUrl: 'https://gw.test' })
+    expect(unread.payload).toMatchObject({ ok: false, reason: 'not-logged-in' })
+    expect((await post(origin, '/api/channel-login/probe', { kind: 'new-api' })).payload)
+      .toMatchObject({ ok: true, value: { ready: false } })
     expect((await post(origin, '/api/channel-login/models', { session: {}, key: {}, group: 'vip' })).status).toBe(400)
     expect((await post(origin, '/api/channel-login/saved', {})).status).toBe(400)
   })

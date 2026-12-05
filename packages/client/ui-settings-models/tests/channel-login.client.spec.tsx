@@ -65,10 +65,13 @@ beforeEach(() => {
     if (path === '/api/channel-login/open') {
       return respond({ ok: true, value: { opened: true, sessionId: 'settings-channel-login' } })
     }
-    if (path === '/api/channel-login/probe') {
-      return respond(stub.signedIn() ? { ok: true, value: stub.session } : { ok: false, reason: 'not-logged-in' })
+    // 轮询只问「看起来登录了吗」；确认之后才一次性读取会话并建 key。
+    if (path === '/api/channel-login/probe') return respond({ ok: true, value: { ready: stub.signedIn() } })
+    if (path === '/api/channel-login/provision') {
+      return respond(stub.signedIn()
+        ? { ok: true, value: stub.provision }
+        : { ok: false, reason: 'not-logged-in', message: 'sign in to the console in the browser view first' })
     }
-    if (path === '/api/channel-login/provision') return respond({ ok: true, value: stub.provision })
     if (path === '/api/channel-login/remember') return respond({ ok: true, value: { remembered: true } })
     if (path === '/api/channel-login/models') {
       const group = (body as { group?: string } | undefined)?.group ?? 'default'
@@ -219,6 +222,37 @@ describe('登录渠道向导', () => {
     expect(within(dialog).queryByText('gpt-4o')).toBeNull()
     const rebind = stub.calls.findLast(call => call.path === '/api/channel-login/models')
     expect(rebind?.body).toMatchObject({ group: 'vip' })
+  })
+
+  it('自动判断没认出登录时，用户可以主动点「我已登录」直接读取', async () => {
+    await mount()
+    // 页面里没有任何登录痕迹：自动判断一直是 false，轮询会一直等下去。
+    stub.signedIn = () => false
+    const dialog = openWizard()
+    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    await waitFor(() => {
+      expect(stub.calls.filter(call => call.path === '/api/channel-login/probe').length).toBeGreaterThan(0)
+    })
+    // 用户在页面里登录完成后主动确认：这一条路径不看痕迹，直接读一次会话。
+    stub.signedIn = () => true
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginConfirm }))
+    await waitFor(() => {
+      expect(within(dialog).getByRole('button', { name: en.loginGroup })).toBeTruthy()
+    }, { timeout: 5000 })
+    expect(stub.calls.some(call => call.path === '/api/channel-login/provision')).toBe(true)
+  })
+
+  it('主动确认时控制台还没认出来，就提示并继续等待', async () => {
+    await mount()
+    stub.signedIn = () => false
+    const dialog = openWizard()
+    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    // 等登录步骤真的挂上（打开控制台是异步的），再点主动确认。
+    await waitFor(() => { expect(within(dialog).getByText(en.loginBrowserHint)).toBeTruthy() })
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginConfirm }))
+    await waitFor(() => { expect(within(dialog).getByText(en.loginNotYet)).toBeTruthy() })
+    // 仍停在登录步骤，用户可以重新登录后再点一次。
+    expect(within(dialog).getByText(en.loginBrowserHint)).toBeTruthy()
   })
 
   it('确认创建时写入渠道 profile 与推理 key，并保存控制台会话', async () => {

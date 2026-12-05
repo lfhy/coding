@@ -1157,6 +1157,8 @@ select.input {
   line-height: 18px;
 }
 .loginHint { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 20px; }
+/* 登录步骤左侧两个次要动作并排：返回修改地址，或主动确认已登录。 */
+.loginActionsLead { display: flex; align-items: center; gap: 8px; }
 .loginBrowserStage {
   display: grid;
   place-items: center;

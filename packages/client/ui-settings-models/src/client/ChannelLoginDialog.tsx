@@ -198,6 +198,39 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
     } finally { setBusy(false) }
   }
 
+  /**
+   * 用户主动点「我已登录」时的一次读取。
+   *
+   * 自动判断读的是页面里现成的痕迹，而改造过的控制台可能不写那类标记（自定义构建、
+   * 换了存储键、或者页面本来就停在登录页），所以这里给一条不依赖痕迹的路径：
+   * 停止轮询，直接按当前登录态读一次会话。读不到就继续等，不把它当失败。
+   */
+  const confirmSignedIn = async (): Promise<void> => {
+    if (busy || result !== null) return
+    // 先停轮询：手动读取会交换一次凭证，同一份凭据不能同时被两处兑换。
+    setWaiting(false)
+    setBusy(true)
+    setFailure(undefined)
+    try {
+      const provisioned = await call('/api/channel-login/provision',
+        { kind, baseUrl: baseUrl.trim() }, t('loginProvisionFailed'))
+      if (provisioned.ok) {
+        const parsed = loginResultOf(provisioned.value)
+        if (parsed !== undefined) {
+          setResult(parsed)
+          setGroup(parsed.group ?? parsed.groups[0]?.id)
+          setStep('confirm')
+          return
+        }
+        setFailure(t('loginProvisionFailed'))
+        return
+      }
+      // 控制台那边还没认出来：提示一句并继续等，用户可以再点一次。
+      setFailure(t('loginNotYet'))
+      setWaiting(true)
+    } finally { setBusy(false) }
+  }
+
   // 登录页开着时轮询登录态：用户扫码、输密码或过二次验证都要时间。
   useEffect(() => {
     if (step !== 'login' || !waiting) return
@@ -206,28 +239,31 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
     // 读生命周期要走函数：跨 await 之后 TS 的控制流收窄会认为它仍停在旧值。
     const alive = (): boolean => !lifecycle.stopped
     const poll = async (): Promise<void> => {
-      const probed = await call('/api/channel-login/probe', { kind, baseUrl: baseUrl.trim() }, t('loginProbeFailed'))
+      // 轮询只问「看起来登录了吗」，不交换任何凭证：两种网关都对续期接口限流，
+      // 把凭证交换放进轮询会在半分钟内把刚完成的登录打成 429。
+      const probed = await call('/api/channel-login/probe', { kind }, t('loginProbeFailed'))
       if (!alive()) return
-      if (probed.ok) {
-        const session = recordOf(probed.value)
-        if (session !== undefined) {
-          const provisioned = await call('/api/channel-login/provision', { session }, t('loginProvisionFailed'))
-          if (!alive()) return
-          if (provisioned.ok) {
-            const parsed = loginResultOf(provisioned.value)
-            if (parsed !== undefined) {
-              setResult(parsed)
-              setGroup(parsed.group ?? parsed.groups[0]?.id)
-              setWaiting(false)
-              setStep('confirm')
-              return
-            }
-            setFailure(t('loginProvisionFailed'))
+      const ready = probed.ok ? recordOf(probed.value)?.ready === true : false
+      if (ready) {
+        // 确认之后再一次性读会话并建 key：这一步才消耗凭据，且只做一次。
+        const provisioned = await call('/api/channel-login/provision',
+          { kind, baseUrl: baseUrl.trim() }, t('loginProvisionFailed'))
+        if (!alive()) return
+        if (provisioned.ok) {
+          const parsed = loginResultOf(provisioned.value)
+          if (parsed !== undefined) {
+            setResult(parsed)
+            setGroup(parsed.group ?? parsed.groups[0]?.id)
+            setWaiting(false)
+            setStep('confirm')
             return
           }
-          setFailure(provisioned.message)
+          setFailure(t('loginProvisionFailed'))
           return
         }
+        // 会话痕迹还在但已失效：退回登录步骤，让用户重新登录。
+        setFailure(provisioned.message)
+        return
       }
       if (alive()) timer = setTimeout(() => { void poll() }, PROBE_INTERVAL_MS)
     }
@@ -418,8 +454,13 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
       {failure !== undefined ? <p className={styles['error']} role="alert">{failure}</p> : null}
 
       <div className={styles['customChannelActions']}>
-        {step === 'login' ? <button type="button" className={styles['secondaryButton']} disabled={busy}
-          onClick={() => { setWaiting(false); setStep('info') }}>{t('customBack')}</button> : null}
+        {step === 'login' ? <div className={styles['loginActionsLead']}>
+          <button type="button" className={styles['secondaryButton']} disabled={busy}
+            onClick={() => { setWaiting(false); setStep('info') }}>{t('customBack')}</button>
+          {/* 自动判断靠页面里的痕迹，改造过的控制台可能没有；这条路径直接按当前登录态读一次。 */}
+          <button type="button" className={styles['secondaryButton']} disabled={busy}
+            onClick={() => { void confirmSignedIn() }}>{t('loginConfirm')}</button>
+        </div> : null}
         <EditorFooter t={t} busy={busy}
           submitDisabled={props.readOnly || busy || (step === 'info' ? !infoReady : result === null)}
           submitLabel={step === 'info' ? 'customNext' : 'create'}
