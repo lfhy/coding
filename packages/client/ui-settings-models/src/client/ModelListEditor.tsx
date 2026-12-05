@@ -12,7 +12,7 @@ import {
   IconCheckOutline14, IconChevronDownOutline14, IconCloseOutline16, IconPlusOutline16, IconRefreshOutline16,
   IconQuestionOutline14, IconSearchOutline16, IconTrashOutline16,
 } from 'coding-client-ui-icons'
-import { defaultReasoning, modelText as textOf, withModelFields } from './model-editor-helpers.ts'
+import { autoModelName, defaultReasoning, modelText as textOf, withModelFields } from './model-editor-helpers.ts'
 import type { ModelDraft as ModelDraftRecord } from './model-editor-helpers.ts'
 import type { ModelEditorSchema } from './model-editor-schema.ts'
 import { ModelSettingsDialog } from './ModelSettingsDialog.tsx'
@@ -359,10 +359,18 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
                 aria-label={`${t('modelId')} ${index + 1}`}
                 disabled={disabled || props.catalogOnly === true}
                 onChange={(event) => {
+                  const previous = textOf(model, 'id')
                   const next = event.target.value
-                  props.onModelIdChange?.(index, textOf(model, 'id'), next,
+                  props.onModelIdChange?.(index, previous, next,
                     models.some((other, at) => at !== index && textOf(other, 'id') === next))
-                  patch(index, { id: next })
+                  // 新行第一次填 ID 时顺便生成显示名称；改名不动用户已有的名字。
+                  const current = textOf(model, 'name')
+                  if (previous.length > 0 || current.length > 0) {
+                    patch(index, { id: next })
+                    return
+                  }
+                  const name = autoModelName(next)
+                  patch(index, { id: next, ...name.length === 0 ? { name: undefined } : { name } })
                 }}
               />
               <input

@@ -404,7 +404,7 @@ describe('model list editing', () => {
     await flushWrites()
     // 设置中保存纯数值；输入框则保留用户正在键入的容量写法。
     expect(lastMutate(mutate).ops[0]?.value)
-      .toEqual([piAiModel({ id: 'm', contextWindow: 1_000_000, maxTokens: 1000 })])
+      .toEqual([piAiModel({ id: 'm', name: 'M', contextWindow: 1_000_000, maxTokens: 1000 })])
   })
 
   it('edits vision and reasoning for one model without changing another or losing unknown fields', async () => {
@@ -1088,7 +1088,7 @@ describe('hand-declared providers', () => {
         op: 'set', path: ['providers', GENERATED_ROUTE], value: {
           displayName: 'Renamed Gateway', apiKeyEnv: deriveKeyRef(GENERATED_ROUTE),
           baseURL: 'https://gateway.acme.example/v1',
-          models: [piAiModel({ id: 'acme-large', contextWindow: 65_536 })],
+          models: [piAiModel({ id: 'acme-large', name: 'Acme Large', contextWindow: 65_536 })],
         },
       }],
     })
@@ -1542,7 +1542,7 @@ describe('hand-declared providers', () => {
     await waitFor(() => { expect(onClose).toHaveBeenCalledWith(true, GENERATED_ROUTE) })
     expect(firstMutate(mutate).ops[0]?.value).toEqual({
       displayName: 'Native Gateway', api: 'anthropic-messages',
-      baseURL: 'https://acme.test/v1', models: [piAiModel({ id: 'bare' })],
+      baseURL: 'https://acme.test/v1', models: [piAiModel({ id: 'bare', name: 'Bare' })],
     })
     expect(set).not.toHaveBeenCalled()
   })

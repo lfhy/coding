@@ -352,7 +352,8 @@ describe('登录渠道向导', () => {
     expect(write?.ns).toBe('llm-pi-ai')
     const profile = (write?.ops[0] as { op: string; path: string[]; value: Record<string, unknown> }).value
     expect(profile).toMatchObject({ displayName: 'Acme Gateway', baseURL: 'https://gw.test/v1' })
-    expect(profile.models).toEqual([{ id: 'gpt-4o' }, { id: 'claude' }])
+    // 显示名称随模型 ID 一起写好，详情里的模型目录不是空列。
+    expect(profile.models).toEqual([{ id: 'gpt-4o', name: 'GPT 4o' }, { id: 'claude', name: 'Claude' }])
     expect(String(profile.apiKeyEnv)).toMatch(/^CHANNEL_.*_API_KEY$/u)
 
     await waitFor(() => { expect(set).toHaveBeenCalledOnce() })

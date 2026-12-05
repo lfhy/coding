@@ -13,6 +13,7 @@ import { Menu } from 'coding-client-ui-primitives'
 import { ChannelLoginBrowser } from './ChannelLoginBrowser.tsx'
 import { generateChannelId } from './channel-id.ts'
 import { EditorFooter } from './EditorFooter.tsx'
+import { autoModelName } from './model-editor-helpers.ts'
 import { deriveKeyRef, messageOf } from './store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { en } from './locales.ts'
@@ -387,7 +388,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
           displayName: nameValue,
           apiKeyEnv: keyRef,
           baseURL: `${result.session.baseUrl}/v1`,
-          models: result.models.map(id => ({ id })),
+          // 一并写上可读的显示名称，渠道详情里的模型目录不再是空的一列。
+          models: result.models.map(id => ({ id, name: autoModelName(id) })),
         }
         const response = await api.settings.mutate({
           ns: NS,

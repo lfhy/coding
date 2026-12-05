@@ -57,6 +57,34 @@ export function formatCapacity(value: number): string {
   return String(value)
 }
 
+/** 名字里该保持大写的品牌词；其余片段首字母大写即可。 */
+const BRAND_WORDS: Readonly<Record<string, string>> = {
+  gpt: 'GPT', glm: 'GLM', ai: 'AI', vl: 'VL', moe: 'MoE',
+  deepseek: 'DeepSeek', claude: 'Claude', gemini: 'Gemini', gemma: 'Gemma',
+  qwen: 'Qwen', llama: 'Llama', mistral: 'Mistral', codex: 'Codex', grok: 'Grok',
+  kimi: 'Kimi', minimax: 'MiniMax', o1: 'o1', o3: 'o3', o4: 'o4',
+}
+
+/**
+ * 从模型 ID 生成一个可读的显示名称。
+ *
+ * 只按 `-`、`_`、`/`、空白切分，保留 `2.5` 这类版本号原样；品牌词按惯例大写，
+ * 其余片段首字母大写。用户随时可以自己改。
+ * @param id - 模型 ID，例如 `agnes-2.5-flash`。
+ * @returns 显示名称，例如 `Agnes 2.5 Flash`；空 ID 返回空串。
+ */
+export function autoModelName(id: string): string {
+  const parts = id.trim().split(/[-_/\s]+/u).filter(part => part.length > 0)
+  if (parts.length === 0) return ''
+  return parts.map((part) => {
+    const known = BRAND_WORDS[part.toLowerCase()]
+    if (known !== undefined) return known
+    // 数字开头的片段（版本号、参数量）原样保留。
+    if (/^\d/u.test(part)) return part
+    return part.charAt(0).toUpperCase() + part.slice(1)
+  }).join(' ')
+}
+
 /** 将 schema 已验证的目录值转换成开放记录，保留未展示字段。 */
 export function modelDrafts(value: unknown): ModelDraft[] {
   if (!Array.isArray(value)) return []

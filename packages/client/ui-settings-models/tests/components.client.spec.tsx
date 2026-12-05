@@ -1344,7 +1344,7 @@ describe('ModelsSection', () => {
       ns: 'llm-pi-ai', expectedRevision: 0,
       ops: [{ op: 'set', path: ['providers', route], value: {
         displayName: 'Acme', apiKeyEnv: deriveKeyRef(route), baseURL: 'https://acme.test/v1',
-        models: [{ id: 'acme-chat', input: ['text', 'image'], reasoningEfforts: {
+        models: [{ id: 'acme-chat', name: 'Acme Chat', input: ['text', 'image'], reasoningEfforts: {
           off: null, low: 'low', high: 'high', max: 'max',
         } }],
       } }],

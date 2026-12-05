@@ -372,7 +372,7 @@ describe('channel settings layout', () => {
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
     expect(mutate.mock.calls[1]?.[0].expectedRevision).toBe(3)
     expect(mutate.mock.calls[1]?.[0].ops).toEqual([
-      { op: 'set', path: ['providers', 'dormant', 'models'], value: [{ id: 'cerebras-one' }] },
+      { op: 'set', path: ['providers', 'dormant', 'models'], value: [{ id: 'cerebras-one', name: 'Cerebras One' }] },
     ])
     await waitFor(() => {
       expect(screen.getByRole<HTMLInputElement>('textbox', { name: `${en.modelId} 1` }).value).toBe('cerebras-one')
