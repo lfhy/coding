@@ -158,6 +158,7 @@ export default class ChannelLogin extends Service {
       register('/api/channel-login/refresh', (req, res) => this.handleRefresh(req, res))
       register('/api/channel-login/saved', (req, res) => this.handleSaved(req, res))
       register('/api/channel-login/relogin', (req, res) => this.handleRelogin(req, res))
+      register('/api/channel-login/groups', (req, res) => this.handleGroups(req, res))
       register('/api/channel-login/remember', (req, res) => this.handleRemember(req, res))
     })
     installSettingsSection(ctx, CHANNEL_LOGIN_SETTINGS_NAMESPACE, Config, entry, {
@@ -457,13 +458,47 @@ export default class ChannelLogin extends Service {
       this.ctx.logger.warn('channel-login: could not record the new key group for %s', route)
       this.ctx.logger.warn(error)
     }
-    send(res, 200, { ok: true, value: { ...rebound.value, group, groups: await this.groupsOf(session) } })
+    send(res, 200, { ok: true, value: { ...rebound.value, group, groups: await this.groupsFor(route, session) } })
   }
 
-  /** 列出该会话可绑定的分组；读取失败时返回空列表，界面据此只显示当前分组。 */
-  private async groupsOf(session: ChannelConsoleSession): Promise<readonly ChannelGroup[]> {
-    const groups = await consoleOf(session.kind).listGroups(session)
-    return groups.ok ? groups.value : []
+  /**
+   * 列出该渠道可绑定的分组，并把结果缓存进设置记录。
+   *
+   * 缓存是让选择器在控制台一时连不上时仍然可用的关键：读不到就沿用上一次的列表，
+   * 用户点「刷新分组」再重拉一次，而不是面对一个被禁用的下拉框。
+   * @param route - 渠道路由；有它才写得进缓存。
+   * @param session - 该渠道的控制台会话。
+   * @returns 最新列表，其次缓存；两者都没有时为空数组。
+   */
+  private async groupsFor(
+    route: string,
+    session: ChannelConsoleSession,
+    known?: readonly ChannelGroup[],
+  ): Promise<readonly ChannelGroup[]> {
+    const listed = known === undefined
+      ? await consoleOf(session.kind).listGroups(session)
+      : { ok: true as const, value: known }
+    if (listed.ok && listed.value.length > 0) {
+      const record = this.keyRecord(route)
+      if (record !== undefined) {
+        try {
+          await this.remember(route, session, {
+            ...record,
+            groups: listed.value.map(group => ({ ...group })),
+          })
+        } catch (error: unknown) {
+          this.ctx.logger.warn('channel-login: could not cache the groups for %s', route)
+          this.ctx.logger.warn(error)
+        }
+      }
+      return listed.value
+    }
+    return this.keyRecord(route)?.groups ?? []
+  }
+
+  /** 缓存里的分组；没有记录时为空数组。 */
+  private cachedGroups(route: string): readonly ChannelGroup[] {
+    return this.keyRecord(route)?.groups ?? []
   }
 
   /**
@@ -514,7 +549,27 @@ export default class ChannelLogin extends Service {
     const read = await readConsoleSession(this.probeBrowser(browser), previous.kind, previous.baseUrl, signal)
     if (!read.ok) return read
     await this.remember(route, read.value, record)
-    return { ok: true, value: { groups: await this.groupsOf(read.value) } }
+    return { ok: true, value: { groups: await this.groupsFor(route, read.value) } }
+  }
+
+  /**
+   * 重新列一次分组并刷新缓存；选择器旁边的「刷新分组」用它。
+   *
+   * 控制台读不到时仍回缓存，并带 `stale: true` 让界面提示，而不是把下拉框禁用掉。
+   */
+  private async handleGroups(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    const route = typeof body?.route === 'string' && body.route.length > 0 && body.route.length <= 128 ? body.route : undefined
+    const session = route === undefined ? undefined : this.session(route)
+    if (route === undefined || session === undefined) {
+      send(res, 400, { ok: false, reason: 'invalid-request' }); return
+    }
+    const listed = await consoleOf(session.kind).listGroups(session)
+    if (!listed.ok) {
+      send(res, 200, { ok: true, value: { groups: this.cachedGroups(route), stale: true } }); return
+    }
+    const groups = await this.groupsFor(route, session, listed.value)
+    send(res, 200, { ok: true, value: { groups } })
   }
 
   /** 重新登录：把浏览器里当前的登录态换进这个渠道的设置。 */
@@ -543,15 +598,13 @@ export default class ChannelLogin extends Service {
     if (record === undefined || session === undefined) {
       send(res, 200, { ok: true, value: { present: false } }); return
     }
-    const groups = await this.groupsOf(session)
+    // 只回缓存，不打网络：切渠道时这一行必须立刻可用。
     send(res, 200, { ok: true, value: {
       present: true,
       // 控制台地址供详情在会话失效后重新打开它、重新登录。
       baseUrl: session.baseUrl,
       ...record.group === undefined ? {} : { group: record.group },
-      groups,
-      // 分组都列不出来通常意味着控制台会话已经失效，界面据此提示重新登录。
-      ...groups.length === 0 ? { sessionExpired: true } : {},
+      groups: this.cachedGroups(route),
     } })
   }
 

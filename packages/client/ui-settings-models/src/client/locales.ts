@@ -202,6 +202,9 @@ export const en = {
   loginGroupOpenConsole: 'Open console',
   loginGroupRelogin: 'Sign in again',
   loginGroupReloginFailed: 'The console still does not recognize the sign-in. Finish signing in there, then try again.',
+  loginGroupRefresh: 'Refresh groups',
+  loginGroupRefreshFailed: 'Could not ask the console for its groups.',
+  loginGroupRefreshHint: 'No groups cached yet. Refresh to ask the console.',
   loginModels: 'Models in this group',
   loginRememberFailed: 'The channel was created, but its console session could not be saved. Sign in again to switch groups later.',
 }
@@ -411,6 +414,9 @@ export const zh: { [Key in keyof typeof en]: string } = {
   loginGroupOpenConsole: '打开控制台',
   loginGroupRelogin: '重新登录',
   loginGroupReloginFailed: '控制台还没识别到登录。请在那个页面完成登录后再试一次。',
+  loginGroupRefresh: '刷新分组',
+  loginGroupRefreshFailed: '没能向控制台取到分组。',
+  loginGroupRefreshHint: '还没有缓存的分组，点刷新向控制台取一次。',
   loginModels: '该分组下的模型',
   loginRememberFailed: '渠道已创建，但控制台会话未能保存；之后切换分组需要重新登录。',
 }

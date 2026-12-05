@@ -1160,6 +1160,21 @@ select.input {
 /* 登录步骤左侧两个次要动作并排：返回修改地址，或主动确认已登录。 */
 .loginActionsLead { display: flex; align-items: center; gap: 8px; }
 /* 会话失效时的恢复行：提示一句，旁边给打开控制台与重新登录两个动作。 */
+.loginGroupRefresh {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 15px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.loginGroupRefresh:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.loginGroupRefresh:disabled { opacity: .45; cursor: default; }
+.loginGroupRefresh:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .loginGroupRecover { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .loginGroupRecover p { margin: 0; }
 .loginGroupRecover .secondaryButton { height: 28px; padding: 0 10px; border-radius: 14px; font-size: 12px; line-height: 18px; }

@@ -76,7 +76,16 @@ export async function requestJson(
   const value = await readJson(response)
   if (value === undefined) return { ok: false, reason: failure, message: 'the console answered with something that is not JSON' }
   if (!response.ok) {
-    return { ok: false, reason: failure, message: `the console refused the request (HTTP ${String(response.status)})` }
+    // 控制台的说明比状态码有用得多（权限、名称过长、分组不存在都只在这里说）。
+    // 只取一行短文本，避免把整段 HTML 错误页带进界面。
+    const body = record(value)
+    const nested = body?.error !== null && typeof body?.error === 'object'
+      ? (body.error as { message?: unknown }).message : undefined
+    const detail = typeof body?.message === 'string' ? body.message
+      : typeof nested === 'string' ? nested
+        : undefined
+    const summary = detail === undefined ? '' : `: ${detail.slice(0, 200)}`
+    return { ok: false, reason: failure, message: `the console refused the request (HTTP ${String(response.status)})${summary}` }
   }
   return { ok: true, value }
 }

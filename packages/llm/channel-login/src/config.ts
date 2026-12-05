@@ -36,6 +36,15 @@ const keyRecordSchema = z.object({
   group: z.string(),
   /** 该 key 在凭据服务里的引用名，与渠道 profile 的 `apiKeyEnv` 一致。 */
   credentialRef: z.string().required(),
+  /**
+   * 上次成功列出的分组，作为缓存：控制台一时连不上时选择器仍然可用，
+   * 用户点刷新再重新拉一次即可。
+   */
+  groups: z.array(z.object({
+    id: z.string().required(),
+    name: z.string().required(),
+    description: z.string(),
+  })),
 })
 
 /** 落盘的一条推理 key 归属记录。 */
@@ -48,6 +57,8 @@ export interface ChannelKeyRecord {
   readonly group?: string
   /** 该 key 在凭据服务里的引用名。 */
   readonly credentialRef: string
+  /** 上次成功列出的分组；控制台连不上时用它维持选择器可用。 */
+  groups?: { id: string; name: string; description?: string }[]
 }
 
 /** 插件配置与设置分节共用同一 schema。 */

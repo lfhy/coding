@@ -104,7 +104,7 @@ describe('渠道登录服务', () => {
     expect(opened.payload).toEqual({ ok: true, value: { opened: true, sessionId: 'settings-channel-login' } })
   })
 
-  it('渠道详情读回已保存的分组与可选分组，不问网关要密钥', async () => {
+  it('分组会缓存进设置，之后读取不再依赖网关', async () => {
     const console = await consoleServer([
       { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [
         { id: 3, name: 'Codex' }, { id: 4, name: 'Claude' },
@@ -117,27 +117,37 @@ describe('渠道登录服务', () => {
         keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
       },
     })
+    // 第一次刷新向网关取一次，并写进设置记录。
+    const refreshed = await post(origin, '/api/channel-login/groups', { route: 'channel-a' })
+    expect(refreshed.payload).toMatchObject({
+      ok: true,
+      value: { groups: [{ id: '3', name: 'Codex' }, { id: '4', name: 'Claude' }] },
+    })
+    expect(console.requests.map(request => request.path)).toEqual(['/api/v1/groups/available'])
+    // 之后读详情只回缓存，不再打网关。
     const saved = await post(origin, '/api/channel-login/saved', { route: 'channel-a' })
     expect(saved.payload).toMatchObject({
       ok: true,
       value: { present: true, group: '3', groups: [{ id: '3', name: 'Codex' }, { id: '4', name: 'Claude' }] },
     })
-    // 只列分组：这一行不该因为要读密钥而多打一次网关。
     expect(console.requests.map(request => request.path)).toEqual(['/api/v1/groups/available'])
   })
 
-  it('控制台连不上时仍认这条渠道是登录创建的，并标记会话已失效', async () => {
+  it('控制台连不上时沿用缓存的分组，并标记这次刷新没成功', async () => {
     const origin = await boot({
       stored: {
         sessions: { 'channel-a': { kind: 'sub2api', baseUrl: 'http://127.0.0.1:9', accessToken: 'jwt-1', refreshToken: 'r-1' } },
-        keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
+        keys: { 'channel-a': {
+          id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY',
+          groups: [{ id: '3', name: 'Codex' }],
+        } },
       },
     })
+    const refreshed = await post(origin, '/api/channel-login/groups', { route: 'channel-a' })
+    expect(refreshed.payload).toMatchObject({ ok: true, value: { groups: [{ id: '3', name: 'Codex' }], stale: true } })
+    // 详情本身只读缓存，离线时照样可用。
     const saved = await post(origin, '/api/channel-login/saved', { route: 'channel-a' })
-    expect(saved.payload).toMatchObject({
-      ok: true,
-      value: { present: true, group: '3', groups: [], sessionExpired: true },
-    })
+    expect(saved.payload).toMatchObject({ ok: true, value: { present: true, groups: [{ id: '3', name: 'Codex' }] } })
   })
 
   it('没有登录记录的渠道读回 present:false', async () => {

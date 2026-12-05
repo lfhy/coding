@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { IconChevronDownOutline14 } from 'coding-client-ui-icons'
+import { IconChevronDownOutline14, IconRefreshOutline16 } from 'coding-client-ui-icons'
 import { Menu } from 'coding-client-ui-primitives'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -160,6 +160,24 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
     }
   }
 
+  /** 重新列一次分组并刷新缓存；控制台读不到时保留缓存列表并提示。 */
+  const refreshGroups = async (): Promise<void> => {
+    if (busy || disabled) return
+    setBusy(true)
+    setFailure(undefined)
+    try {
+      const value = await callLogin('/api/channel-login/groups', { route })
+      if (value === undefined) { setFailure(t('loginGroupRefreshFailed')); return }
+      const listed = Array.isArray(value.groups) ? value.groups.flatMap((entry: unknown) => {
+        const item = recordOf(entry)
+        if (item === undefined || typeof item.id !== 'string' || typeof item.name !== 'string') return []
+        return [{ id: item.id, name: item.name }]
+      }) : []
+      if (listed.length > 0) setGroups(listed)
+      setExpired(value.stale === true || listed.length === 0)
+    } finally { setBusy(false) }
+  }
+
   /** 控制台会话失效后重新登录：先在那个站点登录，再把新的登录态换进来。 */
   const relogin = async (): Promise<void> => {
     if (busy || disabled) return
@@ -212,7 +230,7 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
           onClose={() => { setOpen(false) }}
           anchor={<button ref={trigger} type="button" className={`${styles['input']} ${styles['protocolTrigger']}`}
             aria-label={t('loginGroup')} aria-haspopup="menu" aria-expanded={open && !busy}
-            disabled={disabled || busy || groups.length === 0}
+            disabled={disabled || busy}
             onClick={() => { setOpen(open => !open) }}
             onKeyDown={(event) => {
               if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -221,9 +239,15 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
             }}>
             <span>{label}</span><IconChevronDownOutline14 size={14} />
           </button>} />
+        <button type="button" className={styles['loginGroupRefresh']} aria-label={t('loginGroupRefresh')}
+          title={t('loginGroupRefresh')} disabled={disabled || busy}
+          onClick={() => { void refreshGroups() }}>
+          <IconRefreshOutline16 size={14} />
+        </button>
       </span>
-      {expired && failure === undefined ? <div className={styles['loginGroupRecover']}>
-        <p className={styles['error']}>{t('loginGroupExpired')}</p>
+      {/* 没有可用分组时给恢复动作：要么还没取到过（刷新），要么会话已经失效（重新登录）。 */}
+      {failure === undefined && (expired || groups.length === 0) ? <div className={styles['loginGroupRecover']}>
+        <p className={styles['error']}>{expired ? t('loginGroupExpired') : t('loginGroupRefreshHint')}</p>
         <span className={styles['loginActionsLead']}>
           <button type="button" className={styles['secondaryButton']} disabled={busy}
             onClick={() => { void openConsole() }}>{t('loginGroupOpenConsole')}</button>

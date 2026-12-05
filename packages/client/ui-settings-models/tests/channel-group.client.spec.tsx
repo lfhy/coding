@@ -43,11 +43,15 @@ beforeEach(() => {
     if (path === '/api/channel-login/saved') {
       // 只依据 Host 里的设置记录回答；控制台连不上也不影响这一行出现。
       if (!stub.present) return respond({ ok: true, value: { present: false } })
+      // 只回缓存，不打网络：切渠道时这一行立刻可用。
       return respond({ ok: true, value: {
         present: true, group: '3', baseUrl: 'https://gw.test',
         groups: stub.expired ? [] : stub.groups,
-        ...stub.expired ? { sessionExpired: true } : {},
       } })
+    }
+    if (path === '/api/channel-login/groups') {
+      if (stub.expired) return respond({ ok: true, value: { groups: [], stale: true } })
+      return respond({ ok: true, value: { groups: stub.groups } })
     }
     if (path === '/api/channel-login/open') return respond({ ok: true, value: { opened: true, sessionId: 'settings-channel-login' } })
     if (path === '/api/channel-login/relogin') {
@@ -145,16 +149,40 @@ describe('渠道详情的密钥分组', () => {
     expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('Codex')
   })
 
+  it('没有缓存分组时选择器仍可下拉，旁边给刷新按钮', async () => {
+    stub.expired = true
+    mount()
+    // 空缓存也不禁用下拉：用户点旁边的刷新就能取一次。
+    const selector = screen.getByRole<HTMLButtonElement>('button', { name: en.loginGroup })
+    expect(selector.disabled).toBe(false)
+    expect(screen.getByRole('button', { name: en.loginGroupRefresh })).toBeTruthy()
+    expect(screen.getByText(en.loginGroupRefreshHint)).toBeTruthy()
+
+    stub.expired = false
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroupRefresh }))
+    await waitFor(() => { expect(screen.queryByText(en.loginGroupRefreshHint)).toBeNull() })
+    fireEvent.click(selector)
+    expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Claude' })).toBeTruthy()
+  })
+
+  it('刷新失败时保留缓存的分组并提示', async () => {
+    mount()
+    // 缓存里已有分组：刷新失败不该把它清空。
+    stub.expired = true
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroupRefresh }))
+    await waitFor(() => { expect(screen.getByText(en.loginGroupExpired)).toBeTruthy() })
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroup }))
+    expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Codex' })).toBeTruthy()
+  })
+
   it('会话失效时给出打开控制台与重新登录两个动作', async () => {
     stub.expired = true
     mount()
-    await waitFor(() => { expect(screen.getByText(en.loginGroupExpired)).toBeTruthy() })
-    // 会话失效时选择器不可用，但给了两条恢复路径。
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.loginGroup }).disabled).toBe(true)
+    await waitFor(() => { expect(screen.getByText(en.loginGroupRefreshHint)).toBeTruthy() })
     expect(screen.getByRole('button', { name: en.loginGroupOpenConsole })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: en.loginGroupRelogin }))
-    await waitFor(() => { expect(screen.queryByText(en.loginGroupExpired)).toBeNull() })
+    await waitFor(() => { expect(screen.queryByText(en.loginGroupRefreshHint)).toBeNull() })
     fireEvent.click(screen.getByRole('button', { name: en.loginGroup }))
     expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Claude' })).toBeTruthy()
   })
