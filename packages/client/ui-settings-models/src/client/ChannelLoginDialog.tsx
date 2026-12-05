@@ -183,6 +183,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   const profileCommitted = useRef(false)
   /** 上一次读取会话与建 key 的时刻；用来给出重试间隔，避免连续撞击控制台。 */
   const lastProvisionAt = useRef(0)
+  /** 自动读取连续失败的次数；控制台一直不就绪时停止自动尝试，交给用户手动确认。 */
+  const provisionFailures = useRef(0)
 
   useEffect(() => { nameRef.current?.focus() }, [])
 
@@ -216,6 +218,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
    */
   const confirmSignedIn = async (): Promise<void> => {
     if (busy || result !== null) return
+    // 手动确认是用户的明确意图：重置自动重试的计数，让它重新有机会。
+    provisionFailures.current = 0
     // 先停轮询：手动读取会交换一次凭证，同一份凭据不能同时被两处兑换。
     setWaiting(false)
     setBusy(true)
@@ -255,8 +259,10 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
         { kind, baseUrl: baseUrl.trim() }, t('loginProbeFailed'))
       if (!alive()) return
       const ready = probed.ok ? recordOf(probed.value)?.ready === true : false
-      // 读取失败后等一会儿再试：控制台可能刚完成登录，接口还没准备好。
-      if (ready && Date.now() - lastProvisionAt.current >= PROVISION_RETRY_MS) {
+      // 读取失败后等一会儿再试：控制台可能刚完成登录，接口还没准备好。连续失败
+      // 几次就停下来——自动重试只是兜底，不该把控制台的限流额度耗光。
+      if (ready && provisionFailures.current < 3
+        && Date.now() - lastProvisionAt.current >= PROVISION_RETRY_MS) {
         lastProvisionAt.current = Date.now()
         // 确认之后再一次性读会话并建 key：这一步才消耗凭据，且只做一次。
         const provisioned = await call('/api/channel-login/provision',
@@ -277,6 +283,7 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
           return
         }
         // 读取失败：提示一次并继续轮询，恢复后会自动进入下一步，不必让用户重进向导。
+        provisionFailures.current += 1
         setFailure(provisioned.message)
       }
       if (alive()) timer = setTimeout(() => { void poll() }, PROBE_INTERVAL_MS)
