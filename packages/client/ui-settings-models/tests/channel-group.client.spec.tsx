@@ -19,6 +19,8 @@ interface SavedStub {
   calls: { path: string; body: unknown }[]
   /** 模拟控制台会话已失效：分组列不出来，重新登录能恢复。 */
   expired: boolean
+  /** 让改绑分组失败，并给出控制台自己的说明。 */
+  switchFailure?: string
 }
 
 let stub: SavedStub
@@ -59,6 +61,9 @@ beforeEach(() => {
       return respond({ ok: true, value: { groups: stub.groups } })
     }
     if (path === '/api/channel-login/models') {
+      if (stub.switchFailure !== undefined) {
+        return respond({ ok: false, reason: 'key-creation-failed', message: stub.switchFailure })
+      }
       const group = (body as { group?: string } | undefined)?.group ?? '3'
       return respond({ ok: true, value: { group, models: stub.modelsByGroup[group] ?? [], groups: stub.groups } })
     }
@@ -163,6 +168,17 @@ describe('渠道详情的密钥分组', () => {
     await waitFor(() => { expect(screen.queryByText(en.loginGroupRefreshHint)).toBeNull() })
     fireEvent.click(selector)
     expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Claude' })).toBeTruthy()
+  })
+
+  it('切换失败时显示控制台自己的说明，而不是一句笼统的话', async () => {
+    stub.switchFailure = 'the console refused the request (HTTP 403): 无权访问 vip 分组'
+    mount()
+    await waitFor(() => { expect(screen.getByText('Codex')).toBeTruthy() })
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroup }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Claude' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('无权访问 vip 分组') })
+    // 失败后标签回到原来的分组。
+    expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('Codex')
   })
 
   it('刷新失败时保留缓存的分组并提示', async () => {

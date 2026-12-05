@@ -45,17 +45,25 @@ export interface ChannelGroupRowProps {
  * 调用一个登录相关端点。
  * @param path - 端点路径。
  * @param body - 请求体。
- * @returns 成功时的 `value`，失败时为 undefined。
+ * @returns 成功时的 `value`，失败时给 `{ failure }`，其中带上控制台自己的说明。
  */
-async function callLogin(path: string, body: unknown): Promise<Record<string, unknown> | undefined> {
+async function callLogin(
+  path: string,
+  body: unknown,
+): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; failure?: string }> {
   try {
     const response = await fetch(path, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     })
     const payload = recordOf(await readJson(response))
-    if (payload?.ok !== true) return undefined
-    return recordOf(payload.value)
-  } catch { return undefined }
+    if (payload?.ok !== true) {
+      // Host 的说明里通常带着控制台的原话（权限不足、分组不存在等），比一句
+      // 「控制台拒绝了」有用得多。
+      return { ok: false, ...typeof payload?.message === 'string' ? { failure: payload.message } : {} }
+    }
+    const value = recordOf(payload.value)
+    return value === undefined ? { ok: false } : { ok: true, value }
+  } catch { return { ok: false } }
 }
 
 /** 读取 JSON 响应体。 */
@@ -130,7 +138,8 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
       const payload = recordOf(await readJson(response))
       const value = recordOf(payload?.value)
       if (payload?.ok !== true || value === undefined || !Array.isArray(value.models)) {
-        setFailure(t('loginGroupFailed'))
+        // 优先显示控制台的原话：它才说得清是权限、分组不存在还是名称太长。
+        setFailure(typeof payload?.message === 'string' ? payload.message : t('loginGroupFailed'))
         setCurrent(previous)
         return
       }
@@ -166,8 +175,9 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
     setBusy(true)
     setFailure(undefined)
     try {
-      const value = await callLogin('/api/channel-login/groups', { route })
-      if (value === undefined) { setFailure(t('loginGroupRefreshFailed')); return }
+      const refreshed = await callLogin('/api/channel-login/groups', { route })
+      if (!refreshed.ok) { setFailure(refreshed.failure ?? t('loginGroupRefreshFailed')); return }
+      const value = refreshed.value
       const listed = Array.isArray(value.groups) ? value.groups.flatMap((entry: unknown) => {
         const item = recordOf(entry)
         if (item === undefined || typeof item.id !== 'string' || typeof item.name !== 'string') return []
@@ -186,8 +196,9 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
     try {
       // 先确保用户手边就有那个控制台页面，再读它当前的登录态。
       await callLogin('/api/channel-login/open', { baseUrl: consoleUrl })
-      const value = await callLogin('/api/channel-login/relogin', { route })
-      if (value === undefined) { setFailure(t('loginGroupReloginFailed')); return }
+      const relogged = await callLogin('/api/channel-login/relogin', { route })
+      if (!relogged.ok) { setFailure(relogged.failure ?? t('loginGroupReloginFailed')); return }
+      const value = relogged.value
       setExpired(false)
       const listed = Array.isArray(value.groups) ? value.groups.flatMap((entry: unknown) => {
         const item = recordOf(entry)
