@@ -60,11 +60,15 @@ export async function readSelf(
   accessToken: string,
   signal?: AbortSignal,
 ): Promise<ConsoleResult<{ userId?: number; username?: string }>> {
-  const response = await requestJson(`${baseUrl}/api/v1/user/profile`, { headers: probeHeaders(baseUrl, accessToken) }, signal, 'not-logged-in')
+  // 真实 Sub2API 的「当前用户」接口是 /api/v1/auth/me（早期按 /user/profile 写的，
+  // 那个路径在服务端不存在，会被当成未登录）。
+  const response = await requestJson(`${baseUrl}/api/v1/auth/me`, { headers: probeHeaders(baseUrl, accessToken) }, signal, 'not-logged-in')
   if (!response.ok) return response
   const data = unwrapRecord(response.value, 'not-logged-in')
   if (!data.ok) return data
-  const userId = finite(data.value.id)
+  // id 在服务端是 int64，个别部署会序列化成字符串。
+  const rawId = data.value.id
+  const userId = finite(rawId) ?? (typeof rawId === 'string' && /^\d+$/u.test(rawId) ? Number(rawId) : undefined)
   const username = text(data.value.username) ?? text(data.value.email)
   return { ok: true, value: { ...userId === undefined ? {} : { userId }, ...username === undefined ? {} : { username } } }
 }
@@ -177,8 +181,10 @@ export async function ensureKey(
   const existing = await findCodingKey(session, signal)
   if (!existing.ok) return existing
   if (existing.value !== undefined) {
-    if (group === undefined || existing.value.group === group) return { ok: true, value: existing.value }
-    return updateKeyGroup(session, existing.value, group, signal)
+    if (group !== undefined && existing.value.group !== group) {
+      return updateKeyGroup(session, existing.value, group, signal)
+    }
+    return settleGroup(session, existing.value, signal)
   }
   const created = await requestJson(`${session.baseUrl}/api/v1/keys`, {
     method: 'POST',
@@ -194,10 +200,32 @@ export async function ensureKey(
     return { ok: false, reason: 'key-creation-failed', message: 'the console did not return the created key' }
   }
   const groupId = finite(data.value.group_id)
-  return {
-    ok: true,
-    value: { id: String(id), name: 'coding', secret, ...groupId === undefined ? {} : { group: String(groupId) } },
+  const created_key: ChannelApiKey = {
+    id: String(id), name: 'coding', secret, ...groupId === undefined ? {} : { group: String(groupId) },
   }
+  return settleGroup(session, created_key, signal)
+}
+
+/**
+ * 把没绑分组的 key 落到第一个可用分组上。
+ *
+ * 服务端允许 key 不绑分组（按默认路由走），但界面上显示成「不绑定分组」既看不出实际
+ * 归属，也没法确认切换是否生效；建完就显式写上一个。
+ * @param session - 该渠道的控制台会话。
+ * @param key - 刚建好或已存在的 key。
+ * @param signal - 取消信号。
+ * @returns 绑好分组的 key；列不出分组时原样返回。
+ */
+async function settleGroup(
+  session: ChannelConsoleSession,
+  key: ChannelApiKey,
+  signal?: AbortSignal,
+): Promise<ConsoleResult<ChannelApiKey>> {
+  if (key.group !== undefined && key.group.length > 0) return { ok: true, value: key }
+  const groups = await listGroups(session, signal)
+  const first = groups.ok ? groups.value[0] : undefined
+  if (first === undefined) return { ok: true, value: key }
+  return updateKeyGroup(session, key, first.id, signal)
 }
 
 /**

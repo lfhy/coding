@@ -138,6 +138,21 @@ describe('New API 控制台', () => {
     expect(server.last('GET', '/api/user/self')?.headers.cookie).toBe('session=sess-1')
   })
 
+  it('Sub2API 新建的 key 落到第一个可用分组上', async () => {
+    const server = await serve([
+      { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [] } } },
+      { method: 'POST', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { id: 4, key: 'sk-new', name: 'coding' } } },
+      { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [{ id: 7, name: 'Codex' }] } },
+      { method: 'PUT', path: '/api/v1/keys/4', body: { code: 0, message: 'success', data: { id: 4, key: 'sk-new', group_id: 7 } } },
+    ])
+    const session = {
+      kind: 'sub2api', baseUrl: server.url, accessToken: 'jwt-1', refreshToken: 'r-1',
+    } as const
+    const result = await sub2api.ensureKey(session)
+    expect(result.ok && result.value.group).toBe('7')
+    expect(server.last('PUT', '/api/v1/keys/4')?.body).toMatchObject({ group_id: 7 })
+  })
+
   it('v1 系分支的会话用 cookie 鉴权：建 key 时带 session 与 New-Api-User', async () => {
     const server = await serve([
       { method: 'GET', path: '/api/token/', body: { success: true, data: { items: [{ id: 12, name: 'coding', group: 'default' }] } } },
@@ -173,10 +188,10 @@ describe('New API 控制台', () => {
 
 describe('Sub2API 控制台', () => {
   it('读取当前用户只用 Bearer', async () => {
-    const server = await serve([{ method: 'GET', path: '/api/v1/user/profile', body: { code: 0, message: 'success', data: { id: 9, email: 'bob@example.com' } } }])
+    const server = await serve([{ method: 'GET', path: '/api/v1/auth/me', body: { code: 0, message: 'success', data: { id: 9, email: 'bob@example.com' } } }])
     const result = await sub2api.readSelf(server.url, 'jwt-1')
     expect(result).toEqual({ ok: true, value: { userId: 9, username: 'bob@example.com' } })
-    expect(server.last('GET', '/api/v1/user/profile')?.headers.authorization).toBe('Bearer jwt-1')
+    expect(server.last('GET', '/api/v1/auth/me')?.headers.authorization).toBe('Bearer jwt-1')
   })
 
   it('续期把 refresh token 放请求体，并接住轮换后的令牌对', async () => {

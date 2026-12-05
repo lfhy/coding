@@ -1833,6 +1833,18 @@ describe('Electron 实时浏览器 guest', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('没有租约的呈现不会画出模型光标，直到模型真的动过指针', async () => {
+    const window = fixture()
+    const manager = createBrowserGuestManager(window)
+    const navigated = await manager.execute('s1', { kind: 'navigate', url: 'https://example.com/' })
+    electron.BaseWindow.mockClear()
+    // 设置页里的登录浏览器就是这样：没有租约，也没有模型指针。
+    manager.present({ sessionId: 's1', tabId: navigated.observation.tabId, visible: true,
+      bounds: { x: 0, y: 0, width: 500, height: 400 } })
+    expect(electron.BaseWindow).not.toHaveBeenCalled()
+    await manager.dispose()
+  })
+
   it.each(['model', 'human'] as const)('%s 导航卡住但停止收敛后保留 guest，并撤销旧审批与画面', async (kind) => {
     vi.useFakeTimers()
     try {

@@ -107,7 +107,7 @@ describe('廉价判断', () => {
 describe('一次性读取', () => {
   it('Sub2API：页面存储里有令牌且自我描述成功才算已登录', async () => {
     const server = await serve([{
-      method: 'GET', path: '/api/v1/user/profile',
+      method: 'GET', path: '/api/v1/auth/me',
       body: { code: 0, message: 'success', data: { id: 9, email: 'bob@example.com' } },
     }])
     const result = await readConsoleSession(
@@ -129,7 +129,7 @@ describe('一次性读取', () => {
   })
 
   it('Sub2API：令牌已被服务端拒绝时报尚未登录', async () => {
-    const server = await serve([{ method: 'GET', path: '/api/v1/user/profile', status: 401, body: { code: 401 } }])
+    const server = await serve([{ method: 'GET', path: '/api/v1/auth/me', status: 401, body: { code: 401 } }])
     const result = await readConsoleSession(browserOf({ session: { accessToken: 'stale' } }), 'sub2api', server.url)
     expect(result.ok).toBe(false)
     expect(result.ok ? '' : result.reason).toBe('not-logged-in')

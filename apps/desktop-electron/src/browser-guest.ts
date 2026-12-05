@@ -382,7 +382,9 @@ export function createBrowserGuestManager(window: BrowserWindow, options: Browse
     }
     presented = { sessionId, tabId, bounds: effective }
     protectPresentation()
-    if (!owner.lease) showCursor()
+    // 没有会话租约时只在模型真的动过指针后才画那个「Agent」光标：
+    // 设置页里的登录浏览器也是这条路，它不需要这个提示。
+    if (!owner.lease && pointers.has(tab.id)) showCursor()
     if (owner.viewport.width !== boundedWidth || owner.viewport.height !== boundedHeight) {
       owner.viewport = { width: boundedWidth, height: boundedHeight }
       // 呈现尺寸重新定义页面视口，模型设置的设备度量覆盖随之失效。
