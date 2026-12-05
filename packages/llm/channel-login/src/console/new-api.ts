@@ -291,7 +291,10 @@ async function settleGroup(
   signal?: AbortSignal,
 ): Promise<ConsoleResult<ChannelApiKey>> {
   if (key.group !== undefined && key.group.length > 0) return { ok: true, value: key }
-  const self = await readSelf(session.baseUrl, session.accessToken, signal)
+  // v1 系分支没有访问令牌，只能用会话 cookie 读自己。
+  const self = session.sessionCookie === undefined
+    ? await readSelf(session.baseUrl, session.accessToken, signal)
+    : await readSelfWithCookie(session.baseUrl, session.sessionCookie, session.userId ?? 0, signal)
   const group = self.ok ? self.value.group : undefined
   if (group === undefined || group.length === 0) return { ok: true, value: key }
   return updateKeyGroup(session, key, group, signal)

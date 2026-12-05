@@ -117,6 +117,27 @@ describe('New API 控制台', () => {
     expect(server.last('PUT', '/api/token/')?.body).toMatchObject({ id: 12, group: 'vip' })
   })
 
+  it('v1 系分支的新建 key 也用会话 cookie 读出用户分组', async () => {
+    const server = await serve([
+      { method: 'GET', path: '/api/token/', sequence: [
+        { success: true, data: { items: [] } },
+        { success: true, data: { items: [{ id: 7, name: 'coding', key: 'abcdef', group: '' }] } },
+      ] },
+      { method: 'POST', path: '/api/token/', body: { success: true, data: {} } },
+      { method: 'POST', path: '/api/token/7/key', body: { success: true, data: { key: 'abcdef' } } },
+      { method: 'GET', path: '/api/user/self', body: { success: true, data: { id: 1, username: 'root', group: 'default' } } },
+      { method: 'PUT', path: '/api/token/', body: { success: true, data: {} } },
+    ])
+    const session = {
+      kind: 'new-api', baseUrl: server.url, accessToken: '', refreshToken: '',
+      sessionCookie: 'sess-1', userId: 1,
+    } as const
+    const result = await newApi.ensureKey(session)
+    expect(result.ok && result.value.group).toBe('default')
+    // 读自己走的是会话 cookie，不是空 Bearer。
+    expect(server.last('GET', '/api/user/self')?.headers.cookie).toBe('session=sess-1')
+  })
+
   it('v1 系分支的会话用 cookie 鉴权：建 key 时带 session 与 New-Api-User', async () => {
     const server = await serve([
       { method: 'GET', path: '/api/token/', body: { success: true, data: { items: [{ id: 12, name: 'coding', group: 'default' }] } } },
