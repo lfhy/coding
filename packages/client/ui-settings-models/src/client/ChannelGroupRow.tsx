@@ -219,10 +219,13 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
 
   const label = groups.find(entry => entry.id === current)?.name ?? current ?? t('loginGroupNone')
 
+  const needsRecovery = failure === undefined && (expired || groups.length === 0)
+
   return (
     <div className={styles['field']}>
       <span className={styles['fieldLabel']}>{t('loginGroup')}</span>
-      <span className={styles['protocolMenu']} onKeyDown={(event) => {
+      {/* 选择器、刷新与恢复动作排在同一行：详情右侧本来就空着，把它们挤到下方只是浪费。 */}
+      <div className={styles['loginGroupRow']} onKeyDown={(event) => {
         if (event.key !== 'Escape' || !open) return
         event.preventDefault()
         event.stopPropagation()
@@ -255,17 +258,17 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
           onClick={() => { void refreshGroups() }}>
           <IconRefreshOutline16 size={14} />
         </button>
-      </span>
-      {/* 没有可用分组时给恢复动作：要么还没取到过（刷新），要么会话已经失效（重新登录）。 */}
-      {failure === undefined && (expired || groups.length === 0) ? <div className={styles['loginGroupRecover']}>
-        <p className={styles['error']}>{expired ? t('loginGroupExpired') : t('loginGroupRefreshHint')}</p>
-        <span className={styles['loginActionsLead']}>
+        {needsRecovery ? <span className={styles['loginGroupActions']}>
           <button type="button" className={styles['secondaryButton']} disabled={busy}
             onClick={() => { void openConsole() }}>{t('loginGroupOpenConsole')}</button>
           <button type="button" className={styles['secondaryButton']} disabled={busy}
             onClick={() => { void relogin() }}>{t('loginGroupRelogin')}</button>
-        </span>
-      </div> : null}
+        </span> : null}
+      </div>
+      {/* 没有可用分组时说明原因：要么还没取到过（点刷新），要么会话已经失效（重新登录）。 */}
+      {needsRecovery ? <p className={styles['advancedHint']}>
+        {expired ? t('loginGroupExpired') : t('loginGroupRefreshHint')}
+      </p> : null}
       {failure === undefined ? null : <p className={styles['error']} role="alert">{failure}</p>}
     </div>
   )

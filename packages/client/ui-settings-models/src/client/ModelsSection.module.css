@@ -1160,14 +1160,22 @@ select.input {
 /* 登录步骤左侧两个次要动作并排：返回修改地址，或主动确认已登录。 */
 .loginActionsLead { display: flex; align-items: center; gap: 8px; }
 /* 会话失效时的恢复行：提示一句，旁边给打开控制台与重新登录两个动作。 */
+/* 分组行：选择器、刷新与恢复动作排在同一行，右侧空余空间直接用掉。 */
+.loginGroupRow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* Menu 组件自带一层包裹元素，选择器要在这一行里占满左侧可用宽度。 */
+.loginGroupRow > :first-child { flex: 1 1 auto; min-width: 180px; max-width: 320px; }
+.loginGroupRow > :first-child > * { width: 100%; }
+.loginGroupRow .protocolTrigger { width: 100%; }
+.loginGroupActions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+.loginGroupActions .secondaryButton { height: 38px; padding: 0 14px; border-radius: 19px; font-size: 13px; line-height: 20px; }
 .loginGroupRefresh {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  margin-left: 6px;
+  width: 38px;
+  height: 38px;
+  margin-left: 0;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 15px;
+  border-radius: 19px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
@@ -1175,9 +1183,6 @@ select.input {
 .loginGroupRefresh:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .loginGroupRefresh:disabled { opacity: .45; cursor: default; }
 .loginGroupRefresh:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.loginGroupRecover { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.loginGroupRecover p { margin: 0; }
-.loginGroupRecover .secondaryButton { height: 28px; padding: 0 10px; border-radius: 14px; font-size: 12px; line-height: 18px; }
 .loginBrowserStage {
   display: grid;
   place-items: center;
