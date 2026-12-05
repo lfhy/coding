@@ -488,7 +488,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       models,
       overridden: modelsOverridden,
       t,
-      disabled,
+      // 目录是逐键即时写入的：写入期间不能禁用输入框，否则每次提交都把焦点
+      // 从正在输入的那一格赶走。写入状态只用来禁用发起请求的按钮。
+      disabled: props.readOnly,
+      busy,
       onChange: (nextRows: Record<string, unknown>[]) => {
         if (props.channelLayout === true) {
           void commitDraft(current => applyCatalogRows(current, nextRows))

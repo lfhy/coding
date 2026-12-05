@@ -3,7 +3,7 @@
  * 写入由编辑器和页面控制器执行，组件只持有导航、草稿和弹窗交互状态。
  */
 
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { IApiClient } from 'coding-api-remotes/client'
 import { Button, Modal } from 'coding-client-ui-primitives'
@@ -171,7 +171,13 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
   const [providerQuery, setProviderQuery] = useState('')
   const [mobileDetail, setMobileDetail] = useState(false)
   const [editorEpoch, setEditorEpoch] = useState(0)
+  // 详情逐项即时写入：每次提交都重读整份设置会让正在输入的控件掉焦点，
+  // 因此把重读攒到用户停手之后再发一次。
+  const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const addButtonRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => () => {
+    if (reloadTimer.current !== null) clearTimeout(reloadTimer.current)
+  }, [])
   const loginButtonRef = useRef<HTMLButtonElement>(null)
   const detailRef = useRef<HTMLElement>(null)
   const restoreTriggerFocus = useRef(false)
@@ -325,6 +331,22 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
     }
   }
 
+  /**
+   * 详情写入后按需重读设置。
+   *
+   * 重读会替换整份镜像，正在输入的控件会因此失焦；模型目录是逐键写入的，所以只有
+   * 改了渠道名（左侧行名要跟上）才真的重读，目录与其它字段一律不重读。
+   * @param displayName - 刚写入的渠道显示名。
+   */
+  const reloadIfRenamed = (displayName: unknown): void => {
+    if (typeof displayName !== 'string' || displayName === current?.entry.displayName) return
+    if (reloadTimer.current !== null) clearTimeout(reloadTimer.current)
+    reloadTimer.current = setTimeout(() => {
+      reloadTimer.current = null
+      void controller.load()
+    }, 800)
+  }
+
   const current = listed.find(row => row.entry.provider === selected) ?? listed[0]
   const currentTarget = current === undefined ? undefined : targetOf(current)
   const currentNamespace = currentTarget === undefined ? undefined : state.namespaces.get(currentTarget.settingsNs)
@@ -422,7 +444,9 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
           ) : currentTarget !== undefined && currentNamespace !== undefined ? (
             <div className={styles['channelEditor']}>
               <ProviderEditor key={`${currentTarget.provider}:${editorEpoch}`} {...currentTarget} namespace={currentNamespace}
-                schema={schema} api={api} t={t} readOnly={!state.writable || state.status !== 'ready'} hideTitle channelLayout
+                schema={schema} api={api} t={t} hideTitle channelLayout
+                // 目录是逐键写入的：重读期间的 loading 不能把表单变成只读，否则输入会中断。
+                readOnly={!state.writable || state.status === 'error'}
                 presetNamespace={state.namespaces.get('agent-presets')} presets={state.presets}
                 presetsError={state.presetsError}
                 catalogModels={state.catalog.get(currentTarget.provider)}
@@ -430,8 +454,10 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
                 {...typeof loginGroup === 'string' ? { loginGroup } : {}}
                 onSettingsCommitted={(view) => {
                   controller.acceptSettingsView(view)
-                  // 详情逐项即时写入：重新联接目录，让左侧行名与凭据状态跟上。
-                  void controller.load()
+                  // 只有改名才重读左侧行名；目录与其它字段的重读会打断输入。
+                  // 两种分节形状：渠道列表里的 displayName，或内置渠道的 channelName。
+                  reloadIfRenamed(schema.getPath(view.value, ['providers', currentTarget.provider, 'displayName'])
+                    ?? schema.getPath(view.value, ['channelName']))
                 }}
                 onClose={() => { setEditorEpoch(n => n + 1) }} />
             </div>

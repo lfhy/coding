@@ -25,6 +25,8 @@ New API 家族的两代分支鉴权方式不同，本包都支持：v2 用 JWT �
 
 模型目录一律走网关侧的 `/v1/models` 并带上推理 key，而不是控制台侧的目录接口：它反映的是这把 key 实际能调用的模型，与真正发起对话时的判定一致。
 
+`provision` 也可以完全不用浏览器：请求体带上 `credentials` 就直接用这组认证信息问一次控制台。它接受 `accessToken`（New API v2 与 Sub2API）、`sessionCookie`（v1 系分支的会话 cookie）、可选的 `refreshToken` 与 `userId`（用会话 cookie 时必填，控制台要核对它与登录用户一致）。这给自建、加了二次验证、或站点不方便在嵌入页里登录的部署留了一条出口。
+
 向导按秒轮询 `signedIn`，只在它报「已登录」之后调用一次 `provision`。判断与读取刻意分开：两种网关都对续期接口限流（New API 默认同一 IP 20 分钟 20 次），把凭证交换放进轮询会在半分钟内把用户刚完成的登录打成 429。
 
 两种网关的续期凭据都是一次性的：New API 每次续期都轮换 `new_api_refresh`，旧值在 30 秒宽限期外重放会撤销整个登录会话；Sub2API 原子消费旧 refresh token，重复使用直接无效。因此登录探测绝不发起续期——向导会连续轮询，同一条凭据被换两次就会把用户刚完成的登录撤销掉。New API 的访问令牌由页面自己用浏览器的登录态换出，续期凭据取自浏览器当前的 cookie；Sub2API 直接读页面存储。续期只由后台循环在访问令牌快到期时做一次，并立刻把轮换后的新凭据落盘。
@@ -39,7 +41,7 @@ New API 的 cookie 是 `SameSite=Strict`，但后台续期请求由 Host 直接�
 | --- | --- | --- |
 | `open(baseUrl)` | `POST /api/channel-login/open` | 在设置页专用身份里打开控制台登录页 |
 | `signedIn(kind)` | `POST /api/channel-login/probe` | 廉价判断控制台是否看起来已登录，不消耗任何凭证 |
-| `provision(kind, baseUrl, group?)` | `POST /api/channel-login/provision` | 读一次会话凭据，再取得（或新建）名为 `coding` 的 key，列出分组与模型 |
+| `provision(kind, baseUrl, group?, credentials?)` | `POST /api/channel-login/provision` | 读一次会话凭据，再取得（或新建）名为 `coding` 的 key，列出分组与模型 |
 | `rebindGroup(session, key, group)` | `POST /api/channel-login/models` | 把 key 改绑到另一个分组并重拉模型目录 |
 | `refresh(session)` | `POST /api/channel-login/refresh` | 用续期凭据换新的访问令牌 |
 | — | `POST /api/channel-login/saved` | 读回某个渠道已保存的分组与可选分组，并标记会话是否失效 |

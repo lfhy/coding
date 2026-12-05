@@ -191,7 +191,45 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   const nameValue = displayName.trim()
   const nameInvalid = nameValue.length === 0 || nameValue.length > MAX_CHANNEL_NAME_LENGTH
   const routeTaken = !profileCommitted.current && props.taken.includes(route)
+  /**
+   * 认证方式：浏览器登录，或直接填控制台已经给出的认证信息。
+   * 有些部署（自建、加了二次验证、或站点根本不给 iframe 登录）用浏览器并不方便。
+   */
+  const [mode, setMode] = useState<'browser' | 'manual'>('browser')
+  const [manualUserId, setManualUserId] = useState('')
+  const [manualToken, setManualToken] = useState('')
+  const [manualCookie, setManualCookie] = useState('')
+  const manualUserIdValue = /^\d+$/u.test(manualUserId.trim()) ? Number(manualUserId.trim()) : undefined
+  // 手动模式要求「令牌或会话 cookie 二选一」；用会话 cookie 时还必须给出用户 id。
+  const manualReady = manualToken.trim().length > 0
+    || (manualCookie.trim().length > 0 && manualUserIdValue !== undefined)
   const infoReady = !nameInvalid && baseUrl.trim().length > 0 && !routeTaken
+
+  /**
+   * 手动填认证：不打开浏览器，直接把这组信息交给 Host 验证并建 key。
+   *
+   * 验证通过后与浏览器登录走同一条路：进入分组与模型步骤。
+   */
+  const submitManual = async (): Promise<void> => {
+    if (!infoReady || !manualReady || busy) return
+    setBusy(true)
+    setFailure(undefined)
+    try {
+      const credentials = {
+        ...manualToken.trim().length === 0 ? {} : { accessToken: manualToken.trim() },
+        ...manualCookie.trim().length === 0 ? {} : { sessionCookie: manualCookie.trim() },
+        ...manualUserIdValue === undefined ? {} : { userId: manualUserIdValue },
+      }
+      const provisioned = await call('/api/channel-login/provision',
+        { kind, baseUrl: baseUrl.trim(), credentials }, t('loginManualFailed'))
+      if (!provisioned.ok) { setFailure(provisioned.message); return }
+      const parsed = loginResultOf(provisioned.value)
+      if (parsed === undefined) { setFailure(t('loginManualFailed')); return }
+      setResult(parsed)
+      setGroup(parsed.group ?? parsed.groups[0]?.id)
+      setStep('confirm')
+    } finally { setBusy(false) }
+  }
 
   /** 打开控制台登录页并进入第二步。 */
   const openConsole = async (): Promise<void> => {
@@ -422,6 +460,42 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
               onChange={(event) => { setBaseUrl(event.target.value) }} />
             <p className={styles['advancedHint']}>{t('loginConsoleUrlHint')}</p>
           </div>
+          <div className={styles['field']}>
+            <span className={styles['fieldLabel']}>{t('loginMode')}</span>
+            <div className={styles['loginActionsLead']}>
+              <button type="button" className={styles['secondaryButton']} aria-pressed={mode === 'browser'}
+                disabled={props.readOnly || busy} onClick={() => { setMode('browser'); setFailure(undefined) }}>
+                {t('loginModeBrowser')}
+              </button>
+              <button type="button" className={styles['secondaryButton']} aria-pressed={mode === 'manual'}
+                disabled={props.readOnly || busy} onClick={() => { setMode('manual'); setFailure(undefined) }}>
+                {t('loginModeManual')}
+              </button>
+            </div>
+          </div>
+          {mode === 'manual' ? <>
+            <div className={styles['field']}>
+              <label className={styles['fieldLabel']} htmlFor="channel-login-manual-token">{t('loginToken')}</label>
+              <input id="channel-login-manual-token" className={styles['input']} type="password"
+                value={manualToken} placeholder={t('loginToken')} disabled={props.readOnly || busy}
+                onChange={(event) => { setManualToken(event.target.value) }} />
+              <p className={styles['advancedHint']}>{t('loginTokenHint')}</p>
+            </div>
+            <div className={styles['field']}>
+              <label className={styles['fieldLabel']} htmlFor="channel-login-manual-cookie">{t('loginCookie')}</label>
+              <input id="channel-login-manual-cookie" className={styles['input']} type="password"
+                value={manualCookie} placeholder={t('loginCookie')} disabled={props.readOnly || busy}
+                onChange={(event) => { setManualCookie(event.target.value) }} />
+              <p className={styles['advancedHint']}>{t('loginCookieHint')}</p>
+            </div>
+            <div className={styles['field']}>
+              <label className={styles['fieldLabel']} htmlFor="channel-login-manual-user">{t('loginUserId')}</label>
+              <input id="channel-login-manual-user" className={styles['input']} type="text" inputMode="numeric"
+                value={manualUserId} placeholder="1" disabled={props.readOnly || busy}
+                onChange={(event) => { setManualUserId(event.target.value) }} />
+              <p className={styles['advancedHint']}>{t('loginUserIdHint')}</p>
+            </div>
+          </> : null}
           {routeTaken ? <p className={styles['error']} role="alert">{t('customRouteTaken')}</p> : null}
         </> : null}
 
@@ -483,13 +557,18 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
             onClick={() => { void confirmSignedIn() }}>{t('loginConfirm')}</button>
         </div> : null}
         <EditorFooter t={t} busy={busy}
-          submitDisabled={props.readOnly || busy || (step === 'info' ? !infoReady : result === null)}
+          submitDisabled={props.readOnly || busy
+            || (step === 'info' ? !infoReady || (mode === 'manual' && !manualReady) : result === null)}
           submitLabel={step === 'info' ? 'customNext' : 'create'}
           submitBusyLabel="creating"
           onCancel={() => { void props.onClose(profileCommitted.current, profileCommitted.current ? route : undefined) }}
           onSubmit={() => {
-            if (step === 'info') void openConsole()
-            else void create()
+            if (step === 'info') {
+              if (mode === 'manual') void submitManual()
+              else void openConsole()
+              return
+            }
+            void create()
           }} />
       </div>
     </div>

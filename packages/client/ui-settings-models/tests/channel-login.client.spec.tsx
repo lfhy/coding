@@ -277,6 +277,39 @@ describe('登录渠道向导', () => {
     }, { timeout: 20_000 })
   }, 30_000)
 
+  it('手动填认证：不打开浏览器，直接提交这组信息建渠道', async () => {
+    await mount()
+    const dialog = openWizard()
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeManual }))
+    fireEvent.change(dialog.querySelector('#channel-login-manual-token') as HTMLInputElement,
+      { target: { value: 'Bearer-token-1' } })
+    fireEvent.change(dialog.querySelector('#channel-login-manual-user') as HTMLInputElement, { target: { value: '7' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole('button', { name: en.loginGroup })).toBeTruthy()
+    })
+    const provision = stub.calls.find(call => call.path === '/api/channel-login/provision')
+    expect(provision?.body).toMatchObject({
+      credentials: { accessToken: 'Bearer-token-1', userId: 7 },
+    })
+    // 手动模式不碰浏览器。
+    expect(stub.calls.some(call => call.path === '/api/channel-login/open')).toBe(false)
+  })
+
+  it('手动填认证时信息不全就不能提交', async () => {
+    await mount()
+    const dialog = openWizard()
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeManual }))
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.customNext }).disabled).toBe(true)
+    // 只有会话 cookie 而没有用户 id 也不行。
+    fireEvent.change(dialog.querySelector('#channel-login-manual-cookie') as HTMLInputElement,
+      { target: { value: 'sess-1' } })
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.customNext }).disabled).toBe(true)
+    fireEvent.change(dialog.querySelector('#channel-login-manual-user') as HTMLInputElement, { target: { value: '3' } })
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.customNext }).disabled).toBe(false)
+  })
+
   it('确认创建时写入渠道 profile 与推理 key，并保存控制台会话', async () => {
     const { mutate, set, controller } = await mount()
     const dialog = openWizard('Acme Gateway', 'https://gw.test')

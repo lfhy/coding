@@ -69,6 +69,88 @@ function gatewayKind(value: unknown): ChannelGatewayKind | undefined {
   return value === 'new-api' || value === 'sub2api' ? value : undefined
 }
 
+/** 手动填写的一组认证信息：用户跳过浏览器登录时直接提供。 */
+export interface ManualCredentials {
+  /** 访问令牌；New API v2 与 Sub2API 用它。 */
+  readonly accessToken?: string
+  /** 续期令牌；能填就填，后台续期才有东西可换。 */
+  readonly refreshToken?: string
+  /** v1 系分支的浏览器会话 cookie；与访问令牌二选一。 */
+  readonly sessionCookie?: string
+  /** v1 系分支要求 `New-Api-User` 与登录用户一致，这里由用户给出。 */
+  readonly userId?: number
+}
+
+/**
+ * 用用户手动填写的认证信息确认一次登录。
+ *
+ * 只发一次自我描述请求：能读到用户就说明这组信息可用，读不到就如实报「没被接受」，
+ * 不猜是哪一段填错了。
+ * @param kind - 网关种类。
+ * @param baseUrl - 控制台根地址。
+ * @param manual - 用户填写的认证信息。
+ * @param signal - 取消信号。
+ * @returns 可用的会话凭据。
+ */
+async function verifyManual(
+  kind: ChannelGatewayKind,
+  baseUrl: string,
+  manual: ManualCredentials,
+  signal?: AbortSignal,
+): Promise<ConsoleResult<ChannelConsoleSession>> {
+  const rejected = { ok: false as const, reason: 'not-logged-in' as const, message: 'the console did not accept these credentials' }
+  if (kind === 'new-api') {
+    if (manual.sessionCookie !== undefined) {
+      if (manual.userId === undefined) {
+        return { ok: false, reason: 'not-logged-in', message: 'the console session cookie needs the user id next to it' }
+      }
+      const self = await newApi.readSelfWithCookie(baseUrl, manual.sessionCookie, manual.userId, signal)
+      if (!self.ok) return rejected
+      return { ok: true, value: {
+        kind, baseUrl, accessToken: manual.accessToken ?? '', refreshToken: manual.refreshToken ?? '',
+        sessionCookie: manual.sessionCookie, userId: self.value.userId,
+        ...self.value.username === undefined ? {} : { username: self.value.username },
+      } }
+    }
+    if (manual.accessToken === undefined) return rejected
+    const self = await newApi.readSelf(baseUrl, manual.accessToken, signal)
+    if (!self.ok) return rejected
+    return { ok: true, value: {
+      kind, baseUrl, accessToken: manual.accessToken, refreshToken: manual.refreshToken ?? '',
+      userId: self.value.userId, ...self.value.username === undefined ? {} : { username: self.value.username },
+    } }
+  }
+  if (manual.accessToken === undefined) return rejected
+  const self = await sub2api.readSelf(baseUrl, manual.accessToken, signal)
+  if (!self.ok) return rejected
+  return { ok: true, value: {
+    kind, baseUrl, accessToken: manual.accessToken, refreshToken: manual.refreshToken ?? '',
+    ...self.value.userId === undefined ? {} : { userId: self.value.userId },
+    ...self.value.username === undefined ? {} : { username: self.value.username },
+  } }
+}
+
+/** 解析手动填写的认证信息；字段都有长度上限，缺省表示没填。 */
+function parseManual(value: unknown): ManualCredentials | undefined {
+  const raw = object(value)
+  if (raw === undefined) return undefined
+  const text = (key: string): string | undefined => {
+    const field = raw[key]
+    return typeof field === 'string' && field.length > 0 && field.length <= 8192 ? field.trim() : undefined
+  }
+  const accessToken = text('accessToken')
+  const sessionCookie = text('sessionCookie')
+  const refreshToken = text('refreshToken')
+  const userId = typeof raw.userId === 'number' && Number.isSafeInteger(raw.userId) && raw.userId > 0 ? raw.userId : undefined
+  if (accessToken === undefined && sessionCookie === undefined) return undefined
+  return {
+    ...accessToken === undefined ? {} : { accessToken },
+    ...sessionCookie === undefined ? {} : { sessionCookie },
+    ...refreshToken === undefined ? {} : { refreshToken },
+    ...userId === undefined ? {} : { userId },
+  }
+}
+
 /** 校验并归一化一份控制台会话；字段缺失或越界时返回 undefined。 */
 function parseSession(value: unknown): ChannelConsoleSession | undefined {
   const raw = object(value)
@@ -295,17 +377,38 @@ export default class ChannelLogin extends Service {
     kind: ChannelGatewayKind,
     baseUrl: string,
     group?: string,
+    manual?: ManualCredentials,
     signal?: AbortSignal,
   ): Promise<ConsoleResult<ChannelLoginResult>> {
+    const session = manual === undefined
+      // 浏览器登录：读一次会话凭据。New API 会在这里用页面的登录态换一次访问
+      // 令牌，因此整个登录流程只走这一步，轮询用的 `signedIn` 不碰它。
+      ? await this.fromBrowser(kind, baseUrl, signal)
+      // 手动填写：不碰浏览器，直接拿用户给的认证信息问一次控制台。
+      : await verifyManual(kind, baseUrl, manual, signal)
+    if (!session.ok) return session
+    return this.afterSession(session.value, group, signal)
+  }
+
+  /** 用浏览器里的登录态读一次会话；浏览器宿主缺失时如实报不可用。 */
+  private async fromBrowser(
+    kind: ChannelGatewayKind,
+    baseUrl: string,
+    signal?: AbortSignal,
+  ): Promise<ConsoleResult<ChannelConsoleSession>> {
     const browser = this.browser()
     if (browser === undefined) {
       return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
     }
-    // 读一次会话凭据：New API 会在这里用页面的登录态换一次访问令牌，因此整个
-    // 登录流程只走这一步，轮询用的 `signedIn` 不碰它。
-    const read = await readConsoleSession(this.probeBrowser(browser), kind, baseUrl, signal)
-    if (!read.ok) return read
-    const session = read.value
+    return readConsoleSession(this.probeBrowser(browser), kind, baseUrl, signal)
+  }
+
+  /** 会话到手之后统一做的事：建 key、列分组、拉模型目录。 */
+  private async afterSession(
+    session: ChannelConsoleSession,
+    group?: string,
+    signal?: AbortSignal,
+  ): Promise<ConsoleResult<ChannelLoginResult>> {
     const api = consoleOf(session.kind)
     const key = await api.ensureKey(session, group, signal)
     if (!key.ok) return key
@@ -432,7 +535,12 @@ export default class ChannelLogin extends Service {
     const baseUrl = typeof body?.baseUrl === 'string' ? normalizeConsoleUrl(body.baseUrl) : undefined
     if (kind === undefined || baseUrl === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
     const group = typeof body?.group === 'string' && body.group.length <= 128 ? body.group : undefined
-    send(res, 200, await this.provision(kind, baseUrl, group))
+    // 有 credentials 就是手动填认证：不碰浏览器，直接用这组信息问控制台。
+    const manual = body?.credentials === undefined ? undefined : parseManual(body.credentials)
+    if (body?.credentials !== undefined && manual === undefined) {
+      send(res, 400, { ok: false, reason: 'invalid-request' }); return
+    }
+    send(res, 200, await this.provision(kind, baseUrl, group, manual))
   }
 
   /** 改绑分组并重拉模型。 */

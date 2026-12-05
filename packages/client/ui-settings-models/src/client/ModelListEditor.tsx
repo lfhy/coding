@@ -109,7 +109,10 @@ export interface ModelListEditorProps {
   /** Section copy. */
   t: (key: keyof typeof en) => string
   /** Disable every control (read-only deployment or a pending write). */
+  /** 设置只读：所有可编辑控件都不可用。 */
   disabled: boolean
+  /** 正在写入设置：只禁用发起请求的动作，不禁用正在输入的行。 */
+  busy?: boolean
   /** 渠道名称用作发现弹窗标题。 */
   providerName?: string
   /** DeepSeek 缺省模型继承渠道 thinking 策略，不把字段缺席显示成无推理能力。 */
@@ -175,6 +178,9 @@ export function modelFamily(id: string): string {
  */
 export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const { models, onChange, probe, api, t, disabled, modelSchema } = props
+  // 「正在取模型」与「正在写入设置」是两件事：前者是本组件自己的请求，
+  // 后者由上层传入，只用来禁用动作按钮。
+  const writing = props.busy === true
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const [candidates, setCandidates] = useState<readonly DiscoveredModelView[] | undefined>(undefined)
@@ -317,7 +323,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           type="button"
           ref={fetchButton}
           className={styles['fetchAction']}
-          disabled={disabled || busy || !askable || props.probeBlocked !== undefined}
+          disabled={disabled || busy || writing || !askable || props.probeBlocked !== undefined}
           title={props.probeBlocked !== undefined
             ? t(props.probeBlocked)
             : askable ? undefined : t('fetchNeedsBaseUrl')}
