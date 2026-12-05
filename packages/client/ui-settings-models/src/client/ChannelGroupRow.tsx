@@ -84,6 +84,8 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  */
 export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, onModels }: ChannelGroupRowProps): ReactNode {
   const [groups, setGroups] = useState<readonly ConsoleGroup[]>([])
+  /** 正在向控制台取分组；缓存为空时这是进入详情后的默认状态。 */
+  const [loading, setLoading] = useState(false)
   const [expired, setExpired] = useState(false)
   /** 该渠道的控制台地址，Host 在读取登录记录时一并给出。 */
   const [consoleUrl, setConsoleUrl] = useState('')
@@ -121,8 +123,6 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
     })()
     return () => { lifecycle.stale = true }
   }, [route, managed])
-
-  if (!managed) return null
 
   const switchGroup = async (next: string): Promise<void> => {
     const previous = current
@@ -173,6 +173,7 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
   const refreshGroups = async (): Promise<void> => {
     if (busy || disabled) return
     setBusy(true)
+    setLoading(true)
     setFailure(undefined)
     try {
       const refreshed = await callLogin('/api/channel-login/groups', { route })
@@ -187,7 +188,10 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
       // 会话失效才提示重新登录；只是连不上控制台则提示再刷新一次。
       setExpired(value.stale === true && value.reason === 'not-logged-in')
       if (value.stale === true && value.reason !== 'not-logged-in') setFailure(t('loginGroupRefreshFailed'))
-    } finally { setBusy(false) }
+    } finally {
+      setBusy(false)
+      setLoading(false)
+    }
   }
 
   /** 控制台会话失效后重新登录：先在那个站点登录，再把新的登录态换进来。 */
@@ -223,8 +227,25 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
 
   // 只要这一行还不能用（没有分组、会话失效，或刚刚出错），就把两条恢复动作摆出来：
   // 报错时把它们藏起来，用户就没有下一步可点了。
+  // 还没有缓存的分组时自己去取一次：用户打开详情就该看到分组，不必先点刷新。
+  // 每条路由只自动试一次，失败后由用户点刷新或重新登录决定下一步。
+  const autoFetched = useRef<string | undefined>(undefined)
+  const refreshRef = useRef(refreshGroups)
+  refreshRef.current = refreshGroups
+  useEffect(() => {
+    if (!managed || groups.length > 0 || autoFetched.current === route) return
+    autoFetched.current = route
+    void refreshRef.current()
+  }, [managed, route, groups.length])
+
+  // 这条渠道不是登录创建的：不渲染这一行，密钥仍由用户自己填。
+  if (!managed) return null
+
   const needsRecovery = expired || groups.length === 0 || failure !== undefined
-  const message = failure ?? (expired ? t('loginGroupExpired') : groups.length === 0 ? t('loginGroupRefreshHint') : undefined)
+  const message = failure
+    ?? (expired ? t('loginGroupExpired')
+      : groups.length > 0 ? undefined
+        : loading ? t('loginGroupLoading') : t('loginGroupRefreshHint'))
 
   return (
     <div className={styles['field']}>

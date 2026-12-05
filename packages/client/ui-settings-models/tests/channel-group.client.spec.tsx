@@ -164,19 +164,23 @@ describe('渠道详情的密钥分组', () => {
     expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('Codex')
   })
 
-  it('没有缓存分组时选择器仍可下拉，旁边给刷新按钮', async () => {
+  it('没有缓存的分组时自动向控制台取一次，不必先点刷新', async () => {
     stub.expired = true
     mount()
-    // 空缓存也不禁用下拉：用户点旁边的刷新就能取一次。
-    const selector = screen.getByRole<HTMLButtonElement>('button', { name: en.loginGroup })
-    expect(selector.disabled).toBe(false)
+    // 缓存为空：组件自己就发一次刷新，用户不用先点按钮。
+    await waitFor(() => {
+      expect(stub.calls.filter(call => call.path === '/api/channel-login/groups').length).toBe(1)
+    })
+    await waitFor(() => { expect(screen.getByText(en.loginGroupExpired)).toBeTruthy() })
+    // 取不到也不禁用下拉，旁边的刷新与恢复动作都在。
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.loginGroup }).disabled).toBe(false)
     expect(screen.getByRole('button', { name: en.loginGroupRefresh })).toBeTruthy()
-    expect(screen.getByText(en.loginGroupRefreshHint)).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.loginGroupRelogin })).toBeTruthy()
 
     stub.expired = false
     fireEvent.click(screen.getByRole('button', { name: en.loginGroupRefresh }))
-    await waitFor(() => { expect(screen.queryByText(en.loginGroupRefreshHint)).toBeNull() })
-    fireEvent.click(selector)
+    await waitFor(() => { expect(screen.queryByText(en.loginGroupExpired)).toBeNull() })
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroup }))
     expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Claude' })).toBeTruthy()
   })
 
@@ -215,6 +219,7 @@ describe('渠道详情的密钥分组', () => {
 
   it('刷新失败时保留缓存的分组并提示', async () => {
     mount()
+    await waitFor(() => { expect(screen.getByText('Codex')).toBeTruthy() })
     // 缓存里已有分组：刷新失败不该把它清空。
     stub.expired = true
     fireEvent.click(screen.getByRole('button', { name: en.loginGroupRefresh }))
@@ -226,11 +231,11 @@ describe('渠道详情的密钥分组', () => {
   it('会话失效时给出打开控制台与重新登录两个动作', async () => {
     stub.expired = true
     mount()
-    await waitFor(() => { expect(screen.getByText(en.loginGroupRefreshHint)).toBeTruthy() })
+    await waitFor(() => { expect(screen.getByText(en.loginGroupExpired)).toBeTruthy() })
     expect(screen.getByRole('button', { name: en.loginGroupOpenConsole })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: en.loginGroupRelogin }))
-    await waitFor(() => { expect(screen.queryByText(en.loginGroupRefreshHint)).toBeNull() })
+    await waitFor(() => { expect(screen.queryByText(en.loginGroupExpired)).toBeNull() })
     fireEvent.click(screen.getByRole('button', { name: en.loginGroup }))
     expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Claude' })).toBeTruthy()
   })

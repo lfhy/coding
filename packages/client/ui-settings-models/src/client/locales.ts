@@ -205,6 +205,7 @@ export const en = {
   loginGroupRefresh: 'Refresh groups',
   loginGroupRefreshFailed: 'Could not ask the console for its groups.',
   loginGroupRefreshHint: 'No groups cached yet. Refresh to ask the console.',
+  loginGroupLoading: 'Asking the console for its groups…',
   loginModels: 'Models in this group',
   loginRememberFailed: 'The channel was created, but its console session could not be saved. Sign in again to switch groups later.',
 }
@@ -417,6 +418,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   loginGroupRefresh: '刷新分组',
   loginGroupRefreshFailed: '没能向控制台取到分组。',
   loginGroupRefreshHint: '还没有缓存的分组，点刷新向控制台取一次。',
+  loginGroupLoading: '正在向控制台取分组…',
   loginModels: '该分组下的模型',
   loginRememberFailed: '渠道已创建，但控制台会话未能保存；之后切换分组需要重新登录。',
 }
