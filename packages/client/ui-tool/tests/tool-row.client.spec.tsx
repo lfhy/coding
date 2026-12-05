@@ -319,6 +319,18 @@ describe('tool-call-model', () => {
     expect(view.container.textContent).not.toContain('secret input')
   })
 
+  it('shows which background job a stop call targets and why', () => {
+    const argsRaw = JSON.stringify({ job_id: 'bash-5', reason: '用新产物重启验证实例' })
+    const block = result({
+      call: { name: 'job_kill', argsRaw },
+      content: [{ type: 'text', text: 'requested cancellation of job bash-5' }],
+    })
+    const model = toolRowModel('job_kill', block)
+    expect(model).toMatchObject({ title: 'Stop job', summary: 'bash-5 · 用新产物重启验证实例' })
+    const view = render(<GenericToolCard {...{ callId: 'c1', toolName: 'job_kill', block, openFile: vi.fn(), t }} />)
+    expect(view.getByText('bash-5 · 用新产物重启验证实例')).toBeTruthy()
+  })
+
   it('shows accepted subagent messages without echoing message content or implying the agent has read it', () => {
     const argsRaw = JSON.stringify({ subagent_id: 'child-1', message: 'secret instructions' })
     for (const [name, output, title, summary] of [

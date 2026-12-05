@@ -97,6 +97,26 @@ describe('删除调用的动作与目标', () => {
   })
 })
 
+describe('停止后台任务的折叠行', () => {
+  it('把任务 id 与模型给出的原因一起放进摘要', () => {
+    const argsRaw = JSON.stringify({ job_id: 'bash-5', reason: '用新产物重启验证实例' })
+    expect(toolCallPreview('job_kill', argsRaw)).toBe('bash-5 · 用新产物重启验证实例')
+  })
+
+  it('原因缺失、为空或多行时只保留可读的第一行', () => {
+    expect(toolCallPreview('job_kill', JSON.stringify({ job_id: 'bash-5' }))).toBe('bash-5')
+    expect(toolCallPreview('job_kill', JSON.stringify({ job_id: 'bash-5', reason: '   ' }))).toBe('bash-5')
+    expect(toolCallPreview('job_kill', JSON.stringify({ job_id: 'bash-5', reason: '重启验证\n细节留在详情' })))
+      .toBe('bash-5 · 重启验证')
+  })
+
+  it('参数尚未闭合或缺少任务 id 时不给摘要', () => {
+    expect(toolCallPreview('job_kill', '{"job_id":')).toBeUndefined()
+    expect(toolCallPreview('job_kill', JSON.stringify({ reason: '停机' }))).toBeUndefined()
+    expect(toolCallPreview('job_kill', JSON.stringify({ job_id: '', reason: '停机' }))).toBeUndefined()
+  })
+})
+
 /** 用该工具自己的 JSON 参数走一遍折叠行预览。 */
 function toolArgsPreviewOf(args: Record<string, unknown>): string | undefined {
   return toolCallPreview('delete_file', JSON.stringify(args))

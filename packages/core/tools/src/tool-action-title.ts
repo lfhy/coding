@@ -268,6 +268,14 @@ export function toolArgsPreview(name: string, argsRaw: string): string | undefin
         : Array.isArray(value) ? value.filter((path): path is string => typeof path === 'string' && path.trim() !== '') : []
       return targets.length > 1 ? `${targets[0]} 等 ${targets.length} 个文件` : targets[0]?.split(/[\r\n]/, 1)[0]
     }
+    if (name === 'job_kill') {
+      // 停止后台任务时，任务 id 说明停的是哪一个，模型给出的原因说明为什么停；
+      // 两者都是用户要在折叠行读到的信息，缺 id 时不猜测调用目标。
+      const jobId = typeof record.job_id === 'string' ? record.job_id.split(/[\r\n]/, 1)[0] : undefined
+      if (jobId === undefined || jobId === '') return undefined
+      const reason = typeof record.reason === 'string' ? record.reason.trim().split(/[\r\n]/, 1)[0] : undefined
+      return reason === undefined || reason === '' ? jobId : `${jobId} · ${reason}`
+    }
     const keys = (Object.hasOwn(PREVIEW_KEYS, name) ? PREVIEW_KEYS[name] : undefined) ?? []
     for (const key of keys) {
       const value = record[key]
