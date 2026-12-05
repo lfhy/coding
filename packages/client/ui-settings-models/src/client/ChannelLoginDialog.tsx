@@ -180,7 +180,7 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   const { api, t } = props
   const [openedAt] = useState(() => props.revision)
   const [route] = useState(() => generateChannelId(props.taken))
-  const [step, setStep] = useState<'info' | 'login' | 'confirm'>('info')
+  const [step, setStep] = useState<'info' | 'login' | 'manual' | 'confirm'>('info')
   const [displayName, setDisplayName] = useState('')
   const [choice, setChoice] = useState<GatewayChoice>('auto')
   const { kind, apiVersion } = gatewayOf(choice)
@@ -208,11 +208,6 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   const nameValue = displayName.trim()
   const nameInvalid = nameValue.length === 0 || nameValue.length > MAX_CHANNEL_NAME_LENGTH
   const routeTaken = !profileCommitted.current && props.taken.includes(route)
-  /**
-   * 认证方式：浏览器登录，或直接填控制台已经给出的认证信息。
-   * 有些部署（自建、加了二次验证、或站点根本不给 iframe 登录）用浏览器并不方便。
-   */
-  const [mode, setMode] = useState<'browser' | 'manual'>('browser')
   const [manualUserId, setManualUserId] = useState('')
   const [manualToken, setManualToken] = useState('')
   const [manualCookie, setManualCookie] = useState('')
@@ -424,13 +419,20 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   return (
     <div className={styles['customChannelForm']}>
       <div className={styles['customChannelTabs']} role="tablist" aria-label={t('loginSteps')}>
-        {(['info', 'login', 'confirm'] as const).map((entry, index) => (
-          <button key={entry} type="button" role="tab" aria-selected={step === entry} tabIndex={step === entry ? 0 : -1}
-            className={styles['customChannelTab']} disabled>
-            {t(entry === 'info' ? 'loginStepInfo' : entry === 'login' ? 'loginStepLogin' : 'loginStepConfirm')}
-            <span className={styles['loginStepIndex']}>{String(index + 1)}</span>
-          </button>
-        ))}
+        {(['info', 'login', 'confirm'] as const).map((entry, index) => {
+          const current = entry === step || (entry === 'login' && step === 'manual')
+          // 手动填认证与浏览器登录是同一个步骤的两种做法，标签跟着当前做法走。
+          const label = entry === 'info' ? 'loginStepInfo'
+            : entry === 'login' ? (step === 'manual' ? 'loginStepManual' : 'loginStepLogin')
+              : 'loginStepConfirm'
+          return (
+            <button key={entry} type="button" role="tab" aria-selected={current} tabIndex={current ? 0 : -1}
+              className={styles['customChannelTab']} disabled>
+              {t(label)}
+              <span className={styles['loginStepIndex']}>{String(index + 1)}</span>
+            </button>
+          )
+        })}
       </div>
 
       <div className={styles['customChannelPanel']} role="tabpanel">
@@ -485,43 +487,33 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
               onChange={(event) => { setBaseUrl(event.target.value) }} />
             <p className={styles['advancedHint']}>{t('loginConsoleUrlHint')}</p>
           </div>
-          <div className={styles['field']}>
-            <span className={styles['fieldLabel']}>{t('loginMode')}</span>
-            <div className={styles['loginActionsLead']}>
-              <button type="button" className={styles['secondaryButton']} aria-pressed={mode === 'browser'}
-                disabled={props.readOnly || busy} onClick={() => { setMode('browser'); setFailure(undefined) }}>
-                {t('loginModeBrowser')}
-              </button>
-              <button type="button" className={styles['secondaryButton']} aria-pressed={mode === 'manual'}
-                disabled={props.readOnly || busy} onClick={() => { setMode('manual'); setFailure(undefined) }}>
-                {t('loginModeManual')}
-              </button>
-            </div>
-          </div>
-          {mode === 'manual' ? <>
-            <div className={styles['field']}>
-              <label className={styles['fieldLabel']} htmlFor="channel-login-manual-token">{t('loginToken')}</label>
-              <input id="channel-login-manual-token" className={styles['input']} type="password"
-                value={manualToken} placeholder={t('loginToken')} disabled={props.readOnly || busy}
-                onChange={(event) => { setManualToken(event.target.value) }} />
-              <p className={styles['advancedHint']}>{t('loginTokenHint')}</p>
-            </div>
-            <div className={styles['field']}>
-              <label className={styles['fieldLabel']} htmlFor="channel-login-manual-cookie">{t('loginCookie')}</label>
-              <input id="channel-login-manual-cookie" className={styles['input']} type="password"
-                value={manualCookie} placeholder={t('loginCookie')} disabled={props.readOnly || busy}
-                onChange={(event) => { setManualCookie(event.target.value) }} />
-              <p className={styles['advancedHint']}>{t('loginCookieHint')}</p>
-            </div>
-            <div className={styles['field']}>
-              <label className={styles['fieldLabel']} htmlFor="channel-login-manual-user">{t('loginUserId')}</label>
-              <input id="channel-login-manual-user" className={styles['input']} type="text" inputMode="numeric"
-                value={manualUserId} placeholder="1" disabled={props.readOnly || busy}
-                onChange={(event) => { setManualUserId(event.target.value) }} />
-              <p className={styles['advancedHint']}>{t('loginUserIdHint')}</p>
-            </div>
-          </> : null}
+
           {routeTaken ? <p className={styles['error']} role="alert">{t('customRouteTaken')}</p> : null}
+        </> : null}
+
+        {step === 'manual' ? <>
+          <p className={styles['loginHint']}>{t('loginManualHint')}</p>
+          <div className={styles['field']}>
+            <label className={styles['fieldLabel']} htmlFor="channel-login-manual-token">{t('loginToken')}</label>
+            <input id="channel-login-manual-token" className={styles['input']} type="password"
+              value={manualToken} placeholder={t('loginToken')} disabled={props.readOnly || busy}
+              onChange={(event) => { setManualToken(event.target.value) }} />
+            <p className={styles['advancedHint']}>{t('loginTokenHint')}</p>
+          </div>
+          <div className={styles['field']}>
+            <label className={styles['fieldLabel']} htmlFor="channel-login-manual-cookie">{t('loginCookie')}</label>
+            <input id="channel-login-manual-cookie" className={styles['input']} type="password"
+              value={manualCookie} placeholder={t('loginCookie')} disabled={props.readOnly || busy}
+              onChange={(event) => { setManualCookie(event.target.value) }} />
+            <p className={styles['advancedHint']}>{t('loginCookieHint')}</p>
+          </div>
+          <div className={styles['field']}>
+            <label className={styles['fieldLabel']} htmlFor="channel-login-manual-user">{t('loginUserId')}</label>
+            <input id="channel-login-manual-user" className={styles['input']} type="text" inputMode="numeric"
+              value={manualUserId} placeholder="1" disabled={props.readOnly || busy}
+              onChange={(event) => { setManualUserId(event.target.value) }} />
+            <p className={styles['advancedHint']}>{t('loginUserIdHint')}</p>
+          </div>
         </> : null}
 
         {step === 'login' && browserSessionId !== null ? <>
@@ -574,27 +566,45 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
       {failure !== undefined ? <p className={styles['error']} role="alert">{failure}</p> : null}
 
       <div className={styles['customChannelActions']}>
-        {step === 'login' ? <div className={styles['loginActionsLead']}>
+        {step === 'login' || step === 'manual' ? <div className={styles['loginActionsLead']}>
           <button type="button" className={styles['secondaryButton']} disabled={busy}
             onClick={() => { setWaiting(false); setStep('info') }}>{t('customBack')}</button>
-          {/* 自动判断靠页面里的痕迹，改造过的控制台可能没有；这条路径直接按当前登录态读一次。 */}
-          <button type="button" className={styles['secondaryButton']} disabled={busy}
-            onClick={() => { void confirmSignedIn() }}>{t('loginConfirm')}</button>
+          {step === 'login' ? (
+            // 自动判断靠页面里的痕迹，改造过的控制台可能没有；这条路径直接按当前登录态读一次。
+            <button type="button" className={styles['secondaryButton']} disabled={busy}
+              onClick={() => { void confirmSignedIn() }}>{t('loginConfirm')}</button>
+          ) : null}
         </div> : null}
-        <EditorFooter t={t} busy={busy}
-          submitDisabled={props.readOnly || busy
-            || (step === 'info' ? !infoReady || (mode === 'manual' && !manualReady) : result === null)}
-          submitLabel={step === 'info' ? 'customNext' : 'create'}
-          submitBusyLabel="creating"
-          onCancel={() => { void props.onClose(profileCommitted.current, profileCommitted.current ? route : undefined) }}
-          onSubmit={() => {
-            if (step === 'info') {
-              if (mode === 'manual') void submitManual()
-              else void openConsole()
-              return
-            }
-            void create()
-          }} />
+        {step === 'info' ? (
+          // 第一步的两个出口：用浏览器登录，或直接填控制台的认证信息。
+          <div className={styles['editorActions']}>
+            <button type="button" className={styles['secondaryButton']} disabled={busy}
+              onClick={() => { void props.onClose(profileCommitted.current, profileCommitted.current ? route : undefined) }}>
+              {t('cancel')}
+            </button>
+            <button type="button" className={styles['secondaryButton']}
+              disabled={props.readOnly || busy || !infoReady}
+              onClick={() => { setFailure(undefined); setStep('manual') }}>
+              {t('loginModeManual')}
+            </button>
+            <button type="button" className={styles['primaryButton']}
+              disabled={props.readOnly || busy || !infoReady}
+              onClick={() => { void openConsole() }}>
+              {t('loginModeBrowser')}
+            </button>
+          </div>
+        ) : (
+          <EditorFooter t={t} busy={busy}
+            submitDisabled={props.readOnly || busy
+              || (step === 'manual' ? !manualReady : result === null)}
+            submitLabel={step === 'manual' ? 'customNext' : 'create'}
+            submitBusyLabel="creating"
+            onCancel={() => { void props.onClose(profileCommitted.current, profileCommitted.current ? route : undefined) }}
+            onSubmit={() => {
+              if (step === 'manual') { void submitManual(); return }
+              void create()
+            }} />
+        )}
       </div>
     </div>
   )

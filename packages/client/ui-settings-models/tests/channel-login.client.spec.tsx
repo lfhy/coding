@@ -173,14 +173,16 @@ describe('登录渠道向导', () => {
   it('第一步只填名称、控制台类型与地址，填好前不能进入登录', async () => {
     await mount()
     const dialog = openWizard('', '')
-    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.customNext }).disabled).toBe(true)
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.loginModeBrowser }).disabled).toBe(true)
+    // 手动填认证是第一步的另一个出口。
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.loginModeManual }).disabled).toBe(true)
     // 控制台类型是共享菜单，不用浏览器原生下拉。
     expect(within(dialog).queryByRole('combobox')).toBeNull()
     expect(within(dialog).getByRole('button', { name: en.loginGateway })).toBeTruthy()
 
     fireEvent.change(within(dialog).getByRole('textbox', { name: en.channelName }), { target: { value: 'Acme' } })
     fireEvent.change(within(dialog).getByRole('textbox', { name: en.loginConsoleUrl }), { target: { value: 'https://gw.test' } })
-    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.customNext }).disabled).toBe(false)
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.loginModeBrowser }).disabled).toBe(false)
     // 填好基础信息之前不打开控制台；详情读取分组只是只读探测。
     expect(stub.calls.filter(call => call.path !== '/api/channel-login/saved')).toEqual([])
   })
@@ -189,7 +191,7 @@ describe('登录渠道向导', () => {
     await mount()
     stub.signedIn = () => false
     const dialog = openWizard()
-    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeBrowser }))
 
     await waitFor(() => {
       expect(stub.calls.some(call => call.path === '/api/channel-login/open')).toBe(true)
@@ -213,7 +215,7 @@ describe('登录渠道向导', () => {
   it('切换分组时改绑 key 并重拉该分组的模型目录', async () => {
     await mount()
     const dialog = openWizard()
-    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeBrowser }))
     await waitFor(() => {
       expect(within(dialog).getByRole('button', { name: en.loginGroup })).toBeTruthy()
     }, { timeout: 5000 })
@@ -235,7 +237,7 @@ describe('登录渠道向导', () => {
     // 页面里没有任何登录痕迹：自动判断一直是 false，轮询会一直等下去。
     stub.signedIn = () => false
     const dialog = openWizard()
-    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeBrowser }))
     await waitFor(() => {
       expect(stub.calls.filter(call => call.path === '/api/channel-login/probe').length).toBeGreaterThan(0)
     })
@@ -252,7 +254,7 @@ describe('登录渠道向导', () => {
     await mount()
     stub.signedIn = () => false
     const dialog = openWizard()
-    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeBrowser }))
     // 等登录步骤真的挂上（打开控制台是异步的），再点主动确认。
     await waitFor(() => { expect(within(dialog).getByText(en.loginBrowserHint)).toBeTruthy() })
     fireEvent.click(within(dialog).getByRole('button', { name: en.loginConfirm }))
@@ -266,7 +268,7 @@ describe('登录渠道向导', () => {
     // 控制台刚登录完、接口还没准备好：第一次读取会失败。
     stub.provisionFails = true
     const dialog = openWizard()
-    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeBrowser }))
     await waitFor(() => { expect(within(dialog).getByText(en.loginProvisionFailed)).toBeTruthy() })
     // 提示出现后仍停在登录步骤，没有把用户赶回第一步。
     expect(within(dialog).getByText(en.loginBrowserHint)).toBeTruthy()
@@ -284,6 +286,7 @@ describe('登录渠道向导', () => {
     fireEvent.change(dialog.querySelector('#channel-login-manual-token') as HTMLInputElement,
       { target: { value: 'Bearer-token-1' } })
     fireEvent.change(dialog.querySelector('#channel-login-manual-user') as HTMLInputElement, { target: { value: '7' } })
+    // 手动认证是独立一步：填完在页脚点「下一步」。
     fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
 
     await waitFor(() => {
@@ -338,7 +341,7 @@ describe('登录渠道向导', () => {
   it('确认创建时写入渠道 profile 与推理 key，并保存控制台会话', async () => {
     const { mutate, set, controller } = await mount()
     const dialog = openWizard('Acme Gateway', 'https://gw.test')
-    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeBrowser }))
     await waitFor(() => {
       expect(within(dialog).getByRole('button', { name: en.loginGroup })).toBeTruthy()
     }, { timeout: 5000 })
@@ -377,7 +380,7 @@ describe('登录渠道向导', () => {
     }
     globalThis.fetch = refusing
     const dialog = openWizard()
-    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeBrowser }))
     await waitFor(() => {
       expect(within(dialog).getByRole('alert').textContent).toBe(en.loginOpenFailed)
     })
