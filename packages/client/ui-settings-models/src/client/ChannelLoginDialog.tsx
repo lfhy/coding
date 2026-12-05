@@ -27,6 +27,8 @@ interface ConsoleSession {
   baseUrl: string
   accessToken: string
   refreshToken: string
+  /** v1 系分支的浏览器会话 cookie；有它时 Host 侧不再用 Bearer。 */
+  sessionCookie?: string
   accessExpiresAt?: number
   userId?: number
   username?: string
@@ -134,6 +136,8 @@ function loginResultOf(value: unknown): LoginResult | undefined {
       baseUrl: session.baseUrl,
       accessToken: session.accessToken,
       refreshToken: session.refreshToken,
+      ...typeof session.sessionCookie === 'string' && session.sessionCookie.length > 0
+        ? { sessionCookie: session.sessionCookie } : {},
       ...typeof session.accessExpiresAt === 'number' ? { accessExpiresAt: session.accessExpiresAt } : {},
       ...typeof session.userId === 'number' ? { userId: session.userId } : {},
       ...typeof session.username === 'string' ? { username: session.username } : {},

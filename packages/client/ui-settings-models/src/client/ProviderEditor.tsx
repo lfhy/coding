@@ -94,6 +94,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const [customizedOpen, setCustomizedOpen] = useState(() => props.defaultCustomizedOpen === true)
+  // 登录渠道创建的渠道由登录流程管理密钥：这里不再显示手动填写的密钥字段。
+  const [loginManaged, setLoginManaged] = useState(false)
   // 设置成功后立即推进重试基线，并保留已写入字段，避免后续凭据重试随刷新误删它们。
   const [committedOriginal, setCommittedOriginal] = useState<unknown>(
     () => schema.getPath(namespace.user, settingsPath),
@@ -605,7 +607,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
               />
             </div>
           )}
-        <div className={styles['field']}>
+        {loginManaged ? null : <div className={styles['field']}>
           <span className={styles['fieldLabel']}>{t('keyInput')}</span>
           <input
             className={styles['input']}
@@ -626,10 +628,10 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
             }}
           />
           {shownKeyFailure === undefined ? null : <p className={styles['error']}>{t(shownKeyFailure)}</p>}
-        </div>
+        </div>}
         {/* 登录渠道创建的渠道在这里切换 key 绑定的分组：网关改绑与新目录写回一次完成。 */}
         {props.channelLayout === true && hasModelDirectory ? (
-          <ChannelGroupRow route={props.provider} t={t} disabled={disabled}
+          <ChannelGroupRow route={props.provider} t={t} disabled={disabled} onManaged={setLoginManaged}
             onModels={async (models) => {
               const failure = await commitDraft(current => schema.setPath(current, ['models'],
                 models.map(id => ({ id }))))

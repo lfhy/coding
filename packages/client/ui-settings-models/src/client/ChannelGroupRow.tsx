@@ -29,6 +29,11 @@ export interface ChannelGroupRowProps {
   disabled: boolean
   /** 新目录写回渠道 profile 的回调；失败时返回诊断。 */
   onModels: (models: readonly string[]) => Promise<string | undefined>
+  /**
+   * 这条渠道是否由登录创建；详情据此收起手动填密钥的字段——密钥由登录流程管理，
+   * 用户手改只会让渠道与网关上的 key 不一致。
+   */
+  onManaged?: (managed: boolean) => void
 }
 
 /** 读取 JSON 响应体。 */
@@ -47,7 +52,7 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  * @param props - 渠道路由、文案与写回目录的回调。
  * @returns 分组选择行；这条渠道不是登录创建的，或控制台会话已失效时不渲染。
  */
-export function ChannelGroupRow({ route, t, disabled, onModels }: ChannelGroupRowProps): ReactNode {
+export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: ChannelGroupRowProps): ReactNode {
   const [session, setSession] = useState<Record<string, unknown> | null>(null)
   const [key, setKey] = useState<Record<string, unknown> | null>(null)
   const [groups, setGroups] = useState<readonly ConsoleGroup[]>([])
@@ -73,14 +78,15 @@ export function ChannelGroupRow({ route, t, disabled, onModels }: ChannelGroupRo
         // 读生命周期要走函数：跨 await 之后 TS 的控制流收窄会认为它仍停在旧值。
         if (lifecycle.stale || payload === undefined || payload.ok !== true) return
         const value = recordOf(payload.value)
-        // 这条渠道不是登录创建的：详情里不出现这一行。
-        if (value?.present !== true) return
+        // 这条渠道不是登录创建的：详情里不出现这一行，密钥仍由用户自己填。
+        if (value?.present !== true) { onManaged?.(false); return }
         const savedKey = recordOf(value.key)
         const savedSession = recordOf(value.session)
         // 缺会话或 key 记录时按「不是登录创建的渠道」处理，详情里不出现这一行。
         if (savedKey === undefined || savedSession === undefined) return
         setSession(savedSession)
         setKey(savedKey)
+        onManaged?.(true)
         setGroups(Array.isArray(value.groups) ? value.groups.flatMap((entry: unknown) => {
           const item = recordOf(entry)
           if (item === undefined || typeof item.id !== 'string' || typeof item.name !== 'string') return []
