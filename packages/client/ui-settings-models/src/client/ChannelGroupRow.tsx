@@ -219,7 +219,10 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
 
   const label = groups.find(entry => entry.id === current)?.name ?? current ?? t('loginGroupNone')
 
-  const needsRecovery = failure === undefined && (expired || groups.length === 0)
+  // 只要这一行还不能用（没有分组、会话失效，或刚刚出错），就把两条恢复动作摆出来：
+  // 报错时把它们藏起来，用户就没有下一步可点了。
+  const needsRecovery = expired || groups.length === 0 || failure !== undefined
+  const message = failure ?? (expired ? t('loginGroupExpired') : groups.length === 0 ? t('loginGroupRefreshHint') : undefined)
 
   return (
     <div className={styles['field']}>
@@ -265,11 +268,8 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
             onClick={() => { void relogin() }}>{t('loginGroupRelogin')}</button>
         </span> : null}
       </div>
-      {/* 没有可用分组时说明原因：要么还没取到过（点刷新），要么会话已经失效（重新登录）。 */}
-      {needsRecovery ? <p className={styles['advancedHint']}>
-        {expired ? t('loginGroupExpired') : t('loginGroupRefreshHint')}
-      </p> : null}
-      {failure === undefined ? null : <p className={styles['error']} role="alert">{failure}</p>}
+      {/* 说明原因：还没取到过、会话失效，或者干脆失败了。 */}
+      {message === undefined ? null : <p className={styles['error']} role="alert">{message}</p>}
     </div>
   )
 }

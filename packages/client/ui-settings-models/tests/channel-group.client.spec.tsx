@@ -21,6 +21,8 @@ interface SavedStub {
   expired: boolean
   /** 让改绑分组失败，并给出控制台自己的说明。 */
   switchFailure?: string
+  /** 让刷新分组这一步直接失败。 */
+  groupsFailure?: string
 }
 
 let stub: SavedStub
@@ -52,6 +54,9 @@ beforeEach(() => {
       } })
     }
     if (path === '/api/channel-login/groups') {
+      if (stub.groupsFailure !== undefined) {
+        return respond({ ok: false, reason: 'group-listing-failed', message: stub.groupsFailure })
+      }
       if (stub.expired) return respond({ ok: true, value: { groups: [], stale: true } })
       return respond({ ok: true, value: { groups: stub.groups } })
     }
@@ -179,6 +184,17 @@ describe('渠道详情的密钥分组', () => {
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('无权访问 vip 分组') })
     // 失败后标签回到原来的分组。
     expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('Codex')
+  })
+
+  it('刷新分组失败时仍然给出重新登录的动作', async () => {
+    stub.groupsFailure = 'the console refused the request (HTTP 502)'
+    mount()
+    await waitFor(() => { expect(screen.getByText('Codex')).toBeTruthy() })
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroupRefresh }))
+    // 报错不能把恢复动作一起藏起来：否则用户没有下一步可点。
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('HTTP 502') })
+    expect(screen.getByRole('button', { name: en.loginGroupOpenConsole })).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.loginGroupRelogin })).toBeTruthy()
   })
 
   it('刷新失败时保留缓存的分组并提示', async () => {
