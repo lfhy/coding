@@ -44,11 +44,34 @@ const SUB2API_SESSION = `(() => {
 })()`
 
 /**
- * New API 的登录痕迹：控制台在登录成功后写一个非 HttpOnly 的会话提示 cookie。
+ * New API 家族的登录痕迹，两种版本各有一条：
  *
- * 只读页面自己的 cookie，不发请求——真正的凭证交换留给 {@link readConsoleSession}。
+ * - v2 在登录成功后写一个非 HttpOnly 的会话提示 cookie `new_api_has_session`；
+ * - v1 系分支把登录用户整体存在 `localStorage.user` 里（登录后由前端写入），
+ *   顺便能读到用户 id——它的接口要求 `New-Api-User` 与登录用户一致。
+ *
+ * 只读页面里现成的标记，不发请求——真正的凭证交换留给 {@link readConsoleSession}。
  */
-const NEW_API_HINT = "(() => document.cookie.split(';').some((entry) => entry.trim().startsWith('new_api_has_session=')))()"
+const NEW_API_HINT = `(() => {
+  if (document.cookie.split(';').some((entry) => entry.trim().startsWith('new_api_has_session='))) return true
+  try {
+    const raw = localStorage.getItem('user')
+    if (typeof raw !== 'string') return false
+    const user = JSON.parse(raw)
+    return typeof user?.id === 'number' && user.id > 0
+  } catch { return false }
+})()`
+
+/** 页面内读取 v1 系分支的登录用户；它在 `localStorage.user` 里带着 id 与用户名。 */
+const NEW_API_LEGACY_USER = `(() => {
+  try {
+    const raw = localStorage.getItem('user')
+    if (typeof raw !== 'string') return null
+    const user = JSON.parse(raw)
+    if (typeof user?.id !== 'number' || user.id <= 0) return null
+    return { id: user.id, username: typeof user.username === 'string' ? user.username : undefined }
+  } catch { return null }
+})()`
 
 /**
  * 页面内用浏览器自身的登录态换出访问令牌，并确认它可用。
@@ -120,6 +143,52 @@ export async function consoleSignedIn(
 }
 
 /**
+ * 用浏览器会话 cookie 读取 v1 系分支的登录态。
+ *
+ * 这类分支没有 `/api/user/auth/refresh`，登录态就是 gin sessions 下发的那条 cookie；
+ * 它同时要求 `New-Api-User` 与登录用户一致，因此先从页面里的登录用户取 id。
+ * @param browser - 该身份的浏览器能力。
+ * @param baseUrl - 控制台根地址。
+ * @param signal - 取消信号。
+ * @returns 会话凭据；没有会话 cookie 或 cookie 已失效时返回尚未登录。
+ */
+async function readLegacySession(
+  browser: ConsoleProbeBrowser,
+  baseUrl: string,
+  signal?: AbortSignal,
+): Promise<ConsoleResult<ChannelConsoleSession>> {
+  const who = await browser.evaluate(NEW_API_LEGACY_USER)
+  const user = who !== null && typeof who === 'object' ? who as Record<string, unknown> : undefined
+  const userId = typeof user?.id === 'number' && Number.isSafeInteger(user.id) ? user.id : undefined
+  if (userId === undefined) {
+    return { ok: false, reason: 'not-logged-in', message: 'sign in to the console in the browser view first' }
+  }
+  const cookies = await browser.cookies([baseUrl])
+  const sessionCookie = cookies?.find(cookie => cookie.name === newApi.NEW_API_SESSION_COOKIE)?.value
+  if (sessionCookie === undefined || sessionCookie.length === 0) {
+    return { ok: false, reason: 'not-logged-in', message: 'sign in to the console in the browser view first' }
+  }
+  const self = await newApi.readSelfWithCookie(baseUrl, sessionCookie, userId, signal)
+  if (!self.ok) {
+    return { ok: false, reason: 'not-logged-in', message: 'the console session is no longer valid; sign in again' }
+  }
+  const username = typeof user?.username === 'string' ? user.username : self.value.username
+  return {
+    ok: true,
+    value: {
+      kind: 'new-api',
+      baseUrl,
+      // v1 系分支没有访问令牌：Host 侧调用改带会话 cookie。
+      accessToken: '',
+      refreshToken: '',
+      sessionCookie,
+      userId: self.value.userId,
+      ...username === undefined ? {} : { username },
+    },
+  }
+}
+
+/**
  * 读一次控制台会话凭据；每个登录流程只应调用一次。
  *
  * New API 的访问令牌由页面自己换出，续期凭据取自交换之后浏览器里的新 cookie——
@@ -142,7 +211,9 @@ export async function readConsoleSession(
     const record = probed !== null && typeof probed === 'object' ? probed as Record<string, unknown> : undefined
     const accessToken = typeof record?.accessToken === 'string' && record.accessToken.length > 0 ? record.accessToken : undefined
     if (accessToken === undefined) {
-      return { ok: false, reason: 'not-logged-in', message: 'sign in to the console in the browser view first' }
+      // v2 的续期交换失败（老分支根本没有这个接口）时改走会话 cookie：v1 系分支
+      // 用浏览器会话鉴权，用户 id 从页面里的登录用户读。
+      return readLegacySession(browser, baseUrl, signal)
     }
     // 令牌已经由页面换出，这里只做一次不消耗凭据的复核。
     const self = await newApi.readSelf(baseUrl, accessToken, signal)

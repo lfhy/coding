@@ -76,8 +76,12 @@ function parseSession(value: unknown): ChannelConsoleSession | undefined {
   const kind = gatewayKind(raw.kind)
   const baseUrl = typeof raw.baseUrl === 'string' ? normalizeConsoleUrl(raw.baseUrl) : undefined
   if (kind === undefined || baseUrl === undefined) return undefined
-  if (typeof raw.accessToken !== 'string' || raw.accessToken.length === 0 || raw.accessToken.length > 8192) return undefined
+  if (typeof raw.accessToken !== 'string' || raw.accessToken.length > 8192) return undefined
   if (typeof raw.refreshToken !== 'string' || raw.refreshToken.length > 8192) return undefined
+  const sessionCookie = typeof raw.sessionCookie === 'string' && raw.sessionCookie.length > 0 && raw.sessionCookie.length <= 8192
+    ? raw.sessionCookie : undefined
+  // 两条鉴权路径二选一：访问令牌，或 v1 系分支的浏览器会话 cookie。
+  if (raw.accessToken.length === 0 && sessionCookie === undefined) return undefined
   const expiresAt = typeof raw.accessExpiresAt === 'number' && Number.isFinite(raw.accessExpiresAt) ? raw.accessExpiresAt : undefined
   const userId = typeof raw.userId === 'number' && Number.isSafeInteger(raw.userId) ? raw.userId : undefined
   const username = typeof raw.username === 'string' && raw.username.length <= 256 ? raw.username : undefined
@@ -86,6 +90,7 @@ function parseSession(value: unknown): ChannelConsoleSession | undefined {
     baseUrl,
     accessToken: raw.accessToken,
     refreshToken: raw.refreshToken,
+    ...sessionCookie === undefined ? {} : { sessionCookie },
     ...expiresAt === undefined ? {} : { accessExpiresAt: expiresAt },
     ...userId === undefined ? {} : { userId },
     ...username === undefined ? {} : { username },

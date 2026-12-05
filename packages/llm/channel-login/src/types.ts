@@ -27,6 +27,13 @@ export interface ChannelConsoleSession {
   readonly accessToken: string
   /** 续期凭据：Sub2API 的 refresh token，或 New API 的 `new_api_refresh` cookie 值。 */
   readonly refreshToken: string
+  /**
+   * 老版本 New API 家族的浏览器会话 cookie 值（gin sessions 的 `session`）。
+   *
+   * v1 系分支用会话 cookie 鉴权，没有可续期的访问令牌；Host 侧调用改为带这个
+   * cookie。它与 `accessToken` 二选一：存在时不再用 Bearer。
+   */
+  readonly sessionCookie?: string
   /** 访问令牌过期的 Unix 毫秒时间戳；网关未声明时缺省。 */
   readonly accessExpiresAt?: number
   /** New API 的用户 id；建令牌与拉目录时随 `New-Api-User` 头发送。 */

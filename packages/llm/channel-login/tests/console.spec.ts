@@ -96,6 +96,24 @@ describe('New API 控制台', () => {
     expect(created?.body).toMatchObject({ name: 'coding', group: 'vip', unlimited_quota: true, expired_time: -1 })
   })
 
+  it('v1 系分支的会话用 cookie 鉴权：建 key 时带 session 与 New-Api-User', async () => {
+    const server = await serve([
+      { method: 'GET', path: '/api/token/', body: { success: true, data: { items: [{ id: 12, name: 'coding', group: 'default' }] } } },
+      { method: 'POST', path: '/api/token/12/key', body: { success: true, data: { key: 'abcdef' } } },
+    ])
+    const session = {
+      kind: 'new-api', baseUrl: server.url, accessToken: '', refreshToken: '',
+      sessionCookie: 'sess-1', userId: 7,
+    } as const
+    const result = await newApi.ensureKey(session)
+    expect(result.ok && result.value.secret).toBe('sk-abcdef')
+    const request = server.last('GET', '/api/token/')
+    expect(request?.headers.cookie).toBe('session=sess-1')
+    expect(request?.headers['new-api-user']).toBe('7')
+    // 没有访问令牌时不得回落到空 Bearer。
+    expect(request?.headers.authorization).toBeUndefined()
+  })
+
   it('分组以对象键返回，模型目录走网关侧 /v1/models 并带推理 key', async () => {
     const server = await serve([
       { method: 'GET', path: '/api/user/self/groups', body: { success: true, data: { default: { ratio: 1, desc: 'Default' }, vip: { ratio: 2 } } } },

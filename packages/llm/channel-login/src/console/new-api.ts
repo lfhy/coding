@@ -22,11 +22,17 @@ export const NEW_API_REFRESH_COOKIE = 'new_api_refresh'
 /** 访问令牌在到期前多少毫秒就视为需要续期；留出一次请求的余量。 */
 const REFRESH_MARGIN_MS = 60_000
 
+/** v1 系分支的浏览器会话 cookie 名（gin sessions 的默认名）。 */
+export const NEW_API_SESSION_COOKIE = 'session'
+
 /** 构造带会话鉴权的请求头。 */
 function authHeaders(session: ChannelConsoleSession): Record<string, string> {
   return {
     accept: 'application/json',
-    authorization: `Bearer ${session.accessToken}`,
+    // v1 系分支用会话 cookie 鉴权，没有可续期的访问令牌；v2 用 Bearer。
+    ...session.sessionCookie === undefined
+      ? { authorization: `Bearer ${session.accessToken}` }
+      : { cookie: `${NEW_API_SESSION_COOKIE}=${session.sessionCookie}` },
     ...session.userId === undefined ? {} : { 'new-api-user': String(session.userId) },
   }
 }
@@ -68,7 +74,38 @@ export async function readSelf(
   accessToken: string,
   signal?: AbortSignal,
 ): Promise<ConsoleResult<{ userId: number; username?: string }>> {
-  const response = await requestJson(`${baseUrl}/api/user/self`, { headers: probeHeaders(baseUrl, accessToken) }, signal, 'not-logged-in')
+  return readSelfWith(probeHeaders(baseUrl, accessToken), baseUrl, signal)
+}
+
+/**
+ * 用浏览器会话 cookie 读取当前用户；v1 系分支没有访问令牌，只能这样确认登录。
+ * @param baseUrl - 控制台根地址。
+ * @param sessionCookie - 浏览器会话 cookie 的值。
+ * @param userId - 页面里读到的登录用户 id；v1 系分支要求它随 `New-Api-User` 头发送。
+ * @param signal - 取消信号。
+ * @returns 用户 id 与用户名；cookie 无效时失败。
+ */
+export async function readSelfWithCookie(
+  baseUrl: string,
+  sessionCookie: string,
+  userId: number,
+  signal?: AbortSignal,
+): Promise<ConsoleResult<{ userId: number; username?: string }>> {
+  // v1 系分支要求 `New-Api-User` 与登录用户一致，而它只能从页面里读到。
+  return readSelfWith({
+    accept: 'application/json',
+    cookie: `${NEW_API_SESSION_COOKIE}=${sessionCookie}`,
+    'new-api-user': String(userId),
+  }, baseUrl, signal)
+}
+
+/** 用给定的请求头读一次当前用户；`New-Api-User` 先由调用方补上，这里只填 user id 前的那次。 */
+async function readSelfWith(
+  headers: Record<string, string>,
+  baseUrl: string,
+  signal?: AbortSignal,
+): Promise<ConsoleResult<{ userId: number; username?: string }>> {
+  const response = await requestJson(`${baseUrl}/api/user/self`, { headers }, signal, 'not-logged-in')
   if (!response.ok) return response
   const data = unwrapRecord(response.value, 'not-logged-in')
   if (!data.ok) return data

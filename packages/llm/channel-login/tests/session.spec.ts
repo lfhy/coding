@@ -24,6 +24,32 @@ async function serve(routes: Parameters<typeof consoleServer>[0]): Promise<Conso
   return server
 }
 
+/**
+ * v1 系分支的页面替身：没有 `/api/user/auth/refresh`（页面交换返回 null），
+ * 登录态是 `localStorage.user` 加一条 gin sessions 的 `session` cookie。
+ */
+function legacyBrowser(
+  user: { id: number; username?: string } | null,
+  sessionCookie: string | undefined,
+): {
+  evaluate(expression: string): Promise<unknown>
+  cookies(urls: readonly string[]): Promise<readonly { name: string; value: string }[] | undefined>
+} {
+  return {
+    evaluate: (expression: string) => Promise.resolve(
+      expression.includes('return true')
+        ? user !== null
+        : expression.includes("localStorage.getItem('user')")
+          ? user
+          // 页面交换访问令牌：v1 分支没有这个接口。
+          : null,
+    ),
+    cookies: () => Promise.resolve(
+      sessionCookie === undefined ? [] : [{ name: newApi.NEW_API_SESSION_COOKIE, value: sessionCookie }],
+    ),
+  }
+}
+
 /** 一个页面能力替身：按表达式区分「痕迹判断」与「读取会话」。 */
 function browserOf(options: {
   marker?: unknown
@@ -113,10 +139,29 @@ describe('一次性读取', () => {
     })
   })
 
-  it('New API：页面换不出访问令牌时报尚未登录', async () => {
-    const result = await readConsoleSession(browserOf({ session: null, cookie: 'refresh-1' }), 'new-api', 'https://gw.example.com')
-    expect(result.ok).toBe(false)
-    expect(result.ok ? '' : result.reason).toBe('not-logged-in')
+  it('New API v1 分支：没有续期接口时改用浏览器会话 cookie', async () => {
+    const server = await serve([
+      { method: 'GET', path: '/api/user/self', body: { success: true, data: { id: 7, username: 'alice' } } },
+    ])
+    const result = await readConsoleSession(legacyBrowser({ id: 7, username: 'alice' }, 'sess-1'), 'new-api', server.url)
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        kind: 'new-api', baseUrl: server.url, accessToken: '', refreshToken: '',
+        sessionCookie: 'sess-1', userId: 7, username: 'alice',
+      },
+    })
+    // 会话 cookie 与 `New-Api-User` 一起发出：v1 系分支要求两者一致。
+    const request = server.last('GET', '/api/user/self')
+    expect(request?.headers.cookie).toBe('session=sess-1')
+    expect(request?.headers['new-api-user']).toBe('7')
+  })
+
+  it('New API v1 分支：没有登录用户或没有会话 cookie 时报尚未登录', async () => {
+    const withoutUser = await readConsoleSession(legacyBrowser(null, 'sess-1'), 'new-api', 'https://gw.example.com')
+    expect(withoutUser.ok ? '' : withoutUser.reason).toBe('not-logged-in')
+    const withoutCookie = await readConsoleSession(legacyBrowser({ id: 7 }, undefined), 'new-api', 'https://gw.example.com')
+    expect(withoutCookie.ok ? '' : withoutCookie.reason).toBe('not-logged-in')
   })
 
   it('New API：读不到轮换后的续期 cookie 时不谎报已登录', async () => {
