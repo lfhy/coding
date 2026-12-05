@@ -44,10 +44,14 @@ New API 的 cookie 是 `SameSite=Strict`，但后台续期请求由 Host 直接�
 | `refresh(session)` | `POST /api/channel-login/refresh` | 用续期凭据换新的访问令牌 |
 | — | `POST /api/channel-login/saved` | 读回某个渠道已保存的分组与可选分组，并标记会话是否失效 |
 | — | `POST /api/channel-login/remember` | 渠道落盘后记下控制台会话与 key 归属 |
+| `relogin(route)` | `POST /api/channel-login/relogin` | 会话过期后，把浏览器里当前的登录态换进这个渠道 |
+| — | `POST /api/channel-login/open` | 在设置页专用浏览器里打开控制台 |
 
 `/api/channel-login/remember` 只在设置页写完渠道 profile 与凭据之后调用；它只留 key 的记录 id 与凭据引用名，密钥本身不写进设置分节。
 
-`/api/channel-login/saved` 供渠道详情判断这条渠道是不是登录创建的、当前绑定哪个分组。它只读设置分节，不问网关要密钥：控制台连不上时仍然回答 `present: true`，只是 `groups` 为空并带 `sessionExpired`，让界面提示重新登录而不是把分组行藏起来。
+`relogin` 让会话过期的渠道原地恢复：用户在控制台页面重新登录一次，它按路由读一次会话并写回设置，不必重走「登录渠道」向导。
+
+`/api/channel-login/saved` 供渠道详情判断这条渠道是不是登录创建的、当前绑定哪个分组，并回传控制台地址供上述恢复动作使用。它只读设置分节，不问网关要密钥：控制台连不上时仍然回答 `present: true`，只是 `groups` 为空并带 `sessionExpired`，让界面提示重新登录而不是把分组行藏起来。
 
 `/api/channel-login/models` 只要 `{route, group}`：会话与密钥都由 Host 按路由自己取，客户端不需要持有密钥。改绑成功后会把这个分组记进设置分节，并回传可选分组。
 
