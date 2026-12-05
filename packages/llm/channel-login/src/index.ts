@@ -447,9 +447,11 @@ export default class ChannelLogin extends Service {
     }
     // 会话与 key 记录都由 Host 自己按路由取：客户端不需要拿到密钥，也不会传错一条
     // 过期会话回来。
-    const key = await this.resolveKey(session, record)
+    const fresh = await this.freshSession(route, session)
+    const key = await this.resolveKey(fresh, record)
     if (!key.ok) { send(res, 200, key); return }
-    const rebound = await this.rebindGroup(session, key.value, group)
+    const rebound = await this.retryOnExpiry(route, fresh,
+      candidate => this.rebindGroup(candidate, key.value, group))
     if (!rebound.ok) { send(res, 200, rebound); return }
     // 改绑成功后把新分组记进设置分节，界面刷新后看到的就是网关上的实际绑定。
     try {
@@ -458,7 +460,7 @@ export default class ChannelLogin extends Service {
       this.ctx.logger.warn('channel-login: could not record the new key group for %s', route)
       this.ctx.logger.warn(error)
     }
-    send(res, 200, { ok: true, value: { ...rebound.value, group, groups: await this.groupsFor(route, session) } })
+    send(res, 200, { ok: true, value: { ...rebound.value, group, groups: await this.groupsFor(route, fresh) } })
   }
 
   /**
@@ -475,14 +477,15 @@ export default class ChannelLogin extends Service {
     session: ChannelConsoleSession,
     known?: readonly ChannelGroup[],
   ): Promise<readonly ChannelGroup[]> {
+    const fresh = await this.freshSession(route, session)
     const listed = known === undefined
-      ? await consoleOf(session.kind).listGroups(session)
+      ? await this.retryOnExpiry(route, fresh, candidate => consoleOf(candidate.kind).listGroups(candidate))
       : { ok: true as const, value: known }
     if (listed.ok && listed.value.length > 0) {
       const record = this.keyRecord(route)
       if (record !== undefined) {
         try {
-          await this.remember(route, session, {
+          await this.remember(route, this.session(route) ?? fresh, {
             ...record,
             groups: listed.value.map(group => ({ ...group })),
           })
@@ -494,6 +497,57 @@ export default class ChannelLogin extends Service {
       return listed.value
     }
     return this.keyRecord(route)?.groups ?? []
+  }
+
+  /**
+   * 访问令牌快到期就先换一张，避免详情一打开就撞 401。
+   *
+   * 会话里没有到期时间（v1 系分支的会话 cookie）时原样返回：那种会话不会过期，
+   * 失效只能靠重新登录解决。
+   * @param route - 渠道路由；换来的新凭据要写回它的设置记录。
+   * @param session - 该渠道当前的会话。
+   * @returns 仍在有效期内的会话，或刚换好的会话。
+   */
+  private async freshSession(route: string, session: ChannelConsoleSession): Promise<ChannelConsoleSession> {
+    if (session.sessionCookie !== undefined) return session
+    if (session.accessExpiresAt === undefined || session.accessExpiresAt - 60_000 > Date.now()) return session
+    const renewed = await consoleOf(session.kind).refreshSession(session)
+    if (!renewed.ok) return session
+    const next = { ...session, ...renewed.value }
+    await this.remember(route, next, this.keyRecord(route)).catch((error: unknown) => {
+      this.ctx.logger.warn('channel-login: could not persist the refreshed session for %s', route)
+      this.ctx.logger.warn(error)
+    })
+    return next
+  }
+
+  /**
+   * 调用控制台时遇到「会话不再被接受」就换一次凭据再试一遍。
+   *
+   * 后台循环按到期时间续期，但它跑不到每一次调用；这里兜住那些已经失效的访问令牌，
+   * 换成功后把新凭据写回设置，后续调用就不会再撞。
+   * @param route - 渠道路由。
+   * @param session - 该渠道当前的会话。
+   * @param call - 用给定会话发起的一次控制台调用。
+   * @returns 第二次尝试成功时返回它的结果，否则返回第一次的失败。
+   */
+  private async retryOnExpiry<T>(
+    route: string,
+    session: ChannelConsoleSession,
+    call: (session: ChannelConsoleSession) => Promise<ConsoleResult<T>>,
+  ): Promise<ConsoleResult<T>> {
+    const first = await call(session)
+    if (first.ok || session.sessionCookie !== undefined) return first
+    const renewed = await consoleOf(session.kind).refreshSession(session)
+    if (!renewed.ok) return first
+    const next = { ...session, ...renewed.value }
+    const retried = await call(next)
+    if (!retried.ok) return first
+    await this.remember(route, next, this.keyRecord(route)).catch((error: unknown) => {
+      this.ctx.logger.warn('channel-login: could not persist the refreshed session for %s', route)
+      this.ctx.logger.warn(error)
+    })
+    return retried
   }
 
   /** 缓存里的分组；没有记录时为空数组。 */
@@ -564,14 +618,16 @@ export default class ChannelLogin extends Service {
     if (route === undefined || session === undefined) {
       send(res, 400, { ok: false, reason: 'invalid-request' }); return
     }
-    const listed = await consoleOf(session.kind).listGroups(session)
+    const fresh = await this.freshSession(route, session)
+    const listed = await this.retryOnExpiry(route, fresh,
+      candidate => consoleOf(candidate.kind).listGroups(candidate))
     if (!listed.ok) {
       // 把失败原因带回去：会话失效和连不上控制台是两件事，界面要给的提示也不同。
       send(res, 200, { ok: true, value: {
         groups: this.cachedGroups(route), stale: true, reason: listed.reason,
       } }); return
     }
-    const groups = await this.groupsFor(route, session, listed.value)
+    const groups = await this.groupsFor(route, fresh, listed.value)
     send(res, 200, { ok: true, value: { groups } })
   }
 

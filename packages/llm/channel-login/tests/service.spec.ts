@@ -133,6 +133,30 @@ describe('渠道登录服务', () => {
     expect(console.requests.map(request => request.path)).toEqual(['/api/v1/groups/available'])
   })
 
+  it('访问令牌已过期时先换一张再列分组', async () => {
+    const console = await consoleServer([
+      // 第一次用过期令牌被拒，换来的新令牌才拿到分组。
+      { method: 'GET', path: '/api/user/self/groups', sequence: [
+        { success: false, message: '未登录' }, { success: true, data: { default: { ratio: 1 } } },
+      ] },
+      { method: 'POST', path: '/api/user/auth/refresh', body: { success: true, data: {
+        access_token: 'access-2', refresh_token: 'refresh-2', access_expires_at: 9_999_999_999,
+      } } },
+    ])
+    consoles.push(console)
+    const origin = await boot({
+      stored: {
+        sessions: { 'channel-a': { kind: 'new-api', baseUrl: console.url, accessToken: 'access-1', refreshToken: 'refresh-1' } },
+        keys: { 'channel-a': { id: '5', name: 'coding', group: 'default', credentialRef: 'CHANNEL_A_API_KEY' } },
+      },
+    })
+    const refreshed = await post(origin, '/api/channel-login/groups', { route: 'channel-a' })
+    expect(refreshed.payload).toMatchObject({ ok: true, value: { groups: [{ id: 'default', name: 'default' }] } })
+    // 换来的新凭据落进了设置，下一次不必再换。
+    const stored = ctx?.get('settings') as unknown as { get: (ns: string) => { sessions: Record<string, { accessToken: string }> } }
+    expect(stored.get('channel-login').sessions['channel-a']?.accessToken).toBe('access-2')
+  })
+
   it('控制台连不上时沿用缓存的分组，并标记这次刷新没成功', async () => {
     const origin = await boot({
       stored: {
