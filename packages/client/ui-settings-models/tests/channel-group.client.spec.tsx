@@ -57,41 +57,31 @@ afterEach(() => {
 })
 
 /** 渲染分组行；`onModels` 记录写回渠道 profile 的目录。 */
-function mount() {
+function mount(managed = true) {
   const written: (readonly string[])[] = []
-  const managed: boolean[] = []
   const onModels = vi.fn(async (models: readonly string[]) => {
     written.push(models)
     return undefined
   })
-  render(<ChannelGroupRow route="channel-a" t={key => en[key]} disabled={false}
-    onModels={onModels} onManaged={(value) => { managed.push(value) }} />)
-  return { written, onModels, managed }
+  render(<ChannelGroupRow route="channel-a" managed={managed} group="3" t={key => en[key]}
+    disabled={false} onModels={onModels} />)
+  return { written, onModels }
 }
 
 describe('渠道详情的密钥分组', () => {
-  it('登录渠道创建的渠道显示当前分组并上报「由登录托管」，手填渠道不显示这一行', async () => {
-    const { managed } = mount()
-    await waitFor(() => { expect(managed).toEqual([true]) })
+  it('登录创建的渠道立刻显示当前分组，不等任何请求', async () => {
+    mount()
+    // 首帧就有标签，切渠道时不会闪一下。
+    expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('3')
     await waitFor(() => {
       expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('Codex')
     })
-    cleanup()
-
-    stub.present = false
-    render(<ChannelGroupRow route="channel-b" t={key => en[key]} disabled={false} onModels={async () => undefined} />)
-    await waitFor(() => {
-      expect(stub.calls.filter(call => call.path === '/api/channel-login/saved').length).toBe(2)
-    })
-    expect(screen.queryByRole('button', { name: en.loginGroup })).toBeNull()
   })
 
-  it('手填渠道会明确上报「不由登录托管」，详情据此保留密钥字段', async () => {
-    stub.present = false
-    const managed: boolean[] = []
-    render(<ChannelGroupRow route="channel-b" t={key => en[key]} disabled={false}
-      onModels={async () => undefined} onManaged={(value) => { managed.push(value) }} />)
-    await waitFor(() => { expect(managed).toEqual([false]) })
+  it('手填渠道不渲染这一行，也不去问 Host', () => {
+    mount(false)
+    expect(screen.queryByRole('button', { name: en.loginGroup })).toBeNull()
+    expect(stub.calls.filter(call => call.path === '/api/channel-login/saved')).toEqual([])
   })
 
   it('切换分组时改绑网关上的 key，并把新目录写回渠道 profile', async () => {
@@ -145,7 +135,8 @@ describe('渠道详情的密钥分组', () => {
   })
 
   it('设置只读时不接受切换', async () => {
-    render(<ChannelGroupRow route="channel-a" t={key => en[key]} disabled onModels={async () => undefined} />)
+    render(<ChannelGroupRow route="channel-a" managed group="3" t={key => en[key]} disabled
+      onModels={async () => undefined} />)
     await waitFor(() => {
       expect(screen.getByRole<HTMLButtonElement>('button', { name: en.loginGroup })).toBeTruthy()
     })

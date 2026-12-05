@@ -74,6 +74,13 @@ export interface ProviderEditorProps {
   presetsError?: string | null | undefined
   /** 适配器实际列出的目录行，仅在 profile 未声明 models 时供独立设置窗口使用。 */
   catalogModels?: readonly CatalogModel[] | undefined
+  /**
+   * 这条渠道是否由「登录渠道」创建。由调用方从设置里的登录记录直接判定：
+   * 只有它能同时决定「收起密钥字段」与「显示分组行」，且不随后续网络状态闪动。
+   */
+  loginManaged?: boolean
+  /** 登录创建的渠道里 key 当前绑定的分组标识。 */
+  loginGroup?: string
 }
 
 /**
@@ -95,7 +102,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const [customizedOpen, setCustomizedOpen] = useState(() => props.defaultCustomizedOpen === true)
   // 登录渠道创建的渠道由登录流程管理密钥：这里不再显示手动填写的密钥字段。
-  const [loginManaged, setLoginManaged] = useState(false)
+  const loginManaged = props.loginManaged === true
   // 设置成功后立即推进重试基线，并保留已写入字段，避免后续凭据重试随刷新误删它们。
   const [committedOriginal, setCommittedOriginal] = useState<unknown>(
     () => schema.getPath(namespace.user, settingsPath),
@@ -631,7 +638,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         </div>}
         {/* 登录渠道创建的渠道在这里切换 key 绑定的分组：网关改绑与新目录写回一次完成。 */}
         {props.channelLayout === true && hasModelDirectory ? (
-          <ChannelGroupRow route={props.provider} t={t} disabled={disabled} onManaged={setLoginManaged}
+          <ChannelGroupRow route={props.provider} t={t} disabled={disabled}
+            managed={loginManaged} {...props.loginGroup === undefined ? {} : { group: props.loginGroup }}
             onModels={async (models) => {
               const failure = await commitDraft(current => schema.setPath(current, ['models'],
                 models.map(id => ({ id }))))

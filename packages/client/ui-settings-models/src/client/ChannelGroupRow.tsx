@@ -1,6 +1,10 @@
 /**
  * 渠道详情里的密钥分组行：只对「登录渠道」创建的渠道出现。
  *
+ * 「是不是登录创建的」由调用方从设置里的 `channel-login` 记录直接判定并传进来，
+ * 组件本身不再为这个问题去问 Host——切渠道时既不会闪一下，也不会因为控制台一时
+ * 连不上而整行消失。这里只用网络去列可切换的分组。
+ *
  * 切换分组要做两件事：把网关上的 key 改绑到新分组并重拉该分组的模型目录，
  * 再把新目录写回这条渠道的 profile。两者必须一次完成——只改绑不写回，渠道仍按
  * 旧目录发请求，用户会以为切换没生效。
@@ -23,17 +27,18 @@ interface ConsoleGroup {
 export interface ChannelGroupRowProps {
   /** 渠道路由；Host 用它找已保存的控制台会话与 key 记录。 */
   route: string
+  /** 这条渠道是否由登录创建；false 时不渲染这一行。 */
+  managed: boolean
+  /** key 当前绑定的分组标识，来自设置里的登录记录。 */
+  group?: string
+  /** 分组切换成功后回报新的标识，让调用方同步设置镜像。 */
+  onGroup?: (group: string) => void
   /** 分区文案。 */
   t: (key: keyof typeof en) => string
   /** 设置只读或正在写入时禁止切换。 */
   disabled: boolean
   /** 新目录写回渠道 profile 的回调；失败时返回诊断。 */
   onModels: (models: readonly string[]) => Promise<string | undefined>
-  /**
-   * 这条渠道是否由登录创建；详情据此收起手动填密钥的字段——密钥由登录流程管理，
-   * 用户手改只会让渠道与网关上的 key 不一致。
-   */
-  onManaged?: (managed: boolean) => void
 }
 
 /** 读取 JSON 响应体。 */
@@ -49,25 +54,24 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 
 /**
  * 绘制密钥分组行。
- * @param props - 渠道路由、文案与写回目录的回调。
- * @returns 分组选择行；这条渠道不是登录创建的，或控制台会话已失效时不渲染。
+ * @param props - 渠道路由、当前分组、文案与写回目录的回调。
+ * @returns 分组选择行；这条渠道不是登录创建的时不渲染。
  */
-export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: ChannelGroupRowProps): ReactNode {
-  const [managed, setManaged] = useState(false)
-  const [expired, setExpired] = useState(false)
+export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, onModels }: ChannelGroupRowProps): ReactNode {
   const [groups, setGroups] = useState<readonly ConsoleGroup[]>([])
-  const [group, setGroup] = useState<string | undefined>(undefined)
+  const [expired, setExpired] = useState(false)
+  const [current, setCurrent] = useState<string | undefined>(group)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const trigger = useRef<HTMLButtonElement>(null)
 
+  useEffect(() => { setCurrent(group) }, [group])
+
+  // 只列可切换的分组；「是否登录创建的」不靠这次请求。
   useEffect(() => {
+    if (!managed) return
     const lifecycle = { stale: false }
-    setManaged(false)
-    setExpired(false)
-    setGroups([])
-    setGroup(undefined)
     setFailure(undefined)
     void (async () => {
       try {
@@ -78,29 +82,23 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
         // 读生命周期要走函数：跨 await 之后 TS 的控制流收窄会认为它仍停在旧值。
         if (lifecycle.stale || payload === undefined || payload.ok !== true) return
         const value = recordOf(payload.value)
-        // 这条渠道不是登录创建的：详情里不出现这一行，密钥仍由用户自己填。
-        if (value?.present !== true) { onManaged?.(false); return }
-        // 「由登录创建」只依据 Host 里的设置记录；控制台一时连不上也不影响这一行出现。
-        setManaged(true)
-        onManaged?.(true)
-        setExpired(value.sessionExpired === true)
-        setGroups(Array.isArray(value.groups) ? value.groups.flatMap((entry: unknown) => {
+        setExpired(value?.sessionExpired === true)
+        setGroups(Array.isArray(value?.groups) ? value.groups.flatMap((entry: unknown) => {
           const item = recordOf(entry)
           if (item === undefined || typeof item.id !== 'string' || typeof item.name !== 'string') return []
           const description = typeof item.description === 'string' ? item.description : undefined
           return [{ id: item.id, name: item.name, ...description === undefined ? {} : { description } }]
         }) : [])
-        setGroup(typeof value.group === 'string' ? value.group : undefined)
-      } catch { /* 读不到就当作不是登录创建的渠道，不打扰详情。 */ }
+      } catch { /* 列不出来时保留当前分组、选择器置灰；这一行仍然在。 */ }
     })()
     return () => { lifecycle.stale = true }
-  }, [route])
+  }, [route, managed])
 
   if (!managed) return null
 
   const switchGroup = async (next: string): Promise<void> => {
-    const previous = group
-    setGroup(next)
+    const previous = current
+    setCurrent(next)
     if (busy || disabled || next === previous) return
     setBusy(true)
     setFailure(undefined)
@@ -113,6 +111,7 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
       const value = recordOf(payload?.value)
       if (payload?.ok !== true || value === undefined || !Array.isArray(value.models)) {
         setFailure(t('loginGroupFailed'))
+        setCurrent(previous)
         return
       }
       const models = value.models.filter((id: unknown): id is string => typeof id === 'string')
@@ -124,22 +123,24 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
             body: JSON.stringify({ route, group: previous }),
           }).catch(() => undefined)
         }
-        setGroup(previous)
+        setCurrent(previous)
         setFailure(t('loginGroupEmpty'))
         return
       }
       setExpired(false)
       // 新目录必须写回渠道 profile，否则渠道仍按旧目录发请求。
       const written = await onModels(models)
-      if (written !== undefined) setFailure(written)
+      if (written !== undefined) { setFailure(written); return }
+      onGroup?.(next)
     } catch {
       setFailure(t('loginGroupFailed'))
+      setCurrent(previous)
     } finally {
       setBusy(false)
     }
   }
 
-  const label = groups.find(entry => entry.id === group)?.name ?? t('loginGroupNone')
+  const label = groups.find(entry => entry.id === current)?.name ?? current ?? t('loginGroupNone')
 
   return (
     <div className={styles['field']}>
@@ -154,7 +155,7 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
         <Menu open={open && !busy} portal portalContainer={trigger.current?.closest('[role="dialog"]') ?? null}
           compact matchAnchorWidth highlightSelected keyboardNavigation
           items={groups.map(entry => ({ id: entry.id, label: entry.name }))}
-          selectedId={group ?? ''}
+          selectedId={current ?? ''}
           onSelect={(id) => {
             setOpen(false)
             trigger.current?.focus({ preventScroll: true })

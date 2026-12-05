@@ -328,6 +328,11 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
   const current = listed.find(row => row.entry.provider === selected) ?? listed[0]
   const currentTarget = current === undefined ? undefined : targetOf(current)
   const currentNamespace = currentTarget === undefined ? undefined : state.namespaces.get(currentTarget.settingsNs)
+  // 登录创建的渠道：设置里的登录记录是唯一判据，详情据此收起密钥并显示分组行。
+  const loginRecord = currentTarget === undefined
+    ? undefined : schema.getPath(state.namespaces.get('channel-login')?.value, ['keys', currentTarget.provider])
+  const loginManaged = typeof loginRecord === 'object' && loginRecord !== null && !Array.isArray(loginRecord)
+  const loginGroup = loginManaged ? (loginRecord as { group?: unknown }).group : undefined
   // 内置渠道没有可编辑字段，目录读取失败的诊断按路由取；其余路由由编辑器自行处理。
   const currentCatalogFailure = current === undefined || !isBuiltinChannel(current)
     ? undefined
@@ -421,6 +426,8 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
                 presetNamespace={state.namespaces.get('agent-presets')} presets={state.presets}
                 presetsError={state.presetsError}
                 catalogModels={state.catalog.get(currentTarget.provider)}
+                loginManaged={loginManaged}
+                {...typeof loginGroup === 'string' ? { loginGroup } : {}}
                 onSettingsCommitted={(view) => {
                   controller.acceptSettingsView(view)
                   // 详情逐项即时写入：重新联接目录，让左侧行名与凭据状态跟上。
