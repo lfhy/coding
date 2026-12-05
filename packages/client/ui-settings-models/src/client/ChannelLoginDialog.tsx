@@ -368,7 +368,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
         setFailure(t('loginGroupFailed'))
         return
       }
-      setResult({ ...result, key: { ...result.key, id: key.id, secret: key.secret }, models, group: next })
+      // 分组要一起更新到 key 上：创建记录时用的就是它。
+      setResult({ ...result, key: { ...result.key, id: key.id, secret: key.secret, group: next }, models, group: next })
     } finally { setBusy(false) }
   }
 

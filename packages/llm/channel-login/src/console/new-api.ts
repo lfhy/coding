@@ -25,6 +25,14 @@ const REFRESH_MARGIN_MS = 60_000
 /** v1 系分支的浏览器会话 cookie 名（gin sessions 的默认名）。 */
 export const NEW_API_SESSION_COOKIE = 'session'
 
+/** `/api/user/self` 里我们关心的字段：用户 id、用户名与它所属的分组。 */
+export interface SelfView {
+  userId: number
+  username?: string
+  /** 用户自己的分组；新建 key 不指定分组时应当落到这里。 */
+  group?: string
+}
+
 /** 构造带会话鉴权的请求头。 */
 function authHeaders(session: ChannelConsoleSession): Record<string, string> {
   return {
@@ -73,7 +81,7 @@ export async function readSelf(
   baseUrl: string,
   accessToken: string,
   signal?: AbortSignal,
-): Promise<ConsoleResult<{ userId: number; username?: string }>> {
+): Promise<ConsoleResult<SelfView>> {
   return readSelfWith(probeHeaders(baseUrl, accessToken), baseUrl, signal)
 }
 
@@ -90,7 +98,7 @@ export async function readSelfWithCookie(
   sessionCookie: string,
   userId: number,
   signal?: AbortSignal,
-): Promise<ConsoleResult<{ userId: number; username?: string }>> {
+): Promise<ConsoleResult<SelfView>> {
   // v1 系分支要求 `New-Api-User` 与登录用户一致，而它只能从页面里读到。
   return readSelfWith({
     accept: 'application/json',
@@ -104,7 +112,7 @@ async function readSelfWith(
   headers: Record<string, string>,
   baseUrl: string,
   signal?: AbortSignal,
-): Promise<ConsoleResult<{ userId: number; username?: string }>> {
+): Promise<ConsoleResult<SelfView>> {
   const response = await requestJson(`${baseUrl}/api/user/self`, { headers }, signal, 'not-logged-in')
   if (!response.ok) return response
   const data = unwrapRecord(response.value, 'not-logged-in')
@@ -112,7 +120,9 @@ async function readSelfWith(
   const userId = finite(data.value.id)
   if (userId === undefined) return { ok: false, reason: 'not-logged-in', message: 'the console did not report a user id' }
   const username = text(data.value.username)
-  return { ok: true, value: { userId, ...username === undefined ? {} : { username } } }
+  // 用户自己的分组就是新建 key 该落的默认分组；控制台把它放在 `group` 里。
+  const group = text(data.value.group)
+  return { ok: true, value: { userId, ...username === undefined ? {} : { username }, ...group === undefined ? {} : { group } } }
 }
 
 /**
@@ -238,8 +248,11 @@ export async function ensureKey(
   const existing = await findCodingToken(session, signal)
   if (!existing.ok) return existing
   if (existing.value !== undefined) {
-    if (group === undefined || existing.value.group === group) return { ok: true, value: existing.value }
-    return updateKeyGroup(session, existing.value, group, signal)
+    if (group !== undefined && existing.value.group !== group) {
+      return updateKeyGroup(session, existing.value, group, signal)
+    }
+    // 没指定分组且现有的 key 也没绑分组：补上用户自己的分组，别让它停在「不绑定」。
+    return settleGroup(session, existing.value, signal)
   }
   const created = await requestJson(`${session.baseUrl}/api/token/`, {
     method: 'POST',
@@ -259,7 +272,29 @@ export async function ensureKey(
   const again = await findCodingToken(session, signal)
   if (!again.ok) return again
   if (again.value === undefined) return { ok: false, reason: 'key-creation-failed', message: 'the console did not return the created key' }
-  return { ok: true, value: again.value }
+  return settleGroup(session, again.value, signal)
+}
+
+/**
+ * 把「没有分组」的 key 绑到用户自己的分组上。
+ *
+ * 控制台允许 key 不绑分组，此时它按用户分组路由；但界面上显示成「不绑定分组」既
+ * 不符合实际、也让用户没法确认自己在哪个分组，所以建完就显式写上。
+ * @param session - 该渠道的控制台会话。
+ * @param key - 刚建好或已存在的 key。
+ * @param signal - 取消信号。
+ * @returns 绑好分组的 key；读不到用户分组时原样返回。
+ */
+async function settleGroup(
+  session: ChannelConsoleSession,
+  key: ChannelApiKey,
+  signal?: AbortSignal,
+): Promise<ConsoleResult<ChannelApiKey>> {
+  if (key.group !== undefined && key.group.length > 0) return { ok: true, value: key }
+  const self = await readSelf(session.baseUrl, session.accessToken, signal)
+  const group = self.ok ? self.value.group : undefined
+  if (group === undefined || group.length === 0) return { ok: true, value: key }
+  return updateKeyGroup(session, key, group, signal)
 }
 
 /**

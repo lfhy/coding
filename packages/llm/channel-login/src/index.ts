@@ -810,7 +810,20 @@ export default class ChannelLogin extends Service {
       } }); return
     }
     const groups = await this.groupsFor(route, fresh, listed.value)
-    send(res, 200, { ok: true, value: { groups } })
+    // 老记录可能没记下分组（早期版本建 key 时没绑）：顺手补上，界面与网关就一致了。
+    if (this.keyRecord(route)?.group === undefined) {
+      const settled = await consoleOf(fresh.kind).ensureKey(fresh)
+      const record = this.keyRecord(route)
+      if (settled.ok && settled.value.group !== undefined && record !== undefined) {
+        await this.remember(route, fresh, { ...record, group: settled.value.group })
+          .catch((error: unknown) => {
+            this.ctx.logger.warn('channel-login: could not record the settled group for %s', route)
+            this.ctx.logger.warn(error)
+          })
+      }
+    }
+    const group = this.keyRecord(route)?.group
+    send(res, 200, { ok: true, value: { groups, ...group === undefined ? {} : { group } } })
   }
 
   /** 重新登录：把浏览器里当前的登录态换进这个渠道的设置。 */

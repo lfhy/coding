@@ -227,6 +227,28 @@ describe('渠道登录服务', () => {
       .toMatchObject({ ok: false, reason: 'login-required' })
   })
 
+  it('刷新分组时给没有分组的老记录补上实际分组', async () => {
+    const console = await consoleServer([
+      { method: 'GET', path: '/api/user/self/groups', body: { success: true, data: { default: { ratio: 1 } } } },
+      { method: 'GET', path: '/api/token/', body: { success: true, data: { items: [{ id: 12, name: 'coding', group: '' }] } } },
+      { method: 'POST', path: '/api/token/12/key', body: { success: true, data: { key: 'abcdef' } } },
+      { method: 'GET', path: '/api/user/self', body: { success: true, data: { id: 1, username: 'root', group: 'default' } } },
+      { method: 'PUT', path: '/api/token/', body: { success: true, data: {} } },
+    ])
+    consoles.push(console)
+    const origin = await boot({
+      stored: {
+        sessions: { 'channel-a': { kind: 'new-api', baseUrl: console.url, accessToken: 'access-1', refreshToken: 'r-1', userId: 1 } },
+        // 早期版本建出来的记录没有 group。
+        keys: { 'channel-a': { id: '12', name: 'coding', credentialRef: 'CHANNEL_A_API_KEY' } },
+      },
+    })
+    const refreshed = await post(origin, '/api/channel-login/groups', { route: 'channel-a' })
+    expect(refreshed.payload).toMatchObject({ ok: true, value: { group: 'default' } })
+    const stored = ctx?.get('settings') as unknown as { get: (ns: string) => { keys: Record<string, { group?: string }> } }
+    expect(stored.get('channel-login').keys['channel-a']?.group).toBe('default')
+  })
+
   it('改绑分组时由 Host 自己取会话与密钥，客户端只给路由和分组', async () => {
     const console = await consoleServer([
       { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [

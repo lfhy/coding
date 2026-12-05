@@ -96,6 +96,27 @@ describe('New API 控制台', () => {
     expect(created?.body).toMatchObject({ name: 'coding', group: 'vip', unlimited_quota: true, expired_time: -1 })
   })
 
+  it('新建的 key 没有分组时补上用户自己的分组，别停在「不绑定分组」', async () => {
+    const server = await serve([
+      { method: 'GET', path: '/api/token/', sequence: [
+        { success: true, data: { items: [] } },
+        { success: true, data: { items: [{ id: 12, name: 'coding', key: 'abcdef', group: '' }] } },
+      ] },
+      { method: 'POST', path: '/api/token/', body: { success: true, data: {} } },
+      { method: 'POST', path: '/api/token/12/key', body: { success: true, data: { key: 'abcdef' } } },
+      { method: 'GET', path: '/api/user/self', body: { success: true, data: { id: 1, username: 'root', group: 'vip' } } },
+      { method: 'PUT', path: '/api/token/', body: { success: true, data: {} } },
+    ])
+    const session = {
+      kind: 'new-api', baseUrl: server.url, accessToken: 'access-1', refreshToken: 'refresh-1', userId: 1,
+    } as const
+    const result = await newApi.ensureKey(session)
+    if (!result.ok) throw new Error(`ensureKey failed: ${JSON.stringify(result)}`)
+    expect(result.value.group).toBe('vip')
+    // 显式写回控制台，界面与网关上的绑定一致。
+    expect(server.last('PUT', '/api/token/')?.body).toMatchObject({ id: 12, group: 'vip' })
+  })
+
   it('v1 系分支的会话用 cookie 鉴权：建 key 时带 session 与 New-Api-User', async () => {
     const server = await serve([
       { method: 'GET', path: '/api/token/', body: { success: true, data: { items: [{ id: 12, name: 'coding', group: 'default' }] } } },

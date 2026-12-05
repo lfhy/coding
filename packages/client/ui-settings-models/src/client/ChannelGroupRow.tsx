@@ -185,6 +185,8 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
         return [{ id: item.id, name: item.name }]
       }) : []
       if (listed.length > 0) setGroups(listed)
+      // Host 可能顺手把「没绑分组」的老记录补成了实际分组，标签跟着更新。
+      if (typeof value.group === 'string' && value.group.length > 0) setCurrent(value.group)
       // 会话失效才提示重新登录；只是连不上控制台则提示再刷新一次。
       setExpired(value.stale === true && value.reason === 'not-logged-in')
       if (value.stale === true && value.reason !== 'not-logged-in') setFailure(t('loginGroupRefreshFailed'))
