@@ -35,6 +35,8 @@ interface LoginStub {
   modelsByGroup: Readonly<Record<string, readonly string[]>>
   /** 记录每个登录端点的请求体。 */
   calls: { path: string; body: unknown }[]
+  /** 让创建 key 的调用失败一次，用来模拟控制台暂时没准备好。 */
+  provisionFails: boolean
 }
 
 let stub: LoginStub
@@ -53,6 +55,7 @@ beforeEach(() => {
     },
     modelsByGroup: { default: ['gpt-4o', 'claude'], vip: ['claude-opus'] },
     calls: [],
+    provisionFails: false,
   }
   originalFetch = globalThis.fetch
   const stubFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -68,6 +71,9 @@ beforeEach(() => {
     // 轮询只问「看起来登录了吗」；确认之后才一次性读取会话并建 key。
     if (path === '/api/channel-login/probe') return respond({ ok: true, value: { ready: stub.signedIn() } })
     if (path === '/api/channel-login/provision') {
+      if (stub.provisionFails) {
+        return respond({ ok: false, reason: 'key-creation-failed', message: 'console refused' })
+      }
       return respond(stub.signedIn()
         ? { ok: true, value: stub.provision }
         : { ok: false, reason: 'not-logged-in', message: 'sign in to the console in the browser view first' })
@@ -254,6 +260,22 @@ describe('登录渠道向导', () => {
     // 仍停在登录步骤，用户可以重新登录后再点一次。
     expect(within(dialog).getByText(en.loginBrowserHint)).toBeTruthy()
   })
+
+  it('读取会话失败时提示一句并继续等待，恢复后自动进入下一步', async () => {
+    await mount()
+    // 控制台刚登录完、接口还没准备好：第一次读取会失败。
+    stub.provisionFails = true
+    const dialog = openWizard()
+    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    await waitFor(() => { expect(within(dialog).getByText(en.loginProvisionFailed)).toBeTruthy() })
+    // 提示出现后仍停在登录步骤，没有把用户赶回第一步。
+    expect(within(dialog).getByText(en.loginBrowserHint)).toBeTruthy()
+
+    stub.provisionFails = false
+    await waitFor(() => {
+      expect(within(dialog).getByRole('button', { name: en.loginGroup })).toBeTruthy()
+    }, { timeout: 20_000 })
+  }, 30_000)
 
   it('确认创建时写入渠道 profile 与推理 key，并保存控制台会话', async () => {
     const { mutate, set, controller } = await mount()

@@ -62,6 +62,9 @@ const NS = 'llm-pi-ai'
 /** 探测登录态的轮询间隔（毫秒）；用户扫码与二次验证都要时间。 */
 const PROBE_INTERVAL_MS = 1500
 
+/** 一次读取失败后，隔多久才允许再读一次；失败多半是控制台暂时没准备好。 */
+const PROVISION_RETRY_MS = 15_000
+
 /** 渠道名称长度上限，与添加渠道表单一致。 */
 const MAX_CHANNEL_NAME_LENGTH = 64
 
@@ -178,6 +181,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   const groupTrigger = useRef<HTMLButtonElement>(null)
   const submitting = useRef(false)
   const profileCommitted = useRef(false)
+  /** 上一次读取会话与建 key 的时刻；用来给出重试间隔，避免连续撞击控制台。 */
+  const lastProvisionAt = useRef(0)
 
   useEffect(() => { nameRef.current?.focus() }, [])
 
@@ -250,7 +255,9 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
         { kind, baseUrl: baseUrl.trim() }, t('loginProbeFailed'))
       if (!alive()) return
       const ready = probed.ok ? recordOf(probed.value)?.ready === true : false
-      if (ready) {
+      // 读取失败后等一会儿再试：控制台可能刚完成登录，接口还没准备好。
+      if (ready && Date.now() - lastProvisionAt.current >= PROVISION_RETRY_MS) {
+        lastProvisionAt.current = Date.now()
         // 确认之后再一次性读会话并建 key：这一步才消耗凭据，且只做一次。
         const provisioned = await call('/api/channel-login/provision',
           { kind, baseUrl: baseUrl.trim() }, t('loginProvisionFailed'))
@@ -269,9 +276,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
           setFailure(t('loginProvisionFailed'))
           return
         }
-        // 会话痕迹还在但已失效：退回登录步骤，让用户重新登录。
+        // 读取失败：提示一次并继续轮询，恢复后会自动进入下一步，不必让用户重进向导。
         setFailure(provisioned.message)
-        return
       }
       if (alive()) timer = setTimeout(() => { void poll() }, PROBE_INTERVAL_MS)
     }
