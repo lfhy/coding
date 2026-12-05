@@ -73,19 +73,32 @@ function browserOf(options: {
 
 describe('廉价判断', () => {
   it('New API 只看页面里的会话提示 cookie，不发请求', async () => {
-    expect(await consoleSignedIn(browserOf({ marker: true }), 'new-api')).toBe(true)
-    expect(await consoleSignedIn(browserOf({ marker: false }), 'new-api')).toBe(false)
+    expect(await consoleSignedIn(browserOf({ marker: true }), 'new-api', 'https://gw.test')).toBe(true)
+    expect(await consoleSignedIn(browserOf({ marker: false }), 'new-api', 'https://gw.test')).toBe(false)
   })
 
   it('Sub2API 只看页面存储里有没有令牌', async () => {
-    expect(await consoleSignedIn(browserOf({ marker: true }), 'sub2api')).toBe(true)
-    expect(await consoleSignedIn(browserOf({ marker: null }), 'sub2api')).toBe(false)
+    expect(await consoleSignedIn(browserOf({ marker: true }), 'sub2api', 'https://gw.test')).toBe(true)
+    expect(await consoleSignedIn(browserOf({ marker: null }), 'sub2api', 'https://gw.test')).toBe(false)
+  })
+
+  it('页面痕迹被改造掉时，浏览器里的登录 cookie 也算登录痕迹', async () => {
+    const withSession = {
+      evaluate: () => Promise.resolve(null),
+      cookies: () => Promise.resolve([{ name: newApi.NEW_API_SESSION_COOKIE, value: 'sess-1' }]),
+    }
+    expect(await consoleSignedIn(withSession, 'new-api', 'https://gw.test')).toBe(true)
+    const withoutCookie = {
+      evaluate: () => Promise.resolve(null),
+      cookies: () => Promise.resolve([{ name: 'unrelated', value: 'x' }]),
+    }
+    expect(await consoleSignedIn(withoutCookie, 'new-api', 'https://gw.test')).toBe(false)
   })
 
   it('连续轮询不产生任何网络请求', async () => {
     const server = await serve([])
     const browser = browserOf({ marker: true })
-    for (let round = 0; round < 5; round++) expect(await consoleSignedIn(browser, 'new-api')).toBe(true)
+    for (let round = 0; round < 5; round++) expect(await consoleSignedIn(browser, 'new-api', server.url)).toBe(true)
     // 廉价判断完全在页面里完成：一条请求都不发。
     expect(server.requests).toEqual([])
   })

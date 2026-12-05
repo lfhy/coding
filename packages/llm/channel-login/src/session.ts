@@ -104,6 +104,9 @@ const NEW_API_SESSION = `(async () => {
   }
 })()`
 
+/** New API 家族可能留下的登录 cookie 名：v2 的续期 cookie 与 v1 的会话 cookie。 */
+const SESSION_COOKIE_NAMES: readonly string[] = [newApi.NEW_API_REFRESH_COOKIE, newApi.NEW_API_SESSION_COOKIE, 'new_api_has_session']
+
 /** 探测所需的浏览器能力：页面求值与按地址读 cookie。 */
 export interface ConsoleProbeBrowser {
   /** 在该身份的活动页里求值一段 Host 提供的表达式。 */
@@ -132,14 +135,22 @@ export function pickRefreshCookie(
  * 误判为已登录——随后的 {@link readConsoleSession} 会给出准确答案，那时界面退回登录步骤。
  * @param browser - 该身份的浏览器能力。
  * @param kind - 网关种类。
+ * @param baseUrl - 控制台根地址；读 cookie 时按它限定站点。
  * @returns 存在登录痕迹时为 true。
  */
 export async function consoleSignedIn(
   browser: ConsoleProbeBrowser,
   kind: ChannelGatewayKind,
+  baseUrl: string,
 ): Promise<boolean> {
   const marker = await browser.evaluate(kind === 'new-api' ? NEW_API_HINT : SUB2API_HINT)
-  return marker === true
+  if (marker === true) return true
+  if (kind !== 'new-api') return false
+  // 页面痕迹可能被改造过的后端换掉；浏览器的登录 cookie 更稳：v2 是
+  // `new_api_refresh`，v1 系分支是 `session`。读到任意一条就当作「可能已登录」，
+  // 真假由随后的一次性读取判定。
+  const cookies = await browser.cookies([baseUrl])
+  return (cookies ?? []).some(cookie => SESSION_COOKIE_NAMES.includes(cookie.name) && cookie.value.length > 0)
 }
 
 /**

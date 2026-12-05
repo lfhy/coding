@@ -273,12 +273,12 @@ export default class ChannelLogin extends Service {
    * @param signal - 取消信号。
    * @returns 已登录的会话凭据，或尚未登录的判定。
    */
-  async signedIn(kind: ChannelGatewayKind): Promise<ConsoleResult<{ ready: boolean }>> {
+  async signedIn(kind: ChannelGatewayKind, baseUrl: string): Promise<ConsoleResult<{ ready: boolean }>> {
     const browser = this.browser()
     if (browser === undefined) {
       return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
     }
-    const ready = await consoleSignedIn(this.probeBrowser(browser), kind)
+    const ready = await consoleSignedIn(this.probeBrowser(browser), kind, baseUrl)
     return { ok: true, value: { ready } }
   }
 
@@ -418,8 +418,9 @@ export default class ChannelLogin extends Service {
   private async handleProbe(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readBody(req)
     const kind = gatewayKind(body?.kind)
-    if (kind === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
-    send(res, 200, await this.signedIn(kind))
+    const baseUrl = typeof body?.baseUrl === 'string' ? normalizeConsoleUrl(body.baseUrl) : undefined
+    if (kind === undefined || baseUrl === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
+    send(res, 200, await this.signedIn(kind, baseUrl))
   }
 
   /** 创建 key 并列出分组与模型。 */
@@ -435,26 +436,27 @@ export default class ChannelLogin extends Service {
   /** 改绑分组并重拉模型。 */
   private async handleModels(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readBody(req)
-    const session = parseSession(body?.session)
-    const key = parseKey(body?.key)
+    const route = typeof body?.route === 'string' && body.route.length > 0 && body.route.length <= 128 ? body.route : undefined
     const group = typeof body?.group === 'string' && body.group.length > 0 && body.group.length <= 128 ? body.group : undefined
-    if (session === undefined || key === undefined || group === undefined) {
+    const record = route === undefined ? undefined : this.keyRecord(route)
+    const session = route === undefined ? undefined : this.session(route)
+    if (route === undefined || group === undefined || record === undefined || session === undefined) {
       send(res, 400, { ok: false, reason: 'invalid-request' }); return
     }
-    const rebound = await this.rebindGroup(session, key, group)
+    // 会话与 key 记录都由 Host 自己按路由取：客户端不需要拿到密钥，也不会传错一条
+    // 过期会话回来。
+    const key = await this.resolveKey(session, record)
+    if (!key.ok) { send(res, 200, key); return }
+    const rebound = await this.rebindGroup(session, key.value, group)
     if (!rebound.ok) { send(res, 200, rebound); return }
     // 改绑成功后把新分组记进设置分节，界面刷新后看到的就是网关上的实际绑定。
-    const route = typeof body?.route === 'string' && body.route.length > 0 && body.route.length <= 128 ? body.route : undefined
-    const record = route === undefined ? undefined : this.keyRecord(route)
-    if (route !== undefined && record !== undefined) {
-      try {
-        await this.remember(route, session, { ...record, group })
-      } catch (error: unknown) {
-        this.ctx.logger.warn('channel-login: could not record the new key group for %s', route)
-        this.ctx.logger.warn(error)
-      }
+    try {
+      await this.remember(route, session, { ...record, group })
+    } catch (error: unknown) {
+      this.ctx.logger.warn('channel-login: could not record the new key group for %s', route)
+      this.ctx.logger.warn(error)
     }
-    send(res, 200, { ok: true, value: { ...rebound.value, groups: await this.groupsOf(session) } })
+    send(res, 200, { ok: true, value: { ...rebound.value, group, groups: await this.groupsOf(session) } })
   }
 
   /** 列出该会话可绑定的分组；读取失败时返回空列表，界面据此只显示当前分组。 */
@@ -504,13 +506,18 @@ export default class ChannelLogin extends Service {
     if (route === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
     const record = this.keyRecord(route)
     const session = this.session(route)
+    // 「这条渠道由登录创建」只依据设置里的记录判断，不去问网关：控制台一时连不上
+    // 或会话过期都不该让分组行从详情里消失，那会让用户以为渠道不是登录创建的。
     if (record === undefined || session === undefined) {
       send(res, 200, { ok: true, value: { present: false } }); return
     }
-    const key = await this.resolveKey(session, record)
-    if (!key.ok) { send(res, 200, key); return }
+    const groups = await this.groupsOf(session)
     send(res, 200, { ok: true, value: {
-      present: true, session, key: key.value, groups: await this.groupsOf(session),
+      present: true,
+      ...record.group === undefined ? {} : { group: record.group },
+      groups,
+      // 分组都列不出来通常意味着控制台会话已经失效，界面据此提示重新登录。
+      ...groups.length === 0 ? { sessionExpired: true } : {},
     } })
   }
 

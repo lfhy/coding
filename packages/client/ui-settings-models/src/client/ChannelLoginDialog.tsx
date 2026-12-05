@@ -246,7 +246,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
     const poll = async (): Promise<void> => {
       // 轮询只问「看起来登录了吗」，不交换任何凭证：两种网关都对续期接口限流，
       // 把凭证交换放进轮询会在半分钟内把刚完成的登录打成 429。
-      const probed = await call('/api/channel-login/probe', { kind }, t('loginProbeFailed'))
+      const probed = await call('/api/channel-login/probe',
+        { kind, baseUrl: baseUrl.trim() }, t('loginProbeFailed'))
       if (!alive()) return
       const ready = probed.ok ? recordOf(probed.value)?.ready === true : false
       if (ready) {

@@ -38,22 +38,14 @@ beforeEach(() => {
       status: 200, headers: { 'content-type': 'application/json' },
     })
     if (path === '/api/channel-login/saved') {
+      // 只依据 Host 里的设置记录回答；控制台连不上也不影响这一行出现。
       return respond(stub.present
-        ? { ok: true, value: {
-          present: true,
-          session: { kind: 'sub2api', baseUrl: 'https://gw.test', accessToken: 'jwt-1', refreshToken: 'r-1' },
-          key: { id: '5', secret: 'sk-live-1', name: 'coding', group: '3' },
-          groups: stub.groups,
-        } }
+        ? { ok: true, value: { present: true, group: '3', groups: stub.groups } }
         : { ok: true, value: { present: false } })
     }
     if (path === '/api/channel-login/models') {
       const group = (body as { group?: string } | undefined)?.group ?? '3'
-      return respond({ ok: true, value: {
-        key: { id: '5', secret: 'sk-live-1', name: 'coding', group },
-        models: stub.modelsByGroup[group] ?? [],
-        groups: stub.groups,
-      } })
+      return respond({ ok: true, value: { group, models: stub.modelsByGroup[group] ?? [], groups: stub.groups } })
     }
     return new Response('{}', { status: 404 })
   }
@@ -110,7 +102,7 @@ describe('渠道详情的密钥分组', () => {
 
     await waitFor(() => { expect(written).toEqual([['claude-opus']]) })
     const rebind = stub.calls.findLast(call => call.path === '/api/channel-login/models')
-    expect(rebind?.body).toMatchObject({ route: 'channel-a', group: '4', key: { id: '5' } })
+    expect(rebind?.body).toEqual({ route: 'channel-a', group: '4' })
     // 触发按钮跟着显示新分组。
     expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('Claude')
   })

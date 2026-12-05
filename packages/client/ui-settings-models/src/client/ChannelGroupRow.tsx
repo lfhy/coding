@@ -53,8 +53,8 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  * @returns 分组选择行；这条渠道不是登录创建的，或控制台会话已失效时不渲染。
  */
 export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: ChannelGroupRowProps): ReactNode {
-  const [session, setSession] = useState<Record<string, unknown> | null>(null)
-  const [key, setKey] = useState<Record<string, unknown> | null>(null)
+  const [managed, setManaged] = useState(false)
+  const [expired, setExpired] = useState(false)
   const [groups, setGroups] = useState<readonly ConsoleGroup[]>([])
   const [group, setGroup] = useState<string | undefined>(undefined)
   const [open, setOpen] = useState(false)
@@ -64,8 +64,8 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
 
   useEffect(() => {
     const lifecycle = { stale: false }
-    setSession(null)
-    setKey(null)
+    setManaged(false)
+    setExpired(false)
     setGroups([])
     setGroup(undefined)
     setFailure(undefined)
@@ -80,26 +80,23 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
         const value = recordOf(payload.value)
         // 这条渠道不是登录创建的：详情里不出现这一行，密钥仍由用户自己填。
         if (value?.present !== true) { onManaged?.(false); return }
-        const savedKey = recordOf(value.key)
-        const savedSession = recordOf(value.session)
-        // 缺会话或 key 记录时按「不是登录创建的渠道」处理，详情里不出现这一行。
-        if (savedKey === undefined || savedSession === undefined) return
-        setSession(savedSession)
-        setKey(savedKey)
+        // 「由登录创建」只依据 Host 里的设置记录；控制台一时连不上也不影响这一行出现。
+        setManaged(true)
         onManaged?.(true)
+        setExpired(value.sessionExpired === true)
         setGroups(Array.isArray(value.groups) ? value.groups.flatMap((entry: unknown) => {
           const item = recordOf(entry)
           if (item === undefined || typeof item.id !== 'string' || typeof item.name !== 'string') return []
           const description = typeof item.description === 'string' ? item.description : undefined
           return [{ id: item.id, name: item.name, ...description === undefined ? {} : { description } }]
         }) : [])
-        setGroup(typeof savedKey.group === 'string' ? savedKey.group : undefined)
+        setGroup(typeof value.group === 'string' ? value.group : undefined)
       } catch { /* 读不到就当作不是登录创建的渠道，不打扰详情。 */ }
     })()
     return () => { lifecycle.stale = true }
   }, [route])
 
-  if (session === null || key === null) return null
+  if (!managed) return null
 
   const switchGroup = async (next: string): Promise<void> => {
     const previous = group
@@ -110,12 +107,11 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
     try {
       const response = await fetch('/api/channel-login/models', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ route, session, key, group: next }),
+        body: JSON.stringify({ route, group: next }),
       })
       const payload = recordOf(await readJson(response))
       const value = recordOf(payload?.value)
-      const rebound = recordOf(value?.key)
-      if (payload?.ok !== true || rebound === undefined || !Array.isArray(value?.models)) {
+      if (payload?.ok !== true || value === undefined || !Array.isArray(value.models)) {
         setFailure(t('loginGroupFailed'))
         return
       }
@@ -125,14 +121,14 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
         if (previous !== undefined && previous !== next) {
           await fetch('/api/channel-login/models', {
             method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ route, session, key: rebound, group: previous }),
+            body: JSON.stringify({ route, group: previous }),
           }).catch(() => undefined)
         }
         setGroup(previous)
         setFailure(t('loginGroupEmpty'))
         return
       }
-      setKey(rebound)
+      setExpired(false)
       // 新目录必须写回渠道 profile，否则渠道仍按旧目录发请求。
       const written = await onModels(models)
       if (written !== undefined) setFailure(written)
@@ -177,6 +173,8 @@ export function ChannelGroupRow({ route, t, disabled, onModels, onManaged }: Cha
             <span>{label}</span><IconChevronDownOutline14 size={14} />
           </button>} />
       </span>
+      {expired && failure === undefined
+        ? <p className={styles['error']}>{t('loginGroupExpired')}</p> : null}
       {failure === undefined ? null : <p className={styles['error']} role="alert">{failure}</p>}
     </div>
   )

@@ -82,7 +82,9 @@ describe('渠道登录服务', () => {
     // 只有种类与地址、没有会话凭据的创建请求：先读会话，读不到就如实报尚未登录。
     const unread = await post(origin, '/api/channel-login/provision', { kind: 'new-api', baseUrl: 'https://gw.test' })
     expect(unread.payload).toMatchObject({ ok: false, reason: 'not-logged-in' })
-    expect((await post(origin, '/api/channel-login/probe', { kind: 'new-api' })).payload)
+    // 探测要站点地址才能按站点读 cookie；缺它按非法请求拒绝。
+    expect((await post(origin, '/api/channel-login/probe', { kind: 'new-api' })).status).toBe(400)
+    expect((await post(origin, '/api/channel-login/probe', { kind: 'new-api', baseUrl: 'https://gw.test' })).payload)
       .toMatchObject({ ok: true, value: { ready: false } })
     expect((await post(origin, '/api/channel-login/models', { session: {}, key: {}, group: 'vip' })).status).toBe(400)
     expect((await post(origin, '/api/channel-login/saved', {})).status).toBe(400)
@@ -102,11 +104,8 @@ describe('渠道登录服务', () => {
     expect(opened.payload).toEqual({ ok: true, value: { opened: true, sessionId: 'settings-channel-login' } })
   })
 
-  it('渠道详情读回已保存的会话、key 与可选分组', async () => {
+  it('渠道详情读回已保存的分组与可选分组，不问网关要密钥', async () => {
     const console = await consoleServer([
-      { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [
-        { id: 5, key: 'sk-live-1', name: 'coding', group_id: 3 },
-      ] } } },
       { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [
         { id: 3, name: 'Codex' }, { id: 4, name: 'Claude' },
       ] } },
@@ -121,11 +120,23 @@ describe('渠道登录服务', () => {
     const saved = await post(origin, '/api/channel-login/saved', { route: 'channel-a' })
     expect(saved.payload).toMatchObject({
       ok: true,
-      value: {
-        present: true,
-        key: { id: '5', secret: 'sk-live-1', name: 'coding', group: '3' },
-        groups: [{ id: '3', name: 'Codex' }, { id: '4', name: 'Claude' }],
+      value: { present: true, group: '3', groups: [{ id: '3', name: 'Codex' }, { id: '4', name: 'Claude' }] },
+    })
+    // 只列分组：这一行不该因为要读密钥而多打一次网关。
+    expect(console.requests.map(request => request.path)).toEqual(['/api/v1/groups/available'])
+  })
+
+  it('控制台连不上时仍认这条渠道是登录创建的，并标记会话已失效', async () => {
+    const origin = await boot({
+      stored: {
+        sessions: { 'channel-a': { kind: 'sub2api', baseUrl: 'http://127.0.0.1:9', accessToken: 'jwt-1', refreshToken: 'r-1' } },
+        keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
       },
+    })
+    const saved = await post(origin, '/api/channel-login/saved', { route: 'channel-a' })
+    expect(saved.payload).toMatchObject({
+      ok: true,
+      value: { present: true, group: '3', groups: [], sessionExpired: true },
     })
   })
 
@@ -135,24 +146,11 @@ describe('渠道登录服务', () => {
       .toEqual({ ok: true, value: { present: false } })
   })
 
-  it('网关上的 key 已不在时要求重新登录', async () => {
+  it('改绑分组时由 Host 自己取会话与密钥，客户端只给路由和分组', async () => {
     const console = await consoleServer([
-      { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [] } } },
-      { method: 'POST', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { id: 9, key: 'sk-new', name: 'coding', group_id: 3 } } },
-    ])
-    consoles.push(console)
-    const origin = await boot({
-      stored: {
-        sessions: { 'channel-a': { kind: 'sub2api', baseUrl: console.url, accessToken: 'jwt-1', refreshToken: 'r-1' } },
-        keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
-      },
-    })
-    const saved = await post(origin, '/api/channel-login/saved', { route: 'channel-a' })
-    expect(saved.payload).toMatchObject({ ok: false, reason: 'login-required' })
-  })
-
-  it('改绑分组后把新分组记进设置分节，并回传可选分组', async () => {
-    const console = await consoleServer([
+      { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [
+        { id: 5, key: 'sk-live-1', name: 'coding', group_id: 3 },
+      ] } } },
       { method: 'PUT', path: '/api/v1/keys/5', body: { code: 0, message: 'success', data: { id: 5, key: 'sk-live-1', group_id: 4 } } },
       { method: 'GET', path: '/v1/models', body: { object: 'list', data: [{ id: 'claude-opus' }] } },
       { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [{ id: 4, name: 'Claude' }] } },
@@ -164,16 +162,31 @@ describe('渠道登录服务', () => {
         keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
       },
     })
-    const rebound = await post(origin, '/api/channel-login/models', {
-      route: 'channel-a',
-      session: { kind: 'sub2api', baseUrl: console.url, accessToken: 'jwt-1', refreshToken: 'r-1' },
-      key: { id: '5', secret: 'sk-live-1', name: 'coding', group: '3' },
-      group: '4',
-    })
+    const rebound = await post(origin, '/api/channel-login/models', { route: 'channel-a', group: '4' })
     expect(rebound.payload).toMatchObject({
       ok: true,
-      value: { key: { id: '5', group: '4' }, models: ['claude-opus'], groups: [{ id: '4', name: 'Claude' }] },
+      value: { group: '4', models: ['claude-opus'], groups: [{ id: '4', name: 'Claude' }] },
     })
+  })
+
+  it('改绑分组后把新分组记进设置分节', async () => {
+    const console = await consoleServer([
+      { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [
+        { id: 5, key: 'sk-live-1', name: 'coding', group_id: 3 },
+      ] } } },
+      { method: 'PUT', path: '/api/v1/keys/5', body: { code: 0, message: 'success', data: { id: 5, key: 'sk-live-1', group_id: 4 } } },
+      { method: 'GET', path: '/v1/models', body: { object: 'list', data: [{ id: 'claude-opus' }] } },
+      { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [{ id: 4, name: 'Claude' }] } },
+    ])
+    consoles.push(console)
+    const origin = await boot({
+      stored: {
+        sessions: { 'channel-a': { kind: 'sub2api', baseUrl: console.url, accessToken: 'jwt-1', refreshToken: 'r-1' } },
+        keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
+      },
+    })
+    const rebound = await post(origin, '/api/channel-login/models', { route: 'channel-a', group: '4' })
+    expect(rebound.payload).toMatchObject({ ok: true, value: { group: '4', models: ['claude-opus'] } })
     // 新分组已经落到设置分节里。
     const stored = ctx?.get('settings') as unknown as { get: (ns: string) => { keys: Record<string, { group?: string }> } }
     expect(stored.get('channel-login').keys['channel-a']?.group).toBe('4')

@@ -198,6 +198,7 @@ export const en = {
   loginGroupNone: 'No group',
   loginGroupFailed: 'The console refused to switch the key to that group.',
   loginGroupEmpty: 'That group has no available models; the key was switched back.',
+  loginGroupExpired: 'The console session is no longer valid; sign in again to switch groups.',
   loginModels: 'Models in this group',
   loginRememberFailed: 'The channel was created, but its console session could not be saved. Sign in again to switch groups later.',
 }
@@ -403,6 +404,7 @@ export const zh: { [Key in keyof typeof en]: string } = {
   loginGroupNone: '不绑定分组',
   loginGroupFailed: '控制台拒绝把密钥切换到该分组。',
   loginGroupEmpty: '该分组下没有可用模型，已切回原分组。',
+  loginGroupExpired: '控制台会话已失效，重新登录后才能切换分组。',
   loginModels: '该分组下的模型',
   loginRememberFailed: '渠道已创建，但控制台会话未能保存；之后切换分组需要重新登录。',
 }
