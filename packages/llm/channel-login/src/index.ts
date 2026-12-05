@@ -69,6 +69,22 @@ function gatewayKind(value: unknown): ChannelGatewayKind | undefined {
   return value === 'new-api' || value === 'sub2api' ? value : undefined
 }
 
+/** `provision` 的入参：一次登录要建渠道所需的全部信息。 */
+export interface ProvisionOptions {
+  /** 网关种类。 */
+  readonly kind: ChannelGatewayKind
+  /** 控制台根地址。 */
+  readonly baseUrl: string
+  /** 要绑定的分组标识；省略则沿用 key 当前的分组。 */
+  readonly group?: string
+  /** 手动填写的认证信息；给了就不碰浏览器。 */
+  readonly manual?: ManualCredentials
+  /** New API 家族的分支版本；省略表示自动判断。 */
+  readonly apiVersion?: 'v1' | 'v2'
+  /** 取消信号。 */
+  readonly signal?: AbortSignal
+}
+
 /** 手动填写的一组认证信息：用户跳过浏览器登录时直接提供。 */
 export interface ManualCredentials {
   /** 访问令牌；New API v2 与 Sub2API 用它。 */
@@ -96,18 +112,22 @@ async function verifyManual(
   kind: ChannelGatewayKind,
   baseUrl: string,
   manual: ManualCredentials,
+  apiVersion?: 'v1' | 'v2',
   signal?: AbortSignal,
 ): Promise<ConsoleResult<ChannelConsoleSession>> {
   const rejected = { ok: false as const, reason: 'not-logged-in' as const, message: 'the console did not accept these credentials' }
   if (kind === 'new-api') {
-    if (manual.sessionCookie !== undefined) {
+    // 选定 v2 只认访问令牌，选定 v1 只认会话 cookie；没选就按用户填了什么走。
+    const useCookie = apiVersion === 'v1' || (apiVersion !== 'v2' && manual.sessionCookie !== undefined)
+    if (useCookie && manual.sessionCookie !== undefined) {
       if (manual.userId === undefined) {
         return { ok: false, reason: 'not-logged-in', message: 'the console session cookie needs the user id next to it' }
       }
       const self = await newApi.readSelfWithCookie(baseUrl, manual.sessionCookie, manual.userId, signal)
       if (!self.ok) return rejected
       return { ok: true, value: {
-        kind, baseUrl, accessToken: manual.accessToken ?? '', refreshToken: manual.refreshToken ?? '',
+        kind, baseUrl, apiVersion: 'v1',
+        accessToken: manual.accessToken ?? '', refreshToken: manual.refreshToken ?? '',
         sessionCookie: manual.sessionCookie, userId: self.value.userId,
         ...self.value.username === undefined ? {} : { username: self.value.username },
       } }
@@ -116,7 +136,8 @@ async function verifyManual(
     const self = await newApi.readSelf(baseUrl, manual.accessToken, signal)
     if (!self.ok) return rejected
     return { ok: true, value: {
-      kind, baseUrl, accessToken: manual.accessToken, refreshToken: manual.refreshToken ?? '',
+      kind, baseUrl, apiVersion: 'v2',
+      accessToken: manual.accessToken, refreshToken: manual.refreshToken ?? '',
       userId: self.value.userId, ...self.value.username === undefined ? {} : { username: self.value.username },
     } }
   }
@@ -128,6 +149,11 @@ async function verifyManual(
     ...self.value.userId === undefined ? {} : { userId: self.value.userId },
     ...self.value.username === undefined ? {} : { username: self.value.username },
   } }
+}
+
+/** New API 家族的分支版本；其它值一律忽略，按自动判断处理。 */
+function parseApiVersion(value: unknown): 'v1' | 'v2' | undefined {
+  return value === 'v1' || value === 'v2' ? value : undefined
 }
 
 /** 解析手动填写的认证信息；字段都有长度上限，缺省表示没填。 */
@@ -162,6 +188,7 @@ function parseSession(value: unknown): ChannelConsoleSession | undefined {
   if (typeof raw.refreshToken !== 'string' || raw.refreshToken.length > 8192) return undefined
   const sessionCookie = typeof raw.sessionCookie === 'string' && raw.sessionCookie.length > 0 && raw.sessionCookie.length <= 8192
     ? raw.sessionCookie : undefined
+  const apiVersion = parseApiVersion(raw.apiVersion)
   // 两条鉴权路径二选一：访问令牌，或 v1 系分支的浏览器会话 cookie。
   if (raw.accessToken.length === 0 && sessionCookie === undefined) return undefined
   const expiresAt = typeof raw.accessExpiresAt === 'number' && Number.isFinite(raw.accessExpiresAt) ? raw.accessExpiresAt : undefined
@@ -173,6 +200,7 @@ function parseSession(value: unknown): ChannelConsoleSession | undefined {
     accessToken: raw.accessToken,
     refreshToken: raw.refreshToken,
     ...sessionCookie === undefined ? {} : { sessionCookie },
+    ...apiVersion === undefined ? {} : { apiVersion },
     ...expiresAt === undefined ? {} : { accessExpiresAt: expiresAt },
     ...userId === undefined ? {} : { userId },
     ...username === undefined ? {} : { username },
@@ -357,12 +385,16 @@ export default class ChannelLogin extends Service {
    * @param signal - 取消信号。
    * @returns 已登录的会话凭据，或尚未登录的判定。
    */
-  async signedIn(kind: ChannelGatewayKind, baseUrl: string): Promise<ConsoleResult<{ ready: boolean }>> {
+  async signedIn(
+    kind: ChannelGatewayKind,
+    baseUrl: string,
+    apiVersion?: 'v1' | 'v2',
+  ): Promise<ConsoleResult<{ ready: boolean }>> {
     const browser = this.browser()
     if (browser === undefined) {
       return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
     }
-    const ready = await consoleSignedIn(this.probeBrowser(browser), kind, baseUrl)
+    const ready = await consoleSignedIn(this.probeBrowser(browser), kind, baseUrl, apiVersion)
     return { ok: true, value: { ready } }
   }
 
@@ -373,19 +405,14 @@ export default class ChannelLogin extends Service {
    * @param signal - 取消信号。
    * @returns 会话、key、分组与模型目录。
    */
-  async provision(
-    kind: ChannelGatewayKind,
-    baseUrl: string,
-    group?: string,
-    manual?: ManualCredentials,
-    signal?: AbortSignal,
-  ): Promise<ConsoleResult<ChannelLoginResult>> {
+  async provision(options: ProvisionOptions): Promise<ConsoleResult<ChannelLoginResult>> {
+    const { kind, baseUrl, group, manual, apiVersion, signal } = options
     const session = manual === undefined
       // 浏览器登录：读一次会话凭据。New API 会在这里用页面的登录态换一次访问
       // 令牌，因此整个登录流程只走这一步，轮询用的 `signedIn` 不碰它。
-      ? await this.fromBrowser(kind, baseUrl, signal)
+      ? await this.fromBrowser(kind, baseUrl, apiVersion, signal)
       // 手动填写：不碰浏览器，直接拿用户给的认证信息问一次控制台。
-      : await verifyManual(kind, baseUrl, manual, signal)
+      : await verifyManual(kind, baseUrl, manual, apiVersion, signal)
     if (!session.ok) return session
     return this.afterSession(session.value, group, signal)
   }
@@ -394,13 +421,14 @@ export default class ChannelLogin extends Service {
   private async fromBrowser(
     kind: ChannelGatewayKind,
     baseUrl: string,
+    apiVersion?: 'v1' | 'v2',
     signal?: AbortSignal,
   ): Promise<ConsoleResult<ChannelConsoleSession>> {
     const browser = this.browser()
     if (browser === undefined) {
       return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
     }
-    return readConsoleSession(this.probeBrowser(browser), kind, baseUrl, signal)
+    return readConsoleSession(this.probeBrowser(browser), kind, baseUrl, signal, apiVersion)
   }
 
   /** 会话到手之后统一做的事：建 key、列分组、拉模型目录。 */
@@ -525,7 +553,7 @@ export default class ChannelLogin extends Service {
     const kind = gatewayKind(body?.kind)
     const baseUrl = typeof body?.baseUrl === 'string' ? normalizeConsoleUrl(body.baseUrl) : undefined
     if (kind === undefined || baseUrl === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
-    send(res, 200, await this.signedIn(kind, baseUrl))
+    send(res, 200, await this.signedIn(kind, baseUrl, parseApiVersion(body?.apiVersion)))
   }
 
   /** 创建 key 并列出分组与模型。 */
@@ -537,10 +565,17 @@ export default class ChannelLogin extends Service {
     const group = typeof body?.group === 'string' && body.group.length <= 128 ? body.group : undefined
     // 有 credentials 就是手动填认证：不碰浏览器，直接用这组信息问控制台。
     const manual = body?.credentials === undefined ? undefined : parseManual(body.credentials)
+    const apiVersion = parseApiVersion(body?.apiVersion)
     if (body?.credentials !== undefined && manual === undefined) {
       send(res, 400, { ok: false, reason: 'invalid-request' }); return
     }
-    send(res, 200, await this.provision(kind, baseUrl, group, manual))
+    send(res, 200, await this.provision({
+      kind,
+      baseUrl,
+      ...group === undefined ? {} : { group },
+      ...manual === undefined ? {} : { manual },
+      ...apiVersion === undefined ? {} : { apiVersion },
+    }))
   }
 
   /** 改绑分组并重拉模型。 */
@@ -708,7 +743,8 @@ export default class ChannelLogin extends Service {
     if (browser === undefined) {
       return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
     }
-    const read = await readConsoleSession(this.probeBrowser(browser), previous.kind, previous.baseUrl, signal)
+    const read = await readConsoleSession(
+      this.probeBrowser(browser), previous.kind, previous.baseUrl, signal, previous.apiVersion)
     if (!read.ok) return read
     await this.remember(route, read.value, record)
     return { ok: true, value: { groups: await this.groupsFor(route, read.value) } }

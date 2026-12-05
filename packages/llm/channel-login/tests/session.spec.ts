@@ -146,7 +146,8 @@ describe('一次性读取', () => {
     expect(result).toEqual({
       ok: true,
       value: {
-        kind: 'new-api', baseUrl: server.url, accessToken: 'access-1', refreshToken: 'refresh-1',
+        kind: 'new-api', baseUrl: server.url, apiVersion: 'v2',
+        accessToken: 'access-1', refreshToken: 'refresh-1',
         accessExpiresAt: 1_700_000_000_000, userId: 7, username: 'alice',
       },
     })
@@ -160,14 +161,35 @@ describe('一次性读取', () => {
     expect(result).toEqual({
       ok: true,
       value: {
-        kind: 'new-api', baseUrl: server.url, accessToken: '', refreshToken: '',
-        sessionCookie: 'sess-1', userId: 7, username: 'alice',
+        kind: 'new-api', baseUrl: server.url, apiVersion: 'v1',
+        accessToken: '', refreshToken: '', sessionCookie: 'sess-1', userId: 7, username: 'alice',
       },
     })
     // 会话 cookie 与 `New-Api-User` 一起发出：v1 系分支要求两者一致。
     const request = server.last('GET', '/api/user/self')
     expect(request?.headers.cookie).toBe('session=sess-1')
     expect(request?.headers['new-api-user']).toBe('7')
+  })
+
+  it('指定 V1 时只走会话 cookie，不碰续期接口', async () => {
+    const server = await serve([
+      { method: 'GET', path: '/api/user/self', body: { success: true, data: { id: 7, username: 'alice' } } },
+    ])
+    const browser = legacyBrowser({ id: 7, username: 'alice' }, 'sess-1')
+    const result = await readConsoleSession(browser, 'new-api', server.url, undefined, 'v1')
+    expect(result.ok && result.value.sessionCookie).toBe('sess-1')
+    // 老分支没有续期接口：一次都不该请求它。
+    expect(server.requests.map(request => request.path)).toEqual(['/api/user/self'])
+  })
+
+  it('指定 V2 时不回退到会话 cookie', async () => {
+    const server = await serve([])
+    // 页面换不出访问令牌（V2 的续期接口被拒），浏览器里却有 session cookie。
+    const browser = legacyBrowser({ id: 7, username: 'alice' }, 'sess-1')
+    const result = await readConsoleSession(browser, 'new-api', server.url, undefined, 'v2')
+    expect(result.ok ? '' : result.reason).toBe('not-logged-in')
+    // 不回退：没有去读会话 cookie 那条路。
+    expect(server.requests).toEqual([])
   })
 
   it('New API v1 分支：没有登录用户或没有会话 cookie 时报尚未登录', async () => {

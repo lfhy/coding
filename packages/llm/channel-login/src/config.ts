@@ -24,6 +24,7 @@ const sessionSchema: z<ChannelConsoleSession> = z.object({
   accessToken: z.string().required(),
   refreshToken: z.string().required(),
   sessionCookie: z.string(),
+  apiVersion: z.union(['v1', 'v2']),
   accessExpiresAt: z.number(),
   userId: z.number().step(1),
   username: z.string(),

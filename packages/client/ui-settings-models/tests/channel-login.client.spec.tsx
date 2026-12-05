@@ -290,11 +290,35 @@ describe('登录渠道向导', () => {
       expect(within(dialog).getByRole('button', { name: en.loginGroup })).toBeTruthy()
     })
     const provision = stub.calls.find(call => call.path === '/api/channel-login/provision')
-    expect(provision?.body).toMatchObject({
-      credentials: { accessToken: 'Bearer-token-1', userId: 7 },
-    })
+    expect(provision?.body).toMatchObject({ credentials: { accessToken: 'Bearer-token-1', userId: 7 } })
+    // 默认「自动检测」不发版本，由 Host 先试 V2 再回退 V1。
+    expect(provision?.body).not.toHaveProperty('apiVersion')
     // 手动模式不碰浏览器。
     expect(stub.calls.some(call => call.path === '/api/channel-login/open')).toBe(false)
+  })
+
+  it('选 New API V1 时手动认证必须给会话 cookie 与用户 id', async () => {
+    await mount()
+    const dialog = openWizard()
+    // 控制台类型切成 V1。
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginGateway }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'New API V1' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en.loginModeManual }))
+
+    // 只填访问令牌不够：V1 认的是会话 cookie。
+    fireEvent.change(dialog.querySelector('#channel-login-manual-token') as HTMLInputElement,
+      { target: { value: 'token-1' } })
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.customNext }).disabled).toBe(true)
+
+    fireEvent.change(dialog.querySelector('#channel-login-manual-cookie') as HTMLInputElement,
+      { target: { value: 'sess-1' } })
+    fireEvent.change(dialog.querySelector('#channel-login-manual-user') as HTMLInputElement, { target: { value: '2' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: en.customNext }))
+    await waitFor(() => {
+      expect(within(dialog).getByRole('button', { name: en.loginGroup })).toBeTruthy()
+    })
+    const provision = stub.calls.find(call => call.path === '/api/channel-login/provision')
+    expect(provision?.body).toMatchObject({ apiVersion: 'v1', credentials: { sessionCookie: 'sess-1', userId: 2 } })
   })
 
   it('手动填认证时信息不全就不能提交', async () => {

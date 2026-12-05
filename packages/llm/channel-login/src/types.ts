@@ -28,6 +28,13 @@ export interface ChannelConsoleSession {
   /** 续期凭据：Sub2API 的 refresh token，或 New API 的 `new_api_refresh` cookie 值。 */
   readonly refreshToken: string
   /**
+   * New API 家族的两代分支：v2 用 JWT 访问令牌加续期 cookie，v1 系分支用会话 cookie。
+   *
+   * 用户在选择控制台类型时就定下这一项，登录与后续调用都只走对应那条路；
+   * 缺省表示沿用自动判断（老记录没有这一项）。
+   */
+  readonly apiVersion?: 'v1' | 'v2'
+  /**
    * 老版本 New API 家族的浏览器会话 cookie 值（gin sessions 的 `session`）。
    *
    * v1 系分支用会话 cookie 鉴权，没有可续期的访问令牌；Host 侧调用改为带这个

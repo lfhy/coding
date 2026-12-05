@@ -142,10 +142,14 @@ export async function consoleSignedIn(
   browser: ConsoleProbeBrowser,
   kind: ChannelGatewayKind,
   baseUrl: string,
+  apiVersion?: 'v1' | 'v2',
 ): Promise<boolean> {
+  // v1 系分支只有 `localStorage.user` 这条痕迹，v2 只有会话提示 cookie；用户选定了
+  // 版本就只认那一条，免得两代混在一起时互相误导。
   const marker = await browser.evaluate(kind === 'new-api' ? NEW_API_HINT : SUB2API_HINT)
   if (marker === true) return true
   if (kind !== 'new-api') return false
+  if (apiVersion === 'v1') return false
   // 页面痕迹可能被改造过的后端换掉；浏览器的登录 cookie 更稳：v2 是
   // `new_api_refresh`，v1 系分支是 `session`。读到任意一条就当作「可能已登录」，
   // 真假由随后的一次性读取判定。
@@ -189,6 +193,7 @@ async function readLegacySession(
     value: {
       kind: 'new-api',
       baseUrl,
+      apiVersion: 'v1',
       // v1 系分支没有访问令牌：Host 侧调用改带会话 cookie。
       accessToken: '',
       refreshToken: '',
@@ -216,14 +221,19 @@ export async function readConsoleSession(
   kind: ChannelGatewayKind,
   baseUrl: string,
   signal?: AbortSignal,
+  apiVersion?: 'v1' | 'v2',
 ): Promise<ConsoleResult<ChannelConsoleSession>> {
   if (kind === 'new-api') {
+    // 用户选了 v1 就直接走会话 cookie，不去撞一个不存在的续期接口。
+    if (apiVersion === 'v1') return readLegacySession(browser, baseUrl, signal)
     const probed = await browser.evaluate(NEW_API_SESSION)
     const record = probed !== null && typeof probed === 'object' ? probed as Record<string, unknown> : undefined
     const accessToken = typeof record?.accessToken === 'string' && record.accessToken.length > 0 ? record.accessToken : undefined
     if (accessToken === undefined) {
-      // v2 的续期交换失败（老分支根本没有这个接口）时改走会话 cookie：v1 系分支
-      // 用浏览器会话鉴权，用户 id 从页面里的登录用户读。
+      // 没指定版本时保留自动回退：v2 的续期交换失败就改走会话 cookie。
+      if (apiVersion === 'v2') {
+        return { ok: false, reason: 'not-logged-in', message: 'sign in to the console in the browser view first' }
+      }
       return readLegacySession(browser, baseUrl, signal)
     }
     // 令牌已经由页面换出，这里只做一次不消耗凭据的复核。
@@ -242,6 +252,7 @@ export async function readConsoleSession(
       value: {
         kind,
         baseUrl,
+        apiVersion: 'v2',
         accessToken,
         refreshToken,
         ...expiresAt === undefined ? {} : { accessExpiresAt: expiresAt },

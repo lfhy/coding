@@ -51,9 +51,25 @@ interface LoginResult {
 }
 
 /** 两种网关在界面上的名称。 */
-const GATEWAY_LABELS: Readonly<Record<GatewayKind, string>> = {
-  'new-api': 'New API',
-  'sub2api': 'Sub2API',
+/**
+ * 控制台类型选项：New API 的两代分支鉴权方式不同，直接让用户选版本，
+ * 比选一个笼统的「New API」再自动猜要明确。
+ */
+type GatewayChoice = 'new-api' | 'new-api-v1' | 'new-api-v2' | 'sub2api'
+
+const GATEWAY_LABELS: Readonly<Record<GatewayChoice, string>> = {
+  // 默认不区分版本：先按 V2 走，失败自动回退到 V1 的会话 cookie。
+  'new-api': 'New API（自动检测）',
+  'new-api-v1': 'New API V1',
+  'new-api-v2': 'New API V2',
+  sub2api: 'Sub2API',
+}
+
+/** 选项对应的网关种类与分支版本。 */
+function gatewayOf(choice: GatewayChoice): { kind: GatewayKind; apiVersion?: 'v1' | 'v2' } {
+  if (choice === 'sub2api') return { kind: 'sub2api' }
+  if (choice === 'new-api') return { kind: 'new-api' }
+  return { kind: 'new-api', apiVersion: choice === 'new-api-v1' ? 'v1' : 'v2' }
 }
 
 /** 渠道 profile 写入的设置分节。 */
@@ -166,7 +182,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   const [route] = useState(() => generateChannelId(props.taken))
   const [step, setStep] = useState<'info' | 'login' | 'confirm'>('info')
   const [displayName, setDisplayName] = useState('')
-  const [kind, setKind] = useState<GatewayKind>('new-api')
+  const [choice, setChoice] = useState<GatewayChoice>('new-api')
+  const { kind, apiVersion } = gatewayOf(choice)
   const [baseUrl, setBaseUrl] = useState('')
   const [gatewayOpen, setGatewayOpen] = useState(false)
   const [browserSessionId, setBrowserSessionId] = useState<string | null>(null)
@@ -200,9 +217,11 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
   const [manualToken, setManualToken] = useState('')
   const [manualCookie, setManualCookie] = useState('')
   const manualUserIdValue = /^\d+$/u.test(manualUserId.trim()) ? Number(manualUserId.trim()) : undefined
-  // 手动模式要求「令牌或会话 cookie 二选一」；用会话 cookie 时还必须给出用户 id。
-  const manualReady = manualToken.trim().length > 0
-    || (manualCookie.trim().length > 0 && manualUserIdValue !== undefined)
+  // 手动模式按选定的版本校验：V1 只认会话 cookie + 用户 id，V2 与 Sub2API 认访问令牌。
+  const manualReady = choice === 'new-api-v1'
+    ? manualCookie.trim().length > 0 && manualUserIdValue !== undefined
+    : manualToken.trim().length > 0
+      || (manualCookie.trim().length > 0 && manualUserIdValue !== undefined)
   const infoReady = !nameInvalid && baseUrl.trim().length > 0 && !routeTaken
 
   /**
@@ -221,7 +240,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
         ...manualUserIdValue === undefined ? {} : { userId: manualUserIdValue },
       }
       const provisioned = await call('/api/channel-login/provision',
-        { kind, baseUrl: baseUrl.trim(), credentials }, t('loginManualFailed'))
+        { kind, baseUrl: baseUrl.trim(), credentials, ...apiVersion === undefined ? {} : { apiVersion } },
+        t('loginManualFailed'))
       if (!provisioned.ok) { setFailure(provisioned.message); return }
       const parsed = loginResultOf(provisioned.value)
       if (parsed === undefined) { setFailure(t('loginManualFailed')); return }
@@ -264,7 +284,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
     setFailure(undefined)
     try {
       const provisioned = await call('/api/channel-login/provision',
-        { kind, baseUrl: baseUrl.trim() }, t('loginProvisionFailed'))
+        { kind, baseUrl: baseUrl.trim(), ...apiVersion === undefined ? {} : { apiVersion } },
+        t('loginProvisionFailed'))
       if (provisioned.ok) {
         const parsed = loginResultOf(provisioned.value)
         if (parsed !== undefined) {
@@ -294,7 +315,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
       // 轮询只问「看起来登录了吗」，不交换任何凭证：两种网关都对续期接口限流，
       // 把凭证交换放进轮询会在半分钟内把刚完成的登录打成 429。
       const probed = await call('/api/channel-login/probe',
-        { kind, baseUrl: baseUrl.trim() }, t('loginProbeFailed'))
+        { kind, baseUrl: baseUrl.trim(), ...apiVersion === undefined ? {} : { apiVersion } },
+        t('loginProbeFailed'))
       if (!alive()) return
       const ready = probed.ok ? recordOf(probed.value)?.ready === true : false
       // 读取失败后等一会儿再试：控制台可能刚完成登录，接口还没准备好。连续失败
@@ -304,7 +326,8 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
         lastProvisionAt.current = Date.now()
         // 确认之后再一次性读会话并建 key：这一步才消耗凭据，且只做一次。
         const provisioned = await call('/api/channel-login/provision',
-          { kind, baseUrl: baseUrl.trim() }, t('loginProvisionFailed'))
+          { kind, baseUrl: baseUrl.trim(), ...apiVersion === undefined ? {} : { apiVersion } },
+          t('loginProvisionFailed'))
         if (!alive()) return
         if (provisioned.ok) {
           const parsed = loginResultOf(provisioned.value)
@@ -331,7 +354,7 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
       lifecycle.stopped = true
       if (timer !== null) clearTimeout(timer)
     }
-  }, [step, waiting, kind, baseUrl, t])
+  }, [step, waiting, kind, apiVersion, baseUrl, t])
 
   /** 切换分组：改绑网关上的 key 并重拉该分组的模型目录。 */
   const rebind = async (next: string): Promise<void> => {
@@ -394,7 +417,7 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
     }
   }
 
-  const gatewayLabel = GATEWAY_LABELS[kind]
+  const gatewayLabel = GATEWAY_LABELS[choice]
   const groupLabel = result?.groups.find(entry => entry.id === group)?.name ?? t('loginGroupNone')
 
   return (
@@ -432,10 +455,11 @@ export function ChannelLoginDialog(props: ChannelLoginDialogProps): ReactNode {
             }}>
               <Menu open={gatewayOpen && !busy} portal portalContainer={gatewayTrigger.current?.closest('[role="dialog"]') ?? null}
                 compact matchAnchorWidth highlightSelected keyboardNavigation
-                items={(['new-api', 'sub2api'] as const).map(id => ({ id, label: GATEWAY_LABELS[id] }))}
-                selectedId={kind}
+                items={(['new-api', 'new-api-v1', 'new-api-v2', 'sub2api'] as const)
+                  .map(id => ({ id, label: GATEWAY_LABELS[id] }))}
+                selectedId={choice}
                 onSelect={(id) => {
-                  setKind(id as GatewayKind)
+                  setChoice(id as GatewayChoice)
                   setGatewayOpen(false)
                   gatewayTrigger.current?.focus({ preventScroll: true })
                 }}
