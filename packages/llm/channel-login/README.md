@@ -14,7 +14,7 @@
 | 用户标识 | `New-Api-User: <user_id>` 头 | 不需要 |
 | 续期凭据 | HttpOnly cookie `new_api_refresh` | `localStorage.refresh_token`，放请求体 |
 | 续期 | `POST /api/user/auth/refresh`（读 cookie，写轮换后的 cookie） | `POST /api/v1/auth/refresh` |
-| 当前用户 | `GET /api/user/self` | `GET /api/v1/user/profile` |
+| 当前用户 | `GET /api/user/self` | `GET /api/v1/auth/me` |
 | 分组 | `GET /api/user/self/groups` → `{名: {ratio, desc}}` | `GET /api/v1/groups/available` → `[{id, name, ...}]` |
 | 已有 key | `GET /api/token/?p=1&page_size=100`，完整值经 `POST /api/token/:id/key` 取 | `GET /api/v1/keys?page=1&page_size=100`，响应直接带 `key` |
 | 新建 key | `POST /api/token/`，body 带 `name`/`group`/`unlimited_quota` | `POST /api/v1/keys`，body 带 `name`/`group_id` |
