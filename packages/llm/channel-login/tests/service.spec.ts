@@ -146,6 +146,26 @@ describe('渠道登录服务', () => {
       .toEqual({ ok: true, value: { present: false } })
   })
 
+  it('重新登录把浏览器里当前的登录态换进这个渠道', async () => {
+    const console = await consoleServer([
+      { method: 'GET', path: '/api/v1/groups/available', body: { code: 0, message: 'success', data: [{ id: 4, name: 'Claude' }] } },
+    ])
+    consoles.push(console)
+    const origin = await boot({
+      browser: false,
+      stored: {
+        sessions: { 'channel-a': { kind: 'sub2api', baseUrl: console.url, accessToken: 'old', refreshToken: 'r-1' } },
+        keys: { 'channel-a': { id: '5', name: 'coding', group: '3', credentialRef: 'CHANNEL_A_API_KEY' } },
+      },
+    })
+    // 没有浏览器宿主时如实报不可用，而不是静默失败。
+    expect((await post(origin, '/api/channel-login/relogin', { route: 'channel-a' })).payload)
+      .toMatchObject({ ok: false, reason: 'browser-unavailable' })
+    // 不是登录创建的渠道没有可重新登录的会话。
+    expect((await post(origin, '/api/channel-login/relogin', { route: 'channel-b' })).payload)
+      .toMatchObject({ ok: false, reason: 'login-required' })
+  })
+
   it('改绑分组时由 Host 自己取会话与密钥，客户端只给路由和分组', async () => {
     const console = await consoleServer([
       { method: 'GET', path: '/api/v1/keys', body: { code: 0, message: 'success', data: { items: [

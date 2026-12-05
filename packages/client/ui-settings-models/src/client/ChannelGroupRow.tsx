@@ -41,6 +41,23 @@ export interface ChannelGroupRowProps {
   onModels: (models: readonly string[]) => Promise<string | undefined>
 }
 
+/**
+ * 调用一个登录相关端点。
+ * @param path - 端点路径。
+ * @param body - 请求体。
+ * @returns 成功时的 `value`，失败时为 undefined。
+ */
+async function callLogin(path: string, body: unknown): Promise<Record<string, unknown> | undefined> {
+  try {
+    const response = await fetch(path, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const payload = recordOf(await readJson(response))
+    if (payload?.ok !== true) return undefined
+    return recordOf(payload.value)
+  } catch { return undefined }
+}
+
 /** 读取 JSON 响应体。 */
 async function readJson(response: Response): Promise<unknown> {
   try { return await response.json() as unknown } catch { return undefined }
@@ -60,6 +77,8 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, onModels }: ChannelGroupRowProps): ReactNode {
   const [groups, setGroups] = useState<readonly ConsoleGroup[]>([])
   const [expired, setExpired] = useState(false)
+  /** 该渠道的控制台地址，Host 在读取登录记录时一并给出。 */
+  const [consoleUrl, setConsoleUrl] = useState('')
   const [current, setCurrent] = useState<string | undefined>(group)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -83,6 +102,7 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
         if (lifecycle.stale || payload === undefined || payload.ok !== true) return
         const value = recordOf(payload.value)
         setExpired(value?.sessionExpired === true)
+        if (typeof value?.baseUrl === 'string') setConsoleUrl(value.baseUrl)
         setGroups(Array.isArray(value?.groups) ? value.groups.flatMap((entry: unknown) => {
           const item = recordOf(entry)
           if (item === undefined || typeof item.id !== 'string' || typeof item.name !== 'string') return []
@@ -140,6 +160,34 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
     }
   }
 
+  /** 控制台会话失效后重新登录：先在那个站点登录，再把新的登录态换进来。 */
+  const relogin = async (): Promise<void> => {
+    if (busy || disabled) return
+    setBusy(true)
+    setFailure(undefined)
+    try {
+      // 先确保用户手边就有那个控制台页面，再读它当前的登录态。
+      await callLogin('/api/channel-login/open', { baseUrl: consoleUrl })
+      const value = await callLogin('/api/channel-login/relogin', { route })
+      if (value === undefined) { setFailure(t('loginGroupReloginFailed')); return }
+      setExpired(false)
+      const listed = Array.isArray(value.groups) ? value.groups.flatMap((entry: unknown) => {
+        const item = recordOf(entry)
+        if (item === undefined || typeof item.id !== 'string' || typeof item.name !== 'string') return []
+        return [{ id: item.id, name: item.name }]
+      }) : []
+      setGroups(listed)
+      if (listed.length === 0) setFailure(t('loginGroupReloginFailed'))
+    } finally { setBusy(false) }
+  }
+
+  /** 在浏览器里打开这个渠道的控制台；用户在那里完成登录。 */
+  const openConsole = async (): Promise<void> => {
+    if (busy || disabled) return
+    setBusy(true)
+    try { await callLogin('/api/channel-login/open', { baseUrl: consoleUrl }) } finally { setBusy(false) }
+  }
+
   const label = groups.find(entry => entry.id === current)?.name ?? current ?? t('loginGroupNone')
 
   return (
@@ -174,8 +222,15 @@ export function ChannelGroupRow({ route, managed, group, onGroup, t, disabled, o
             <span>{label}</span><IconChevronDownOutline14 size={14} />
           </button>} />
       </span>
-      {expired && failure === undefined
-        ? <p className={styles['error']}>{t('loginGroupExpired')}</p> : null}
+      {expired && failure === undefined ? <div className={styles['loginGroupRecover']}>
+        <p className={styles['error']}>{t('loginGroupExpired')}</p>
+        <span className={styles['loginActionsLead']}>
+          <button type="button" className={styles['secondaryButton']} disabled={busy}
+            onClick={() => { void openConsole() }}>{t('loginGroupOpenConsole')}</button>
+          <button type="button" className={styles['secondaryButton']} disabled={busy}
+            onClick={() => { void relogin() }}>{t('loginGroupRelogin')}</button>
+        </span>
+      </div> : null}
       {failure === undefined ? null : <p className={styles['error']} role="alert">{failure}</p>}
     </div>
   )

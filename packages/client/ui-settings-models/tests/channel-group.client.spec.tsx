@@ -17,6 +17,8 @@ interface SavedStub {
   groups: { id: string; name: string }[]
   modelsByGroup: Readonly<Record<string, readonly string[]>>
   calls: { path: string; body: unknown }[]
+  /** 模拟控制台会话已失效：分组列不出来，重新登录能恢复。 */
+  expired: boolean
 }
 
 let stub: SavedStub
@@ -28,6 +30,7 @@ beforeEach(() => {
     groups: [{ id: '3', name: 'Codex' }, { id: '4', name: 'Claude' }],
     modelsByGroup: { '3': ['gpt-4o', 'claude'], '4': ['claude-opus'] },
     calls: [],
+    expired: false,
   }
   originalFetch = globalThis.fetch
   const stubFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -39,9 +42,17 @@ beforeEach(() => {
     })
     if (path === '/api/channel-login/saved') {
       // 只依据 Host 里的设置记录回答；控制台连不上也不影响这一行出现。
-      return respond(stub.present
-        ? { ok: true, value: { present: true, group: '3', groups: stub.groups } }
-        : { ok: true, value: { present: false } })
+      if (!stub.present) return respond({ ok: true, value: { present: false } })
+      return respond({ ok: true, value: {
+        present: true, group: '3', baseUrl: 'https://gw.test',
+        groups: stub.expired ? [] : stub.groups,
+        ...stub.expired ? { sessionExpired: true } : {},
+      } })
+    }
+    if (path === '/api/channel-login/open') return respond({ ok: true, value: { opened: true, sessionId: 'settings-channel-login' } })
+    if (path === '/api/channel-login/relogin') {
+      if (stub.expired) stub.expired = false
+      return respond({ ok: true, value: { groups: stub.groups } })
     }
     if (path === '/api/channel-login/models') {
       const group = (body as { group?: string } | undefined)?.group ?? '3'
@@ -132,6 +143,20 @@ describe('渠道详情的密钥分组', () => {
     expect(written).toEqual([])
     expect(stub.calls.findLast(call => call.path === '/api/channel-login/models')?.body).toMatchObject({ group: '3' })
     expect(screen.getByRole('button', { name: en.loginGroup }).textContent).toContain('Codex')
+  })
+
+  it('会话失效时给出打开控制台与重新登录两个动作', async () => {
+    stub.expired = true
+    mount()
+    await waitFor(() => { expect(screen.getByText(en.loginGroupExpired)).toBeTruthy() })
+    // 会话失效时选择器不可用，但给了两条恢复路径。
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.loginGroup }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: en.loginGroupOpenConsole })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroupRelogin }))
+    await waitFor(() => { expect(screen.queryByText(en.loginGroupExpired)).toBeNull() })
+    fireEvent.click(screen.getByRole('button', { name: en.loginGroup }))
+    expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Claude' })).toBeTruthy()
   })
 
   it('设置只读时不接受切换', async () => {

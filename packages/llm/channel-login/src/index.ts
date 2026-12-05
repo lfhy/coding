@@ -157,6 +157,7 @@ export default class ChannelLogin extends Service {
       register('/api/channel-login/models', (req, res) => this.handleModels(req, res))
       register('/api/channel-login/refresh', (req, res) => this.handleRefresh(req, res))
       register('/api/channel-login/saved', (req, res) => this.handleSaved(req, res))
+      register('/api/channel-login/relogin', (req, res) => this.handleRelogin(req, res))
       register('/api/channel-login/remember', (req, res) => this.handleRemember(req, res))
     })
     installSettingsSection(ctx, CHANNEL_LOGIN_SETTINGS_NAMESPACE, Config, entry, {
@@ -494,6 +495,37 @@ export default class ChannelLogin extends Service {
   }
 
   /**
+   * 重新读取一个渠道的控制台会话：控制台会话过期后，用户在那个站点的页面里重新
+   * 登录一次，再调这里把新的凭据换进设置，不必重走整个「登录渠道」向导。
+   * @param route - 渠道路由。
+   * @param signal - 取消信号。
+   * @returns 成功后该渠道已有的分组；控制台仍未登录时返回 `not-logged-in`。
+   */
+  async relogin(route: string, signal?: AbortSignal): Promise<ConsoleResult<{ groups: readonly ChannelGroup[] }>> {
+    const record = this.keyRecord(route)
+    const previous = this.session(route)
+    if (record === undefined || previous === undefined) {
+      return { ok: false, reason: 'login-required', message: 'this channel was not created by signing in' }
+    }
+    const browser = this.browser()
+    if (browser === undefined) {
+      return { ok: false, reason: 'browser-unavailable', message: 'the built-in browser is not available' }
+    }
+    const read = await readConsoleSession(this.probeBrowser(browser), previous.kind, previous.baseUrl, signal)
+    if (!read.ok) return read
+    await this.remember(route, read.value, record)
+    return { ok: true, value: { groups: await this.groupsOf(read.value) } }
+  }
+
+  /** 重新登录：把浏览器里当前的登录态换进这个渠道的设置。 */
+  private async handleRelogin(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await readBody(req)
+    const route = typeof body?.route === 'string' && body.route.length > 0 && body.route.length <= 128 ? body.route : undefined
+    if (route === undefined) { send(res, 400, { ok: false, reason: 'invalid-request' }); return }
+    send(res, 200, await this.relogin(route))
+  }
+
+  /**
    * 读取某个渠道已保存的控制台会话与 key 归属记录。
    *
    * 渠道详情用它判断这条渠道是不是登录创建的、当前绑定哪个分组；分组切换需要
@@ -514,6 +546,8 @@ export default class ChannelLogin extends Service {
     const groups = await this.groupsOf(session)
     send(res, 200, { ok: true, value: {
       present: true,
+      // 控制台地址供详情在会话失效后重新打开它、重新登录。
+      baseUrl: session.baseUrl,
       ...record.group === undefined ? {} : { group: record.group },
       groups,
       // 分组都列不出来通常意味着控制台会话已经失效，界面据此提示重新登录。
