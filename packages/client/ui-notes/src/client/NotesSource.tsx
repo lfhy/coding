@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, RefObject } from 'react'
+import type { KeyboardEvent, MutableRefObject, RefObject } from 'react'
 import { MarkdownTextarea } from 'coding-client-ui-primitives'
 import { edgeSelection, indentAtCaret, indentSelection } from './editor-keys.ts'
 import css from './NotesSource.module.css'
@@ -7,8 +7,19 @@ import css from './NotesSource.module.css'
 const MIRROR_CHAR_LIMIT = 32_768
 const MIRROR_LINE_LIMIT = 1_000
 
+/** 源码视图对外提供的定位能力；查找与替换用它把命中处滚进可视区。 */
+export interface NotesSourceHandle {
+  /**
+   * 把含该字符下标的行滚到可视区上部三分之一处。
+   * @param offset - 目标字符在全文中的下标；越界按下标两端收敛。
+   */
+  scrollToOffset: (offset: number) => void
+}
+
 interface NotesSourceProps {
   editor: RefObject<HTMLTextAreaElement>
+  /** 查找用的定位入口；组件挂载后填入，卸载时清空。 */
+  handle: MutableRefObject<NotesSourceHandle | null>
   content: string
   label: string
   placeholder: string
@@ -20,10 +31,10 @@ interface NotesSourceProps {
 /**
  * 保留原生选区与输入法；只在普通大小的笔记上叠加不参与编辑的行号和语法提示。
  * 源码视图按编辑器语义处理 Tab、Shift+Tab 与 Home／End。
- * @param props - 文本域引用、源码和由笔记页持有的编辑状态；`onScroll` 用于带动预览滚动。
+ * @param props - 文本域引用、定位入口、源码和由笔记页持有的编辑状态；`onScroll` 用于带动预览滚动。
  * @returns 共享文本域及与其滚动同步的呈现层。
  */
-export function NotesSource({ editor, content, label, placeholder, onChange, onBlur, onScroll }: NotesSourceProps) {
+export function NotesSource({ editor, handle, content, label, placeholder, onChange, onBlur, onScroll }: NotesSourceProps) {
   const mirror = useRef<HTMLDivElement>(null)
   const [composing, setComposing] = useState(false)
   const lines = useMemo(() => {
@@ -32,6 +43,24 @@ export function NotesSource({ editor, content, label, placeholder, onChange, onB
     return result.length <= MIRROR_LINE_LIMIT ? result : null
   }, [content])
   const mirrored = lines !== null
+
+  // 命中行按镜像层的行节点定位，软换行后的实际高度由浏览器量出来；
+  // 镜像因正文过大而不渲染时按字符位置等比估算，长文档也仍能滚到附近。
+  useLayoutEffect(() => {
+    handle.current = {
+      scrollToOffset: (offset) => {
+        const field = editor.current
+        if (field === null) return
+        const limit = Math.max(field.scrollHeight - field.clientHeight, 0)
+        const clamped = Math.min(Math.max(offset, 0), content.length)
+        const line = content.slice(0, clamped).split(/\r\n?|\n/u).length
+        const node = mirror.current?.querySelector<HTMLElement>(`[data-line="${line}"]`) ?? null
+        const top = node === null ? (content.length === 0 ? 0 : (clamped / content.length) * limit) : node.offsetTop
+        field.scrollTop = Math.min(Math.max(top - field.clientHeight / 3, 0), limit)
+      },
+    }
+    return () => { handle.current = null }
+  }, [handle, editor, content])
 
   const syncMirror = () => {
     const field = editor.current

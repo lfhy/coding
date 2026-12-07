@@ -1,23 +1,25 @@
-// Input: single-line text input atom (search boxes, inline forms). Composer
-// textareas are NOT this atom — they live with the conversation package.
+// Input：单行文本输入原子（搜索框、行内表单）；对话页的输入区不是这个原子，
+// 它随对话包一起维护。
 
-import type { InputHTMLAttributes, ReactNode } from 'react'
+import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
 import clsx from 'clsx'
 import css from './Input.module.css'
 
 /**
- * Render a text input with an optional leading icon.
- * @param props.icon - optional 16px leading icon node.
- * @returns wrapper span containing the native input; input attributes pass through.
+ * 渲染带可选前置图标的单行文本输入，用于搜索框与行内表单。
+ * @param props - 原生 input 属性，另有前置图标与输入框自身的引用（外层是包裹节点，取不到原生输入时用它聚焦）。
+ * @returns 包含原生输入框的包裹节点。
  */
-export function Input({ icon, className, ...rest }: {
+export function Input({ icon, className, inputRef, ...rest }: {
   icon?: ReactNode
   className?: string | undefined
+  /** 原生 input 的引用；需要主动聚焦时由调用方提供。 */
+  inputRef?: Ref<HTMLInputElement> | undefined
 } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <span className={clsx(css.wrap, className)}>
       {icon != null && <span className={css.icon}>{icon}</span>}
-      <input className={css.input} {...rest} />
+      <input ref={inputRef} className={css.input} {...rest} />
     </span>
   )
 }

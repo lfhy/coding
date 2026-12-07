@@ -4,6 +4,8 @@ export const NS = 'notes'
 export type NotesLocaleKey =
   | 'nav' | 'title' | 'space' | 'allNotes' | 'source' | 'assistant' | 'openTabs' | 'closeTab'
   | 'search' | 'clearSearch' | 'noMatches' | 'dateLocale'
+  | 'find' | 'findReplace' | 'replace' | 'replaceWith' | 'replaceAll' | 'nextMatch' | 'previousMatch'
+  | 'matchCount' | 'noMatch' | 'closeFind'
   | 'view' | 'edit' | 'split' | 'preview' | 'format' | 'inlineCode' | 'list'
   | 'heading' | 'bold' | 'italic' | 'bullets' | 'quote' | 'link'
   | 'table' | 'tableSize' | 'tableCell' | 'tableRow' | 'tableColumn'
@@ -29,6 +31,9 @@ export const zh: Record<NotesLocaleKey, string> = {
   nav: '笔记', title: '笔记', space: '笔记目录', allNotes: '全部笔记', source: '原始文本', assistant: 'AI 助手',
   openTabs: '打开的笔记', closeTab: '关闭「{name}」',
   search: '搜索笔记', clearSearch: '清除搜索', noMatches: '找不到匹配的笔记', dateLocale: 'zh-CN',
+  find: '查找', findReplace: '查找与替换', replace: '替换', replaceWith: '替换为', replaceAll: '全部替换',
+  nextMatch: '下一个匹配', previousMatch: '上一个匹配', matchCount: '{current}/{total}', noMatch: '无匹配',
+  closeFind: '关闭查找',
   view: '正文视图', edit: '编辑', split: '并排', preview: '预览',
   format: '文本格式', inlineCode: '行内代码', list: '待办列表',
   heading: '二级标题', bold: '粗体', italic: '斜体', bullets: '无序列表', quote: '引用', link: '链接',
@@ -83,6 +88,9 @@ export const en: Record<NotesLocaleKey, string> = {
   nav: 'Notes', title: 'Notes', space: 'Note directory', allNotes: 'All notes', source: 'Plain text', assistant: 'AI Assistant',
   openTabs: 'Open notes', closeTab: 'Close “{name}”',
   search: 'Search notes', clearSearch: 'Clear search', noMatches: 'No matching notes', dateLocale: 'en-US',
+  find: 'Find', findReplace: 'Find and replace', replace: 'Replace', replaceWith: 'Replace with', replaceAll: 'Replace all',
+  nextMatch: 'Next match', previousMatch: 'Previous match', matchCount: '{current}/{total}', noMatch: 'No matches',
+  closeFind: 'Close find',
   view: 'Note view', edit: 'Edit', split: 'Split', preview: 'Preview',
   format: 'Formatting', inlineCode: 'Inline code', list: 'Task list',
   heading: 'Level 2 heading', bold: 'Bold', italic: 'Italic', bullets: 'Bulleted list', quote: 'Quote', link: 'Link',

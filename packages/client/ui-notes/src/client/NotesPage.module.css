@@ -111,7 +111,7 @@
 
 .directoryActions { display: flex; align-items: center; gap: 2px; }
 
-.page .newNote, .page .directoryButton, .toolbar .iconButton {
+.page .newNote, .page .directoryButton, .toolbar .iconButton, .findBar .iconButton {
   flex: none;
   width: 28px;
   padding: 0;
@@ -119,7 +119,7 @@
 }
 
 .page .newNote { color: var(--dsw-alias-state-business-primary); }
-.page .directoryButton, .toolbar .iconButton { color: var(--dsw-alias-label-secondary); }
+.page .directoryButton, .toolbar .iconButton, .findBar .iconButton { color: var(--dsw-alias-label-secondary); }
 
 .page .rowAction {
   flex: none;
@@ -223,7 +223,35 @@
 .formats, .views { display: flex; align-items: center; gap: 2px; }
 .formats { flex-wrap: wrap; max-width: 100%; }
 .formats > :nth-child(5) { margin-inline-end: 6px; }
-.views { margin-inline-start: auto; border-radius: 8px; background: var(--dsw-alias-bg-base); }
+.toolbarEnd { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.views { border-radius: 8px; background: var(--dsw-alias-bg-base); }
+
+/* 查找与替换条自成一行：窄宽度下换行，查找与替换仍是两个完整的输入组。 */
+.findBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  flex: none;
+  min-width: 0;
+  padding: 6px 18px;
+  border-block-end: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.findField, .replaceField { flex: 1 1 140px; min-width: 0; }
+.replaceField { flex: 1 1 160px; }
+
+.findCount {
+  flex: none;
+  min-width: 44px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.findBar .findAction { flex: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; white-space: nowrap; }
 
 .views .viewButton {
   border-radius: 8px;

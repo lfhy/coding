@@ -1,8 +1,12 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Icon, IconChecklistOutline14, IconCodeOutline16, IconLinkOutline16, MarkdownText } from 'coding-client-ui-primitives'
+import {
+  Button, Icon, IconChecklistOutline14, IconCodeOutline16, IconLinkOutline16, IconSearchOutline16, MarkdownText,
+} from 'coding-client-ui-primitives'
 import type { NotesLocaleKey } from './locales.ts'
-import { NotesSource } from './NotesSource.tsx'
+import { NotesFindBar } from './NotesFindBar.tsx'
+import { NotesSource, type NotesSourceHandle } from './NotesSource.tsx'
+import { findMatches, replaceAllMatches, replaceMatch, stepMatch, type FindMatch } from './notes-find.ts'
 import { insertTable } from './markdown-table.ts'
 import type { TableTemplate } from './markdown-table.ts'
 import { createScrollFollower } from './preview-scroll.ts'
@@ -49,6 +53,77 @@ export function NotesEditor({ content, onChange, onBlur, t }: NotesEditorProps) 
   const [canSplit, setCanSplit] = useState(true)
   const [view, setView] = useState<View>('split')
   const activeView = !canSplit && view === 'split' ? 'edit' : view
+  const sourceApi = useRef<NotesSourceHandle | null>(null)
+  const [find, setFind] = useState({ open: false, query: '', replacement: '', focusToken: 0 })
+  /** 已定位的命中区间；只在查找动作里写入，编辑正文不会把选区拽回旧位置。 */
+  const [active, setActive] = useState<FindMatch | null>(null)
+  const matches = useMemo(() => findMatches(content, find.query), [content, find.query])
+  const activeIndex = active === null ? -1 : matches.findIndex(match => match.start === active.start)
+
+  /** 打开查找框：已有单行选区时拿它当查找词，预览视图先露出源码一侧才能看到选区。 */
+  const openFind = useCallback(() => {
+    const editor = source.current
+    const selected = editor === null ? '' : editor.value.slice(editor.selectionStart, editor.selectionEnd)
+    const picked = selected !== '' && selected.length <= 200 && !selected.includes('\n') ? selected : undefined
+    setView(current => (current === 'preview' ? 'split' : current))
+    setFind(current => ({
+      ...current, query: picked ?? current.query, open: true, focusToken: current.focusToken + 1,
+    }))
+  }, [])
+
+  // Ctrl/⌘+F 在整个笔记页接管浏览器自带的页内查找，再次按下时把焦点拉回查找词。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'f') return
+      event.preventDefault()
+      openFind()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => { window.removeEventListener('keydown', onKeyDown, true) }
+  }, [openFind])
+
+  // 命中的段落要在源码里看到才算数：选区写回文本域，再让文本域滚到该行。
+  useLayoutEffect(() => {
+    const editor = source.current
+    if (!find.open || active === null || editor === null || activeView === 'preview') return
+    editor.setSelectionRange(active.start, active.end)
+    sourceApi.current?.scrollToOffset(active.start)
+  }, [activeView, active, find.open])
+
+  const closeFind = (): void => {
+    setFind(current => ({ ...current, open: false }))
+    setActive(null)
+    source.current?.focus({ preventScroll: true })
+  }
+
+  /** 按查找框里输入的内容重新定位第一处命中。 */
+  const retarget = (query: string): void => {
+    setFind(current => ({ ...current, query }))
+    setActive(findMatches(content, query)[0] ?? null)
+  }
+
+  const stepFind = (direction: 1 | -1): void => {
+    const index = stepMatch(matches.length, activeIndex, direction)
+    const match = matches[index]
+    if (match !== undefined) setActive(match)
+  }
+
+  /** 替换当前一处，并把定位挪到替换文本之后的下一处；没有命中时先定位第一处。 */
+  const replaceCurrent = (): void => {
+    const match = matches[activeIndex < 0 ? stepMatch(matches.length, -1, 1) : activeIndex]
+    if (match === undefined) return
+    const next = replaceMatch(content, match, find.replacement)
+    onChange(next)
+    const rest = findMatches(next, find.query)
+    const following = rest.find(candidate => candidate.start >= match.start + find.replacement.length) ?? rest[0]
+    setActive(following ?? null)
+  }
+
+  const replaceEvery = (): void => {
+    if (matches.length === 0) return
+    onChange(replaceAllMatches(content, find.query, find.replacement))
+    setActive(null)
+  }
 
   // 并排时源码与预览互相带动：按两侧可滚动余量等比换算，写入引发的回声由 follower 丢弃。
   const followScroll = (side: ScrollSide) => {
@@ -140,19 +215,29 @@ export function NotesEditor({ content, onChange, onBlur, t }: NotesEditorProps) 
             ))}
           </div>
         )}
-        <div className={css.views} role="group" aria-label={t('view')}>
-          {VIEWS.filter(mode => mode !== 'split' || canSplit).map(mode => (
-            <Button key={mode} size="sm" className={css.viewButton}
-              data-view-option={mode}
-              aria-controls={viewId} aria-pressed={mode === activeView} onClick={() => { setView(mode) }}>
-              {t(mode)}
-            </Button>
-          ))}
+        <div className={css.toolbarEnd}>
+          <Button size="sm" className={css.iconButton} icon={<IconSearchOutline16 />}
+            aria-label={t('find')} title={t('find')} aria-expanded={find.open}
+            onClick={() => { if (find.open) closeFind(); else openFind() }} />
+          <div className={css.views} role="group" aria-label={t('view')}>
+            {VIEWS.filter(mode => mode !== 'split' || canSplit).map(mode => (
+              <Button key={mode} size="sm" className={css.viewButton}
+                data-view-option={mode}
+                aria-controls={viewId} aria-pressed={mode === activeView} onClick={() => { setView(mode) }}>
+                {t(mode)}
+              </Button>
+            ))}
+          </div>
         </div>
       </div>
+      {find.open && <NotesFindBar query={find.query} replacement={find.replacement} total={matches.length}
+        active={activeIndex} focusToken={find.focusToken} t={t}
+        onQueryChange={retarget}
+        onReplacementChange={(value) => { setFind(current => ({ ...current, replacement: value })) }}
+        onStep={stepFind} onReplace={replaceCurrent} onReplaceAll={replaceEvery} onClose={closeFind} />}
       <div id={viewId} className={css.panes} data-view={activeView}>
         <div className={css.source} hidden={activeView === 'preview'}>
-          <NotesSource editor={source} content={content} label={t('source')} placeholder={t('placeholder')}
+          <NotesSource editor={source} handle={sourceApi} content={content} label={t('source')} placeholder={t('placeholder')}
             onChange={onChange} onBlur={onBlur} onScroll={() => { followScroll('source') }} />
         </div>
         <section ref={preview} className={css.preview} aria-label={t('preview')} hidden={activeView === 'edit'} tabIndex={0}
