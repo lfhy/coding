@@ -4,6 +4,7 @@ import { constants, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { access } from "node:fs/promises";
+import { SessionId } from "coding-session/types";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 //#region third-party/host/worker/cdp-client.ts
@@ -949,14 +950,27 @@ async function matchPanelViewport(sessions, targetId, desired, measure) {
 		width: desired.width,
 		height: desired.height,
 		deviceScaleFactor: desired.pixelRatio,
-		mobile: false
+		mobile: desired.mobile === true
 	});
 	const actual = await measure();
 	return actual !== null && actual.width === desired.width && actual.height === desired.height ? actual : null;
 }
+/**
+* 预览退出后交还采集会话：先清除设备度量，再设置桌面语义的面板原尺寸。
+* @param sessions - 持有目标页面的持久采集会话。
+* @param targetId - 已核验归属的页面。
+* @param panel - 面板原始尺寸与像素比。
+* @param measure - 从页面读取实际尺寸的方法。
+* @returns 恢复后的面板视口，失败时为 null。
+*/
+async function restorePanelViewport(sessions, targetId, panel, measure) {
+	await sessions.call(targetId, "Emulation.clearDeviceMetricsOverride");
+	return matchPanelViewport(sessions, targetId, panel, measure);
+}
 //#endregion
 //#region src/session-space.ts
 const ID_PATTERN = /^[a-zA-Z0-9._~-]{1,128}$/u;
+SessionId("settings-channel-login");
 /** 校验跨 HTTP／工具边界的会话与页面标识。 */
 function validId(value) {
 	return typeof value === "string" && ID_PATTERN.test(value);
@@ -1839,6 +1853,8 @@ const probeCache = /* @__PURE__ */ new Map();
 const frameCache = /* @__PURE__ */ new Map();
 /** 导航结束后页面可能恢复原生尺寸；下一帧采集前复核目标页面仍使用面板尺寸。 */
 const panelViewports = /* @__PURE__ */ new Map();
+/** 手动预览覆盖期间，页面实际宽高已经变化，不能用它反推面板原尺寸。 */
+const originalPanelViewports = /* @__PURE__ */ new Map();
 let active = null;
 let currentStatus = {
 	backend: "cdp",
@@ -2122,6 +2138,7 @@ async function connectLoop() {
 			const sessions = new TargetSessions(cdp);
 			sessions.onDestroyed((targetId) => {
 				panelViewports.delete(targetId);
+				originalPanelViewports.delete(targetId);
 				frameCache.delete(targetId);
 				forgetHoverTarget(targetId);
 			});
@@ -2149,6 +2166,7 @@ async function connectLoop() {
 		} finally {
 			active = null;
 			panelViewports.clear();
+			originalPanelViewports.clear();
 			frameCache.clear();
 			await sleep(2e3);
 		}
@@ -2347,11 +2365,36 @@ async function main() {
 					error: "no active target"
 				});
 				try {
+					if (body.reset === true && typeof body.targetId === "string") {
+						const panel = originalPanelViewports.get(targetId) ?? panelViewports.get(targetId) ?? await measureViewport(browser, targetId);
+						if (!panel) return sendJson(res, 503, {
+							ok: false,
+							error: "panel viewport is unavailable"
+						});
+						const viewport = await restorePanelViewport(browser.sessions, targetId, panel, () => measureViewport(browser, targetId));
+						if (!viewport) return sendJson(res, 503, {
+							ok: false,
+							error: "viewport did not match the panel"
+						});
+						panelViewports.set(targetId, viewport);
+						originalPanelViewports.delete(targetId);
+						frameCache.delete(targetId);
+						await browser.sessions.updateViewport(targetId);
+						return sendJson(res, 200, {
+							ok: true,
+							viewport
+						});
+					}
 					if (hasWidth && hasHeight && typeof body.targetId === "string") {
 						const requested = {
 							...clampViewportSize(requestedWidth, requestedHeight),
-							pixelRatio
+							pixelRatio,
+							mobile: body.mobile === true
 						};
+						if (!originalPanelViewports.has(targetId)) {
+							const original = panelViewports.get(targetId) ?? await measureViewport(browser, targetId);
+							if (original) originalPanelViewports.set(targetId, original);
+						}
 						const viewport = await matchPanelViewport(browser.sessions, targetId, requested, () => measureViewport(browser, targetId));
 						if (!viewport) return sendJson(res, 503, {
 							ok: false,

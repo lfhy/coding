@@ -89,7 +89,7 @@ export function viewportRequest(input: Record<string, unknown>): ViewportRequest
 /**
  * 生成一次视口调整脚本。
  *
- * 脚本先进入会话自己的任务空间并选中活动页，再设置或清除 CDP 设备度量，
+ * 脚本先进入会话自己的任务空间，再选中人工指定页或当前活动页设置/清除设备度量，
  * 最后读回页面自身的 `innerWidth`／`innerHeight`／`devicePixelRatio`：
  * 只有读回值才反映实际生效的视口，模型据此判断能不能用当前尺寸看布局。
  * 读回前等一小段时间：清除覆盖后浏览器要重排一帧，紧跟 `clearDeviceMetricsOverride`
@@ -97,9 +97,10 @@ export function viewportRequest(input: Record<string, unknown>): ViewportRequest
  * 而不是让 `cdp()` 在无会话时抛出难懂的错误。
  * @param space - 会话的任务空间名。
  * @param request - 已校验的请求。
+ * @param targetId - 人工预览的目标页面；缺省时沿用模型的活动页选择规则。
  * @returns 交给 `ego-browser nodejs` 的完整脚本。
  */
-export function viewportScript(space: string, request: ViewportRequest): string {
+export function viewportScript(space: string, request: ViewportRequest, targetId?: string): string {
   const measure = 'await page.waitForTimeout(150)\n'
     + "const __size = await page.evaluate('({ width: window.innerWidth, "
     + "height: window.innerHeight, devicePixelRatio: window.devicePixelRatio })')\n"
@@ -112,7 +113,9 @@ export function viewportScript(space: string, request: ViewportRequest): string 
       + `deviceScaleFactor: ${JSON.stringify(request.deviceScaleFactor)}, mobile: ${JSON.stringify(request.mobile)} })\n`
   return `await taskSpaces.useOrCreate(${JSON.stringify(space)})\n`
     + 'const __tabs = await browser.listTabs()\n'
-    + 'const __active = __tabs.find(t => t.active) || __tabs[0]\n'
+    + (targetId === undefined
+      ? 'const __active = __tabs.find(t => t.active) || __tabs[0]\n'
+      : `const __active = __tabs.find(t => t.targetId === ${JSON.stringify(targetId)})\n`)
     + 'if (!__active) {\n'
     + `  console.log('${SENTINEL}' + JSON.stringify({ ok: false, reason: 'no page is open; open a page first' }))\n`
     + '} else {\n'

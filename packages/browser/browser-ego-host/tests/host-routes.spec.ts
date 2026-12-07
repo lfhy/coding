@@ -155,6 +155,9 @@ describe('会话浏览器 Host 路由', () => {
     expect((await post({ ...valid, pixelRatio: 0.5 })).status).toBe(400)
     expect((await post({ ...valid, pixelRatio: 4 })).status).toBe(400)
     expect((await post({ ...valid, pixelRatio: 'x' })).status).toBe(400)
+    expect((await post({ ...valid, reset: false })).status).toBe(400)
+    expect((await post({ ...valid, mobile: 'yes' })).status).toBe(400)
+    expect((await post({ ...valid, targetId: 'foreign', mobile: true })).status).toBe(403)
     expect(spawns).not.toHaveBeenCalled()
   })
 

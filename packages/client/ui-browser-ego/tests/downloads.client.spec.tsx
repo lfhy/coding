@@ -64,6 +64,8 @@ function mount(options: {
     drawFrames: vi.fn(),
     show: vi.fn(), send: vi.fn(async () => true), hover: vi.fn(async () => null),
     resize: vi.fn(async () => true), navigate: vi.fn(async () => true),
+    previewViewport: vi.fn(async () => null), resetViewport: vi.fn(async () => false), previewing: () => false,
+    previewSize: () => null,
     raiseWindow: vi.fn(async () => true), refresh,
     surface: options.surface === undefined ? { present } : options.surface,
     downloads: options.downloads,

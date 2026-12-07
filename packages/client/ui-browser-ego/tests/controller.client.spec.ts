@@ -215,6 +215,38 @@ describe('会话画面与人工输入', () => {
     controller.show(false)
   })
 
+  it('手动预览使用目标页尺寸，复位后恢复面板原尺寸并清理状态', async () => {
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/ego/viewport') {
+        const payload = JSON.parse(init?.body as string) as { width: number; height: number; mobile?: boolean; reset?: boolean }
+        return Response.json({ ok: true, viewport: { width: payload.width, height: payload.height, devicePixelRatio: 1 } })
+      }
+      if (url.startsWith('/api/ego/frame?')) return new Response(null, { status: 404 })
+      return overview(url) ?? Response.json({ ok: true, spaces: [first] })
+    })
+    const { controller } = fixture(fetcher)
+    controller.show(true)
+    await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
+    expect(controller.previewing('first')).toBe(false)
+    expect(await controller.previewViewport('other', 390, 844)).toBeNull()
+    expect(await controller.previewViewport('first', 100, 844)).toBeNull()
+    expect(await controller.previewViewport('first', 390, 844)).toEqual({ width: 390, height: 844, devicePixelRatio: 1 })
+    expect(controller.previewing('first')).toBe(true)
+    expect(fetcher).toHaveBeenCalledWith('/api/ego/viewport', expect.objectContaining({
+      body: JSON.stringify({ sessionId: 'session-one', targetId: 'first', width: 390, height: 844, mobile: false }),
+    }))
+    expect(await controller.resetViewport('first')).toBe(true)
+    expect(controller.previewing('first')).toBe(false)
+    const reset = fetcher.mock.calls.filter(([path, init]) => path === '/api/ego/viewport'
+      && (JSON.parse(init?.body as string) as { reset?: boolean }).reset === true)
+    expect(reset).toHaveLength(1)
+    expect(JSON.parse(reset[0]?.[1]?.body as string)).toMatchObject({ width: 400, height: 300, reset: true })
+    await controller.previewViewport('first', 390, 844)
+    controller.show(true, 'second')
+    expect(controller.previewing('first')).toBe(false)
+    controller.show(false)
+  })
+
   it('连续输入保持画面可聚焦，按顺序投递点击和文字', async () => {
     const pending: Array<() => void> = []
     const sent: string[] = []
@@ -658,7 +690,8 @@ describe('桌面端直接显示页面', () => {
     expect(streams[0]?.url).toBe('/api/ego/stream?sessionId=session-one&frames=off')
     streams[0]?.emit('frame', { targetId: 'first', data: 'YWJj', vw: 400, vh: 300, ts: 1 })
     expect(controller.view.getSnapshot().frame).toBeNull()
-    await expect(controller.resize('first', 800, 600)).resolves.toBe(false)
+    // 只记住退出预览要恢复的原尺寸；原生呈现不需要 Host 调整采集视口。
+    await expect(controller.resize('first', 800, 600)).resolves.toBe(true)
     expect(fetcher).toHaveBeenCalledTimes(4)
     streams[0]?.emit('spaces', [first, { ...second, active: true }])
     expect(controller.view.getSnapshot().pages).toHaveLength(2)

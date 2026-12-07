@@ -13,7 +13,7 @@ import type {} from 'coding-subprocess'
 import type { SessionId } from 'coding-session/types'
 import { markToolStart, revealsBrowserView } from './activity.ts'
 import { parseScriptResult } from './scripts.ts'
-import { sessionSpaceArgs, spaceNameForSession, targetIdsForSession } from './session-space.ts'
+import { sessionSpaceArgs, spaceNameForSession, targetIdsForSession, validId } from './session-space.ts'
 import { installRoutes, trusted } from './routes.ts'
 import { pointerScript, readPointerState, writePointerState } from './pointer.ts'
 import { viewportRequest, viewportScript, type ViewportOutcome } from './viewport.ts'
@@ -306,6 +306,11 @@ export default class EgoBrowserHost extends Service {
     markToolStart(options.sessionId, 'ego_viewport', revealsBrowserView('ego_viewport', {}))
     const script = viewportScript(spaceNameForSession(options.sessionId), request)
     const value = await this.runScript(script, 4096)
+    return this.viewportResult(value)
+  }
+
+  /** 共享模型工具与人工面板的实测视口校验；脚本内部错误不回显到界面。 */
+  private viewportResult(value: unknown): ViewportOutcome {
     if (value === null || typeof value !== 'object') {
       return { ok: false, reason: 'the browser did not return a viewport measurement' }
     }
@@ -319,11 +324,54 @@ export default class EgoBrowserHost extends Service {
     if (result.ok !== true) {
       return { ok: false, reason: typeof result.reason === 'string' ? result.reason : 'the viewport could not be applied' }
     }
-    if (typeof result.width !== 'number' || typeof result.height !== 'number'
-      || typeof result.devicePixelRatio !== 'number') {
+    if (typeof result.width !== 'number' || !Number.isSafeInteger(result.width)
+      || typeof result.height !== 'number' || !Number.isSafeInteger(result.height)
+      || typeof result.devicePixelRatio !== 'number' || !Number.isFinite(result.devicePixelRatio)) {
       return { ok: false, reason: 'the browser returned an incomplete viewport measurement' }
     }
     return { ok: true, width: result.width, height: result.height, devicePixelRatio: result.devicePixelRatio }
+  }
+
+  /**
+   * 人工尺寸预览：只作用于已核验归属的页面，支持随后复位到面板原尺寸。
+   * @param options - 会话、目标页面、目标尺寸与可选移动端语义。
+   * @returns 页面实际生效的视口，失败时为 null。
+   */
+  async previewViewport(options: {
+    readonly sessionId: SessionId
+    readonly targetId: string
+    readonly width: number
+    readonly height: number
+    readonly mobile?: boolean
+  }): Promise<ViewportOutcome | null> {
+    if (!this.ctx.sessions.get(options.sessionId) || !validId(options.targetId)
+      || !(await targetIdsForSession(options.sessionId)).has(options.targetId)) return null
+    const request = viewportRequest({ width: options.width, height: options.height, mobile: options.mobile })
+    const value = await this.runScript(viewportScript(spaceNameForSession(options.sessionId), request, options.targetId), 4096)
+    const result = this.viewportResult(value)
+    if (!result.ok || result.width !== options.width || result.height !== options.height
+      || !this.ctx.sessions.get(options.sessionId) || !(await targetIdsForSession(options.sessionId)).has(options.targetId)) return null
+    return result
+  }
+
+  /**
+   * 退出人工预览：清除移动端与尺寸覆盖，再恢复工作台原先使用的面板尺寸。
+   * @param options - 会话、目标页面与进入预览前的面板尺寸。
+   * @returns 已恢复的实际面板视口，失败时为 null。
+   */
+  async restoreViewport(options: {
+    readonly sessionId: SessionId
+    readonly targetId: string
+    readonly width: number
+    readonly height: number
+  }): Promise<ViewportOutcome | null> {
+    if (!this.ctx.sessions.get(options.sessionId) || !validId(options.targetId)
+      || !(await targetIdsForSession(options.sessionId)).has(options.targetId)) return null
+    const request = viewportRequest({ reset: true })
+    const value = await this.runScript(viewportScript(spaceNameForSession(options.sessionId), request, options.targetId), 4096)
+    const result = this.viewportResult(value)
+    if (!result.ok) return null
+    return this.previewViewport({ ...options, mobile: false })
   }
 
   /**

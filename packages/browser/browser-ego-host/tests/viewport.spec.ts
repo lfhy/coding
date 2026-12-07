@@ -1,11 +1,11 @@
 /** 模拟 ego CLI 执行 Host 拼装的视口脚本，固定设备度量与实测读回的语义。 */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { SessionId } from 'coding-session/types'
 import type { SubprocessSpawnSpec } from 'coding-subprocess'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import EgoBrowserHost from '../src/index.ts'
 import { recentActions } from '../src/activity.ts'
 import { spaceNameForSession } from '../src/session-space.ts'
@@ -22,6 +22,7 @@ afterEach(async () => {
   if (root) await rm(root, { recursive: true, force: true })
   ctx = undefined
   root = undefined
+  vi.unstubAllEnvs()
 })
 
 interface FixtureOptions {
@@ -37,6 +38,7 @@ interface FixtureOptions {
  */
 async function fixture(options: FixtureOptions = {}) {
   root = await mkdtemp(join(tmpdir(), 'coding-ego-viewport-'))
+  vi.stubEnv('EGO_LINUX_STATE_DIR', root)
   const session = SessionId('viewport-session')
   const calls: Array<{ method: string; params?: Record<string, unknown> }> = []
   const spaces: string[] = []
@@ -53,7 +55,10 @@ async function fixture(options: FixtureOptions = {}) {
         await run(
           { useOrCreate: async (name: string) => { spaces.push(name) } },
           {
-            listTabs: async () => options.pages === false ? [] : [{ targetId: 'tab-1', url: 'http://127.0.0.1/', active: true }],
+            listTabs: async () => options.pages === false ? [] : [
+              { targetId: 'tab-1', url: 'http://127.0.0.1/', active: true },
+              { targetId: 'tab-2', url: 'http://127.0.0.1/mobile', active: false },
+            ],
             switchTab: async (id: string) => { selected.push(id) },
           },
           {},
@@ -81,6 +86,9 @@ async function fixture(options: FixtureOptions = {}) {
     return { done, collected: { stdout: { readFrom: () => ({ text: stdout }) } } }
   } } as never)
   await ctx.plugin(EgoBrowserHost).await()
+  await writeFile(join(root, 'task-spaces.json'), JSON.stringify({ spaces: [
+    { name: spaceNameForSession(session), targetIds: ['tab-1', 'tab-2'] },
+  ] }))
   return { session, calls, spaces, selected, metrics: () => metrics }
 }
 
@@ -115,6 +123,22 @@ describe('设备模拟视口', () => {
     expect(browser.calls.map(call => call.method))
       .toEqual(['Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride'])
     expect(browser.metrics()).toBeNull()
+  })
+
+  it('人工预览只调整指定页面，退出时清除移动语义并恢复面板原尺寸', async () => {
+    const browser = await fixture()
+    expect(await ctx!.egoBrowser.previewViewport({ sessionId: browser.session, targetId: 'foreign', width: 390, height: 844 })).toBeNull()
+    expect(await ctx!.egoBrowser.previewViewport({ sessionId: browser.session, targetId: 'tab-2', width: 390, height: 844, mobile: true }))
+      .toEqual({ ok: true, width: 390, height: 844, devicePixelRatio: 1 })
+    expect(browser.selected).toEqual(['tab-2'])
+    expect(browser.calls.at(-1)).toEqual({ method: 'Emulation.setDeviceMetricsOverride',
+      params: { width: 390, height: 844, deviceScaleFactor: 1, mobile: true } })
+    expect(await ctx!.egoBrowser.restoreViewport({ sessionId: browser.session, targetId: 'tab-2', width: 1280, height: 800 }))
+      .toEqual({ ok: true, width: 1280, height: 800, devicePixelRatio: 1 })
+    expect(browser.calls.map(call => call.method)).toEqual([
+      'Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride', 'Emulation.setDeviceMetricsOverride',
+    ])
+    expect(browser.calls.at(-1)?.params).toEqual({ width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
   })
 
   it('空间里没有页面时说明原因，不去 attach 不存在的目标', async () => {

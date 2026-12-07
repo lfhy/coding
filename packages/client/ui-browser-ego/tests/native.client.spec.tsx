@@ -34,6 +34,8 @@ function mount(view: BrowserEgoView, { shown = true, surface, floating }: {
     useWorkbenchLayout: (choose: (snapshot: { floating: boolean }) => unknown) => choose({ floating: floating ?? false }),
     show, drawFrames, send: vi.fn(async () => true), hover: vi.fn(async () => null),
     resize: vi.fn(async () => true), navigate: vi.fn(async () => true),
+    previewViewport: vi.fn(async () => null), resetViewport: vi.fn(async () => false), previewing: () => false,
+    previewSize: () => null,
     raiseWindow: vi.fn(async () => true), refresh: vi.fn(async () => {}),
     surface,
     t: (key: keyof typeof en, params?: Record<string, unknown>) =>

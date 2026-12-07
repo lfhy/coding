@@ -7,6 +7,7 @@ import {
 import { Button, Input, Toast, Tooltip } from 'coding-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, HostObservable } from 'coding-client-ui-slots'
 import type {} from 'coding-client-ui-open-in-app/client'
+import { BrowserViewportControls, type BrowserViewportChoice } from './BrowserViewportControls.tsx'
 import type { BrowserEgoController, BrowserEgoView, NavigateOutcome } from './controller.ts'
 import { pointOnFrame } from './geometry.ts'
 import { mergeDownload, type EgoDownloadItem, type EgoDownloadsBridge } from './downloads.ts'
@@ -34,6 +35,11 @@ export interface AgentBrowserInjected {
   hover: BrowserEgoController['hover']
   /** 把面板内容区尺寸同步给 Host，由采集会话按页面实际视口绘制。 */
   resize: BrowserEgoController['resize']
+  /** 手动尺寸预览与复位共用控制器，页面状态不会因切换标签串线。 */
+  previewViewport: BrowserEgoController['previewViewport']
+  resetViewport: BrowserEgoController['resetViewport']
+  previewing: BrowserEgoController['previewing']
+  previewSize: BrowserEgoController['previewSize']
   /** 桌面端把页面放进应用窗口的能力；Web 与 CLI 为 null，仍按帧流渲染。 */
   surface: EgoNativeSurface | null | undefined
   /** 原生视图让位给 DOM 浮层期间，改由面板自己按帧流画画面。 */
@@ -50,7 +56,7 @@ export type AgentBrowserProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLo
 type Notice = {
   id: number
   key: 'inputFailed' | 'navigateFailed' | 'navigateGone' | 'navigateUnavailable'
-    | 'raiseFailed' | 'downloadFailed' | 'pointerFailed'
+    | 'raiseFailed' | 'downloadFailed' | 'pointerFailed' | 'viewportFailed'
 }
 
 /** 页面给出的指针反馈；三项都来自 Host 的受限投影。 */
@@ -110,7 +116,8 @@ function addressFromDraft(draft: string): string | null {
  */
 export function AgentBrowserPanel({
   sessionId, useTabInfo, useBrowserEgo, useBrowserEgoSettings, useWorkbenchLayout,
-  show, refresh, navigate, raiseWindow, send, hover, resize, surface = null, drawFrames, downloads = null, setPointer, t,
+  show, refresh, navigate, raiseWindow, send, hover, resize, previewViewport, resetViewport, previewing, previewSize,
+  surface = null, drawFrames, downloads = null, setPointer, t,
 }: AgentBrowserProps) {
   const { shown, tab } = useTabInfo()
   /**
@@ -127,12 +134,14 @@ export function AgentBrowserPanel({
   const settings = useBrowserEgoSettings(snapshot => snapshot)
   // 指针开关是运行时状态，Host 在状态里回报；面板不自己存一份，免得和页面实际状态走样。
   const pointerHidden = view.status?.pointerVisible === false
+  const [viewportRevision, setViewportRevision] = useState(0)
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
   const [address, setAddress] = useState('')
   const [addressEditing, setAddressEditing] = useState(false)
   const [addressError, setAddressError] = useState(false)
   const lastPage = useRef<{ targetId: string | null; url: string } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [viewportBusy, setViewportBusy] = useState(false)
   const [videoFailed, setVideoFailed] = useState(false)
   const [hovered, setHovered] = useState<HoverState | null>(null)
   const hoverVersion = useRef(0)
@@ -204,11 +213,12 @@ export function AgentBrowserPanel({
     setHovered(null)
   }, [shown, selectedTarget, pageUrl, view.pending])
 
-  // 仅镜像面板上报采集视口；原生视图由下方的呈现矩形决定尺寸。
+  // 手动预览期间暂停自动铺满；原生呈现同样只记录原始尺寸，不覆盖页面预览。
+  const previewActive = selectedTarget !== null && previewing(selectedTarget)
   useEffect(() => {
     const node = stage.current
     const page = selected?.targetId
-    if (presenting || !shown || node === null || page === undefined) return
+    if (previewActive || !shown || node === null || page === undefined) return
     let timer: ReturnType<typeof setTimeout> | null = null
     let retry: ReturnType<typeof setTimeout> | null = null
     let attempts = 0
@@ -255,7 +265,7 @@ export function AgentBrowserPanel({
       observer.disconnect()
       resolution?.removeEventListener('change', onResolution)
     }
-  }, [presenting, shown, selected?.targetId, pageUrl, selected?.viewportW, selected?.viewportH, resize])
+  }, [previewActive, viewportRevision, shown, selected?.targetId, pageUrl, selected?.viewportW, selected?.viewportH, resize])
   // 桌面端由桌面壳把真实页面放到内容区上；这里只上报矩形与显隐，不传页面内容。
   useEffect(() => {
     const node = stage.current
@@ -482,6 +492,21 @@ export function AgentBrowserPanel({
     if (selectedTarget === null) return
     announceNavigate(await navigate(selectedTarget, action))
   }
+  async function chooseViewport(choice: BrowserViewportChoice): Promise<void> {
+    if (selectedTarget === null || viewportBusy) return
+    setViewportBusy(true)
+    try {
+      if (!await previewViewport(selectedTarget, choice.width, choice.height)) notify('viewportFailed')
+    } finally { setViewportBusy(false) }
+  }
+  async function exitViewport(): Promise<void> {
+    if (selectedTarget === null || viewportBusy) return
+    setViewportBusy(true)
+    try {
+      if (!await resetViewport(selectedTarget)) notify('viewportFailed')
+      else setViewportRevision(previous => previous + 1)
+    } finally { setViewportBusy(false) }
+  }
   return <section className={css.root} hidden={!shown} aria-label={t('title')}>
     <div className={css.toolbar}>
       <Tooltip label={t('back')} side="bottom"><button type="button" className={css.iconButton}
@@ -529,6 +554,12 @@ export function AgentBrowserPanel({
         </button></Tooltip>
       </div>}
     </div>
+    <BrowserViewportControls sessionId={sessionId} targetId={selectedTarget} t={t}
+      previewing={previewActive}
+      currentWidth={(selectedTarget === null ? null : previewSize(selectedTarget)?.width) ?? selected?.viewportW ?? null}
+      currentHeight={(selectedTarget === null ? null : previewSize(selectedTarget)?.height) ?? selected?.viewportH ?? null}
+      disabled={selected === undefined || view.pending || view.phase !== 'ready' || viewportBusy}
+      onPreview={chooseViewport} onExit={exitViewport} />
     {addressError && <p className={css.addressError} role="alert">{t('invalidAddress')}</p>}
     <div className={css.stage} ref={stage}>
       {downloadsOpen

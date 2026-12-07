@@ -23,6 +23,13 @@ export interface BrowserEgoView {
 /** 一次人工导航的结果；面板据此选择提示文案。 */
 export type NavigateOutcome = 'ok' | 'gone' | 'unavailable' | 'failed'
 
+/** 手动预览的实测页面尺寸；只包含可以展示给用户的数值。 */
+export interface ViewportMeasurement {
+  readonly width: number
+  readonly height: number
+  readonly devicePixelRatio: number
+}
+
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
 type StreamFactory = (url: string) => EventSource
 
@@ -71,6 +78,11 @@ export class BrowserEgoController {
   private inputVersion = 0
   /** 已上报的面板尺寸与像素比；导航或新采集尺寸变化时失效，不能把旧成功当成当前页面状态。 */
   private resizeSent: { targetId: string; width: number; height: number; pixelRatio: number } | null = null
+  /** 每个目标页面的预览状态只由 Host 成功结果推进；失败不会留下假的高亮。 */
+  private previews = new Map<string, ViewportMeasurement>()
+  private originalViewports = new Map<string, { width: number; height: number; pixelRatio: number }>()
+  /** 当前展示周期内手动预览过的页面；隐藏或切页后清除这份展示状态。 */
+  private previewedTargets = new Set<string>()
   private stream: EventSource | null = null
   private activity: EventSource | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -93,6 +105,7 @@ export class BrowserEgoController {
       this.viewers.add(viewId)
       if (this.selectedViewId !== viewId) {
         this.selectedViewId = viewId
+        this.previewedTargets.clear()
         if (validId(viewId)) this.select(viewId)
       }
     } else {
@@ -152,6 +165,9 @@ export class BrowserEgoController {
     this.closeActivity()
     this.clearTimer()
     this.resizeSent = null
+    this.previews.clear()
+    this.previewedTargets.clear()
+    this.originalViewports.clear()
   }
 
   /** 订阅页面目录与活动流；只在视图处于展示状态时调用。 */
@@ -246,6 +262,8 @@ export class BrowserEgoController {
     this.input?.abort()
     this.inputVersion++
     this.inputQueue = Promise.resolve()
+    this.previews.clear()
+    this.previewedTargets.clear()
     this.view.set({ ...view, selectedId: targetId, frame: null })
     this.refreshSelectedFrame()
   }
@@ -448,14 +466,17 @@ export class BrowserEgoController {
    * @returns Host 是否接受并完成了这次视口调整。
    */
   async resize(targetId: string, width: number, height: number): Promise<boolean> {
-    // 原生呈现下页面视口就是视图尺寸，不需要再要求 Host 调整采集视口。
-    if (this.native) return false
     if (!this.shown || !validId(targetId) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
       || width < 320 || width > 3840 || height < 200 || height > 2160) return false
     const view = this.view.getSnapshot()
     if (view.phase !== 'ready' || view.selectedId !== targetId || view.pending
       || !view.pages.some(page => page.targetId === targetId)) return false
     const pixelRatio = displayPixelRatio()
+    // 原生呈现不调整采集视口，只记录退出人工预览时要恢复的原始面板尺寸。
+    if (this.native) {
+      if (!this.previews.has(targetId)) this.originalViewports.set(targetId, { width, height, pixelRatio })
+      return true
+    }
     const sent = this.resizeSent
     if (sent !== null && sent.targetId === targetId && sent.width === width && sent.height === height
       && sent.pixelRatio === pixelRatio) return true
@@ -482,6 +503,92 @@ export class BrowserEgoController {
   /** 上报失败后允许下次重试同一尺寸。 */
   private forgetResize(targetId: string): void {
     if (this.resizeSent?.targetId === targetId) this.resizeSent = null
+  }
+
+  /** 当前页是否处于手动预览；不读取浏览器诊断或把内部状态暴露给组件。 */
+  previewing(targetId: string): boolean { return this.previewedTargets.has(targetId) }
+
+  /** 当前预览尺寸；原生呈现没有帧视口，但仍要回显用户刚选的大小。 */
+  previewSize(targetId: string): ViewportMeasurement | null { return this.previews.get(targetId) ?? null }
+
+  /**
+   * 手动选择预览尺寸；实测成功后才标记预览，随后按实测尺寸刷新画面。
+   * @param targetId - 已列入当前会话目录的页面身份。
+   * @param width - CSS 视口宽度（200–3840）。
+   * @param height - CSS 视口高度（200–2160）。
+   * @returns 页面实测尺寸；被拒绝或实测不符时为 null。
+   */
+  async previewViewport(targetId: string, width: number, height: number): Promise<ViewportMeasurement | null> {
+    if (!this.shown || !validId(targetId) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+      || width < 200 || width > 3840 || height < 200 || height > 2160) return null
+    const view = this.view.getSnapshot()
+    if (view.phase !== 'ready' || view.selectedId !== targetId || view.pending
+      || !view.pages.some(page => page.targetId === targetId)) return null
+    const epoch = this.epoch
+    const body = { sessionId: this.sessionId, targetId, width, height, mobile: false }
+    try {
+      const response = await this.fetcher('/api/ego/viewport', { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      if (epoch !== this.epoch || !response.ok) return null
+      const result: unknown = await response.json()
+      const measured = this.viewportMeasurement(result, width, height)
+      if (measured === null) return null
+      const original = view.pages.find(page => page.targetId === targetId)
+      if (!this.originalViewports.has(targetId) && original?.viewportW != null && original.viewportH != null
+        && original.viewportW >= 320 && original.viewportH >= 200) {
+        this.originalViewports.set(targetId, { width: original.viewportW, height: original.viewportH,
+          pixelRatio: displayPixelRatio() })
+      }
+      this.previews.set(targetId, measured)
+      this.previewedTargets.add(targetId)
+      this.resizeSent = null
+      await this.refresh()
+      return measured
+    } catch { return null }
+  }
+
+  /**
+   * 退出目标页面的手动尺寸预览，恢复面板原始尺寸。
+   * @param targetId - 当前页面；拒绝操作其他会话或已不在目录中的页面。
+   * @returns Host 已清除手动预览并恢复面板原尺寸时为 true。
+   */
+  async resetViewport(targetId: string): Promise<boolean> {
+    const view = this.view.getSnapshot()
+    const page = view.pages.find(item => item.targetId === targetId)
+    const saved = this.originalViewports.get(targetId)
+    const width = saved?.width ?? page?.viewportW ?? view.frame?.width
+    const height = saved?.height ?? page?.viewportH ?? view.frame?.height
+    if (!this.shown || !validId(targetId) || view.phase !== 'ready' || view.selectedId !== targetId
+      || !page || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+      || (width as number) < 320 || (width as number) > 3840 || (height as number) < 200 || (height as number) > 2160) return false
+    const epoch = this.epoch
+    try {
+      const response = await this.fetcher('/api/ego/viewport', { method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: this.sessionId, targetId, width, height,
+          pixelRatio: saved?.pixelRatio ?? displayPixelRatio(), reset: true }) })
+      if (epoch !== this.epoch || !response.ok) return false
+      const result: unknown = await response.json()
+      if (this.viewportMeasurement(result, width as number, height as number) === null) return false
+      this.previews.delete(targetId)
+      this.previewedTargets.delete(targetId)
+      this.originalViewports.delete(targetId)
+      this.resizeSent = { targetId, width: width as number, height: height as number,
+        pixelRatio: saved?.pixelRatio ?? displayPixelRatio() }
+      await this.refresh()
+      return true
+    } catch { return false }
+  }
+
+  /** 只接受回包里页面实际采用的视口；缺字段、越界或尺寸不符都不能显示成功。 */
+  private viewportMeasurement(value: unknown, width: number, height: number): ViewportMeasurement | null {
+    if (value === null || typeof value !== 'object' || !('ok' in value) || value.ok !== true
+      || !('viewport' in value) || value.viewport === null || typeof value.viewport !== 'object') return null
+    const result = value.viewport as Record<string, unknown>
+    if (result.width !== width || result.height !== height
+      || typeof result.devicePixelRatio !== 'number' || !Number.isFinite(result.devicePixelRatio)
+      || result.devicePixelRatio < 0.5 || result.devicePixelRatio > 3) return null
+    return { width, height, devicePixelRatio: result.devicePixelRatio }
   }
 
   /**

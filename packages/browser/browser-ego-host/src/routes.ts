@@ -369,16 +369,40 @@ export function installRoutes(ctx: Context): void {
       const body = object(await readBody(req))
       const width = Number(body?.width)
       const height = Number(body?.height)
+      const reset = body?.reset === true
       // 像素比可选：老客户端不带该字段，等价于 1，画面语义与旧版一致。
       const pixelRatio = body?.pixelRatio === undefined ? undefined : Number(body.pixelRatio)
-      if (!body || Object.keys(body).some(key => !['sessionId', 'targetId', 'width', 'height', 'pixelRatio'].includes(key))
+      if (!body || Object.keys(body).some(key => !['sessionId', 'targetId', 'width', 'height', 'pixelRatio', 'reset', 'mobile'].includes(key))
+        || (body.reset !== undefined && body.reset !== true)
+        || (body.mobile !== undefined && typeof body.mobile !== 'boolean')
         || !validId(body.sessionId) || !validId(body.targetId)
         || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
         || (pixelRatio !== undefined && (!Number.isFinite(pixelRatio) || pixelRatio < 1 || pixelRatio > 3))
-        || width < 320 || width > 3840 || height < 200 || height > 2160
+        || width < (reset ? 320 : 200) || height < 200
+        || width > 3840 || height > 2160
         || !sessionAlive(webCtx, body.sessionId as SessionId)) { send(res, 400, { ok: false }); return }
       const sessionId = body.sessionId as SessionId
       if (!(await targetIdsForSession(sessionId)).has(body.targetId)) { send(res, 403, { ok: false }); return }
+      if (!sessionAlive(webCtx, sessionId)) { send(res, 409, { ok: false }); return }
+      // 手动尺寸预览直接作用于目标页面，不能落到全局活动标签，也不要求先启动画面 worker。
+      if (body.mobile !== undefined || reset) {
+        const command = { sessionId, targetId: body.targetId, width, height }
+        const viewport = reset ? await webCtx.egoBrowser.restoreViewport(command)
+          : await webCtx.egoBrowser.previewViewport({ ...command, mobile: body.mobile === true })
+        if (viewport === null) { send(res, 503, { ok: false }); return }
+        if (process.env.EGO_LINUX_CDP_URL === undefined) {
+          const port = await ensureWorker(webCtx)
+          if (port === null) { send(res, 503, { ok: false }); return }
+          const captured = await workerResize(port, { targetId: body.targetId, width, height,
+            pixelRatio: pixelRatio ?? 1, ...(reset ? { reset: true } : {}), mobile: body.mobile === true })
+          if (captured === null) { send(res, 503, { ok: false }); return }
+        }
+        if (!sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(body.targetId)) {
+          send(res, 409, { ok: false }); return
+        }
+        send(res, 200, { ok: true, viewport })
+        return
+      }
       const port = await ensureWorker(webCtx)
       if (port === null) { send(res, 503, { ok: false }); return }
       // 页面可能在检查期间被 Agent 关掉；归属与存在性都要在转发前复核。
@@ -390,7 +414,8 @@ export function installRoutes(ctx: Context): void {
       }
       const viewport = await workerResize(port, { targetId: body.targetId, width, height,
         pixelRatio: pixelRatio ?? 1 })
-      if (viewport === null) { send(res, 503, { ok: false }); return }
+      if (viewport === null || !sessionAlive(webCtx, sessionId)
+        || !(await targetIdsForSession(sessionId)).has(body.targetId)) { send(res, 503, { ok: false }); return }
       send(res, 200, { ok: true, viewport })
     })
     register('/api/ego/input', async (req, res) => {

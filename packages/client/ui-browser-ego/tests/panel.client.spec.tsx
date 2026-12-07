@@ -44,6 +44,8 @@ function mount(view: BrowserEgoView, { shown = true, targetId = 'first', backend
     useBrowserEgoSettings: (choose: (snapshot: EgoBrowserCapture) => unknown) => choose({ backend }),
     useWorkbenchLayout: (choose: (snapshot: { floating: boolean }) => unknown) => choose({ floating: false }),
     show, send, hover, resize, navigate, raiseWindow, refresh, drawFrames: vi.fn(),
+    previewViewport: vi.fn(async () => null), resetViewport: vi.fn(async () => false), previewing: () => false,
+    previewSize: () => null,
     t: (key: keyof typeof en, params?: Record<string, unknown>) =>
       en[key].replace(/\{(\w+)\}/gu, (match, name: string) => (name in (params ?? {}) ? String(params?.[name]) : match)),
   } as unknown as AgentBrowserProps
@@ -71,7 +73,7 @@ function submitAddress(value: string): void {
 }
 
 describe('Agent 浏览器工作台页面', () => {
-  it('原生视图只上报呈现矩形，不调整镜像采集视口', () => {
+  it('原生视图上报呈现矩形，并记录退出尺寸预览所需的原始尺寸', () => {
     const panel = mount(ready, { shown: false })
     const stage = panel.container.querySelector('[class*="stage"]') as HTMLDivElement
     Object.defineProperties(stage, { clientWidth: { value: 380 }, clientHeight: { value: 700 } })
@@ -82,7 +84,8 @@ describe('Agent 浏览器工作台页面', () => {
     })} />)
     expect(present).toHaveBeenCalledExactlyOnceWith({ targetId: 'first', visible: true,
       bounds: { x: 10, y: 20, width: 380, height: 700 } })
-    expect(panel.resize).not.toHaveBeenCalled()
+    // 控制器在原生呈现下只记住原尺寸，不向 Host 发送采集视口请求。
+    expect(panel.resize).toHaveBeenCalledExactlyOnceWith('first', 380, 700)
     expect(screen.queryByAltText('Current page view')).toBeNull()
   })
 
@@ -449,5 +452,35 @@ describe('Agent 浏览器工作台页面', () => {
     const hidden = mount({ ...ready, video: { available: true, mime } }, { shown: false, backend: 'ffmpeg' })
     expect(document.querySelector('video')).toBeNull()
     hidden.unmount()
+  })
+
+  it('顶部提供手机、平板与自定义尺寸，成功后显示退出原尺寸入口', async () => {
+    const panel = mount(ready)
+    vi.mocked(panel.props.previewViewport).mockResolvedValue({ width: 390, height: 844, devicePixelRatio: 1 })
+    fireEvent.click(screen.getByRole('button', { name: 'Page size' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Phone 390 × 844' }))
+    expect(panel.props.previewViewport).toHaveBeenCalledWith('first', 390, 844)
+    await vi.waitFor(() => { expect(screen.getByRole('button', { name: 'Page size' })).toHaveProperty('disabled', false) })
+    fireEvent.click(screen.getByRole('button', { name: 'Page size' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Custom size…' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Width (200–3840 pixels)' }), { target: { value: '100' } })
+    fireEvent.submit(document.getElementById('viewport-custom-session-one') as HTMLFormElement)
+    expect(screen.getByRole('alert').textContent).toContain('Enter a valid size')
+    expect(panel.props.previewViewport).toHaveBeenCalledTimes(1)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Width (200–3840 pixels)' }), { target: { value: '430' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Height (200–2160 pixels)' }), { target: { value: '932' } })
+    fireEvent.submit(document.getElementById('viewport-custom-session-one') as HTMLFormElement)
+    expect(panel.props.previewViewport).toHaveBeenCalledWith('first', 430, 932)
+    panel.unmount()
+  })
+
+  it('退出预览恢复原尺寸，失败只显示操作提示', async () => {
+    const panel = mount(ready)
+    panel.rerender(<AgentBrowserPanel {...panel.props} previewing={() => true} />)
+    const exit = screen.getByRole('button', { name: 'Exit size preview and restore original size' })
+    await act(async () => { fireEvent.click(exit) })
+    expect(panel.props.resetViewport).toHaveBeenCalledWith('first')
+    expect(screen.getByRole('alert').textContent).toContain('Could not resize the page')
+    panel.unmount()
   })
 })

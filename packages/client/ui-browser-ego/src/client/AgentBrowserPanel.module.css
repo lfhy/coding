@@ -102,9 +102,11 @@
 
 .notice svg { flex: none; }
 
+/* 用 flex 给百分比尺寸一个确定高度；grid 的自动轨道会让高视口手机画面溢出面板。 */
 .frameAction {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
   min-height: 0;
   width: 100%;

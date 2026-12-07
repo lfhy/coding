@@ -5,6 +5,7 @@ import { createServer, type Server } from 'node:http'
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Duplex } from 'node:stream'
 import { afterEach, expect, it, vi } from 'vitest'
 
@@ -120,7 +121,21 @@ it('封闭 worker 在真实 HTTP/CDP 连接上采帧并导航，拒绝失效目�
   // 以不同脚本名运行同一产物，避免 worker 的兄弟进程清理误伤本机正在使用的实例。
   const isolatedWorker = join(dir, 'worker-under-test.mjs')
   await writeFile(isolatedWorker, await readFile(WORKER))
-  child = spawn(process.execPath, [isolatedWorker, JSON.stringify({ captureBackend: 'cdp' })], {
+  // 临时脚本使用自定义解析器回到原包，避免从系统临时目录冒泡寻找 node_modules。
+  const resolver = join(dir, 'resolver.mjs')
+  const packageRoot = pathToFileURL(fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/u, '') + '/').href
+  await writeFile(resolver, `import { createRequire } from 'node:module'
+  import { pathToFileURL } from 'node:url'
+  const require = createRequire(${JSON.stringify(packageRoot)})
+  export async function resolve(specifier, context, next) {
+    if (specifier.startsWith('coding-')) {
+      const [name, ...rest] = specifier.split('/')
+      const base = require.resolve(name + '/package.json')
+      return next(pathToFileURL(base.replace(/package.json$/u, rest.join('/') === 'types' ? 'lib/types/types.js' : 'lib/index.js')).href, context)
+    }
+    return next(specifier, context)
+  }\n`)
+  child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(`import { register } from 'node:module'; register(${JSON.stringify(pathToFileURL(resolver).href)}, import.meta.url)`)}`, isolatedWorker, JSON.stringify({ captureBackend: 'cdp' })], {
     env: { ...process.env, EGO_LINUX_STATE_DIR: dir, EGO_LINUX_CDP_URL: `ws://127.0.0.1:${port}` },
     stdio: ['ignore', 'ignore', 'pipe'],
   })
@@ -181,6 +196,13 @@ it('封闭 worker 在真实 HTTP/CDP 连接上采帧并导航，拒绝失效目�
   expect(calls.filter(call => call.method === 'Page.captureScreenshot').at(-1)).toMatchObject({
     params: { clip: { width: 390, height: 700, scale: 1 } },
   })
+  // 退出尺寸预览后恢复首次面板原尺寸；清除覆盖时原生尺寸可能与该值相同，无需重复设置。
+  const restored = await fetch(`${api}/api/window-size`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ targetId: 'owned', width: 640, height: 360, reset: true }) })
+  expect(restored.status, stderr).toBe(200)
+  expect(await restored.json()).toMatchObject({ ok: true, viewport: { width: 640, height: 360 } })
+  expect(calls.filter(call => call.method === 'Emulation.clearDeviceMetricsOverride')).toHaveLength(1)
+  expect(await (await fetch(`${api}/api/frame?targetId=owned`)).json()).toMatchObject({ vw: 640, vh: 360 })
   // 设备像素过宽时按比例收缩，单帧体积不会随显示器像素比无限增长。
   expect(await postSize(1600, 900, 2)).toMatchObject({ status: 200 })
   expect(await (await fetch(`${api}/api/frame?targetId=owned`)).json()).toMatchObject({ vw: 1600, vh: 900 })

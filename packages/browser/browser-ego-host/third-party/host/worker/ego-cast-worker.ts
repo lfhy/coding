@@ -11,7 +11,7 @@ import { captureSnapshot } from './snapshot.ts'
 import { captureFrame } from './frame.ts'
 import { forgetHoverTarget, hoverAt } from './hover.ts'
 import { navigateTarget } from './navigation.ts'
-import { matchPanelViewport, type PanelViewport } from './panel-viewport.ts'
+import { matchPanelViewport, restorePanelViewport, type PanelViewport } from './panel-viewport.ts'
 import { parseNavigation } from '../../../src/navigation.ts'
 import { FfmpegCaptureBackend } from '../../upstream/src/worker/capture-ffmpeg.ts'
 import { computeWindowBounds, widthWithDelta, clampViewportSize } from '../../upstream/src/worker/window-size.ts'
@@ -100,6 +100,8 @@ const probeCache = new Map<string, { at: number; human: unknown }>()
 const frameCache = new Map<string, CachedFrame>()
 /** 导航结束后页面可能恢复原生尺寸；下一帧采集前复核目标页面仍使用面板尺寸。 */
 const panelViewports = new Map<string, PanelViewport>()
+/** 手动预览覆盖期间，页面实际宽高已经变化，不能用它反推面板原尺寸。 */
+const originalPanelViewports = new Map<string, PanelViewport>()
 let active: ActiveBrowser | null = null
 let currentStatus: Record<string, unknown> = { backend: 'cdp', state: 'idle', targetId: null, generation: 0, watchers: 0 }
 let videoInit: { generation: number; mime: string; buffer: Buffer } | null = null
@@ -307,7 +309,7 @@ async function connectLoop(): Promise<void> {
       const cdp = new CdpClient(ws)
       const sessions = new TargetSessions(cdp)
       sessions.onDestroyed(targetId => {
-        panelViewports.delete(targetId); frameCache.delete(targetId); forgetHoverTarget(targetId)
+        panelViewports.delete(targetId); originalPanelViewports.delete(targetId); frameCache.delete(targetId); forgetHoverTarget(targetId)
       })
       active = { ...browser, ws, cdp, sessions }
       publishStatus({ browserConnected: true })
@@ -320,6 +322,7 @@ async function connectLoop(): Promise<void> {
     } finally {
       active = null
       panelViewports.clear()
+      originalPanelViewports.clear()
       frameCache.clear()
       await sleep(2000)
     }
@@ -495,9 +498,27 @@ async function main(): Promise<void> {
         const targetId = typeof body.targetId === 'string' && body.targetId ? body.targetId : await activeTargetId()
         if (!targetId) return sendJson(res, 409, { ok: false, error: 'no active target' })
         try {
+          // 复位必须同时清除页面预览和采集视口，再统一恢复面板原尺寸。
+          if (body.reset === true && typeof body.targetId === 'string') {
+            const panel = originalPanelViewports.get(targetId) ?? panelViewports.get(targetId)
+              ?? await measureViewport(browser, targetId)
+            if (!panel) return sendJson(res, 503, { ok: false, error: 'panel viewport is unavailable' })
+            const viewport = await restorePanelViewport(browser.sessions, targetId, panel,
+              () => measureViewport(browser, targetId))
+            if (!viewport) return sendJson(res, 503, { ok: false, error: 'viewport did not match the panel' })
+            panelViewports.set(targetId, viewport)
+            originalPanelViewports.delete(targetId)
+            frameCache.delete(targetId)
+            await browser.sessions.updateViewport(targetId)
+            return sendJson(res, 200, { ok: true, viewport })
+          }
           // 面板要求精确的页面尺寸；Chrome 的窗口最小宽度和系统屏幕限制会钳住真实窗口。
           if (hasWidth && hasHeight && typeof body.targetId === 'string') {
-            const requested = { ...clampViewportSize(requestedWidth, requestedHeight), pixelRatio }
+            const requested = { ...clampViewportSize(requestedWidth, requestedHeight), pixelRatio, mobile: body.mobile === true }
+            if (!originalPanelViewports.has(targetId)) {
+              const original = panelViewports.get(targetId) ?? await measureViewport(browser, targetId)
+              if (original) originalPanelViewports.set(targetId, original)
+            }
             const viewport = await matchPanelViewport(browser.sessions, targetId, requested,
               () => measureViewport(browser, targetId))
             if (!viewport) return sendJson(res, 503, { ok: false, error: 'viewport did not match the panel' })
