@@ -1,39 +1,88 @@
-/* 查找与替换条：正文上方自成一行，窄宽度下换行但保持两个完整的输入组。 */
+/* VS Code 风格的查找浮层：绝对定位在正文右上角，不参与正文的高度与滚动。 */
 
-.bar {
+.card {
+  position: absolute;
+  z-index: 5;
+  top: 8px;
+  right: 16px;
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 6px;
-  flex: none;
-  min-width: 0;
-  padding: 6px 18px;
-  border-block-end: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
+  align-items: flex-start;
+  gap: 2px;
+  width: min(440px, calc(100% - 24px));
+  padding: 6px;
+  border: 1px solid var(--dsw-alias-border-inverted);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-shadow-lv3);
 }
 
-.bar .field { flex: 1 1 150px; min-width: 0; }
+.rows {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.card .field {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+}
+
+/* 输入框内部的三个选项按钮：缩到 22px，按下态用业务色标出。 */
+.card .option,
+.card .iconButton,
+.card .toggle {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.card .iconButton,
+.card .toggle {
+  width: 24px;
+  height: 24px;
+}
+
+.card .option[aria-pressed='true'] {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.card .iconButton:hover:not(:disabled),
+.card .toggle:hover,
+.card .option:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.card .iconButton:disabled { opacity: 0.4; }
 
 .count {
   flex: none;
-  min-width: 44px;
+  min-width: 46px;
+  max-width: 96px;
+  overflow: hidden;
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
   text-align: center;
-}
-
-.bar .iconButton {
-  flex: none;
-  width: 28px;
-  padding: 0;
-  border-radius: 8px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.bar .action {
-  flex: none;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
   white-space: nowrap;
 }
+
+.count[data-error] { color: var(--dsw-alias-state-error-primary); }
+
+/* 收起替换行时箭头指右；只转图标本身，不动卡片布局。 */
+.toggle .collapsed { transform: rotate(-90deg); }

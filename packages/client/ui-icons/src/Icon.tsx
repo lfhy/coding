@@ -37,6 +37,11 @@ import SemiHeading from '@douyinfe/semi-icons/lib/es/icons/IconH2'
 import SemiImage from '@douyinfe/semi-icons/lib/es/icons/IconImageStroked'
 import SemiList from '@douyinfe/semi-icons/lib/es/icons/IconList'
 import SemiQuote from '@douyinfe/semi-icons/lib/es/icons/IconQuote'
+import SemiCaseSensitive from '@douyinfe/semi-icons/lib/es/icons/IconCaseSensitive'
+import SemiWholeWord from '@douyinfe/semi-icons/lib/es/icons/IconWholeWord'
+import SemiRegExp from '@douyinfe/semi-icons/lib/es/icons/IconRegExp'
+import SemiLoopTextStroked from '@douyinfe/semi-icons/lib/es/icons/IconLoopTextStroked'
+import SemiRefresh2 from '@douyinfe/semi-icons/lib/es/icons/IconRefresh2'
 import { IconCloudOutline16, IconTerminalOutline16, IconThinkOutline16 } from './legacy.tsx'
 import { PptMark } from './PptMark.tsx'
 import type { IconProps } from './props.ts'
@@ -52,7 +57,18 @@ export type IconName = 'sidebar' | 'files-panel' | 'bottom-panel' | 'terminal-me
   | 'model-vision' | 'model-reasoning' | 'open-window' | 'favorite' | 'ppt-workbench' | 'undo' | 'redo'
   | 'drag-handle' | 'home' | 'conversation' | 'recent' | 'file' | 'file-slides' | 'file-mindmap' | 'files' | 'file-other'
   | 'pointer-shown' | 'pointer-hidden'
-  | 'file-word' | 'file-excel' | 'notes' | FormatIconName
+  | 'file-word' | 'file-excel' | 'notes' | FormatIconName | FindIconName
+
+/** 查找与替换工具条上的语义图标；与 `findIcons` 的键一一对应。 */
+export type FindIconName = 'find-case' | 'find-whole-word' | 'find-regex' | 'find-replace' | 'find-replace-all'
+
+const findIcons = {
+  'find-case': SemiCaseSensitive,
+  'find-whole-word': SemiWholeWord,
+  'find-regex': SemiRegExp,
+  'find-replace': SemiLoopTextStroked,
+  'find-replace-all': SemiRefresh2,
+} satisfies Record<FindIconName, unknown>
 
 const formatting = {
   'format-bold': SemiBold,
@@ -85,6 +101,10 @@ export interface SemanticIconProps extends IconProps {
  * @returns 隐藏于无障碍树的语义图标。
  */
 export function Icon({ name, size = 16, className }: SemanticIconProps) {
+  if (name in findIcons) {
+    const Glyph = findIcons[name as FindIconName]
+    return <Glyph size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
+  }
   if (name in formatting) {
     const Glyph = formatting[name as FormatIconName]
     return <Glyph size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />

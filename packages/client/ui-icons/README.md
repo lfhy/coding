@@ -14,6 +14,8 @@
 `format-bold`、`format-italic`、`format-heading`、`format-list`、`format-quote`、`format-insert-image` 与 `format-table` 对应编辑器的粗体、斜体、标题、列表、引用、插入图片与插入表格操作；图标继承主题颜色，按钮名称由编辑器提供。
 `format-underline`、`format-strike`、`format-align-left`／`format-align-center`／`format-align-right`／`format-align-justify`、`format-font-size`、`format-text-color`、`format-fill-color` 与 `format-merge` 供 Word 与 Excel 编辑器的格式工具栏使用，分别表示下划线、删除线、四种段落对齐、字号、文字颜色、单元格填充与合并单元格；同样继承主题颜色，按钮名称由编辑器提供。
 `undo` 与 `redo` 分别使用 Semi 的左右回转箭头，继承 `currentColor`，尺寸与布局类名通过统一的 `Icon` 属性传入。
+`find-case`、`find-whole-word`、`find-regex`、`find-replace` 与 `find-replace-all` 供正文查找替换条使用，分别表示区分大小写、全词匹配、正则表达式、替换当前一处与全部替换；它们与其他语义图标一样继承主题颜色，按钮名称由调用方提供。
+
 `drag-handle` 使用 Semi 的六点抓手，用于标示悬浮面板等区域的拖拽位置；图标只负责呈现，拖拽交互由调用方实现。
 `home` 使用 Semi 的线性房屋图形，供外层导航的「回到对话」入口使用；它继承文字颜色，不使用品牌 Logo。
 `conversation` 与 `recent` 分别使用线性对话气泡和时钟，供侧栏浏览范围切换使用，颜色继承当前主题。
