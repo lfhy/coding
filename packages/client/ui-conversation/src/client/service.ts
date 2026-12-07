@@ -360,7 +360,11 @@ export class ConversationController extends Service implements IConversation {
     }
   }
 
-  /** Cancel the scoped session's in-flight turn while preserving Queue (failures land in promptError and reject, as in send). */
+  /**
+   * Stop the scoped session's in-flight turn: the Host keeps the queued messages
+   * and immediately delivers them, so stopping resumes the queue instead of
+   * parking it (failures land in promptError and reject, as in send).
+   */
   async cancel(): Promise<void> {
     const session = this.scopedSession('cancel')
     const result = await session.cancel()

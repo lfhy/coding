@@ -333,12 +333,13 @@ export class Session implements SessionFace {
   }
 
   /**
-   * Stop the active turn while the Host preserves pending inbox work; failures
-   * land in promptError (same error-strip display slot). A continuable
-   * subagent address routes through `subagent.interrupt`, whose durable
-   * parent-address authority works without a live parent Agent; a one-shot
-   * address stays uncancellable (the UI offers no stop action, so this arm is
-   * defensive).
+   * Stop the active turn: the Host preserves pending inbox work and immediately
+   * delivers it in the next turn, so a message queued while busy runs right after
+   * the user stops. Failures land in promptError (same error-strip display slot).
+   * A continuable subagent address routes through `subagent.interrupt`, whose
+   * durable parent-address authority works without a live parent Agent; a
+   * one-shot address stays uncancellable (the UI offers no stop action, so this
+   * arm is defensive).
    * @returns the cancel result.
    */
   async cancel(): Promise<RpcResult<{ accepted: true }>> {

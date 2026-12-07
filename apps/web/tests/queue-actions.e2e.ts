@@ -1,7 +1,7 @@
 // Keyless browser coverage for pending queue actions through the shipped Web
 // composition and real HTTP/SSE wire. Replay overrides park consecutive turns
 // so the page can edit and remove exact occurrences, then stop the active turn
-// while proving the preserved Queue advances in FIFO order.
+// while proving the preserved Queue resumes on its own in FIFO order.
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -23,7 +23,6 @@ const FIXTURE = fileURLToPath(new URL('./snapshots/live-interactions/session.jso
 const COLLAPSED_EXPECTED = join(SNAPSHOT_DIR, 'collapsed.expected.md')
 const EDITING_EXPECTED = join(SNAPSHOT_DIR, 'editing.expected.md')
 const LAYOUT_EXPECTED = join(SNAPSHOT_DIR, 'layout.expected.md')
-const PRESERVED_EXPECTED = join(SNAPSHOT_DIR, 'preserved.expected.md')
 const UI_EXPECTED = join(SNAPSHOT_DIR, 'ui.expected.md')
 const MODE = webSnapshotMode()
 
@@ -37,6 +36,13 @@ const WAKE = 'Wake the preserved queue'
 /** Durable turn-end classifications observed by the scenario. */
 function turnEndReasons(events: readonly SessionEvent[]): string[] {
   return events.flatMap(event => event.type === 'turn/end' ? [event.data.reason.kind] : [])
+}
+
+/** Human-authored prompt texts recorded in the log, in delivery order. */
+function humanTexts(events: readonly SessionEvent[]): string[] {
+  return events.flatMap(event => event.type === 'user/message' && event.data.source.kind === 'user'
+    ? event.data.content.flatMap(block => block.type === 'text' ? [block.text] : [])
+    : [])
 }
 
 describe('web e2e: queue row actions', () => {
@@ -157,15 +163,20 @@ describe('web e2e: queue row actions', () => {
       { timeout: 10_000 },
     ).toBe(2)
 
+    // 停止即中止当前轮，并让已排队的消息自己按 FIFO 接着发出：队列在停止后
+    // 不需要再发一条唤醒才恢复。
     await page.getByRole('button', { name: 'Stop generating' }).click()
     await firstSettled
-    await expect.poll(() => page.getByRole('button', { name: 'Stop generating' }).count())
-      .toBe(0)
+    await expect.poll(() => turnEndReasons(sessionEvents), { timeout: 30_000 })
+      .toEqual(['aborted', 'completed', 'completed'])
+    await expect.poll(() => humanTexts(sessionEvents), { timeout: 10_000 })
+      .toEqual([ACTIVE_PROMPT, EDITED, TAIL])
+    await expect.poll(() => page.locator('[data-queue-dock]').count(), { timeout: 10_000 }).toBe(0)
+    // 排队项已作为正式消息进入对话，而不是留在待发送状态。
     await expect.poll(() => page.getByRole('button', { name: 'Remove queued message' }).count())
-      .toBe(2)
-
-    const preservedSnapshot = await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd)
-    await compareOrRefreshGolden(PRESERVED_EXPECTED, preservedSnapshot, MODE)
+      .toBe(0)
+    expect(await page.getByText(EDITED, { exact: true }).count()).toBe(1)
+    expect(await page.getByText(TAIL, { exact: true }).count()).toBe(1)
 
     const settled = scaffold.whenTurnSettled()
     await input.fill(WAKE)
@@ -173,9 +184,7 @@ describe('web e2e: queue row actions', () => {
     await settled
     await expect.poll(() => turnEndReasons(sessionEvents), { timeout: 15_000 })
       .toEqual(['aborted', 'completed', 'completed', 'completed'])
-    expect(sessionEvents.flatMap(event => event.type === 'user/message' && event.data.source.kind === 'user'
-      ? event.data.content.flatMap(block => block.type === 'text' ? [block.text] : [])
-      : [])).toEqual([ACTIVE_PROMPT, EDITED, TAIL, WAKE])
+    expect(humanTexts(sessionEvents)).toEqual([ACTIVE_PROMPT, EDITED, TAIL, WAKE])
     await expect.poll(() => page.locator('[data-queue-dock]').count()).toBe(0)
   }, 120_000)
 
@@ -267,7 +276,7 @@ describe('web e2e: queue row actions', () => {
   it.skipIf(MODE === 'record')('keeps its snapshot inventory closed', async () => {
     await assertFixtureInventory(
       SNAPSHOT_DIR,
-      ['collapsed.expected.md', 'editing.expected.md', 'layout.expected.md', 'preserved.expected.md', 'ui.expected.md'],
+      ['collapsed.expected.md', 'editing.expected.md', 'layout.expected.md', 'ui.expected.md'],
     )
   })
 })

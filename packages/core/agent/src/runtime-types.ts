@@ -37,6 +37,13 @@ export interface CancelOptions {
    * later turn and no canceled inbox splice is logged.
    */
   keepInbox?: boolean | undefined
+  /**
+   * Immediately deliver the preserved inbox work once the aborted activity
+   * converges: the waiting turn opens on its own instead of parking until some
+   * later waking send. Implies `keepInbox`, because prompt input the user
+   * already submitted is the work being resumed.
+   */
+  drainInbox?: boolean | undefined
 }
 
 /**
@@ -78,8 +85,11 @@ export interface Agent {
    * Clear queued and steering work — unless `keepInbox` — and abort the active
    * turn or between-turn task. The first cause wins for that activity. With no
    * active activity, cancellation is a no-op and does not arm later work.
+   * Preserved work is parked until a later wake unless `drainInbox` asks for it
+   * to resume on its own at convergence.
    * @param cause - the stable caller intent carried by the active operation signal.
-   * @param options - cancellation options; `keepInbox` preserves pending work.
+   * @param options - cancellation options; `keepInbox` preserves pending work,
+   *   `drainInbox` also resumes it immediately after the abort converges.
    */
   cancel(cause: AgentCancelCause, options?: CancelOptions): void
 

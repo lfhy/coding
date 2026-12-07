@@ -132,9 +132,14 @@ export class ReactLoopAgent implements Agent {
   }
 
   cancel(cause: AgentCancelCause, options: CancelOptions = {}): void {
-    if (!options.keepInbox) {
+    const drain = options.drainInbox === true
+    if (!options.keepInbox && !drain) {
       this.inbox.clear()
       if (this.phase.kind !== 'idle') this.phase.wakeRequested = false
+    } else if (drain && this.phase.kind !== 'idle') {
+      // 用户点停止时已排队的输入仍是要执行的工作：锁存一次唤醒，让 driver 在
+      // 中止收敛到空闲的边界上自己开新轮消费它，而不是停在那里等下一次发送。
+      this.phase.wakeRequested = true
     }
     if (this.phase.kind !== 'idle') this.phase.abort.abort(cause)
   }

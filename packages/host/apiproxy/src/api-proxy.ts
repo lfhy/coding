@@ -2833,7 +2833,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         if (hasSubagentOwner(agent.session, agent)) {
           return Promise.resolve(err(request, subagentOwnershipError(sessionId)))
         }
-        agent.cancel({ kind: 'user' }, { keepInbox: true })
+        // 停止保留已排队的输入，并在本轮中止后立即续发；否则用户点停止后
+        // 排队的消息会一直停在 inbox，等他再发一条消息才被执行。
+        agent.cancel({ kind: 'user' }, { keepInbox: true, drainInbox: true })
         return Promise.resolve(ok(request, { accepted: true as const }))
       },
     },

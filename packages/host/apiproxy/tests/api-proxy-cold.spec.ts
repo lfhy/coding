@@ -850,3 +850,21 @@ describe('sessions.prompt synchronous rejection', () => {
     }
   })
 })
+
+describe('sessions.cancel preserves and resumes queued input', () => {
+  it('asks the agent to abort the turn and deliver the already-queued messages', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(UserQuestionService)
+    const session = ctx.sessions.create(sid('cancel-drains'), { meta: { cwd: '/proj' } })
+    const cancel = vi.fn()
+    ctx.agents.register({ id: session.id, session, status: 'running', ctx, cancel } as unknown as Agent)
+    const api = createApiProxy(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
+
+    const stopped = await api.sessions.cancel(request({ sessionId: session.id }))
+    expect(stopped.result).toEqual({ ok: true, value: { accepted: true } })
+    // 停止后已排队的输入由 Host 接着发出；只保留不续发会让队列一直停着。
+    expect(cancel).toHaveBeenCalledWith({ kind: 'user' }, { keepInbox: true, drainInbox: true })
+  })
+})

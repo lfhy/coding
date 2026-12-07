@@ -2,8 +2,9 @@ import { CallId, createUserMessage } from 'coding-llm'
 /**
  * Tests for the queue-aware `Agent.cancel()` primitive. The default clears
  * queued and steering work, while `keepInbox` preserves pending input for a
- * later wake after the active turn reaches quiescence. The suite
- * covers every landing window plus signal reset and `whenIdle()` quiescence.
+ * later wake and `drainInbox` lets that preserved work resume on its own at
+ * convergence. The suite covers every landing window plus signal reset and
+ * `whenIdle()` quiescence.
  * @module dsh-agent-loop/tests/cancel
  */
 
@@ -124,6 +125,44 @@ describe('Agent.cancel()', () => {
     await idle
     expect(userTexts(agent)).toEqual(['active', 'preserved', 'wake it'])
     expect(adapter.requests).toHaveLength(3)
+  })
+
+  it('cancel({ drainInbox: true }) runs queued work itself once the aborted turn converges', async () => {
+    const adapter = new MockAdapter(['hang', textResponse('queued reply')])
+    const ctx = await harness(adapter)
+    const agent = ctx.agentLoop.create(SessionId('drain-after-abort'), { provider: 'mock', model: 'mock' })
+
+    send(agent, 'active')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    send(agent, 'queued while busy')
+    // 用户点停止：中止本轮，同时让已排队的输入在收敛后自己开出下一轮，
+    // 不需要再发一条唤醒。
+    agent.cancel({ kind: 'user' }, { keepInbox: true, drainInbox: true })
+    await agent.whenIdle()
+
+    expect(userTexts(agent)).toEqual(['active', 'queued while busy'])
+    expect(agent.inbox.nextTurn).toHaveLength(0)
+    expect(adapter.requests).toHaveLength(2)
+    expect(agent.session.events.filter(e => e.type === 'turn/end').map(e =>
+      e.type === 'turn/end' ? e.data.reason : null)).toEqual([
+      { kind: 'aborted', reason: { kind: 'user' } },
+      { kind: 'completed' },
+    ])
+  })
+
+  it('cancel({ drainInbox: true }) opens no turn when the inbox is empty', async () => {
+    const adapter = new MockAdapter(['hang'])
+    const ctx = await harness(adapter)
+    const agent = ctx.agentLoop.create(SessionId('drain-empty'), { provider: 'mock', model: 'mock' })
+
+    send(agent, 'active')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    agent.cancel({ kind: 'user' }, { keepInbox: true, drainInbox: true })
+    await agent.whenIdle()
+
+    expect(adapter.requests).toHaveLength(1)
+    expect(agent.session.events.filter(e => e.type === 'turn/end')).toHaveLength(1)
+    expect(agent.status).toBe('idle')
   })
 
   it('cancel({ keepInbox: true }) latches a waking send landing in the abort-to-idle window', async () => {
