@@ -91,6 +91,11 @@ export const zh = {
   closeFind: '关闭查找',
   replaceTextOnly: '只能替换文字单元格，数字与公式不在替换范围内。',
   findFailed: '无法在当前文档里查找，请稍后重试。',
+  toggleReplace: '展开替换',
+  matchCase: '区分大小写',
+  wholeWord: '全词匹配',
+  regex: '正则表达式',
+  invalidRegex: '表达式无效',
 } as const
 
 /** 文案键同时约束英文词典。 */
@@ -186,4 +191,9 @@ export const en: Record<OfficeLocaleKey, string> = {
   closeFind: 'Close find',
   replaceTextOnly: 'Only text cells can be replaced; numbers and formulas are left untouched.',
   findFailed: 'Could not search this document. Try again in a moment.',
+  toggleReplace: 'Toggle replace',
+  matchCase: 'Match case',
+  wholeWord: 'Match whole word',
+  regex: 'Use regular expression',
+  invalidRegex: 'Invalid expression',
 }

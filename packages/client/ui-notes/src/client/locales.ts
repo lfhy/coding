@@ -5,7 +5,7 @@ export type NotesLocaleKey =
   | 'nav' | 'title' | 'space' | 'allNotes' | 'source' | 'assistant' | 'openTabs' | 'closeTab'
   | 'search' | 'clearSearch' | 'noMatches' | 'dateLocale'
   | 'find' | 'findReplace' | 'replace' | 'replaceWith' | 'replaceAll' | 'nextMatch' | 'previousMatch'
-  | 'matchCount' | 'noMatch' | 'closeFind'
+  | 'matchCount' | 'noMatch' | 'closeFind' | 'toggleReplace' | 'matchCase' | 'wholeWord' | 'regex' | 'invalidRegex'
   | 'view' | 'edit' | 'split' | 'preview' | 'format' | 'inlineCode' | 'list'
   | 'heading' | 'bold' | 'italic' | 'bullets' | 'quote' | 'link'
   | 'table' | 'tableSize' | 'tableCell' | 'tableRow' | 'tableColumn'
@@ -33,7 +33,8 @@ export const zh: Record<NotesLocaleKey, string> = {
   search: '搜索笔记', clearSearch: '清除搜索', noMatches: '找不到匹配的笔记', dateLocale: 'zh-CN',
   find: '查找', findReplace: '查找与替换', replace: '替换', replaceWith: '替换为', replaceAll: '全部替换',
   nextMatch: '下一个匹配', previousMatch: '上一个匹配', matchCount: '{current}/{total}', noMatch: '无匹配',
-  closeFind: '关闭查找',
+  closeFind: '关闭查找', toggleReplace: '展开替换', matchCase: '区分大小写', wholeWord: '全词匹配', regex: '正则表达式',
+  invalidRegex: '表达式无效',
   view: '正文视图', edit: '编辑', split: '并排', preview: '预览',
   format: '文本格式', inlineCode: '行内代码', list: '待办列表',
   heading: '二级标题', bold: '粗体', italic: '斜体', bullets: '无序列表', quote: '引用', link: '链接',
@@ -90,7 +91,8 @@ export const en: Record<NotesLocaleKey, string> = {
   search: 'Search notes', clearSearch: 'Clear search', noMatches: 'No matching notes', dateLocale: 'en-US',
   find: 'Find', findReplace: 'Find and replace', replace: 'Replace', replaceWith: 'Replace with', replaceAll: 'Replace all',
   nextMatch: 'Next match', previousMatch: 'Previous match', matchCount: '{current}/{total}', noMatch: 'No matches',
-  closeFind: 'Close find',
+  closeFind: 'Close find', toggleReplace: 'Toggle replace', matchCase: 'Match case', wholeWord: 'Match whole word',
+  regex: 'Use regular expression', invalidRegex: 'Invalid expression',
   view: 'Note view', edit: 'Edit', split: 'Split', preview: 'Preview',
   format: 'Formatting', inlineCode: 'Inline code', list: 'Task list',
   heading: 'Level 2 heading', bold: 'Bold', italic: 'Italic', bullets: 'Bulleted list', quote: 'Quote', link: 'Link',

@@ -1,4 +1,5 @@
 /** Excel 笔记的查找与替换计算：只处理单元格里的文字，公式与数字不参与替换。 */
+import { DEFAULT_FIND_OPTIONS, findPattern, type FindOptions } from 'coding-client-ui-primitives'
 import type { ExcelCell, ExcelDocument, ExcelSheet } from './office-document.ts'
 
 /** 单元格里的一处文字命中。 */
@@ -39,19 +40,21 @@ export function cellText(cell: ExcelCell): string | null {
 }
 
 /**
- * 在单元格文字里按字面、忽略大小写找出所有命中位置。
+ * 在单元格文字里按查找选项找出所有命中位置；非法正则不产生命中。
  * @param text - 单元格文字。
  * @param query - 查找词；空串没有命中。
+ * @param options - 大小写、全词与正则开关。
  * @returns 命中起点与长度，按出现顺序排列。
  */
-function occurrences(text: string, query: string): { offset: number; length: number }[] {
+function occurrences(text: string, query: string, options: FindOptions): { offset: number; length: number }[] {
   if (query === '') return []
-  const haystack = text.toLowerCase()
-  const needle = query.toLowerCase()
+  let pattern: RegExp | null
+  try { pattern = findPattern(query, options) } catch { return [] }
+  if (pattern === null) return []
   const found: { offset: number; length: number }[] = []
-  // 用同一份小写副本比较，命中下标才能直接对回原文字符位置。
-  for (let from = haystack.indexOf(needle); from !== -1; from = haystack.indexOf(needle, from + needle.length)) {
-    found.push({ offset: from, length: query.length })
+  for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+    if (match[0].length === 0) { pattern.lastIndex += 1; continue }
+    found.push({ offset: match.index, length: match[0].length })
   }
   return found
 }
@@ -62,11 +65,11 @@ function occurrences(text: string, query: string): { offset: number; length: num
  * @param query - 查找词。
  * @returns 按上述顺序排列的命中。
  */
-export function findCellText(document: ExcelDocument, query: string): ExcelTextHit[] {
+export function findCellText(document: ExcelDocument, query: string, options: FindOptions = DEFAULT_FIND_OPTIONS): ExcelTextHit[] {
   const hits: ExcelTextHit[] = []
   for (const { sheet, cells } of orderedCells(document)) {
     for (const { cell, text } of cells) {
-      for (const found of occurrences(text, query)) {
+      for (const found of occurrences(text, query, options)) {
         hits.push({ sheetId: sheet.id, row: cell.row, column: cell.column, ...found, text })
       }
     }
@@ -82,11 +85,12 @@ export function findCellText(document: ExcelDocument, query: string): ExcelTextH
  * @param value - 替换文本。
  * @returns 需要写回的整格文字；没有命中时为空数组。
  */
-export function replaceCellText(document: ExcelDocument, query: string, value: string): ExcelTextUpdate[] {
+export function replaceCellText(document: ExcelDocument, query: string, value: string,
+  options: FindOptions = DEFAULT_FIND_OPTIONS): ExcelTextUpdate[] {
   const updates: ExcelTextUpdate[] = []
   for (const { sheet, cells } of orderedCells(document)) {
     for (const { cell, text } of cells) {
-      const found = occurrences(text, query)
+      const found = occurrences(text, query, options)
       if (found.length === 0) continue
       let next = ''
       let cursor = 0

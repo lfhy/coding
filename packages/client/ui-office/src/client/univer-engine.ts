@@ -12,6 +12,7 @@ import { markOfficeHost, HOST_CLASS } from './office-portal.ts'
 import { selfScopedRules } from './office-scope.ts'
 import { fromUniverDocument, toUniverDocument } from './word-conversion.ts'
 import { fromUniverWorkbook, toUniverWorkbook } from './excel-conversion.ts'
+import { findPattern, type FindOptions } from 'coding-client-ui-primitives'
 import { cellText, findCellText, replaceCellText, type ExcelTextHit } from './excel-find.ts'
 
 /** 引擎颜色服务的可替换面：只需换掉取色方法。 */
@@ -364,11 +365,12 @@ export interface OfficeEngine {
   /** 把图片作为行内对象插入当前选区；读取失败或命令失败时返回 false。 */
   insertImage(image: Blob): Promise<boolean>
   /**
-   * 按当前正文重新枚举查找命中。
+   * 按当前正文与选项重新枚举查找命中；非法正则返回空结果。
    * @param query - 查找词；空串没有命中。
+   * @param options - 大小写、全词与正则开关。
    * @returns 命中标识，顺序即「下一处」的顺序；同一处每次枚举都得到同一个标识。
    */
-  find(query: string): string[]
+  find(query: string, options: FindOptions): string[] | null
   /**
    * 选中一处命中并滚动进视图。
    * @param key - `find` 返回的标识。
@@ -386,9 +388,10 @@ export interface OfficeEngine {
    * 替换当前正文里的所有命中。
    * @param query - 查找词。
    * @param value - 替换文本。
+   * @param options - 大小写、全词与正则开关。
    * @returns 实际替换的处数；0 表示没有可替换的文字命中。
    */
-  replaceAll(query: string, value: string): number
+  replaceAll(query: string, value: string, options: FindOptions): number
   dispose(): void
 }
 
@@ -643,15 +646,21 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
         left: docs.AlignLeftCommand, center: docs.AlignCenterCommand, right: docs.AlignRightCommand, justify: docs.AlignJustifyCommand,
       }
       // 查找逐段读取引擎正文；表格里的文字也各自成段，因此表格单元格同样能被找到。
-      const word = model as unknown as SearchableDocument
-      const wordHits = (query: string): string[] => {
+      // 引擎的 findAllText 只支持字面与大小写开关，全词与正则在段落文本上再筛一遍：
+      // 用同一份正则枚举出命中偏移，键仍是全局正文偏移。
+      const word = model as unknown as SearchableDocument & {
+        getBody(): { dataStream: string }
+      }
+      const wordHits = (query: string, options: FindOptions): string[] | null => {
         if (query === '') return []
+        let pattern: RegExp | null
+        try { pattern = findPattern(query, options) } catch { return null }
+        if (pattern === null) return []
+        const stream = word.getBody().dataStream
         const found: string[] = []
-        for (const paragraph of word.getParagraphs()) {
-          for (const range of paragraph.findAllText(query, { matchCase: false })) {
-            const { startOffset, endOffset } = range.describe()
-            found.push(wordKey(startOffset, endOffset))
-          }
+        for (let match = pattern.exec(stream); match !== null; match = pattern.exec(stream)) {
+          if (match[0].length === 0) { pattern.lastIndex += 1; continue }
+          found.push(wordKey(match.index, match.index + match[0].length))
         }
         return found
       }
@@ -691,9 +700,9 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
           const range = parseWordKey(key)
           return range !== null && word.getTextRange(range.start, range.end).setText(value)
         },
-        replaceAll: (query, value) => {
+        replaceAll: (query, value, options) => {
           // 从后往前替换：改写后面的文字不会挪动前面待替换的偏移。
-          const ranges = wordHits(query).flatMap((key) => {
+          const ranges = (wordHits(query, options) ?? []).flatMap((key) => {
             const range = parseWordKey(key)
             return range === null ? [] : [range]
           })
@@ -728,10 +737,11 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
     const workbook = model as unknown as SearchableWorkbook
     /** 上一次枚举的命中，供定位与替换按标识找回原单元格；改动正文后重新枚举即可刷新。 */
     const hits = new Map<string, ExcelTextHit>()
-    const excelHits = (query: string): string[] => {
+    const excelHits = (query: string, options: FindOptions): string[] | null => {
+      try { findPattern(query, options) } catch { return null }
       hits.clear()
       const keys: string[] = []
-      for (const hit of findCellText(fromUniverWorkbook(model.save()), query)) {
+      for (const hit of findCellText(fromUniverWorkbook(model.save()), query, options)) {
         const key = excelKey(hit)
         hits.set(key, hit)
         keys.push(key)
@@ -788,9 +798,9 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
         sheet.getRange(hit.row, hit.column).setValue(text.slice(0, hit.offset) + value + text.slice(hit.offset + hit.length))
         return true
       },
-      replaceAll: (query, value) => {
+      replaceAll: (query, value, options) => {
         let count = 0
-        for (const update of replaceCellText(fromUniverWorkbook(model.save()), query, value)) {
+        for (const update of replaceCellText(fromUniverWorkbook(model.save()), query, value, options)) {
           const sheet = workbook.getSheetBySheetId(update.sheetId)
           if (sheet === null) continue
           sheet.getRange(update.row, update.column).setValue(update.text)

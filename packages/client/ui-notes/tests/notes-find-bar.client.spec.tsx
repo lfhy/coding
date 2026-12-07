@@ -26,20 +26,22 @@ const pressFind = (): void => {
 afterEach(cleanup)
 
 describe('笔记查找与替换', () => {
-  it('Ctrl+F 打开查找框并接管浏览器默认的页内查找', () => {
+  it('Ctrl+F 打开查找框，再按一次关闭', () => {
     render(<Harness initial="alpha beta alpha" saved={() => {}} />)
     const keydown = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true })
     act(() => { window.dispatchEvent(keydown) })
     expect(keydown.defaultPrevented).toBe(true)
     expect(screen.getByRole('group', { name: zh.findReplace })).toBeDefined()
     expect(queryField()).toBe(document.activeElement)
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, cancelable: true })) })
+    expect(screen.queryByRole('group', { name: zh.findReplace })).toBeNull()
   })
 
   it('输入查找词后定位到第一处，计数跟着命中数变化', () => {
     render(<Harness initial="alpha beta alpha" saved={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: zh.find }))
     fireEvent.change(queryField(), { target: { value: 'alpha' } })
-    expect(screen.getByRole('status').textContent).toBe('1/2')
+    expect(screen.getByRole('group', { name: zh.findReplace }).querySelector('[role="status"]')?.textContent).toBe('1/2')
     expect([sourceField().selectionStart, sourceField().selectionEnd]).toEqual([0, 5])
   })
 
@@ -50,7 +52,7 @@ describe('笔记查找与替换', () => {
     fireEvent.change(query, { target: { value: 'alpha' } })
     fireEvent.keyDown(query, { key: 'Enter' })
     expect([sourceField().selectionStart, sourceField().selectionEnd]).toEqual([11, 16])
-    expect(screen.getByRole('status').textContent).toBe('2/2')
+    expect(screen.getByRole('group', { name: zh.findReplace }).querySelector('[role="status"]')?.textContent).toBe('2/2')
     fireEvent.keyDown(query, { key: 'Enter' })
     expect(sourceField().selectionStart).toBe(0)
     fireEvent.keyDown(query, { key: 'Enter', shiftKey: true })
@@ -61,7 +63,7 @@ describe('笔记查找与替换', () => {
     render(<Harness initial="alpha" saved={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: zh.find }))
     fireEvent.change(queryField(), { target: { value: 'omega' } })
-    expect(screen.getByRole('status').textContent).toBe(zh.noMatch)
+    expect(screen.getByRole('group', { name: zh.findReplace }).querySelector('[role="status"]')?.textContent).toBe(zh.noMatch)
     expect(screen.getByRole('button', { name: zh.replaceAll }).hasAttribute('disabled')).toBe(true)
   })
 
