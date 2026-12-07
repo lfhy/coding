@@ -545,7 +545,7 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
       import('@univerjs/preset-docs-core/locales/en-US'), import('@univerjs/preset-docs-core/lib/index.css?inline'),
     ])
     signal.throwIfAborted()
-    // 正文右键菜单由 Univer 提供（剪切/复制/粘贴与行内格式），表格编辑器仍然关着。
+    // 正文右键菜单由 Univer 提供（剪切/复制/粘贴与行内格式），两种编辑器都开着。
     const runtime = newRuntime(docs.UniverDocsCorePreset({
       ...layout, contextMenu: true, header: false, footer: true, toc: true, disableAutoFocus: true,
     }), localePack(zh), localePack(en), docs.IHTTPImplementation)
@@ -601,7 +601,9 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
   signal.throwIfAborted()
   const runtime = newRuntime(sheets.UniverSheetsCorePreset({
     // 头部挂载公式栏；disableAutoFocus 会关闭表格键入监听，不只是阻止首屏抢焦点。
-    ...layout, contextMenu: false, header: true, formulaBar: true, sheets: { enableFillHandle: false },
+    // 单元格与行列标题的右键菜单由 Univer 提供（剪切/复制/粘贴、插入或删除行列与格式），
+    // 和 Word 一样开着，否则右键在表格里没有任何反应。
+    ...layout, contextMenu: true, header: true, formulaBar: true, sheets: { enableFillHandle: false },
     footer: { sheetBar: true, statisticBar: false, menus: false, zoomSlider: false },
   }), localePack(zh), localePack(en), sheets.IHTTPImplementation)
   const api = runtime.univerAPI
