@@ -105,7 +105,8 @@ export function createNativeChrome({ window, origin, iconPath }: NativeChromeOpt
     editMenu,
     { label: '视图', submenu: [
       { label: '重新加载', accelerator: 'CmdOrCtrl+R', click: reload },
-      { label: '切换全屏', accelerator: 'CmdOrCtrl+F', click: toggleFullscreen },
+      // 全屏用各平台的系统习惯键：⌃⌘F 与 F11；Cmd/Ctrl+F 留给正文查找替换。
+      { label: '切换全屏', accelerator: isMacOS ? 'Control+Command+F' : 'F11', click: toggleFullscreen },
     ] },
     { label: '窗口', submenu: [
       { label: '最小化', role: 'minimize' },

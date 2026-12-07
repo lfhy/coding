@@ -114,7 +114,7 @@ describe('原生菜单和状态栏', () => {
     ]))
     expect(submenu('视图')).toEqual(expect.arrayContaining([
       expect.objectContaining({ label: '重新加载', accelerator: 'CmdOrCtrl+R' }),
-      expect.objectContaining({ label: '切换全屏', accelerator: 'CmdOrCtrl+F' }),
+      expect.objectContaining({ label: '切换全屏', accelerator: 'Control+Command+F' }),
     ]))
     expect(submenu('编辑').filter(entry => entry.role).map(entry => entry.role)).toEqual([
       'undo', 'redo', 'cut', 'copy', 'paste', 'pasteAndMatchStyle', 'delete', 'selectAll',
@@ -157,6 +157,10 @@ describe('原生菜单和状态栏', () => {
     expect(electronMock.Tray).not.toHaveBeenCalled()
     expect(submenu('文件')).toEqual(expect.arrayContaining([
       expect.objectContaining({ label: '关闭窗口', accelerator: 'CmdOrCtrl+W' }),
+    ]))
+    // Cmd/Ctrl+F 让给正文查找，全屏在 Windows 与 Linux 上是 F11。
+    expect(submenu('视图')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: '切换全屏', accelerator: 'F11' }),
     ]))
     item('关闭窗口', submenu('文件')).click!()
     chrome.closeWindow()
