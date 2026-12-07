@@ -37,6 +37,8 @@ function engine(document: OfficeDocument) {
     read: vi.fn(() => document), dispose: vi.fn(), isEditing: vi.fn(() => false),
     finishEditing: vi.fn(() => Promise.resolve(true)), format: vi.fn(() => Promise.resolve(true)),
     insertImage: vi.fn(() => Promise.resolve(true)),
+    find: vi.fn((): string[] => []), reveal: vi.fn(() => true),
+    replace: vi.fn(() => true), replaceAll: vi.fn(() => 0),
   } satisfies OfficeEngine
 }
 
@@ -157,4 +159,40 @@ it('颜色按钮展开色板，点选预设色即应用，更多颜色进入自�
   fireEvent.click(await screen.findByRole('menuitem', { name: '更多颜色…' }))
   const dialog = await screen.findByRole('dialog', { name: '文字颜色' })
   expect(within(dialog).getByRole('textbox')).toBeTruthy()
+})
+
+it('Ctrl+F 在正文里查找，逐处定位并替换命中的那一处', async () => {
+  const word = engine(EMPTY_WORD)
+  vi.mocked(word.find).mockReturnValue(['1:3', '5:7'])
+  open.mockResolvedValueOnce(word)
+  request.mockResolvedValueOnce(snapshot(WORD, EMPTY_WORD))
+  render(<OfficeEditor {...makeProps()} />)
+  await act(async () => {})
+  fireEvent.keyDown(window, { key: 'f', ctrlKey: true })
+  const query = screen.getByRole('textbox', { name: '查找' })
+  await act(async () => { fireEvent.change(query, { target: { value: '目标' } }) })
+  expect(word.finishEditing).toHaveBeenCalled()
+  expect(word.find).toHaveBeenCalledWith('目标')
+  expect(word.reveal).toHaveBeenLastCalledWith('1:3')
+  const bar = screen.getByRole('group', { name: '查找与替换' })
+  expect(within(bar).getByRole('status').textContent).toBe('1/2')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下一个匹配' })) })
+  expect(word.reveal).toHaveBeenLastCalledWith('5:7')
+  fireEvent.change(screen.getByRole('textbox', { name: '替换为' }), { target: { value: '新词' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '替换' })) })
+  expect(word.replace).toHaveBeenCalledWith('5:7', '新词')
+})
+
+it('全部替换没有可替换文字时提示只支持文字单元格', async () => {
+  const word = engine(EMPTY_WORD)
+  vi.mocked(word.find).mockReturnValue(['1:3'])
+  open.mockResolvedValueOnce(word)
+  request.mockResolvedValueOnce(snapshot(WORD, EMPTY_WORD))
+  render(<OfficeEditor {...makeProps()} />)
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: '查找' }))
+  await act(async () => { fireEvent.change(screen.getByRole('textbox', { name: '查找' }), { target: { value: '目标' } }) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '全部替换' })) })
+  expect(word.replaceAll).toHaveBeenCalledWith('目标', '')
+  expect(screen.getByText('只能替换文字单元格，数字与公式不在替换范围内。')).toBeTruthy()
 })

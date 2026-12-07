@@ -12,6 +12,7 @@ import { markOfficeHost, HOST_CLASS } from './office-portal.ts'
 import { selfScopedRules } from './office-scope.ts'
 import { fromUniverDocument, toUniverDocument } from './word-conversion.ts'
 import { fromUniverWorkbook, toUniverWorkbook } from './excel-conversion.ts'
+import { cellText, findCellText, replaceCellText, type ExcelTextHit } from './excel-find.ts'
 
 /** 引擎颜色服务的可替换面：只需换掉取色方法。 */
 interface PaperColorService {
@@ -328,6 +329,32 @@ type InsertableImageDocument = {
   }): Promise<object | null>
 }
 
+/** 文档 facade 上的查找面；由 docs 预设提供，查找与替换都只碰正文文字。 */
+type SearchableDocument = {
+  getParagraphs(): {
+    findAllText(text: string, options?: { readonly matchCase?: boolean }): {
+      describe(): { readonly startOffset: number; readonly endOffset: number }
+      setText(text: string): boolean
+    }[]
+  }[]
+  getTextRange(startOffset: number, endOffset: number): { setText(text: string): boolean }
+  /** 选中一段正文并把离屏的位置滚进视图。 */
+  setSelection(startOffset: number, endOffset: number): void
+}
+
+/** 表格 facade 上的定位与写入面；替换只写回整格文字。 */
+type SearchableWorkbook = {
+  save(): unknown
+  getActiveSheet(): { getSheetId(): string }
+  getSheetBySheetId(sheetId: string): SearchableSheet | null
+  setActiveSheet(sheet: SearchableSheet): unknown
+}
+
+type SearchableSheet = {
+  getSheetId(): string
+  getRange(row: number, column: number): { activate(): unknown; setValue(value: string): unknown }
+}
+
 /** 每份画布单独拥有读快照、结束编辑、事件和释放权。 */
 export interface OfficeEngine {
   read(): OfficeDocument
@@ -336,7 +363,56 @@ export interface OfficeEngine {
   format(action: OfficeFormat): Promise<boolean>
   /** 把图片作为行内对象插入当前选区；读取失败或命令失败时返回 false。 */
   insertImage(image: Blob): Promise<boolean>
+  /**
+   * 按当前正文重新枚举查找命中。
+   * @param query - 查找词；空串没有命中。
+   * @returns 命中标识，顺序即「下一处」的顺序；同一处每次枚举都得到同一个标识。
+   */
+  find(query: string): string[]
+  /**
+   * 选中一处命中并滚动进视图。
+   * @param key - `find` 返回的标识。
+   * @returns 该处已不存在或无法定位时为 false。
+   */
+  reveal(key: string): boolean
+  /**
+   * 替换一处命中；只改文字，公式单元格与数字单元格不参与。
+   * @param key - `find` 返回的标识。
+   * @param value - 替换文本，按字面写入。
+   * @returns 是否真的写入了新内容。
+   */
+  replace(key: string, value: string): boolean
+  /**
+   * 替换当前正文里的所有命中。
+   * @param query - 查找词。
+   * @param value - 替换文本。
+   * @returns 实际替换的处数；0 表示没有可替换的文字命中。
+   */
+  replaceAll(query: string, value: string): number
   dispose(): void
+}
+
+/** Word 命中以正文偏移标识：重新枚举后同一段文字仍是同一对偏移。 */
+function wordKey(start: number, end: number): string {
+  return `${start}:${end}`
+}
+
+/**
+ * 解析 Word 命中标识。
+ * @param key - `find` 返回的标识。
+ * @returns 偏移区间；不是合法区间时返回 null。
+ */
+function parseWordKey(key: string): { start: number; end: number } | null {
+  const parts = key.split(':')
+  const start = Number(parts[0])
+  const end = Number(parts[1])
+  if (parts.length !== 2 || !Number.isInteger(start) || !Number.isInteger(end) || end <= start) return null
+  return { start, end }
+}
+
+/** Excel 命中要靠工作表、行列与格内偏移共同定位，用 JSON 数组编码避免分隔符歧义。 */
+function excelKey(hit: ExcelTextHit): string {
+  return JSON.stringify([hit.sheetId, hit.row, hit.column, hit.offset])
 }
 
 /** 读取图片的 data URL；失败时拒绝，由调用方决定如何提示。 */
@@ -566,6 +642,19 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
       const align = {
         left: docs.AlignLeftCommand, center: docs.AlignCenterCommand, right: docs.AlignRightCommand, justify: docs.AlignJustifyCommand,
       }
+      // 查找逐段读取引擎正文；表格里的文字也各自成段，因此表格单元格同样能被找到。
+      const word = model as unknown as SearchableDocument
+      const wordHits = (query: string): string[] => {
+        if (query === '') return []
+        const found: string[] = []
+        for (const paragraph of word.getParagraphs()) {
+          for (const range of paragraph.findAllText(query, { matchCase: false })) {
+            const { startOffset, endOffset } = range.describe()
+            found.push(wordKey(startOffset, endOffset))
+          }
+        }
+        return found
+      }
       return {
         read: () => fromUniverDocument(model.save()),
         isEditing: () => false,
@@ -591,6 +680,29 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
             default: return Promise.resolve(false)
           }
         },
+        find: wordHits,
+        reveal: (key) => {
+          const range = parseWordKey(key)
+          if (range === null) return false
+          word.setSelection(range.start, range.end)
+          return true
+        },
+        replace: (key, value) => {
+          const range = parseWordKey(key)
+          return range !== null && word.getTextRange(range.start, range.end).setText(value)
+        },
+        replaceAll: (query, value) => {
+          // 从后往前替换：改写后面的文字不会挪动前面待替换的偏移。
+          const ranges = wordHits(query).flatMap((key) => {
+            const range = parseWordKey(key)
+            return range === null ? [] : [range]
+          })
+          let count = 0
+          for (const range of ranges.reverse()) {
+            if (word.getTextRange(range.start, range.end).setText(value)) count += 1
+          }
+          return count
+        },
       }
     })
   }
@@ -612,6 +724,25 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
     const toggle = {
       bold: sheets.SetRangeBoldCommand, italic: sheets.SetRangeItalicCommand,
       underline: sheets.SetRangeUnderlineCommand, strike: sheets.SetRangeStrickThroughCommand,
+    }
+    const workbook = model as unknown as SearchableWorkbook
+    /** 上一次枚举的命中，供定位与替换按标识找回原单元格；改动正文后重新枚举即可刷新。 */
+    const hits = new Map<string, ExcelTextHit>()
+    const excelHits = (query: string): string[] => {
+      hits.clear()
+      const keys: string[] = []
+      for (const hit of findCellText(fromUniverWorkbook(model.save()), query)) {
+        const key = excelKey(hit)
+        hits.set(key, hit)
+        keys.push(key)
+      }
+      return keys
+    }
+    /** 取命中单元格当前的完整文字；单元格被改写或不再是文字时返回 null。 */
+    const hitText = (hit: ExcelTextHit): string | null => {
+      const sheet = fromUniverWorkbook(model.save()).sheets.find(candidate => candidate.id === hit.sheetId)
+      const cell = sheet?.cells.find(candidate => candidate.row === hit.row && candidate.column === hit.column)
+      return cell === undefined ? null : cellText(cell)
     }
     return {
       read: () => fromUniverWorkbook(model.save()),
@@ -635,6 +766,37 @@ export async function createOfficeEngine(options: OfficeEngineOptions): Promise<
           case 'unmerge': return api.executeCommand(sheets.RemoveWorksheetMergeCommand.id)
           default: return Promise.resolve(false)
         }
+      },
+      find: excelHits,
+      reveal: (key) => {
+        const hit = hits.get(key)
+        if (hit === undefined) return false
+        const sheet = workbook.getSheetBySheetId(hit.sheetId)
+        if (sheet === null) return false
+        if (workbook.getActiveSheet().getSheetId() !== hit.sheetId) workbook.setActiveSheet(sheet)
+        sheet.getRange(hit.row, hit.column).activate()
+        return true
+      },
+      replace: (key, value) => {
+        const hit = hits.get(key)
+        if (hit === undefined) return false
+        const sheet = workbook.getSheetBySheetId(hit.sheetId)
+        const text = hitText(hit)
+        // 单元格内容变了就不再按旧偏移改动，避免替换掉用户刚改的文字。
+        if (sheet === null || text === null
+          || text.slice(hit.offset, hit.offset + hit.length) !== hit.text.slice(hit.offset, hit.offset + hit.length)) return false
+        sheet.getRange(hit.row, hit.column).setValue(text.slice(0, hit.offset) + value + text.slice(hit.offset + hit.length))
+        return true
+      },
+      replaceAll: (query, value) => {
+        let count = 0
+        for (const update of replaceCellText(fromUniverWorkbook(model.save()), query, value)) {
+          const sheet = workbook.getSheetBySheetId(update.sheetId)
+          if (sheet === null) continue
+          sheet.getRange(update.row, update.column).setValue(update.text)
+          count += update.count
+        }
+        return count
       },
     }
   })

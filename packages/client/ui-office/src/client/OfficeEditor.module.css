@@ -34,6 +34,15 @@
   gap: 6px;
 }
 
+/* 查找按钮与保存、导出同排：只占图标宽度，名称走悬停提示。 */
+.findButton {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .saveState {
   color: var(--dsw-alias-label-secondary);
   min-width: 0;

@@ -1,6 +1,9 @@
 /** 可见路径拥有一套编辑器、操作工具栏和共享弹层。 */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Button, IconDownloadOutline16, Modal, StateDot, Toast, type StateDotState } from 'coding-client-ui-primitives'
+import {
+  Button, FindBar, IconDownloadOutline16, IconSearchOutline16, Modal, StateDot, Toast,
+  type FindBarLabels, type StateDotState,
+} from 'coding-client-ui-primitives'
 import type { PropsLocale, PropsRuntime, PropsStore } from 'coding-client-ui-slots'
 import { createOfficeDocumentController, type OfficeDraft, type OfficeSeed, type OfficeView } from './document-controller.ts'
 import type { createOfficeDraftStore } from './drafts.ts'
@@ -107,6 +110,10 @@ function OfficeBody({ path, kind, initial, retain, t }: BodyProps) {
   const onEdit = useCallback<Controller['edit']>((document) => { controller.current?.edit(document) }, [])
   const canvas = useOfficeCanvas(view.seed, kind, onEdit)
   const [dialog, setDialog] = useState<'export' | 'conflict' | null>(null)
+  const [find, setFind] = useState({ open: false, query: '', replacement: '', focusToken: 0 })
+  /** 命中标识与当前定位；正文改动后以重新枚举的结果为准。 */
+  const [hits, setHits] = useState<string[]>([])
+  const [activeHit, setActiveHit] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [reviewed, setReviewed] = useState(false)
   const [notice, setNotice] = useState<OfficeLocaleKey | null>(null)
@@ -249,6 +256,93 @@ function OfficeBody({ path, kind, initial, retain, t }: BodyProps) {
       if (canvas.owner.current === owner) showToast('imageFailed')
     }
   }
+  // 查找在当前画布的正文里进行：Word 逐段找文字，Excel 逐格找单元格文字。
+  const findLabels: FindBarLabels = {
+    find: t('find'), findReplace: t('findReplace'), replace: t('replace'), replaceWith: t('replaceWith'),
+    replaceAll: t('replaceAll'), nextMatch: t('nextMatch'), previousMatch: t('previousMatch'),
+    closeFind: t('closeFind'), noMatch: t('noMatch'), matchCount: t('matchCount'),
+  }
+  const openFind = useCallback(() => {
+    setFind(current => ({ ...current, open: true, focusToken: current.focusToken + 1 }))
+  }, [])
+  /**
+   * 在结束单元格编辑后按引擎当前内容重新枚举命中，并把定位落到第一处。
+   * 画布在这一步被换掉时放弃结果，避免把旧实例的命中写到新文档上。
+   * @param action - 拿到引擎后的查找动作；返回下一处要定位的标识。
+   */
+  const withEngine = (action: (engine: OfficeEngine) => string | null | undefined) => {
+    const owner = canvas.owner.current
+    if (owner === null) return
+    void owner.engine.finishEditing().then(() => {
+      if (canvas.owner.current !== owner) return
+      const key = action(owner.engine)
+      setActiveHit(key ?? null)
+      if (key !== null && key !== undefined) owner.engine.reveal(key)
+    }).catch(() => {
+      if (canvas.owner.current === owner) showToast('findFailed')
+    })
+  }
+  const retarget = (query: string) => {
+    setFind(current => ({ ...current, query }))
+    withEngine((engine) => {
+      const list = engine.find(query)
+      setHits(list)
+      return list[0]
+    })
+  }
+  const stepFind = (direction: 1 | -1) => {
+    withEngine((engine) => {
+      const list = engine.find(find.query)
+      setHits(list)
+      if (list.length === 0) return null
+      const index = activeHit === null ? -1 : list.indexOf(activeHit)
+      if (index < 0) return direction === 1 ? list[0] : list[list.length - 1]
+      // 越过末尾或开头时环绕到另一端。
+      return list[(index + direction + list.length) % list.length]
+    })
+  }
+  const replaceCurrent = () => {
+    const key = activeHit ?? hits[0]
+    if (key === undefined) return
+    withEngine((engine) => {
+      const ordinal = hits.indexOf(key)
+      if (!engine.replace(key, find.replacement)) {
+        showToast('replaceTextOnly')
+        return key
+      }
+      const list = engine.find(find.query)
+      setHits(list)
+      // 替换处不再命中时，同一个序号上就是下一处。
+      return list[Math.min(Math.max(ordinal, 0), Math.max(list.length - 1, 0))] ?? null
+    })
+  }
+  const replaceEvery = () => {
+    withEngine((engine) => {
+      const count = engine.replaceAll(find.query, find.replacement)
+      const list = engine.find(find.query)
+      setHits(list)
+      // 一处都没换成时说明只有数字或公式命中，提示范围而不是静默失败。
+      if (count === 0 && hits.length > 0) showToast('replaceTextOnly')
+      return list[0]
+    })
+  }
+  const closeFind = () => {
+    setFind(current => ({ ...current, open: false }))
+    setHits([])
+    setActiveHit(null)
+  }
+  // Ctrl/⌘+F 在文档编辑器里接管浏览器自带的页内查找；弹窗打开时保留默认行为。
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 'f') return
+      if (dialog !== null || canvas.owner.current === null) return
+      event.preventDefault()
+      openFind()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => { window.removeEventListener('keydown', onKeyDown, true) }
+  }, [dialog, openFind, canvas.owner])
+
   const shortcut = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key.toLowerCase() !== 's' || !(event.metaKey || event.ctrlKey)) return
     event.preventDefault()
@@ -264,6 +358,9 @@ function OfficeBody({ path, kind, initial, retain, t }: BodyProps) {
     <div className={css.toolbar} role="group" aria-label={t('controls')}>
       <span className={css.saveState} role="status"><StateDot state={DOT[view.status]} />{t(view.status)}</span>
       <div className={css.actions}>
+        <Button size="sm" className={css.findButton} icon={<IconSearchOutline16 />} aria-label={t('find')}
+          title={t('find')} aria-expanded={find.open} disabled={!ready || blocked}
+          onClick={() => { if (find.open) closeFind(); else openFind() }} />
         {conflict && <Button ref={resolveButton} size="sm" variant="outline" aria-haspopup="dialog" onClick={openConflict}>{t('resolve')}</Button>}
         <Button ref={saveButton} size="sm" disabled={!ready || blocked || view.status === 'saving'} onClick={() => { void save() }}>{t('save')}</Button>
         <Button ref={exportButton} size="sm" variant="outline" icon={<IconDownloadOutline16 />} aria-haspopup="dialog"
@@ -272,6 +369,11 @@ function OfficeBody({ path, kind, initial, retain, t }: BodyProps) {
     </div>
     <FormatToolbar kind={kind} disabled={!ready} t={t} format={(action) => { void format(action) }}
       insertImage={() => { imagePicker.current?.click() }} />
+    {find.open && <FindBar labels={findLabels} query={find.query} replacement={find.replacement}
+      total={hits.length} active={activeHit === null ? -1 : hits.indexOf(activeHit)} focusToken={find.focusToken}
+      onQueryChange={retarget}
+      onReplacementChange={(value) => { setFind(current => ({ ...current, replacement: value })) }}
+      onStep={stepFind} onReplace={replaceCurrent} onReplaceAll={replaceEvery} onClose={closeFind} />}
     <input ref={imagePicker} type="file" accept="image/*" hidden aria-hidden tabIndex={-1}
       onChange={(event) => {
         const image = event.target.files?.[0]
