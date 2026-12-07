@@ -35,8 +35,16 @@
   gap: 6px;
 }
 
-/* 查找浮层压在画布右上角，不挤占工具栏或画布的高度。 */
-.findBar { top: 76px; }
+/* 画布与查找浮层的共同定位层：浮层压在画布右上角，不挤占工具栏或画布高度。 */
+.surface {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.findBar { top: 8px; }
 
 /* 查找按钮与保存、导出同排：只占图标宽度，名称走悬停提示。 */
 .findButton {
@@ -124,6 +132,8 @@
 
 .canvas {
   position: relative;
+  /* 画布内部（引擎）自带 z-index 值；单独成层，才不会盖住浮在上面的查找卡片。 */
+  isolation: isolate;
   flex: 1;
   min-width: 0;
   min-height: 0;

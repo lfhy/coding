@@ -388,16 +388,25 @@ function OfficeBody({ path, kind, initial, retain, t }: BodyProps) {
         event.target.value = ''
         if (image !== undefined) void insertImage(image)
       }} />
-    <section className={css.canvas} aria-label={name} aria-busy={view.status === 'loading' || (view.seed !== null && !ready && !canvas.failed)}>
-      <div ref={canvas.container} className={css.engine} />
-      {view.seed === null && (view.status === 'loadFailed' || view.status === 'missing') && <div className={css.empty}>
-        <Button size="sm" onClick={() => { void controller.current?.open() }}>{t('retry')}</Button>
-      </div>}
-      {view.seed !== null && !ready && <div className={css.empty} role={canvas.failed ? 'alert' : 'status'}>
-        {t(canvas.failed ? 'editorFailed' : 'editorStarting')}
-        {canvas.failed && <Button size="sm" onClick={canvas.retry}>{t('retry')}</Button>}
-      </div>}
-    </section>
+    <div className={css.surface}>
+      <section className={css.canvas} aria-label={name} aria-busy={view.status === 'loading' || (view.seed !== null && !ready && !canvas.failed)}>
+        <div ref={canvas.container} className={css.engine} />
+        {view.seed === null && (view.status === 'loadFailed' || view.status === 'missing') && <div className={css.empty}>
+          <Button size="sm" onClick={() => { void controller.current?.open() }}>{t('retry')}</Button>
+        </div>}
+        {view.seed !== null && !ready && <div className={css.empty} role={canvas.failed ? 'alert' : 'status'}>
+          {t(canvas.failed ? 'editorFailed' : 'editorStarting')}
+          {canvas.failed && <Button size="sm" onClick={canvas.retry}>{t('retry')}</Button>}
+        </div>}
+      </section>
+      {find.open && <FindBar className={css.findBar} labels={findLabels} query={find.query}
+        replacement={find.replacement} options={find.options} total={hits.length}
+        active={activeHit === null ? -1 : hits.indexOf(activeHit)}
+        error={findError ? t('invalidRegex') : undefined} focusToken={find.focusToken}
+        onQueryChange={retarget} onOptionsChange={retargetOptions}
+        onReplacementChange={(value) => { setFind(current => ({ ...current, replacement: value })) }}
+        onStep={stepFind} onReplace={replaceCurrent} onReplaceAll={replaceEvery} onClose={closeFind} />}
+    </div>
     {dialog === 'export' && <Modal open trapFocus title={t(kind === 'word' ? 'exportWord' : 'exportExcel')}
       onClose={() => { if (!pending) closeDialog(exportButton.current) }} closeLabel={t('close')} description={t('exportDescription')}
       footer={<>
@@ -424,13 +433,6 @@ function OfficeBody({ path, kind, initial, retain, t }: BodyProps) {
       {pending && <p role="status">{t(view.status === 'saving' ? 'saving' : 'resolving')}</p>}
       {notice !== null && <p role="alert" className={css.error}>{t(notice)}</p>}
     </Modal>}
-    {find.open && <FindBar className={css.findBar} labels={findLabels} query={find.query}
-      replacement={find.replacement} options={find.options} total={hits.length}
-      active={activeHit === null ? -1 : hits.indexOf(activeHit)}
-      error={findError ? t('invalidRegex') : undefined} focusToken={find.focusToken}
-      onQueryChange={retarget} onOptionsChange={retargetOptions}
-      onReplacementChange={(value) => { setFind(current => ({ ...current, replacement: value })) }}
-      onStep={stepFind} onReplace={replaceCurrent} onReplaceAll={replaceEvery} onClose={closeFind} />}
     {toast !== null && <Toast key={toast.id} text={t(toast.key)} onDone={() => { setToast(null) }} />}
   </div>
 }

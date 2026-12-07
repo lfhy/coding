@@ -248,25 +248,27 @@ export function NotesEditor({ content, onChange, onBlur, t }: NotesEditorProps) 
           </div>
         </div>
       </div>
-      <div id={viewId} className={css.panes} data-view={activeView}>
-        <div className={css.source} hidden={activeView === 'preview'}>
-          <NotesSource editor={source} handle={sourceApi} content={content} label={t('source')} placeholder={t('placeholder')}
-            onChange={onChange} onBlur={onBlur} onScroll={() => { followScroll('source') }} />
-        </div>
-        <section ref={preview} className={css.preview} aria-label={t('preview')} hidden={activeView === 'edit'} tabIndex={0}
-          onScroll={() => { followScroll('preview') }}>
-          <div className={css.previewBody}>
-            <MarkdownText text={content} codeLabels={{ copyLabel: t('copy'), copiedLabel: t('copied') }}
-              onOpenUrl={(href) => { window.open(href, '_blank', 'noopener,noreferrer') }} />
+      <div className={css.surface}>
+        <div id={viewId} className={css.panes} data-view={activeView}>
+          <div className={css.source} hidden={activeView === 'preview'}>
+            <NotesSource editor={source} handle={sourceApi} content={content} label={t('source')} placeholder={t('placeholder')}
+              onChange={onChange} onBlur={onBlur} onScroll={() => { followScroll('source') }} />
           </div>
-        </section>
+          <section ref={preview} className={css.preview} aria-label={t('preview')} hidden={activeView === 'edit'} tabIndex={0}
+            onScroll={() => { followScroll('preview') }}>
+            <div className={css.previewBody}>
+              <MarkdownText text={content} codeLabels={{ copyLabel: t('copy'), copiedLabel: t('copied') }}
+                onOpenUrl={(href) => { window.open(href, '_blank', 'noopener,noreferrer') }} />
+            </div>
+          </section>
+        </div>
+        {find.open && <FindBar className={css.findBar} labels={findLabels} query={find.query}
+          replacement={find.replacement} options={find.options} total={matches.length} active={activeIndex}
+          error={found.error === undefined ? undefined : t('invalidRegex')} focusToken={find.focusToken}
+          onQueryChange={retarget} onOptionsChange={retargetOptions}
+          onReplacementChange={(value) => { setFind(current => ({ ...current, replacement: value })) }}
+          onStep={stepFind} onReplace={replaceCurrent} onReplaceAll={replaceEvery} onClose={closeFind} />}
       </div>
-      {find.open && <FindBar className={css.findBar} labels={findLabels} query={find.query}
-        replacement={find.replacement} options={find.options} total={matches.length} active={activeIndex}
-        error={found.error === undefined ? undefined : t('invalidRegex')} focusToken={find.focusToken}
-        onQueryChange={retarget} onOptionsChange={retargetOptions}
-        onReplacementChange={(value) => { setFind(current => ({ ...current, replacement: value })) }}
-        onStep={stepFind} onReplace={replaceCurrent} onReplaceAll={replaceEvery} onClose={closeFind} />}
     </div>
   )
 }

@@ -209,8 +209,16 @@
   min-height: 0;
 }
 
-/* 查找浮层压在工具栏与正文交界处的右上角，不挤占正文高度。 */
-.findBar { top: 44px; }
+/* 正文与查找浮层的共同定位层：浮层压在正文右上角，不挤占工具栏或正文高度。 */
+.surface {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.findBar { top: 8px; }
 
 .toolbar {
   display: flex;
