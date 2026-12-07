@@ -153,12 +153,13 @@ function IconTrash(): ReactNode {
   return <IconTrashOutline16 size={14} />
 }
 
-/** 发现服务不返回能力；用可编辑的默认值填入草稿，不作远端能力断言。 */
+/** 发现服务不返回能力；优先采用端点名称，否则按 ID 生成可读名称，不推断远端能力。 */
 function adopt(candidate: DiscoveredModelView, schema: ModelEditorSchema, disabled: boolean): ModelDraft {
   const reasoning = defaultReasoning(schema, disabled)
+  const name = candidate.name ?? autoModelName(candidate.id)
   return {
     id: candidate.id,
-    ...candidate.name === undefined ? {} : { name: candidate.name },
+    ...name.length === 0 ? {} : { name },
     ...candidate.contextWindow === undefined ? {} : { contextWindow: candidate.contextWindow },
     ...candidate.maxTokens === undefined ? {} : { maxTokens: candidate.maxTokens },
     ...schema.modalityKey === undefined ? {} : { [schema.modalityKey]: ['text', 'image'] },

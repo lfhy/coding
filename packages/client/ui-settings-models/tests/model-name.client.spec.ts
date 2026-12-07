@@ -14,6 +14,7 @@ describe('模型显示名称', () => {
 
   it('品牌词按惯例大写', () => {
     expect(autoModelName('gpt-5.3-flash')).toBe('GPT 5.3 Flash')
+    expect(autoModelName('kimi-k3')).toBe('Kimi K3')
     expect(autoModelName('glm-5')).toBe('GLM 5')
     expect(autoModelName('gemini-2.5-pro')).toBe('Gemini 2.5 Pro')
   })

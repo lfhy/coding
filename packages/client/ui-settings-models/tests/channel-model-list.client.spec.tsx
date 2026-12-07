@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import { ModelListEditor, modelCapabilities, modelFamily } from '../src/client/ModelListEditor.tsx'
 import type { ModelDraft } from '../src/client/ModelListEditor.tsx'
-import { validateModels } from '../src/client/model-editor-helpers.ts'
+import { autoModelName, validateModels } from '../src/client/model-editor-helpers.ts'
 import { en } from '../src/client/locales.ts'
 
 afterEach(cleanup)
@@ -18,6 +18,7 @@ function mount(settingsNs = 'llm-pi-ai', reasoningDisabled = false) {
   const onChange = vi.fn()
   const discoverModels = vi.fn(async () => ({ result: { ok: true, value: { models: [
     { id: 'agnes-2.5-flash' }, { id: 'agnes-2.5-pro' }, { id: 'ag-1.0' },
+    { id: 'kimi-k3', name: '服务端指定名称' }, { id: 'kimi-k3-pro' },
   ] } } }))
   render(<ModelListEditor models={[]} onChange={onChange} modelSchema={settingsNs === 'llm-deepseek' ? deepseekModel : piModel} probe={{ settingsNs, provider: 'test' }}
     api={{ llm: { discoverModels } } as never} t={key => en[key]} disabled={false}
@@ -28,6 +29,7 @@ function mount(settingsNs = 'llm-pi-ai', reasoningDisabled = false) {
 function mountStateful(initial: ModelDraft[] = [], settingsNs = 'llm-pi-ai') {
   const discoverModels = vi.fn(async () => ({ result: { ok: true, value: { models: [
     { id: 'agnes-2.5-flash' }, { id: 'agnes-2.5-pro' }, { id: 'ag-1.0' },
+    { id: 'kimi-k3', name: '服务端指定名称' }, { id: 'kimi-k3-pro' },
   ] } } }))
   const onChange = vi.fn()
   function Fixture() {
@@ -481,8 +483,8 @@ describe('channel model catalog', () => {
     expect(dialog.textContent).not.toContain('ag-1.0')
     fireEvent.click(screen.getByRole('button', { name: `${en.addFamily} agnes-2.5` }))
     expect(onChange).toHaveBeenCalledWith([
-      { id: 'agnes-2.5-flash', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
-      { id: 'agnes-2.5-pro', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
+      { id: 'agnes-2.5-flash', name: 'Agnes 2.5 Flash', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
+      { id: 'agnes-2.5-pro', name: 'Agnes 2.5 Pro', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
     ])
     expect(dialog.querySelectorAll('[role="tab"]')).toHaveLength(0)
   })
@@ -503,14 +505,14 @@ describe('channel model catalog', () => {
     fireEvent.click(screen.getByRole('button', { name: en.fetchModels }))
     await screen.findByRole('dialog', { name: `HaiChat ${en.models}` })
     fireEvent.click(screen.getByRole('button', { name: `${en.addModel} ag-1.0` }))
-    expect(onChange).toHaveBeenCalledWith([{ id: 'ag-1.0', inputModalities: ['text', 'image'], reasoningEfforts: ['off'] }])
+    expect(onChange).toHaveBeenCalledWith([{ id: 'ag-1.0', name: 'Ag 1.0', inputModalities: ['text', 'image'], reasoningEfforts: ['off'] }])
   })
 
   it('starts unselected and imports only candidates visible when Select all is clicked', async () => {
     const { onChange } = mountStateful()
     fireEvent.click(screen.getByRole('button', { name: en.fetchModels }))
     const dialog = await screen.findByRole('dialog', { name: `HaiChat ${en.models}` })
-    expect(screen.getAllByRole<HTMLInputElement>('checkbox').map(box => box.checked)).toEqual([false, false, false])
+    expect(screen.getAllByRole<HTMLInputElement>('checkbox').map(box => box.checked)).toEqual([false, false, false, false, false])
     const candidate = within(dialog).getByRole('checkbox', { name: 'agnes-2.5-flash' })
     expect(candidate.closest('label')?.querySelector('[aria-hidden="true"] svg')).toBeTruthy()
     expect(screen.getByRole('button', { name: en.fetchAdopt }).hasAttribute('disabled')).toBe(true)
@@ -522,7 +524,7 @@ describe('channel model catalog', () => {
     fireEvent.click(screen.getByRole('button', { name: en.fetchAdopt }))
     expect(dialog.isConnected).toBe(false)
     expect(onChange).toHaveBeenLastCalledWith([
-      { id: 'agnes-2.5-flash', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
+      { id: 'agnes-2.5-flash', name: 'Agnes 2.5 Flash', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
     ])
   })
 
@@ -538,11 +540,15 @@ describe('channel model catalog', () => {
     expect(screen.getByRole('button', { name: `${en.familyAdded} agnes-2.5` }).hasAttribute('disabled')).toBe(true)
     expect(screen.getByRole('button', { name: `${en.addedModel} agnes-2.5-pro` }).hasAttribute('disabled')).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: 'ag-1.0' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'kimi-k3' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'kimi-k3-pro' }))
     fireEvent.click(screen.getByRole('button', { name: en.fetchAdopt }))
     expect(onChange).toHaveBeenLastCalledWith([
-      { id: 'agnes-2.5-flash', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
-      { id: 'agnes-2.5-pro', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
-      { id: 'ag-1.0', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
+      { id: 'agnes-2.5-flash', name: 'Agnes 2.5 Flash', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
+      { id: 'agnes-2.5-pro', name: 'Agnes 2.5 Pro', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
+      { id: 'ag-1.0', name: 'Ag 1.0', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
+      { id: 'kimi-k3', name: '服务端指定名称', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
+      { id: 'kimi-k3-pro', name: 'Kimi K3 Pro', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
     ])
   })
 
@@ -569,7 +575,7 @@ describe('channel model catalog', () => {
       expect(onChange).toHaveBeenLastCalledWith([
         { id: '', name: 'first draft', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
         { id: '', name: 'second draft', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
-        ...added.map(id => ({ id, input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } })),
+        ...added.map(id => ({ id, name: autoModelName(id), input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } })),
       ])
     },
   )
@@ -582,7 +588,7 @@ describe('channel model catalog', () => {
     fireEvent.click(screen.getByRole('button', { name: `${en.addFamily} agnes-2.5` }))
     expect(onChange).toHaveBeenLastCalledWith([
       { id: 'agnes-2.5-flash', contextWindow: 111 },
-      { id: 'agnes-2.5-pro', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
+      { id: 'agnes-2.5-pro', name: 'Agnes 2.5 Pro', input: ['text', 'image'], reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' } },
     ])
   })
 

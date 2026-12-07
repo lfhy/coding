@@ -730,7 +730,7 @@ describe('endpoint interrogation', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
     expect(screen.getByRole('textbox', { name: `${en.modelId} 1` })).toHaveProperty('value', 'acme-2.5-flash')
     expect(firstMutate(mutate).ops).toEqual([{
-      op: 'set', path: ['providers', 'openai', 'models'], value: [piAiModel({ id: 'acme-2.5-flash' })],
+      op: 'set', path: ['providers', 'openai', 'models'], value: [piAiModel({ id: 'acme-2.5-flash', name: 'Acme 2.5 Flash' })],
     }])
   })
 
@@ -855,7 +855,7 @@ describe('endpoint interrogation', () => {
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })
     // 候选模型提供了输出上限时一并导入，未提供时不凭空补值。
     expect(lastMutate(mutate).ops[0]?.value).toEqual([
-      piAiModel({ id: 'a' }), piAiModel({ id: 'b', maxTokens: 2048 }),
+      piAiModel({ id: 'a', name: 'A' }), piAiModel({ id: 'b', name: 'B', maxTokens: 2048 }),
     ])
   })
 
