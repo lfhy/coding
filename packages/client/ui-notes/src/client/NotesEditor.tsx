@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  Button, Icon, IconChecklistOutline14, IconCodeOutline16, IconLinkOutline16, IconSearchOutline16, MarkdownText,
+  Button, FindBar, Icon, IconChecklistOutline14, IconCodeOutline16, IconLinkOutline16, IconSearchOutline16, MarkdownText,
 } from 'coding-client-ui-primitives'
+import type { FindBarLabels } from 'coding-client-ui-primitives'
 import type { NotesLocaleKey } from './locales.ts'
-import { NotesFindBar } from './NotesFindBar.tsx'
 import { NotesSource, type NotesSourceHandle } from './NotesSource.tsx'
 import { findMatches, replaceAllMatches, replaceMatch, stepMatch, type FindMatch } from './notes-find.ts'
 import { insertTable } from './markdown-table.ts'
@@ -202,6 +202,12 @@ export function NotesEditor({ content, onChange, onBlur, t }: NotesEditorProps) 
     editor.focus({ preventScroll: true })
   }
 
+  const findLabels: FindBarLabels = {
+    find: t('find'), findReplace: t('findReplace'), replace: t('replace'), replaceWith: t('replaceWith'),
+    replaceAll: t('replaceAll'), nextMatch: t('nextMatch'), previousMatch: t('previousMatch'),
+    closeFind: t('closeFind'), noMatch: t('noMatch'), matchCount: t('matchCount'),
+  }
+
   return (
     <div ref={workspace} className={css.workspace}>
       <div className={css.toolbar}>
@@ -230,8 +236,8 @@ export function NotesEditor({ content, onChange, onBlur, t }: NotesEditorProps) 
           </div>
         </div>
       </div>
-      {find.open && <NotesFindBar query={find.query} replacement={find.replacement} total={matches.length}
-        active={activeIndex} focusToken={find.focusToken} t={t}
+      {find.open && <FindBar labels={findLabels} query={find.query} replacement={find.replacement}
+        total={matches.length} active={activeIndex} focusToken={find.focusToken}
         onQueryChange={retarget}
         onReplacementChange={(value) => { setFind(current => ({ ...current, replacement: value })) }}
         onStep={stepFind} onReplace={replaceCurrent} onReplaceAll={replaceEvery} onClose={closeFind} />}
