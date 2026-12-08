@@ -125,8 +125,10 @@ export function AgentBrowserPanel({
    * 不参与 DOM 的层级比较。让位期间由面板自己按帧流画画面，浮窗才看得见。
    */
   const floating = useWorkbenchLayout(snapshot => snapshot.floating)
+  /** 页面尺寸菜单渲染在 portal 中；原生页面不认 z-index，必须先让位给菜单。 */
+  const [viewportMenuOpen, setViewportMenuOpen] = useState(false)
   /** 内容区此刻由桌面壳的原生视图占据；否则画面由面板自己绘制。 */
-  const presenting = surface !== null && !floating
+  const presenting = surface !== null && !floating && !viewportMenuOpen
   const targetId = tab.params !== null && typeof tab.params === 'object' && !Array.isArray(tab.params)
     && 'targetId' in tab.params && typeof tab.params.targetId === 'string' ? tab.params.targetId : null
   const viewId = targetId ?? 'default'
@@ -285,11 +287,11 @@ export function AgentBrowserPanel({
     }
     /**
      * 原生视图固定压在网页内容之上，不服从任何 `z-index`：整屏浮层（原图预览、确认框、
-     * 设置）、面板自己的下载浮层、被主内容页顶掉的工作台列、压在工作台上的对话浮窗
-     * 出现时都必须先撤回视图，否则用户看不到也点不到它们。
+     * 设置）、页面尺寸菜单、面板自己的下载浮层、被主内容页顶掉的工作台列、压在工作台上的
+     * 对话浮窗出现时都必须先撤回视图，否则用户看不到也点不到它们。
      * @returns 页面此刻需要让出窗口时为 true。
      */
-    const retreated = (): boolean => overlayOpen() || downloadsOpen || floating
+    const retreated = (): boolean => overlayOpen() || downloadsOpen || floating || viewportMenuOpen
       || node.closest('[inert]') !== null
     const report = (): void => {
       if (retreated()) {
@@ -336,7 +338,7 @@ export function AgentBrowserPanel({
       globalThis.removeEventListener('resize', schedule)
       concealEgoSurface(surface, targetId)
     }
-  }, [surface, shown, selected?.targetId, downloadsOpen, floating])
+  }, [surface, shown, selected?.targetId, downloadsOpen, floating, viewportMenuOpen])
   const videoTarget = selected?.targetId ?? null
   // 只有面板自己画画面、用户选择视频后端、Host 报告 fMP4 就绪且上一次播放没有失败时才用 MSE。
   const videoMode = !presenting && shown && settings.backend === 'ffmpeg' && videoMime !== null && !videoFailed
@@ -555,11 +557,11 @@ export function AgentBrowserPanel({
       </div>}
     </div>
     <BrowserViewportControls sessionId={sessionId} targetId={selectedTarget} t={t}
-      previewing={previewActive}
+      previewing={previewActive} visible={shown}
       currentWidth={(selectedTarget === null ? null : previewSize(selectedTarget)?.width) ?? selected?.viewportW ?? null}
       currentHeight={(selectedTarget === null ? null : previewSize(selectedTarget)?.height) ?? selected?.viewportH ?? null}
       disabled={selected === undefined || view.pending || view.phase !== 'ready' || viewportBusy}
-      onPreview={chooseViewport} onExit={exitViewport} />
+      onPreview={chooseViewport} onExit={exitViewport} onMenuOpenChange={setViewportMenuOpen} />
     {addressError && <p className={css.addressError} role="alert">{t('invalidAddress')}</p>}
     <div className={css.stage} ref={stage}>
       {downloadsOpen

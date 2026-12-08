@@ -14,12 +14,15 @@ export interface BrowserViewportChoice {
 interface Props extends InjectFace<{
   onPreview: (choice: BrowserViewportChoice) => Promise<void>
   onExit: () => Promise<void>
+  /** 菜单是 portal 浮层；桌面端需要据此先撤下压在最上层的原生页面。 */
+  onMenuOpenChange: (open: boolean) => void
 }>, PropsLocale<typeof NS> {
   sessionId: string
   targetId: string | null
   previewing: boolean
   currentWidth: number | null
   currentHeight: number | null
+  visible: boolean
   disabled: boolean
 }
 
@@ -31,7 +34,8 @@ function integer(value: string, min: number, max: number): number | null {
 
 /** 工具栏只显示状态与操作；自定义尺寸在模态框里编辑，不常驻占用画面。 */
 export function BrowserViewportControls({
-  sessionId, targetId, previewing, currentWidth, currentHeight, disabled, onPreview, onExit, t,
+  sessionId, targetId, previewing, currentWidth, currentHeight, visible, disabled, onPreview, onExit,
+  onMenuOpenChange, t,
 }: Props) {
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState(false)
@@ -51,6 +55,12 @@ export function BrowserViewportControls({
     setCustom(false)
     setInvalid(false)
   }, [targetId])
+  // 面板隐藏、操作开始或菜单被关闭时都要通知所属面板，让原生页面及时归位。
+  useEffect(() => { onMenuOpenChange(open) }, [open, onMenuOpenChange])
+  useEffect(() => {
+    if (visible && !disabled) return
+    setOpen(false)
+  }, [visible, disabled])
   const text = (key: BrowserEgoKey, params?: Record<string, unknown>): string => t(key, params)
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()

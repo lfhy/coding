@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AgentBrowserPanel, type AgentBrowserProps } from '../src/client/AgentBrowserPanel.tsx'
 import type { WorkbenchExternalTab } from 'coding-client-ui-open-in-app/src/client/store.ts'
@@ -121,6 +121,27 @@ describe('桌面端原生呈现', () => {
     expect(view.drawFrames).toHaveBeenCalledWith(true)
     // 让位期间内容区由帧流画面填住，浮窗压在它上面。
     expect(screen.getByAltText('Current page view')).toBeTruthy()
+  })
+
+  it('页面尺寸菜单打开时让出原生视图，关闭后重新交还', async () => {
+    const present = vi.fn(async () => undefined)
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ left: 40, top: 50, width: 500, height: 400, right: 540, bottom: 450, x: 40, y: 50 } as DOMRect)
+    const view = mount(ready, { surface: { present } })
+    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true }))
+    await settle(() => { fireEvent.click(screen.getByRole('button', { name: 'Page size' })) })
+    expect(present).toHaveBeenLastCalledWith({
+      targetId: 'first', visible: false, bounds: { x: 0, y: 0, width: 0, height: 0 },
+    })
+    expect(view.drawFrames).toHaveBeenLastCalledWith(true)
+    expect(screen.getByAltText('Current page view')).toBeTruthy()
+    await settle(() => { fireEvent.keyDown(document, { key: 'Escape' }) })
+    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({
+      targetId: 'first', visible: true, bounds: { x: 40, y: 50, width: 500, height: 400 },
+    }))
+    expect(view.drawFrames).toHaveBeenLastCalledWith(false)
+    expect(screen.queryByAltText('Current page view')).toBeNull()
+    rect.mockRestore()
   })
 
   it('面板被隐藏或工作台列退出可访问树时不再占据窗口', async () => {
