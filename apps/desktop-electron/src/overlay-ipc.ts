@@ -45,11 +45,20 @@ function contentOf(value: unknown): OverlayContent | null {
 }
 
 function requestOf(value: unknown, window: BrowserWindow): OverlayRequest | null {
-  if (!record(value) || Object.keys(value).sort().join() !== 'bounds,content,id') return null
+  if (!record(value)) return null
+  const keys = Object.keys(value)
+  if (keys.some(key => !['id', 'bounds', 'content', 'focus', 'dismissOnBlur'].includes(key))
+    || !['id', 'bounds', 'content'].every(key => key in value)) return null
   if (typeof value.id !== 'string' || !ID.test(value.id)) return null
+  if (value.focus !== undefined && typeof value.focus !== 'boolean') return null
+  if (value.dismissOnBlur !== undefined && typeof value.dismissOnBlur !== 'boolean') return null
   const bounds = boundsOf(value.bounds, window)
   const content = contentOf(value.content)
-  return bounds === null || content === null ? null : { id: value.id, bounds, content }
+  return bounds === null || content === null ? null : {
+    id: value.id, bounds, content,
+    ...value.focus === undefined ? {} : { focus: value.focus },
+    ...value.dismissOnBlur === undefined ? {} : { dismissOnBlur: value.dismissOnBlur },
+  }
 }
 
 /**

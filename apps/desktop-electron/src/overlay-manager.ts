@@ -36,6 +36,8 @@ export interface OverlayRequest {
   id: string
   bounds: OverlayBounds
   content: OverlayContent
+  focus?: boolean
+  dismissOnBlur?: boolean
 }
 
 export type OverlayEvent =
@@ -78,6 +80,8 @@ export function createOverlayManager(options: OverlayManagerOptions): OverlayMan
   let view: WebContentsView | undefined
   let ready: Promise<WebContentsView> | undefined
   let current: string | undefined
+  let currentFocus = false
+  let currentDismissOnBlur = true
   let visible = false
   let disposed = false
 
@@ -86,11 +90,13 @@ export function createOverlayManager(options: OverlayManagerOptions): OverlayMan
     view.setVisible(false)
     visible = false
     current = undefined
-    if (restoreFocus && !window.isDestroyed()) window.webContents.focus()
+    if (restoreFocus && currentFocus && !window.isDestroyed()) window.webContents.focus()
+    currentFocus = false
+    currentDismissOnBlur = true
   }
 
   const onBlur = (): void => {
-    if (!visible || current === undefined) return
+    if (!visible || current === undefined || !currentDismissOnBlur) return
     const id = current
     conceal(false)
     onEvent({ id, type: 'dismiss' })
@@ -195,12 +201,14 @@ export function createOverlayManager(options: OverlayManagerOptions): OverlayMan
           || x + width > content.width || y + height > content.height) return false
         const previous = current
         current = request.id
+        currentFocus = request.focus !== false
+        currentDismissOnBlur = request.dismissOnBlur !== false
         target.setBounds({ x, y, width, height })
         attach(target)
         target.webContents.send(RENDER_CHANNEL, request.content)
         target.setVisible(true)
         visible = true
-        target.webContents.focus()
+        if (currentFocus) target.webContents.focus()
         if (previous !== undefined && previous !== request.id) onEvent({ id: previous, type: 'dismiss' })
         return true
       } catch {

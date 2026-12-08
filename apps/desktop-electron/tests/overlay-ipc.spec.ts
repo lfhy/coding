@@ -45,6 +45,8 @@ describe('桌面原生浮层 IPC', () => {
       { action: 'show', request: { ...request, id: '../menu' } },
       { action: 'show', request: { ...request, bounds: { ...request.bounds, x: 950 } } },
       { action: 'show', request: { ...request, content: { html: '', css: '' } } },
+      { action: 'show', request: { ...request, focus: 'false' } },
+      { action: 'show', request: { ...request, dismissOnBlur: 1 } },
       { action: 'hide', id: 'bad id' },
       { action: 'show', request, extra: 1 },
     ]) await expect(handler(event, value)).rejects.toThrow('Invalid desktop overlay request')

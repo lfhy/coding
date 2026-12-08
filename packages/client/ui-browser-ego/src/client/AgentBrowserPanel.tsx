@@ -144,6 +144,8 @@ export function AgentBrowserPanel({
   const lastPage = useRef<{ targetId: string | null; url: string } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [viewportBusy, setViewportBusy] = useState(false)
+  /** 原生浮层与本地菜单都会回调这里；同一帧的重复点击不能发两次预览请求。 */
+  const viewportBusyRef = useRef(false)
   const [videoFailed, setVideoFailed] = useState(false)
   const [hovered, setHovered] = useState<HoverState | null>(null)
   const hoverVersion = useRef(0)
@@ -217,6 +219,11 @@ export function AgentBrowserPanel({
 
   // 手动预览期间暂停自动铺满；原生呈现同样只记录原始尺寸，不覆盖页面预览。
   const previewActive = selectedTarget !== null && previewing(selectedTarget)
+  const selectedPreview = selectedTarget === null ? null : previewSize(selectedTarget)
+  const selectedPreviewRef = useRef(selectedPreview)
+  selectedPreviewRef.current = selectedPreview
+  /** 预览尺寸变化只重报矩形，不能让呈现 effect 清理后重新挂载，否则页面会闪。 */
+  const reportSurface = useRef<(() => void) | null>(null)
   useEffect(() => {
     const node = stage.current
     const page = selected?.targetId
@@ -300,10 +307,19 @@ export function AgentBrowserPanel({
         return
       }
       const rect = node.getBoundingClientRect()
-      const bounds = { x: Math.round(rect.left), y: Math.round(rect.top),
-        width: Math.round(rect.width), height: Math.round(rect.height) }
+      const preview = selectedPreviewRef.current
+      // 手动预览把真实页面收进居中的设备视口：宽度取预览宽度，超过内容区才退让。
+      // 高度仍受内容区约束；纵向不足时保持顶部对齐，避免裁掉页面头部。
+      const width = preview === null ? rect.width : Math.min(rect.width, preview.width)
+      const height = preview === null ? rect.height : Math.min(rect.height, preview.height)
+      const bounds = {
+        x: Math.round(rect.left + (rect.width - width) / 2),
+        y: Math.round(rect.top + (rect.height - height) / 2),
+        width: Math.round(width),
+        height: Math.round(height),
+      }
       // 面板被收窄到放不下页面时同样撤回；留着旧矩形会把视图压在相邻列上。
-      if (bounds.width < 320 || bounds.height < 200) {
+      if ((preview === null && bounds.width < 320) || bounds.height < 200) {
         send(false, EMPTY_BOUNDS)
         return
       }
@@ -332,14 +348,17 @@ export function AgentBrowserPanel({
     overlays.observe(document.body, { childList: true, subtree: true,
       attributes: true, attributeFilter: ['role', 'aria-modal', 'aria-hidden', 'hidden', 'inert'] })
     globalThis.addEventListener('resize', schedule)
+    reportSurface.current = report
     return () => {
       if (timer !== null) clearTimeout(timer)
       observer?.disconnect()
       overlays.disconnect()
       globalThis.removeEventListener('resize', schedule)
+      reportSurface.current = null
       concealEgoSurface(surface, targetId)
     }
   }, [surface, shown, selected?.targetId, downloadsOpen, floating])
+  useEffect(() => { reportSurface.current?.() }, [selectedPreview?.width, selectedPreview?.height])
   const videoTarget = selected?.targetId ?? null
   // 只有面板自己画画面、用户选择视频后端、Host 报告 fMP4 就绪且上一次播放没有失败时才用 MSE。
   const videoMode = !presenting && shown && settings.backend === 'ffmpeg' && videoMime !== null && !videoFailed
@@ -496,19 +515,27 @@ export function AgentBrowserPanel({
     announceNavigate(await navigate(selectedTarget, action))
   }
   async function chooseViewport(choice: BrowserViewportChoice): Promise<void> {
-    if (selectedTarget === null || viewportBusy) return
+    if (selectedTarget === null || viewportBusyRef.current) return
+    viewportBusyRef.current = true
     setViewportBusy(true)
     try {
       if (!await previewViewport(selectedTarget, choice.width, choice.height)) notify('viewportFailed')
-    } finally { setViewportBusy(false) }
+    } finally {
+      viewportBusyRef.current = false
+      setViewportBusy(false)
+    }
   }
   async function exitViewport(): Promise<void> {
-    if (selectedTarget === null || viewportBusy) return
+    if (selectedTarget === null || viewportBusyRef.current) return
+    viewportBusyRef.current = true
     setViewportBusy(true)
     try {
       if (!await resetViewport(selectedTarget)) notify('viewportFailed')
       else setViewportRevision(previous => previous + 1)
-    } finally { setViewportBusy(false) }
+    } finally {
+      viewportBusyRef.current = false
+      setViewportBusy(false)
+    }
   }
   return <section className={css.root} hidden={!shown} aria-label={t('title')}>
     <div className={css.toolbar}>
@@ -650,6 +677,7 @@ export function AgentBrowserPanel({
           </p>}
         </>}
     </div>
-    {notice !== null && <Toast key={notice.id} text={t(notice.key)} onDone={() => { setNotice(null) }} />}
+    {notice !== null && <Toast key={notice.id} text={t(notice.key)} overlay={overlay}
+      onDone={() => { setNotice(null) }} />}
   </section>
 }

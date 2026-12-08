@@ -104,4 +104,19 @@ describe('桌面通用浮层管理器', () => {
     expect(children).toHaveLength(1)
     manager.dispose()
   })
+
+  it('通知类浮层不抢焦点，也不因页面失焦提前消失', async () => {
+    const { manager, events } = fixture()
+    await expect(manager.show({ id: 'toast', bounds: { x: 10, y: 10, width: 300, height: 72 },
+      content: { html: '通知', css: '' }, focus: false, dismissOnBlur: false })).resolves.toBe(true)
+    const view = views[0] as {
+      setVisible: ReturnType<typeof vi.fn>
+      webContents: EventEmitter & { focus: ReturnType<typeof vi.fn> }
+    }
+    expect(view.webContents.focus).not.toHaveBeenCalled()
+    view.webContents.emit('blur')
+    expect(view.setVisible).not.toHaveBeenLastCalledWith(false)
+    expect(events).toEqual([])
+    manager.dispose()
+  })
 })

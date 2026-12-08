@@ -1,5 +1,5 @@
 /** 页面尺寸菜单的原生浮层内容；与桌面 OverlayManager 的内容协议解耦。 */
-import type { DesktopOverlayContent } from 'coding-client-ui-primitives'
+import { desktopOverlayToken, type DesktopOverlayContent } from 'coding-client-ui-primitives'
 
 export const VIEWPORT_OVERLAY_ID = 'browser-viewport-menu'
 /** 菜单卡片与阴影留白；桌面浮层视图按这个矩形定位。 */
@@ -18,29 +18,19 @@ function escapeHtml(value: string): string {
   })[character] ?? character)
 }
 
-/** 读取主题自定义属性并展开其中的 var() 引用，让浮层页面不必加载主页面样式表。 */
-function token(read: (name: string) => string, name: string, fallback: string, depth = 0): string {
-  const value = read(name).trim()
-  if (value === '' || depth > 8) return fallback
-  return value.replace(/var\((--[a-z0-9-]+)\)/giu,
-    (_match, nested: string) => token(read, nested, fallback, depth + 1))
-}
-
 /**
  * 生成页面尺寸菜单的 HTML/CSS。
  * @param items - 当前预览状态下要显示的菜单项。
  * @returns 交给桌面浮层桥的卡片内容。
  */
 export function viewportMenuContent(items: readonly ViewportMenuItem[]): DesktopOverlayContent {
-  const body = getComputedStyle(document.body)
-  const read = (name: string): string => body.getPropertyValue(name)
-  const background = token(read, '--dsw-specific-menu', 'Canvas')
-  const label = token(read, '--dsw-alias-label-primary', 'CanvasText')
-  const border = token(read, '--dsw-alias-border-inverted', 'GrayText')
-  const hover = token(read, '--dsw-alias-interactive-bg-hover', 'color-mix(in srgb, CanvasText 6%, transparent)')
-  const accent = token(read, '--dsw-alias-state-business-primary', 'Highlight')
-  const shadow = token(read, '--dsw-shadow-lv3', '0 12px 32px rgba(0, 0, 0, .16)')
-  const font = token(read, '--dsw-font-family', 'sans-serif')
+  const background = desktopOverlayToken('--dsw-specific-menu', 'Canvas')
+  const label = desktopOverlayToken('--dsw-alias-label-primary', 'CanvasText')
+  const border = desktopOverlayToken('--dsw-alias-border-inverted', 'GrayText')
+  const hover = desktopOverlayToken('--dsw-alias-interactive-bg-hover', 'color-mix(in srgb, CanvasText 6%, transparent)')
+  const accent = desktopOverlayToken('--dsw-alias-state-business-primary', 'Highlight')
+  const shadow = desktopOverlayToken('--dsw-shadow-lv3', '0 12px 32px rgba(0, 0, 0, .16)')
+  const font = desktopOverlayToken('--dsw-font-family', 'sans-serif')
   const dark = document.body.hasAttribute('data-ds-dark-theme')
   const rows = items.map(item => `<button type="button" class="ovp-item" role="menuitem"
     data-overlay-command="${item.command}"${item.disabled ? ' disabled' : ''}${item.selected ? ' data-overlay-focus' : ''}>

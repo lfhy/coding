@@ -23,11 +23,12 @@ const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-function mount(view: BrowserEgoView, { shown = true, surface, floating, overlay = null }: {
+function mount(view: BrowserEgoView, { shown = true, surface, floating, overlay = null, preview = null }: {
   shown?: boolean
   surface: EgoNativeSurface | null
   floating?: boolean
   overlay?: DesktopOverlayBridge | null
+  preview?: { width: number; height: number } | null
 }) {
   const show = vi.fn()
   const drawFrames = vi.fn()
@@ -38,8 +39,9 @@ function mount(view: BrowserEgoView, { shown = true, surface, floating, overlay 
     useWorkbenchLayout: (choose: (snapshot: { floating: boolean }) => unknown) => choose({ floating: floating ?? false }),
     show, drawFrames, send: vi.fn(async () => true), hover: vi.fn(async () => null),
     resize: vi.fn(async () => true), navigate: vi.fn(async () => true),
-    previewViewport: vi.fn(async () => null), resetViewport: vi.fn(async () => false), previewing: () => false,
-    previewSize: () => null,
+    previewViewport: vi.fn(async () => null), resetViewport: vi.fn(async () => false),
+    previewing: () => preview !== null,
+    previewSize: () => preview,
     raiseWindow: vi.fn(async () => true), refresh: vi.fn(async () => {}),
     surface, overlay,
     t: (key: keyof typeof en, params?: Record<string, unknown>) =>
@@ -153,9 +155,29 @@ describe('桌面端原生呈现', () => {
     expect(screen.queryByAltText('Current page view')).toBeNull()
     await settle(() => {
       listener?.({ id: 'browser-viewport-menu', type: 'command', command: 'mobile' })
+      listener?.({ id: 'browser-viewport-menu', type: 'command', command: 'mobile' })
     })
     expect(hide).toHaveBeenCalledWith('browser-viewport-menu')
+    expect(view.props.previewViewport).toHaveBeenCalledOnce()
     expect(view.props.previewViewport).toHaveBeenCalledWith('first', 390, 844)
+    rect.mockRestore()
+  })
+
+  it('桌面预览把原生视图收成页面宽度并居中，不覆盖整块内容区', () => {
+    const present = vi.fn(async () => undefined)
+    const stageRect = { left: 40, top: 50, width: 1000, height: 600, right: 1040, bottom: 650, x: 40, y: 50 }
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(stageRect as DOMRect)
+    const view = mount(ready, { surface: { present }, preview: { width: 390, height: 844 } })
+    expect(present).toHaveBeenCalledWith({
+      targetId: 'first', visible: true, bounds: { x: 345, y: 50, width: 390, height: 600 },
+    })
+    // 切换另一个预览尺寸只改矩形，不应先撤回再呈现，否则原生页面会闪一下。
+    view.rerender(<AgentBrowserPanel {...view.props} previewing={() => true}
+      previewSize={() => ({ width: 768, height: 1024, devicePixelRatio: 1 })} />)
+    expect(present).toHaveBeenLastCalledWith({
+      targetId: 'first', visible: true, bounds: { x: 156, y: 50, width: 768, height: 600 },
+    })
+    expect(present.mock.calls.some(([request]) => request.visible === false)).toBe(false)
     rect.mockRestore()
   })
 

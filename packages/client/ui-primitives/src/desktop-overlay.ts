@@ -24,6 +24,10 @@ export interface DesktopOverlayRequest {
   id: string
   bounds: DesktopOverlayBounds
   content: DesktopOverlayContent
+  /** 是否接管键盘焦点；通知类浮层传 false，避免把焦点从页面抢走。 */
+  focus?: boolean
+  /** 失焦时是否自动关闭；常驻通知传 false，由调用方按自己的生命周期关闭。 */
+  dismissOnBlur?: boolean
 }
 
 export type DesktopOverlayEvent =
@@ -56,6 +60,24 @@ export function parseDesktopOverlayEvent(value: unknown): DesktopOverlayEvent | 
   if (value.type === 'dismiss') return { id: value.id, type: 'dismiss' }
   if (value.type !== 'command' || typeof value.command !== 'string' || !COMMAND.test(value.command)) return null
   return { id: value.id, type: 'command', command: value.command }
+}
+
+/**
+ * 读取主页面主题变量并展开其中的 `var()`，供独立浮层页面复用当前主题。
+ * @param name - `--dsw-*` 自定义属性名。
+ * @param fallback - 属性缺失或环境没有 DOM 时使用的值。
+ * @returns 可直接写入浮层 CSS 的字符串。
+ */
+export function desktopOverlayToken(name: string, fallback: string): string {
+  if (typeof document === 'undefined') return fallback
+  const read = (property: string, depth: number): string => {
+    if (depth > 8) return fallback
+    const value = getComputedStyle(document.body).getPropertyValue(property).trim()
+    if (value === '') return fallback
+    return value.replace(/var\((--[a-z0-9-]+)\)/giu,
+      (_match, nested: string) => read(nested, depth + 1))
+  }
+  return read(name, 0)
 }
 
 /**

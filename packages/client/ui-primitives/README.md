@@ -20,7 +20,7 @@
 
 `Menu` 的 `selectedIds` 显示多个选中标记；真正允许同时勾选时传入 `multiSelect`，选项才以 `menuitemcheckbox` 和 `aria-checked` 报告状态。消费方在 `onSelect` 中更新选择并决定何时关闭；其他菜单维持普通 `menuitem` 语义。`MenuItem` 可传 `action: { id, label, icon, disabled? }`，在选项旁显示带无障碍名称的独立图标按钮；激活它只向 `onSelect` 传入 `action.id`，不会选择该行，关闭时机仍由消费方决定。`portal` 菜单固定于锚点并避开祖先滚动裁剪，可用 `matchAnchorWidth` 使宽度对齐触发框；`highlightSelected` 在行尾勾选之外用主题强调底色标记已选项。嵌套模态框传入 `portalContainer` 可把选项保留在对话框的无障碍子树中；`keyboardNavigation` 使打开时焦点进入选项，方向键与 Home/End 导航，包含可用的行尾动作。`maxHeight` 给卡片设上限（px，且不超过视口减 24px 的边距）：超出的行在项目区内部滚动，固定页头与页脚不随之移动，适合条目会持续增长的列表菜单；含子菜单的菜单不要使用它，横向卡片会被滚动裁剪。外置触发器的菜单（`anchor` 为 null、由 owner 单独渲染按钮并传 `getAnchorRect`）还要传 `anchorRef`：该元素上的 pointerdown 视为内部点击，既不触发菜单自身的开关误关闭，也不再需要 owner 用 `stopPropagation` 挡事件——挡事件会让页面上其他已展开菜单收不到这次外部点击。
 
-`nativeDesktopOverlay` 是桌面透明浮层桥：preload 提供完整 `codingDesktop.overlay` 时才返回入口，调用方给出窗口内矩形与 HTML/CSS，桌面壳用独立透明 `WebContentsView` 把菜单、下拉框、Popover 或弹窗画在原生网页之上，并通过 `data-overlay-command` 回传用户选择。没有桌面壳或桥不完整时返回 null，Web、CLI 和普通页面继续使用组件自己的 DOM 浮层。该入口只解析封闭事件，不把 IPC 或原生对象交给页面。
+`nativeDesktopOverlay` 是桌面透明浮层桥：preload 提供完整 `codingDesktop.overlay` 时才返回入口，调用方给出窗口内矩形与 HTML/CSS，桌面壳用独立透明 `WebContentsView` 把菜单、下拉框、Popover 或弹窗画在原生网页之上，并通过 `data-overlay-command` 回传用户选择。`focus: false` 的浮层（例如通知）不抢页面键盘焦点，`dismissOnBlur: false` 让调用方按自己的生命周期关闭；默认两者都会接管并随失焦撤下。没有桌面壳或桥不完整时返回 null，Web、CLI 和普通页面继续使用组件自己的 DOM 浮层。该入口只解析封闭事件，不把 IPC 或原生对象交给页面。`Toast` 可接收该桥：原生页面存在时通知改由不抢焦点的透明层显示，否则仍走 body portal。
 
 `MenuItem.submenu` 非空时，父项显示展开箭头，悬停或点击可打开子菜单，激活父项不会调用 `onSelect`。启用 `keyboardNavigation` 后，上下方向键及 Home/End 只在当前层移动；在父项按右方向键展开并聚焦首个可用子项，在子菜单内按左方向键或 Escape 关闭这一层并把焦点还给父项。启用 `portal` 时，子菜单贴近父项，优先在右侧展开；空间不足时可切到左侧，并按视口边界调整位置。
 

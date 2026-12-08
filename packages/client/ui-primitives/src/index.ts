@@ -16,7 +16,7 @@ export { FindBar, DEFAULT_FIND_OPTIONS, findPattern } from './FindBar.tsx'
 export type { FindBarLabels, FindBarProps, FindOptions } from './FindBar.tsx'
 export { MarkdownTextarea } from './MarkdownTextarea.tsx'
 export { Menu } from './Menu.tsx'
-export { nativeDesktopOverlay, parseDesktopOverlayEvent } from './desktop-overlay.ts'
+export { desktopOverlayToken, nativeDesktopOverlay, parseDesktopOverlayEvent } from './desktop-overlay.ts'
 export type {
   DesktopOverlayBounds, DesktopOverlayBridge, DesktopOverlayContent, DesktopOverlayEvent,
   DesktopOverlayRequest,
