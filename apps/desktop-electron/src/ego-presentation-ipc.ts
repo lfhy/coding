@@ -60,8 +60,10 @@ export function installEgoPresentationIpc(options: {
   window: BrowserWindow
   origin: string
   pages: EgoPageHostHandle
+  /** 页面视图重新挂到窗口后，把透明的浮层视图再次置顶。 */
+  raiseOverlay?: () => void
 }): () => void {
-  const { window, origin, pages } = options
+  const { window, origin, pages, raiseOverlay } = options
   if (!originOf(origin)) throw new Error('Invalid Agent browser presentation origin')
   activeInstallation?.()
   const contents = window.webContents
@@ -97,6 +99,7 @@ export function installEgoPresentationIpc(options: {
       return
     }
     pages.present({ targetId: value.targetId, bounds: value.bounds, visible: true })
+    raiseOverlay?.()
     present = { targetId: value.targetId }
   }
 

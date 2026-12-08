@@ -1,5 +1,5 @@
 /**
- * Sandbox preload 只公开受限 Remote-SSH 方法与 Agent 浏览器呈现请求，不转交 ipcRenderer。
+ * Sandbox preload 只公开受限 Remote-SSH、Agent 页面呈现与透明浮层请求，不转交 ipcRenderer。
  *
  * 呈现请求只携带页面标识与矩形；页面内容、输入与命令都由 Host 侧通道处理。
  */
@@ -49,9 +49,27 @@ const egoDownloads = Object.freeze({
   },
 })
 
+const desktopOverlay = Object.freeze({
+  show: (input: unknown): Promise<unknown> =>
+    ipcRenderer.invoke('coding:desktop-overlay', { action: 'show', request: input }),
+  hide: (id?: string): Promise<unknown> =>
+    ipcRenderer.invoke('coding:desktop-overlay', id === undefined ? { action: 'hide' } : { action: 'hide', id }),
+  subscribe: (listener: (payload: unknown) => void): (() => void) => {
+    if (typeof listener !== 'function') throw new TypeError('Invalid overlay listener')
+    const forward = (_event: Electron.IpcRendererEvent, payload: unknown): void => { listener(payload) }
+    ipcRenderer.on('coding:desktop-overlay-event', forward)
+    let stopped = false
+    return () => {
+      if (stopped) return
+      stopped = true
+      ipcRenderer.removeListener('coding:desktop-overlay-event', forward)
+    }
+  },
+})
+
 const egoBrowser = Object.freeze({
   present: (input: unknown): Promise<unknown> => ipcRenderer.invoke('coding:ego-present', input),
   downloads: egoDownloads,
 })
 
-contextBridge.exposeInMainWorld('codingDesktop', Object.freeze({ remoteSSH, egoBrowser }))
+contextBridge.exposeInMainWorld('codingDesktop', Object.freeze({ remoteSSH, egoBrowser, overlay: desktopOverlay }))

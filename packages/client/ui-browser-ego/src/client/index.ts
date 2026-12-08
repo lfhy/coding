@@ -11,6 +11,7 @@ import type {} from 'coding-client-ui-layout/client'
 import type {} from 'coding-client-locale/client'
 import type {} from 'coding-client-ui-settings/client'
 import { IconBrowseOutline16 } from 'coding-client-ui-icons'
+import { nativeDesktopOverlay } from 'coding-client-ui-primitives'
 import { BrowserEgoController } from './controller.ts'
 import { watchActivity, WATCH_ID, WATCH_KIND } from './activity.ts'
 import { validId, type EgoPage } from './wire.ts'
@@ -53,6 +54,8 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
   // 桌面壳提供原生呈现时，面板不再订阅帧流；入口在挂载时读取一次即可。
   const surface = nativeEgoSurface()
+  // 透明浮层只与原生页面配合；Web/CLI 继续用组件自己的 portal 菜单。
+  const overlay = surface === null ? null : nativeDesktopOverlay()
   // 下载列表只在桌面壳提供原生呈现时存在；Web/CLI 不显示入口。
   const downloads = downloadsForSurface(surface)
   const controllers = new Map<string, BrowserEgoController>()
@@ -179,6 +182,7 @@ export function apply(ctx: ClientContext): void {
           setPointer: visible => controller.setPointer(visible),
           surface,
           downloads,
+          overlay,
         }
       },
     }, AgentBrowserPanel)

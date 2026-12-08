@@ -14,9 +14,11 @@ import { prepareDevelopmentDirectories } from './directories.ts'
 import { createEgoCdpBroker, type EgoCdpBroker } from './ego-cdp-broker.ts'
 import { createEgoPageHost, type EgoPageHostHandle } from './ego-page-host.ts'
 import { installEgoDownloadsIpc } from './ego-downloads-ipc.ts'
+import { installDesktopOverlayIpc } from './overlay-ipc.ts'
 import { installEgoPresentationIpc } from './ego-presentation-ipc.ts'
 import { launchHelper, type HelperClient } from './helper-client.ts'
 import { createNativeChrome, type NativeChrome } from './native-chrome.ts'
+import { createOverlayManager, type OverlayManager } from './overlay-manager.ts'
 import { installRemoteIpc } from './remote-ipc.ts'
 import { isGuiLaunch, resolveRuntimeConfig, type RuntimeConfig } from './runtime-config.ts'
 import { createHostWindow } from './window.ts'
@@ -36,6 +38,8 @@ let egoPages: EgoPageHostHandle | undefined
 let egoBroker: EgoCdpBroker | undefined
 let disposeEgoPresentation: (() => void) | undefined
 let disposeEgoDownloads: (() => void) | undefined
+let disposeEgoOverlay: (() => void) | undefined
+let egoOverlays: OverlayManager | undefined
 let disposeHelperClosed: (() => void) | undefined
 let launching: Promise<void> | undefined
 let startupAbort: AbortController | undefined
@@ -100,6 +104,10 @@ async function stopEgoPages(): Promise<void> {
   disposeEgoPresentation = undefined
   disposeEgoDownloads?.()
   disposeEgoDownloads = undefined
+  disposeEgoOverlay?.()
+  disposeEgoOverlay = undefined
+  egoOverlays?.dispose()
+  egoOverlays = undefined
   egoPages?.dispose()
   egoPages = undefined
   await broker?.close()
@@ -151,9 +159,19 @@ function openWindow(): Promise<void> {
       iconPath: runtimeConfig.iconPath,
     })
     mainWindow = window
+    const overlays = createOverlayManager({
+      window,
+      onEvent: (event) => {
+        if (!window.isDestroyed()) window.webContents.send('coding:desktop-overlay-event', event)
+      },
+    })
+    egoOverlays = overlays
+    disposeEgoOverlay = installDesktopOverlayIpc({ window, origin: next.origin, overlays })
     const pages = egoPages
     if (pages !== undefined) {
-      disposeEgoPresentation = installEgoPresentationIpc({ window, origin: next.origin, pages })
+      disposeEgoPresentation = installEgoPresentationIpc({
+        window, origin: next.origin, pages, raiseOverlay: () => { overlays.raise() },
+      })
       disposeEgoDownloads = installEgoDownloadsIpc({ window, origin: next.origin, pages })
     }
     disposeRemoteIpc = installRemoteIpc({ window, origin: next.origin, helper: next })
@@ -184,6 +202,10 @@ function openWindow(): Promise<void> {
       disposeEgoPresentation = undefined
       disposeEgoDownloads?.()
       disposeEgoDownloads = undefined
+      disposeEgoOverlay?.()
+      disposeEgoOverlay = undefined
+      egoOverlays?.dispose()
+      egoOverlays = undefined
       egoPages?.closeAll()
       if (!quitting) scheduleHelperStop()
     })

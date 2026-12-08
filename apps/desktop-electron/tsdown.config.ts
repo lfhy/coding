@@ -16,7 +16,7 @@ export default defineConfig([
     clean: true,
   },
   {
-    entry: ['src/preload.ts'],
+    entry: ['src/preload.ts', 'src/overlay-preload.ts'],
     outDir: 'lib',
     format: 'cjs',
     fixedExtension: true,

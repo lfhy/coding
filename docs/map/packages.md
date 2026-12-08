@@ -53,7 +53,7 @@ workspace 共 288 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/client/ui-attachment` — 对话 UI 的动态附件呈现插件 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 7）
 - `packages/client/ui-brand-official` — 仅当 `DSH_CLIENT_BUILD_PROFILE` 为 `official` 时… [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 2）
 - `packages/client/ui-browser` — 本包只供显式声明并渲染 `workbench.browser` 与 `workbench.browser.tabs` 两个会话级 slot 的自… [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 9）
-- `packages/client/ui-browser-ego` — 本包向右侧工作台贡献会话级「Agent 浏览器」入口：所属会话的每个浏览器页面对应一个工作台顶栏标签… [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 12）
+- `packages/client/ui-browser-ego` — 本包向右侧工作台贡献会话级「Agent 浏览器」入口：所属会话的每个浏览器页面对应一个工作台顶栏标签… [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 13）
 - `packages/client/ui-commands` — 客户端命令 API（`ctx.commandUi`）：以会话为 key 的命令目录缓存、带 `matchSpace`／`matchEnter` … [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 5）
 - `packages/client/ui-conversation` — 会话领域：骨架（标题栏／标签页／编辑器／空状态）、聊天视图（分组步骤摘要流、流式尾部隔离与轮次状态）、输入区 dock… [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 47）
 - `packages/client/ui-deliverables` — 产出文件与可点击文件引用功能的属主 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 2）
@@ -76,7 +76,7 @@ workspace 共 288 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/client/ui-permission-presets` — 面向两种不同生命周期的浏览器权限界面 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 3）
 - `packages/client/ui-plan` — Plan mode 状态徽章，纯浏览器 surface 插件 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 2）
 - `packages/client/ui-ppt-workbench` — 右侧边栏的「PPT 工作台」标签在打开工程后提供可收起的左侧缩略图与主画布，可就地改字、拖动元素、增删页与导出；操作收纳在顶部胶囊… [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 8）
-- `packages/client/ui-primitives` — 纯 React 原子组件（零 cordis）：StateDot、DisclosureRow、ic_ds_* 图标、Button/Pill/Men… 入口 `src/index.ts`（tests 25）
+- `packages/client/ui-primitives` — 纯 React 原子组件（零 cordis）：StateDot、DisclosureRow、ic_ds_* 图标、Button/Pill/Men… 入口 `src/index.ts`（tests 26）
 - `packages/client/ui-reference` — 统一的 Web `@file` 与 `@session` source [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 1）
 - `packages/client/ui-renderer` — 负责 React 渲染层的浏览器 Cordis 插件 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 9）
 - `packages/client/ui-settings` — 设置领域的底座，本身不含任何呈现内容 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 6）

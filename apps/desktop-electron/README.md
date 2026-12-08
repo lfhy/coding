@@ -48,6 +48,8 @@ helper 的启动取消、协议失败和 fallback 关闭都保留 12 秒清理�
 
 [Agent 浏览器面板](../../packages/client/ui-browser-ego/README.md)在桌面端不再显示帧流：面板经 preload 上报矩形，主进程把同一个视图移进窗口。`egoBrowser.present` 只接受回环 Host 主 frame 和窗口内整数矩形。隐藏或切换标签时，撤回请求只影响对应的页面；后台标签不能撤下正在显示的网页。撤回不会关闭页面，页面内容、输入与命令仍走原来的通道。
 
+需要盖在网页上的前端浮层由[通用浮层管理器](src/overlay-manager.ts)持有的一块透明 `WebContentsView` 呈现。管理器在窗口内容层顶部按调用方给的整数矩形放置视图，页面本身没有脚本权限，预加载只把内容 HTML/CSS 与 `data-overlay-command` 点击、Escape、失焦回传给窗口 renderer；`coding:desktop-overlay` 只接受回环 Host 主 frame、窗口内矩形和有界内容。浮层失去焦点、窗口缩放或隐藏时立即撤下，点击命令仍由原组件决定后续动作。它不隐藏原生网页，也不切换帧流，因此菜单和 Popover 不会让页面闪烁；Web、CLI 没有这个入口，继续使用各组件自己的 DOM 浮层。
+
 `browser_screenshot` 先按页面当前的设备像素采集视口，再裁剪或缩放 PNG，不改变页面的视口或滚动位置。元素截图只包含视口里的部分；截屏前应先把目标滚动到可见区域。脚本显式要求截取视口以外的内容时仍使用浏览器的整页采集能力。
 
 登录态由 Electron 的持久分区保存：桌面端共用一个 `persist:ego-default` 分区，登录一次之后跨任务空间、跨重启都保留，不需要导入旧 ego Profile 的 Cookie。任务空间仍各自持有页面，只是不再开独立 cookie jar；Web/CLI 保持按空间隔离。

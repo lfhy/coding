@@ -20,21 +20,23 @@ function fixture() {
   }) as unknown as BrowserWindow
   const present = vi.fn()
   const conceal = vi.fn()
+  const raiseOverlay = vi.fn()
   const pages = { present, conceal } as unknown as EgoPageHostHandle
-  const dispose = installEgoPresentationIpc({ window, origin, pages })
+  const dispose = installEgoPresentationIpc({ window, origin, pages, raiseOverlay })
   const handler = (electron.ipcMain.handle.mock.lastCall?.[1]
     ?? (() => {})) as (event: IpcMainInvokeEvent, value: unknown) => void
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent
-  return { contents, window, frame, present, dispose, handler, event }
+  return { contents, window, frame, present, raiseOverlay, dispose, handler, event }
 }
 
 describe('桌面 Agent 页面呈现 IPC', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
   it('把校验过的矩形交给页面宿主，撤回时报告不可见', () => {
-    const { handler, event, present, dispose } = fixture()
+    const { handler, event, present, raiseOverlay, dispose } = fixture()
     handler(event, input)
     expect(present).toHaveBeenCalledExactlyOnceWith({ targetId: 'target-1', bounds: input.bounds, visible: true })
+    expect(raiseOverlay).toHaveBeenCalledOnce()
     handler(event, { ...input, visible: false, bounds: { x: 0, y: 0, width: 0, height: 0 } })
     expect(present).toHaveBeenLastCalledWith({
       targetId: 'target-1', bounds: { x: 0, y: 0, width: 0, height: 0 }, visible: false,

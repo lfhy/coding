@@ -47,6 +47,8 @@ const mocks = vi.hoisted(() => {
     })),
     installEgoPresentationIpc: vi.fn(() => vi.fn()),
     installEgoDownloadsIpc: vi.fn(() => vi.fn()),
+    createOverlayManager: vi.fn(() => ({ show: vi.fn(), hide: vi.fn(), raise: vi.fn(), dispose: vi.fn() })),
+    installDesktopOverlayIpc: vi.fn(() => vi.fn()),
   }
 })
 
@@ -67,6 +69,8 @@ vi.mock('../src/ego-downloads-ipc.ts', () => ({
   installEgoDownloadsIpc: mocks.installEgoDownloadsIpc,
   EGO_DOWNLOADS_EVENT: 'coding:ego-downloads-event',
 }))
+vi.mock('../src/overlay-manager.ts', () => ({ createOverlayManager: mocks.createOverlayManager }))
+vi.mock('../src/overlay-ipc.ts', () => ({ installDesktopOverlayIpc: mocks.installDesktopOverlayIpc }))
 
 function requestQuit(): ReturnType<typeof vi.fn> {
   const preventDefault = vi.fn()

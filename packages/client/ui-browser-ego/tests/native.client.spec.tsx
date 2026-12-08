@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type {
+  DesktopOverlayBridge, DesktopOverlayEvent, DesktopOverlayRequest,
+} from 'coding-client-ui-primitives'
 import { AgentBrowserPanel, type AgentBrowserProps } from '../src/client/AgentBrowserPanel.tsx'
 import type { WorkbenchExternalTab } from 'coding-client-ui-open-in-app/src/client/store.ts'
 import type { BrowserEgoView } from '../src/client/controller.ts'
@@ -20,10 +23,11 @@ const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-function mount(view: BrowserEgoView, { shown = true, surface, floating }: {
+function mount(view: BrowserEgoView, { shown = true, surface, floating, overlay = null }: {
   shown?: boolean
   surface: EgoNativeSurface | null
   floating?: boolean
+  overlay?: DesktopOverlayBridge | null
 }) {
   const show = vi.fn()
   const drawFrames = vi.fn()
@@ -37,7 +41,7 @@ function mount(view: BrowserEgoView, { shown = true, surface, floating }: {
     previewViewport: vi.fn(async () => null), resetViewport: vi.fn(async () => false), previewing: () => false,
     previewSize: () => null,
     raiseWindow: vi.fn(async () => true), refresh: vi.fn(async () => {}),
-    surface,
+    surface, overlay,
     t: (key: keyof typeof en, params?: Record<string, unknown>) =>
       en[key].replace(/\{(\w+)\}/gu, (match, name: string) => (name in (params ?? {}) ? String(params?.[name]) : match)),
   } as unknown as AgentBrowserProps
@@ -123,24 +127,35 @@ describe('桌面端原生呈现', () => {
     expect(screen.getByAltText('Current page view')).toBeTruthy()
   })
 
-  it('页面尺寸菜单打开时让出原生视图，关闭后重新交还', async () => {
+  it('页面尺寸菜单交给透明原生浮层，不再让网页视图闪烁', async () => {
     const present = vi.fn(async () => undefined)
+    let listener: ((event: DesktopOverlayEvent) => void) | undefined
+    const show = vi.fn<(request: DesktopOverlayRequest) => Promise<boolean>>(async () => true)
+    const hide = vi.fn(async () => undefined)
+    const overlay: DesktopOverlayBridge = {
+      show, hide,
+      subscribe: (next) => { listener = next; return () => { listener = undefined } },
+    }
+    const buttonRect = { left: 940, right: 1020, top: 60, bottom: 88, width: 80, height: 28, x: 940, y: 60 }
+    const stageRect = { left: 40, top: 50, width: 500, height: 400, right: 540, bottom: 450, x: 40, y: 50 }
     const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
-      .mockReturnValue({ left: 40, top: 50, width: 500, height: 400, right: 540, bottom: 450, x: 40, y: 50 } as DOMRect)
-    const view = mount(ready, { surface: { present } })
-    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true }))
+      .mockImplementation(function (this: Element) {
+        return (this instanceof HTMLButtonElement ? buttonRect : stageRect) as DOMRect
+      })
+    const view = mount(ready, { surface: { present }, overlay })
     await settle(() => { fireEvent.click(screen.getByRole('button', { name: 'Page size' })) })
-    expect(present).toHaveBeenLastCalledWith({
-      targetId: 'first', visible: false, bounds: { x: 0, y: 0, width: 0, height: 0 },
-    })
-    expect(view.drawFrames).toHaveBeenLastCalledWith(true)
-    expect(screen.getByAltText('Current page view')).toBeTruthy()
-    await settle(() => { fireEvent.keyDown(document, { key: 'Escape' }) })
-    expect(present).toHaveBeenLastCalledWith(expect.objectContaining({
-      targetId: 'first', visible: true, bounds: { x: 40, y: 50, width: 500, height: 400 },
-    }))
+    const request = show.mock.calls[0]?.[0]
+    expect(request?.id).toBe('browser-viewport-menu')
+    expect(request?.content.html).toContain('Phone 390 × 844')
+    // 浮层盖在原生页面上；网页视图不需要撤回，也不会切回帧流。
+    expect(present).not.toHaveBeenCalledWith(expect.objectContaining({ visible: false }))
     expect(view.drawFrames).toHaveBeenLastCalledWith(false)
     expect(screen.queryByAltText('Current page view')).toBeNull()
+    await settle(() => {
+      listener?.({ id: 'browser-viewport-menu', type: 'command', command: 'mobile' })
+    })
+    expect(hide).toHaveBeenCalledWith('browser-viewport-menu')
+    expect(view.props.previewViewport).toHaveBeenCalledWith('first', 390, 844)
     rect.mockRestore()
   })
 
