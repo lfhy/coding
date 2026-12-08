@@ -55,6 +55,7 @@ async function fixture(): Promise<PackagingPaths> {
   })}\n`)
   await file(join(paths.shell, 'lib', 'main.js'), 'console.log("test")\n')
   await file(join(paths.shell, 'lib', 'preload.cjs'))
+  await file(join(paths.shell, 'lib', 'overlay-preload.cjs'))
   await file(join(paths.runtime, 'coding-node-darwin-arm64'), Buffer.from('cffaedfe', 'hex'))
   await file(join(paths.runtime, 'metadata.json'), `${JSON.stringify({ version, sha256: '0'.repeat(64) })}\n`)
   await file(join(paths.runtime, 'runtime', 'node_modules', 'coding', 'lib', 'bin.js'))
@@ -247,6 +248,7 @@ describe('macOS Electron application packaging', () => {
     expect(packagedManifest.main).toBe('lib/main.js')
     expect(extractFile(archive, 'lib/main.js').toString('utf8')).toBe('console.log("test")\n')
     expect(listPackage(archive, { isPack: false })).toContain('/lib/preload.cjs')
+    expect(listPackage(archive, { isPack: false })).toContain('/lib/overlay-preload.cjs')
     for (const item of ['coding-host', 'coding-electron-helper', 'metadata.json',
       'runtime/node_modules/coding/lib/bin.js',
       'runtime/node_modules/coding-browser-ego-host/package.json',

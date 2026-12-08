@@ -201,6 +201,7 @@ async function validate(paths: PackagingPaths, run: Run): Promise<string> {
   await requireFile(main)
   await validateMainImports(main)
   await requireFile(join(paths.shell, 'lib', 'preload.cjs'))
+  await requireFile(join(paths.shell, 'lib', 'overlay-preload.cjs'))
   await requireFile(paths.icon)
   await requireFile(paths.nativeIcon)
 
@@ -346,6 +347,8 @@ export async function packageElectronMacosApp(
     await mkdir(join(appDirectory, 'lib'), { recursive: true })
     await copyFile(join(paths.shell, 'lib', 'main.js'), join(appDirectory, 'lib', 'main.js'))
     await copyFile(join(paths.shell, 'lib', 'preload.cjs'), join(appDirectory, 'lib', 'preload.cjs'))
+    await copyFile(join(paths.shell, 'lib', 'overlay-preload.cjs'),
+      join(appDirectory, 'lib', 'overlay-preload.cjs'))
     const appManifest = `${JSON.stringify({
       name: 'coding-electron', version, private: true, type: 'module', main: 'lib/main.js',
     }, null, 2)}\n`
@@ -354,10 +357,10 @@ export async function packageElectronMacosApp(
     const archiveHash = await fileHash(archive)
     const integrityHash = asarHeaderHash(archive)
     const files = listPackage(archive, { isPack: false })
-    if (files.join(',') !== ['/lib', '/lib/main.js', '/lib/preload.cjs', '/package.json'].join(',')) {
+    if (files.join(',') !== ['/lib', '/lib/main.js', '/lib/overlay-preload.cjs', '/lib/preload.cjs', '/package.json'].join(',')) {
       throw new Error(`package: unexpected app.asar entries: ${files.join(',')}`)
     }
-    for (const file of ['package.json', 'lib/main.js', 'lib/preload.cjs']) {
+    for (const file of ['package.json', 'lib/main.js', 'lib/preload.cjs', 'lib/overlay-preload.cjs']) {
       const source = await readFile(join(appDirectory, file))
       if (!extractFile(archive, file).equals(source)) throw new Error(`package: app.asar verification failed: ${file}`)
     }
