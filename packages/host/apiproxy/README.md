@@ -54,6 +54,8 @@ Settings 分节中的 `reasoningEffort` 在 agent-default-model 插件配置中�
 
 `session/queue` 在变更时以及重连时发布已接纳但未写入对话历史的输入：`queued` 等待下一轮，`steering` 等待插入当前轮，`context` 是注入项，`preparing` 是 Agent 已领取、尚待写入的用户消息。同一次空闲提交的入队和同步领取合为一帧。`asOfSeq` 标明快照覆盖的最后一条会话事件，供客户端与正式消息交接。首步处理移除或替换的项在本步开始后撤下；没有开始步骤的项随轮次结束撤下。准备状态不写入历史，也不会在 Host 重启后恢复成待发消息。
 
+`session.retryTurn` 重跑一次以错误结束的轮次：它要求目标轮次正是最后结束的失败轮次、Agent 空闲且队列为空，并找到一个模型可见的人类输入节点，随后投递一条内容与来源都相同的复制消息（来源带 `retry: {turn, replaceSeq}` 标记）。Agent 循环按标记把这条消息以单节点 surface replacement 落库，顶替原节点而不追加，因此模型看到的请求与失败那次一致，会话日志与对话记录都不会多出第二条用户消息——等价于自动重试继续走同一个请求。最后一轮不是错误结束、轮次编号不符或模型可见历史没有人类输入时返回 `retry-unavailable`，Agent 仍在运行或队列非空时返回 `agent-busy`。
+
 `session.updateQueue` 通过 `MessageId` 操作仍在等待的 `queued` 项；领取后返回 `queue-item-not-found`。`session.cancel` 仅中止活动轮次并保留其余待处理输入，随后立即按 FIFO 在下一轮领取它们（用户点停止时已排队的消息会接着发出），而不是停在那里等下一次发送。队列操作不恢复冷会话，浏览器不重发或提前提升队列项。
 
 后台任务沿用同一种实时推送姿态。当组合中有 `ctx.jobs` 时，网关订阅它的变更订阅，并在注册表每一次改变某个会话可见内容的提交后——注册、转入 stopping、结算，以及 owner 销毁时的移除——广播一份完整的 `session/jobs` 快照，另外为每个已经有任务的会话发送订阅 baseline（没有 baseline 即表示空集；把集合清空的那次变更仍然发送 `[]`）。带 owner 的变更通过那个确切的 `Agent` 读取，因此推送在其 scope 拆除期间依然正确；baseline 读 `ctx.agents.get(sessionId)`，对没有活体 Agent 的会话只得到无主任务，且绝不恢复冷会话。无主变更向每一个已订阅会话扇出，因为无主任务对所有调用方可见。线路上的 `JobView` 丢弃 `ownerSession`、`reported` 和 `outputLimitBytes`：第一个由帧自身的 `sessionId` 携带，另外两个分别是内部通知位和模型呈现策略。没有该注册表的组合不发出这类帧。

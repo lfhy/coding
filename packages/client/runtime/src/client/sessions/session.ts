@@ -284,6 +284,27 @@ export class Session implements SessionFace {
     return result
   }
 
+  /**
+   * 重跑一次以失败结束的轮次：Host 用内容与来源都相同的替换副本重新发起同一请求，
+   * 模型可见历史与对话记录都不新增消息，与断线自动重试继续走同一个请求等价。
+   * @param turn - 客户端见到的失败轮次编号。
+   * @returns Host 接纳结果；失败写入 `promptError`。
+   */
+  async retryTurn(turn: number): Promise<RpcResult<{ accepted: true }>> {
+    this.promptError = null
+    let result: RpcResult<{ accepted: true }>
+    try {
+      result = (await this.api.sessions.retryTurn({ sessionId: this.sessionId, turn })).result
+    } catch (error) {
+      result = transportError(error)
+    }
+    if (!result.ok) {
+      this.promptError = { op: 'send', error: result.error }
+      this.notifier.markDirty()
+    }
+    return result
+  }
+
   private beginSending(input: PromptContentPart[] | PromptPreparation, mode: 'queue' | 'steer', signal?: AbortSignal): typeof this.sending {
     if (this.sending !== undefined || this.address !== undefined || !this.blankBit || this.running || this.removed
       || mode !== 'queue' || signal?.aborted || this.queueMirror.snapshot().length !== 0) return undefined

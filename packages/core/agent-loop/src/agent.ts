@@ -27,7 +27,7 @@ import {
 } from 'coding-llm'
 import type { Scope } from 'coding-scope'
 import { createScope } from 'coding-scope'
-import type { EpochHeader, RequestContext, Session, SessionId, TurnEndReason, UserMessage } from 'coding-session'
+import type { EpochHeader, RequestContext, Session, SessionId, SurfaceIntent, TurnEndReason, UserMessage } from 'coding-session'
 import { canonicalHeader, headerEquals } from 'coding-session'
 import { joinContextSections, renderContextSections, renderPrompt } from 'coding-system-prompt'
 import type { PromptAssembly } from 'coding-system-prompt'
@@ -58,6 +58,19 @@ function requestProposal(header: EpochHeader): LlmCallConfig {
   if (header.adapterDefaults.reasoningEffort === true) delete proposal.reasoningEffort
   if (header.adapterDefaults.maxTokens === true) delete proposal.maxTokens
   return proposal
+}
+
+/**
+ * 已认领消息的 surface 落位：普通输入追加到尾部；Host 重跑失败轮次投递的复制消息
+ * 顶替它记录的原节点（内容与位置都不变），因此重跑不会在模型历史里多出一条用户消息。
+ * @param message - 本步认领的一条用户消息。
+ * @returns 该 message 事件的 surface 落位意图。
+ */
+function claimedSurfaceIntent(message: UserMessage): SurfaceIntent {
+  const { source } = message
+  if (!('retry' in source)) return { surfaceOp: 'append' }
+  const { replaceSeq } = source.retry
+  return { surfaceOp: { op: 'replace', start: replaceSeq, end: replaceSeq }, sourceEventSeqs: [replaceSeq] }
 }
 
 /** Drives one session through turn and step boundaries. */
@@ -285,7 +298,7 @@ export class ReactLoopAgent implements Agent {
         phase.step = step
         try {
           for (const message of decision.messages) {
-            this.session.append('user/message', message, { surfaceOp: 'append' })
+            this.session.append('user/message', message, claimedSurfaceIntent(message))
           }
           // max-tokens is sticky: once any step hits the ceiling, later steps
           // that complete normally must not downgrade the turn outcome.

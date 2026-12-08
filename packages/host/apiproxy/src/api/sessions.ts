@@ -412,4 +412,14 @@ export interface SessionsApi {
    */
   cancel(request: RpcRequest<{ sessionId: SessionId }>): Promise<RpcResponse<{ accepted: true }>>
 
+  /**
+   * 重跑最近一次以错误结束的轮次：不新增用户消息，而是用内容与来源都相同的复制副本
+   * 顶替模型已经见过的那条 surface 节点后重新驱动一轮，因此模型可见历史与对话记录
+   * 都不会多出一条消息（等价于自动重试继续走同一个请求）。目标轮次不是最后一次以
+   * 错误结束的轮次、Agent 仍在运行或还有排队输入时以 retry-unavailable／agent-busy
+   * 拒绝；模型可见历史里没有人类输入时同样拒绝。
+   */
+  retryTurn(request: RpcRequest<{ sessionId: SessionId; turn: number }>):
+  Promise<RpcResponse<{ accepted: true }>>
+
 }

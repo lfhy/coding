@@ -101,6 +101,8 @@ export interface RpcErrorDetailsMap {
   'proxy-pool-unavailable': { capability: 'proxy-pool' | 'settings' }
   'title-invalid': { sessionId: SessionId }
   'fork-unavailable': { sessionId: SessionId }
+  /** 重跑失败轮次要求该轮次正是最后结束的失败轮次，且模型可见历史里有可复跑的人类输入。 */
+  'retry-unavailable': { sessionId: SessionId; turn: number }
   'subagent-parent-unavailable': { parentSessionId: SessionId }
   'subagent-not-found': { parentSessionId: SessionId; childSessionId: SessionId }
   'subagent-catalog-diagnostic': {

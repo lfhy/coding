@@ -370,3 +370,14 @@ export const sessionCancelRequestSchema = z.object({
 export const sessionCancelValueSchema = z.object({
   accepted: z.literal(true),
 }) satisfies z.ZodType<Wire<ResponseValue<'session.cancel'>>>
+
+/** session.retryTurn request payload: the failed turn the client is retrying. */
+export const sessionRetryTurnRequestSchema = z.object({
+  sessionId: sessionIdSchema,
+  turn: z.number().int().nonnegative(),
+}) satisfies z.ZodType<Wire<RequestPayload<'session.retryTurn'>>>
+
+/** session.retryTurn response value. */
+export const sessionRetryTurnValueSchema = z.object({
+  accepted: z.literal(true),
+}) satisfies z.ZodType<Wire<ResponseValue<'session.retryTurn'>>>

@@ -115,6 +115,14 @@ export class FixtureSession implements SessionFace {
   }
 
   /**
+   * Fail-loud stub; supply `retryTurn` on the fixture's session face to exercise it.
+   * @returns never — always throws.
+   */
+  retryTurn(): never {
+    throw new Error(`test session "${this.sessionId}": retryTurn is not stubbed — supply it on the fixture's session face`)
+  }
+
+  /**
    * Fail-loud stub; supply `command` on the fixture's session face to exercise it.
    * @returns never — always throws.
    */

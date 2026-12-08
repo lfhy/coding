@@ -80,7 +80,7 @@ Trajectory Definition 组装出一条按时间顺序排列、以用途为判别�
 
 ## Session 标题投影
 
-`SessionManager` 从列表、历史和实时投影读取 Host 的持久标题，按 seq 保留最新值；订阅基线会丢弃超过 `lastSeq` 的值。`SessionSummary.title` 只含持久标题，本地和 Remote-SSH 会话使用同一来源。没有持久标题时，`displayTitle` 展示可读的项目目录名（远端不含路由哈希），没有目录名才使用会话标识。此回退只影响显示，不会写入日志或覆盖手动命名。`ISession.rename` 直接应用响应中的 `{title, seq}`，无需等待实时推送。
+`SessionManager` 从列表、历史和实时投影读取 Host 的持久标题，按 seq 保留最新值；订阅基线会丢弃超过 `lastSeq` 的值。`SessionSummary.title` 只含持久标题，本地和 Remote-SSH 会话使用同一来源。没有持久标题时，`displayTitle` 展示可读的项目目录名（远端不含路由哈希），没有目录名才使用会话标识。此回退只影响显示，不会写入日志或覆盖手动命名。`ISession.rename` 直接应用响应中的 `{title, seq}`，无需等待实时推送。`ISession.retryTurn(turn)` 把失败轮次交给 Host 重跑：Host 用内容与来源都相同的替换副本顶替模型已见过的节点，模型可见历史与对话记录都不新增用户消息；拒绝结果与发送失败一样落到 `promptError`（`op: 'send'`），由输入区提示原因。
 
 ## 模型重试投影
 

@@ -19,6 +19,25 @@ declare module 'coding-system-prompt' {
   }
 }
 
+/** 失败轮次重跑请求：被重跑的轮次，以及模型可见 surface 上被顶替的节点 seq。 */
+export interface TurnRetryMarker {
+  /** 用户点「重试」的那个已失败轮次。 */
+  readonly turn: number
+  /** 该轮在请求发起时占据的那个当前 surface 节点；复制副本顶替它，位置与内容不变。 */
+  readonly replaceSeq: number
+}
+
+declare module 'coding-llm' {
+  interface MessageSourceMap {
+    /**
+     * Host 重跑失败轮次时投递的复制消息：内容与模型已经见过的那条完全相同，落库时以
+     * 单节点 surface replacement 顶替原节点而不是追加，因此模型可见历史不新增一条
+     * 用户消息，对话记录里也不会多出一个气泡。其余来源字段沿用原消息。
+     */
+    'user-retry': { kind: 'user'; retry: TurnRetryMarker }
+  }
+}
+
 /** Merge-extensible agent creation options. Persona belongs to system-prompt sections. */
 export interface AgentOptions {
   /** Provider route (must have a registered adapter at call time). */

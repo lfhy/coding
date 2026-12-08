@@ -132,7 +132,7 @@ workspace 共 288 个包，按 group 分节。每行给出包目录、职责（R
 
 - `packages/core/agent` — Agent 接口、注册表、进程本地发起方作用域，以及 `agent/*` 事件词汇 入口 `src/index.ts`（tests 6）
 - `packages/core/agent-default-model` — 该部署默认值供入口在创建尚无会话级模型选择的 Agent 时使用 入口 `src/index.ts`（tests 1）
-- `packages/core/agent-loop` — agent（智能体）的唯一具体实现插件和循环驱动器 入口 `src/index.ts`（tests 18）
+- `packages/core/agent-loop` — agent（智能体）的唯一具体实现插件和循环驱动器 入口 `src/index.ts`（tests 19）
 - `packages/core/agent-tool-presentation` — agent preset 用来声明「模型看到的工具是哪一种形态」的那一行：`native`（全部 schema）、`code`… 入口 `src/index.ts`（tests 1）
 - `packages/core/scope` — 带作用域的注册原语 入口 `src/index.ts`（tests 3）
 - `packages/core/session` — 事件溯源的会话日志和内存存储 入口 `src/index.ts`（tests 13）
@@ -215,7 +215,7 @@ workspace 共 288 个包，按 group 分节。每行给出包目录、职责（R
 
 ## packages/host
 
-- `packages/host/apiproxy` — 所有客户端共用的 API 网关由三部分组成：TypeScript API 约定（`src/api/`，不依赖 Node… [client] 入口 `src/index.ts`（tests 22）
+- `packages/host/apiproxy` — 所有客户端共用的 API 网关由三部分组成：TypeScript API 约定（`src/api/`，不依赖 Node… [client] 入口 `src/index.ts`（tests 23）
 - `packages/host/directory-picker` — web GUI 宿主的工作区目录选择是一项能力 seam 入口 `src/index.ts`（tests 1）
 - `packages/host/directory-picker-auto` — 目录选择 seam 的**自适应选择器**：一个只有 node 半侧的插件，在启动时一次性判定宿主处境… 入口 `src/index.ts`（tests 2）
 - `packages/host/directory-picker-browse` — 目录选择 seam 的**应用内浏览后端**：`BrowseDirectoryPicker` 以 `browse` 能力注册 `ctx.dire… 入口 `src/index.ts`（tests 1）

@@ -73,6 +73,13 @@ export interface ISession {
    */
   cancel(): Promise<RpcResult<{ accepted: true }>>
   /**
+   * 重跑一次以失败结束的轮次：Host 用内容与来源都相同的替换副本重新发起同一请求，
+   * 模型可见历史与对话记录都不新增一条用户消息。
+   * @param turn - 客户端见到的失败轮次编号。
+   * @returns Host 接纳结果；失败也反映到 `promptError`。
+   */
+  retryTurn(turn: number): Promise<RpcResult<{ accepted: true }>>
+  /**
    * Rename this session (explicit user title; pins it against automatic
    * regeneration).
    * @param title - raw title text (the host normalizes acceptance).

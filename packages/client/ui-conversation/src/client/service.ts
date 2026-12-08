@@ -13,7 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 // error, so scope resolution goes through the sessions service (scopeOf
 // method) instead of the standalone helper.
 import type {
-  ConversationSnapshot, ISessions, PromptPreparation, SessionFace, SessionId, UserMessageNode,
+  ISessions, PromptPreparation, SessionFace, SessionId,
 } from 'coding-client-runtime/client'
 import type { SubmitImageAttachment, SubmitOutcome } from 'coding-client-ui-input-trigger/client'
 import type { ImageAttachmentRef, ImageMediaType } from 'coding-attachment'
@@ -58,11 +58,10 @@ export interface IConversation {
    */
   send(text: string): Promise<void>
   /**
-   * 重发某个失败轮次开头的那条用户消息：文本原样重发，图片按会话附件重新取字节，
-   * 作为一次新的排队发送（不改写历史，也不复用原消息）。
+   * 重跑某个以失败结束的轮次：由 Host 用内容与来源都相同的替换副本重新发起同一请求，
+   * 模型可见历史与对话记录都不新增用户消息。
    * @param turn - 失败的轮次编号（terminal `turn-error` 节点携带）。
-   * @returns 完成或拒绝；发送失败与 `send` 一样写进 promptError，
-   * 找不到该轮用户消息或附件读取失败时只拒绝、不发送任何内容。
+   * @returns 完成或拒绝；拒绝与 `send` 一样写进 promptError。
    */
   retryTurn(turn: number): Promise<void>
   /**
@@ -182,13 +181,14 @@ export class ConversationController extends Service implements IConversation {
   }
 
   /**
-   * 重发失败轮次开头的用户消息（一次新的排队发送，历史保持不变）。
-   * @param turn - 失败的轮次编号。
+   * 重跑某个以失败结束的轮次：Host 用内容与来源都相同的替换副本重新发起同一请求，
+   * 模型可见历史与对话记录都不新增用户消息（等价于自动重试继续走同一个请求）。
+   * @param turn - 失败的轮次编号（terminal `turn-error` 节点携带）。
+   * @returns 完成或拒绝；Host 拒绝时与 `send` 一样写进 promptError。
    */
   async retryTurn(turn: number): Promise<void> {
     const session = this.scopedSession('retryTurn')
-    const content = await replayContent(session, turn)
-    const result = await session.prompt(content, 'queue')
+    const result = await session.retryTurn(turn)
     if (!result.ok) throw new Error(`conversation.retryTurn failed: ${result.error.code}: ${result.error.message}`)
   }
 
@@ -414,67 +414,6 @@ export class ConversationController extends Service implements IConversation {
       ...(file.name === '' ? {} : { name: file.name }),
     }
   }
-}
-
-/**
- * 找出开启某个轮次的那条用户消息。Host 先记录 `turn/start`，认领的提示词随后作为
- * 该轮的第一条 `user` 节点落到窗口内，因此边界齐全时取轮次起点与终点之间的第一条；
- * 边界已滑出加载窗口（分页）时退回窗口内最后一条用户消息。
- * @param snapshot - 当前会话投影。
- * @param turn - 目标轮次编号。
- * @returns 开启该轮次的用户消息；窗口内没有时为 undefined。
- */
-function openingUserNode(snapshot: ConversationSnapshot, turn: number): UserMessageNode | undefined {
-  const location = snapshot.chat.timeline.turns.get(turn)
-  const startSeq = location?.start?.seq
-  const endSeq = location?.end?.seq
-  const users: UserMessageNode[] = []
-  for (const node of snapshot.chat.nodes.values()) {
-    if (node.kind !== 'user' || node.visibility === 'hidden') continue
-    // 另一会话投递的消息虽然走用户气泡，却不是人类在本会话里写下的话：重试不能拿它
-    // 当提示词重发。
-    if ((node.data as { relaySender?: string }).relaySender !== undefined) continue
-    users.push(node.data as UserMessageNode)
-  }
-  if (startSeq !== undefined && endSeq !== undefined) {
-    return users.filter(node => node.seq >= startSeq && node.seq <= endSeq)
-      .sort((left, right) => left.seq - right.seq)[0]
-  }
-  return users.sort((left, right) => left.seq - right.seq).at(-1)
-}
-
-/**
- * 把一条已持久化的用户消息还原成可再次提交的内容：文本原样，图片重新读取会话附件字节。
- * 用户消息只承载文本与图片，其他块不进入重发内容。
- * @param session - 目标会话。
- * @param turn - 失败的轮次编号。
- * @returns 可直接提交给 `prompt` 的内容。
- */
-async function replayContent(session: SessionFace, turn: number): Promise<PromptParts> {
-  const node = openingUserNode(session.getSnapshot(), turn)
-  if (node === undefined) {
-    throw new Error(`conversation.retryTurn: turn ${turn} has no user message in the loaded window`)
-  }
-  const content: PromptParts = []
-  for (const block of node.content) {
-    if (block.type === 'text') {
-      content.push({ type: 'text', text: block.text })
-      continue
-    }
-    if (block.type !== 'image') continue
-    const stored = await session.readAttachment(block.attachment.attachmentId)
-    if (!stored.ok) throw new Error(`conversation.retryTurn: ${stored.error.code}: ${stored.error.message}`)
-    content.push({
-      type: 'image',
-      mediaType: stored.value.attachment.mediaType,
-      data: bytesToBase64(stored.value.data),
-      ...stored.value.attachment.name === undefined ? {} : { name: stored.value.attachment.name },
-    })
-  }
-  if (content.length === 0) {
-    throw new Error(`conversation.retryTurn: turn ${turn} opening user message carries nothing to resend`)
-  }
-  return content
 }
 
 function imageMediaType(value: string): ImageMediaType {

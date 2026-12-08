@@ -554,6 +554,20 @@ describe('prompt and cancel errors', () => {
     expect(session.getSnapshot().composerPhase).toBe('engaging')
   })
 
+  it('retries a failed turn through session.retryTurn; refusals land in promptError', async () => {
+    const { api, session } = makeSession()
+    expect(await session.retryTurn(3)).toEqual({ ok: true, value: { accepted: true } })
+    expect(api.callsOf('session.retryTurn')).toEqual([{ sessionId: SID, turn: 3 }])
+    api.onRetryTurn = () => Promise.resolve(err({
+      code: 'agent-busy', message: 'busy', details: { reason: 'retry-not-idle' },
+    }) as never)
+    expect(await session.retryTurn(3)).toMatchObject({ ok: false, error: { code: 'agent-busy' } })
+    expect(session.getSnapshot().promptError).toMatchObject({ op: 'send', error: { code: 'agent-busy' } })
+    // Transport failure folds like prompt's: internal, no throw.
+    api.onRetryTurn = () => Promise.reject(new Error('retry transport down'))
+    expect(await session.retryTurn(3)).toMatchObject({ ok: false, error: { code: 'internal' } })
+  })
+
   it('lands cancel failures in promptError with op=stop', async () => {
     const { api, session } = makeSession()
     api.onCancel = () => Promise.reject(new Error('cancel transport down'))

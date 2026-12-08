@@ -503,6 +503,34 @@ function applySessionListMetadata(state: SessionListMetadata, event: SessionEven
     : { blank, lastPromptAt, ...agentPreset === undefined ? {} : { agentPreset } }
 }
 
+/**
+ * 重跑失败轮次要顶替的模型可见节点：优先取该轮里最后一条人类输入，该轮没有人类输入
+ * （例如由插件唤醒）时退回整个 surface 上最后一条人类输入。复制它的内容与来源后，
+ * 模型看到的请求与失败那次完全一致。
+ * @param session - 目标会话。
+ * @param turn - 待重跑的失败轮次。
+ * @returns 顶替节点 seq、复制内容与来源；模型可见历史里没有人类输入时为 undefined。
+ */
+function retryTarget(
+  session: Session,
+  turn: number,
+): { replaceSeq: number; content: ContentBlock[]; source: MessageSource } | undefined {
+  const bySeq = new Map(session.events.map(event => [event.seq, event]))
+  const turnStart = session.events.findLast(event => event.type === 'turn/start' && event.data.turn === turn)?.seq
+  let inTurn: Extract<SessionEvent, { type: 'user/message' }> | undefined
+  let fallback: Extract<SessionEvent, { type: 'user/message' }> | undefined
+  for (const seq of session.surface.nodes) {
+    const event = bySeq.get(seq)
+    if (event?.type !== 'user/message' || event.data.source.kind !== 'user') continue
+    fallback = event
+    if (turnStart !== undefined && event.seq > turnStart) inTurn = event
+  }
+  const node = inTurn ?? fallback
+  return node === undefined
+    ? undefined
+    : { replaceSeq: node.seq, content: node.data.content, source: node.data.source }
+}
+
 /** Fold exact list metadata for an attached Session. */
 function sessionListMetadata(events: readonly SessionEvent[]): SessionListMetadata {
   let state: SessionListMetadata = { blank: true, lastPromptAt: null }
@@ -2716,6 +2744,47 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           return ok(request, { accepted: true as const })
         }
         return hasImage ? serializeImageAdmission(agent, admit) : admit()
+      },
+
+      /**
+       * 重跑上一轮失败的请求：不新增用户消息，而是用内容与来源都相同的复制副本顶替
+       * 模型已经见过的那条 surface 节点后重新驱动一轮，因此模型历史与对话记录都不
+       * 多出一条消息。只接受 Agent 空闲、且目标轮次正是最后一次以错误结束的轮次。
+       */
+      async retryTurn(request) {
+        const { sessionId, turn } = request.payload
+        const resolved = await turnAgentFor<{ accepted: true }>(request, sessionId)
+        if ('refused' in resolved) return resolved.refused
+        const agent = resolved.agent
+        const { session } = agent
+        if (agent.status !== 'idle' || agent.inbox.hasPending) {
+          return err(request, {
+            code: 'agent-busy',
+            message: 'retry rejected: the agent is still running or owns queued work',
+            details: { reason: 'retry-not-idle' },
+          })
+        }
+        const boundary = session.events.findLast(event => event.type === 'turn/start' || event.type === 'turn/end')
+        if (boundary?.type !== 'turn/end' || boundary.data.turn !== turn || boundary.data.reason.kind !== 'error') {
+          return err(request, {
+            code: 'retry-unavailable',
+            message: `session "${sessionId}" has no failed turn ${turn} as its last completed turn`,
+            details: { sessionId, turn },
+          })
+        }
+        const target = retryTarget(session, turn)
+        if (target === undefined) {
+          return err(request, {
+            code: 'retry-unavailable',
+            message: `session "${sessionId}" has no human prompt in the model-visible history to retry`,
+            details: { sessionId, turn },
+          })
+        }
+        agent.followup(createUserMessage({
+          content: target.content,
+          source: { ...target.source, retry: { turn, replaceSeq: target.replaceSeq } },
+        }))
+        return ok(request, { accepted: true as const })
       },
 
       async attachment(request) {
