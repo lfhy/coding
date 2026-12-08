@@ -177,7 +177,7 @@ describe('桌面端原生呈现', () => {
     expect(present).toHaveBeenLastCalledWith({
       targetId: 'first', visible: true, bounds: { x: 156, y: 50, width: 768, height: 600 },
     })
-    expect(present.mock.calls.some(([request]) => request.visible === false)).toBe(false)
+    expect(present).not.toHaveBeenCalledWith(expect.objectContaining({ visible: false }))
     rect.mockRestore()
   })
 

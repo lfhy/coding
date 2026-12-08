@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { Toast } from '../src/Toast.tsx'
+import type { DesktopOverlayRequest } from '../src/desktop-overlay.ts'
 
 afterEach(cleanup)
 
@@ -56,16 +57,14 @@ describe('Toast', () => {
   })
 
   it('桌面原生页面存在时交给不抢焦点的透明通知层', async () => {
-    const show = vi.fn(async () => true)
+    const show = vi.fn<(request: DesktopOverlayRequest) => Promise<boolean>>(async () => true)
     const hide = vi.fn(async () => undefined)
     const overlay = { show, hide, subscribe: () => () => {} }
     const view = render(<Toast text="无法调整页面尺寸，请稍后重试" overlay={overlay} onDone={vi.fn()} />)
     await waitFor(() => { expect(show).toHaveBeenCalledOnce() })
-    const request = show.mock.calls[0]?.[0] as {
-      focus?: boolean
-      dismissOnBlur?: boolean
-      content: { html: string }
-    }
+    const call = show.mock.calls[0]
+    if (call === undefined) throw new Error('native toast was not shown')
+    const request = call[0]
     expect(request.focus).toBe(false)
     expect(request.dismissOnBlur).toBe(false)
     expect(request.content.html).toContain('无法调整页面尺寸，请稍后重试')
