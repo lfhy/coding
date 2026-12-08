@@ -10,6 +10,7 @@ import { ipcRenderer } from 'electron'
 const RENDER_CHANNEL = 'coding:desktop-overlay-render'
 const COMMAND_CHANNEL = 'coding:desktop-overlay-command'
 const COMMAND = /^[a-zA-Z0-9._~:-]{1,128}$/u
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]'
 
 function overlayRoot(): HTMLElement {
   const node = document.getElementById('root')
@@ -21,8 +22,8 @@ function send(value: { type: 'command'; command: string } | { type: 'dismiss' })
   ipcRenderer.send(COMMAND_CHANNEL, value)
 }
 
-function visibleItem(direction: 1 | -1): void {
-  const items = [...overlayRoot().querySelectorAll<HTMLButtonElement>('button[data-overlay-command]:not(:disabled)')]
+function cycleFocus(direction: 1 | -1, selector = FOCUSABLE): void {
+  const items = [...overlayRoot().querySelectorAll<HTMLElement>(selector)]
   if (items.length === 0) return
   const current = items.findIndex(item => item === document.activeElement)
   const next = current < 0 ? 0 : (current + direction + items.length) % items.length
@@ -43,7 +44,7 @@ ipcRenderer.on(RENDER_CHANNEL, (_event, payload: unknown) => {
   const root = overlayRoot()
   root.innerHTML = html
   const focus = root.querySelector<HTMLElement>('[data-overlay-focus]')
-    ?? root.querySelector<HTMLElement>('button[data-overlay-command]:not(:disabled)')
+    ?? root.querySelector<HTMLElement>(FOCUSABLE)
   focus?.focus({ preventScroll: true })
 })
 
@@ -70,7 +71,11 @@ document.addEventListener('keydown', (event) => {
   }
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
-    visibleItem(event.key === 'ArrowDown' ? 1 : -1)
+    cycleFocus(event.key === 'ArrowDown' ? 1 : -1, 'button[data-overlay-command]:not(:disabled)')
+  }
+  if (event.key === 'Tab') {
+    event.preventDefault()
+    cycleFocus(event.shiftKey ? -1 : 1)
   }
 })
 
