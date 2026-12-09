@@ -109,13 +109,13 @@ describe('对话链接在 Agent 浏览器打开', () => {
   const first = 'session-one' as SessionId
   const second = 'session-two' as SessionId
 
-  it('没有浏览器标签时创建本会话页面并导航，成功后才展开对应工作台标签', async () => {
+  it('先选中本会话的新标签，再在该标签里执行导航', async () => {
     const requests: { url: string; body: unknown }[] = []
     let next = 0
     const provider = await linkProvider(async (url, init) => {
       requests.push({ url, body: JSON.parse(init?.body as string) as unknown })
       if (url === '/api/ego/pages') return Response.json({ ok: true, targetId: `page-${++next}` })
-      expect(provider.openResourceForSession).toHaveBeenCalledTimes(next - 1)
+      expect(provider.openResourceForSession).toHaveBeenCalledTimes(next)
       return Response.json({ ok: true })
     })
     await provider.links.open(first, 'https://example.org/first')
@@ -168,7 +168,7 @@ describe('对话链接在 Agent 浏览器打开', () => {
     await provider.fiber.dispose()
   })
 
-  it('会话失效、页面创建或导航失败时不打开工作台', async () => {
+  it('会话或页面创建失败时不打开标签；导航失败时保留已选标签', async () => {
     const fetcher = vi.fn(async (url: string) => url === '/api/ego/pages'
       ? Response.json({ ok: true, targetId: 'page-1' }) : new Response(null, { status: 503 }))
     const provider = await linkProvider(fetcher)
@@ -177,14 +177,14 @@ describe('对话链接在 Agent 浏览器打开', () => {
     expect(fetcher).not.toHaveBeenCalled()
     provider.sessions[first] = {}
     await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在 Agent 浏览器打开链接')
-    expect(provider.openResourceForSession).not.toHaveBeenCalled()
+    expect(provider.openResourceForSession).toHaveBeenCalledOnce()
     fetcher.mockResolvedValueOnce(Response.json({ ok: true, targetId: 'invalid id' }))
     await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在 Agent 浏览器打开链接')
     fetcher.mockRejectedValueOnce(new TypeError('network unavailable'))
     await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在 Agent 浏览器打开链接')
     fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }))
     await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在 Agent 浏览器打开链接')
-    expect(provider.openResourceForSession).not.toHaveBeenCalled()
+    expect(provider.openResourceForSession).toHaveBeenCalledOnce()
     await provider.fiber.dispose()
   })
 })

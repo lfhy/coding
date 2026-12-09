@@ -93,6 +93,10 @@ export function apply(ctx: ClientContext): void {
           || !('targetId' in payload) || !validId(payload.targetId)) throw new Error(t('linkFailed'))
         const targetId = payload.targetId
         if (ctx.sessions.list.getSnapshot().byId[sessionId] === undefined) throw new Error(t('linkSessionUnavailable'))
+        // 先把目标页对应的标签选中，再让该标签里的页面导航；这样用户看到的是
+        // “新标签出现 → 页面跳转”，而不是链接先在其他位置打开后才冒出标签。
+        ctx.sidebarRight.openResourceForSession(sessionId, addressFor(targetId),
+          { kind: WATCH_KIND, reuseAddress: true, params: { targetId } })
         const navigation = await fetch('/api/ego/navigation', { method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ sessionId, targetId, action: 'navigate', url }) })
@@ -101,9 +105,6 @@ export function apply(ctx: ClientContext): void {
         if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true) {
           throw new Error(t('linkFailed'))
         }
-        if (ctx.sessions.list.getSnapshot().byId[sessionId] === undefined) throw new Error(t('linkSessionUnavailable'))
-        ctx.sidebarRight.openResourceForSession(sessionId, addressFor(targetId),
-          { kind: WATCH_KIND, reuseAddress: true, params: { targetId } })
       } catch {
         if (ctx.sessions.list.getSnapshot().byId[sessionId] === undefined) throw new Error(t('linkSessionUnavailable'))
         throw new Error(t('linkFailed'))
