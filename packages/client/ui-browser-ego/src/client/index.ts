@@ -97,6 +97,13 @@ export function apply(ctx: ClientContext): void {
         // “新标签出现 → 页面跳转”，而不是链接先在其他位置打开后才冒出标签。
         ctx.sidebarRight.openResourceForSession(sessionId, addressFor(targetId),
           { kind: WATCH_KIND, reuseAddress: true, params: { targetId } })
+        // 让标签先完成一帧可见更新，再发起页面导航，用户不会只看到最终结果。
+        await new Promise<void>((resolve) => {
+          const frame = (globalThis as { requestAnimationFrame?: (callback: FrameRequestCallback) => number })
+            .requestAnimationFrame
+          if (typeof frame === 'function') frame.call(globalThis, () => resolve())
+          else setTimeout(resolve, 0)
+        })
         const navigation = await fetch('/api/ego/navigation', { method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ sessionId, targetId, action: 'navigate', url }) })
