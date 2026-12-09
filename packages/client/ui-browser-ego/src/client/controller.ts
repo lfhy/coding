@@ -542,7 +542,8 @@ export class BrowserEgoController {
       this.previews.set(targetId, measured)
       this.previewedTargets.add(targetId)
       this.resizeSent = null
-      await this.refresh()
+      // 尺寸已经生效，后续目录刷新失败不能把这次预览判成失败。
+      await this.refresh().catch(() => undefined)
       return measured
     } catch { return null }
   }
@@ -575,7 +576,8 @@ export class BrowserEgoController {
       this.originalViewports.delete(targetId)
       this.resizeSent = { targetId, width: width as number, height: height as number,
         pixelRatio: saved?.pixelRatio ?? displayPixelRatio() }
-      await this.refresh()
+      // 复位已经落到页面，刷新失败不影响这次操作的成功判定。
+      await this.refresh().catch(() => undefined)
       return true
     } catch { return false }
   }

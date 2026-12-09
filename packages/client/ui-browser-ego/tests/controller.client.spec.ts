@@ -247,6 +247,28 @@ describe('会话画面与人工输入', () => {
     controller.show(false)
   })
 
+  it('预览尺寸已经生效时，后续目录刷新失败不把操作判成失败', async () => {
+    let refreshDown = false
+    const fetcher = vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/ego/viewport') {
+        const payload = JSON.parse(init?.body as string) as { width: number; height: number }
+        return Promise.resolve(Response.json({ ok: true,
+          viewport: { width: payload.width, height: payload.height, devicePixelRatio: 1 } }))
+      }
+      if (refreshDown) throw new Error('refresh transport down')
+      if (url.startsWith('/api/ego/frame?')) return Promise.resolve(new Response(null, { status: 404 }))
+      return Promise.resolve(overview(url) ?? Response.json({ ok: true, spaces: [first] }))
+    })
+    const { controller } = fixture(fetcher)
+    controller.show(true)
+    await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
+    refreshDown = true
+    expect(await controller.previewViewport('first', 390, 844))
+      .toEqual({ width: 390, height: 844, devicePixelRatio: 1 })
+    expect(controller.previewing('first')).toBe(true)
+    controller.show(false)
+  })
+
   it('连续输入保持画面可聚焦，按顺序投递点击和文字', async () => {
     const pending: Array<() => void> = []
     const sent: string[] = []
