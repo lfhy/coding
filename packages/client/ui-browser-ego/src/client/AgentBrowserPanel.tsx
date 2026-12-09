@@ -519,7 +519,11 @@ export function AgentBrowserPanel({
     viewportBusyRef.current = true
     setViewportBusy(true)
     try {
-      if (!await previewViewport(selectedTarget, choice.width, choice.height)) notify('viewportFailed')
+      const measured = await previewViewport(selectedTarget, choice.width, choice.height)
+      // 控制器返回失败但实际预览状态已落到目标尺寸时不再误报；只有最终状态仍不符才提示。
+      const applied = previewSize(selectedTarget)
+      if (measured === null
+        && !(applied?.width === choice.width && applied.height === choice.height)) notify('viewportFailed')
     } finally {
       viewportBusyRef.current = false
       setViewportBusy(false)
@@ -530,8 +534,10 @@ export function AgentBrowserPanel({
     viewportBusyRef.current = true
     setViewportBusy(true)
     try {
-      if (!await resetViewport(selectedTarget)) notify('viewportFailed')
-      else setViewportRevision(previous => previous + 1)
+      const reset = await resetViewport(selectedTarget)
+      const stillPreviewing = previewSize(selectedTarget) !== null
+      if (!reset && stillPreviewing) notify('viewportFailed')
+      if (reset || !stillPreviewing) setViewportRevision(previous => previous + 1)
     } finally {
       viewportBusyRef.current = false
       setViewportBusy(false)

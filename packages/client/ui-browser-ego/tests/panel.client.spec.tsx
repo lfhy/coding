@@ -474,9 +474,24 @@ describe('Agent 浏览器工作台页面', () => {
     panel.unmount()
   })
 
+  it('预览实际已落到目标尺寸时不再误报失败', async () => {
+    const panel = mount(ready)
+    panel.rerender(<AgentBrowserPanel {...panel.props}
+      previewSize={() => ({ width: 390, height: 844, devicePixelRatio: 1 })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Page size' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Phone 390 × 844' }))
+    await vi.waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Page size' })).toHaveProperty('disabled', false)
+    })
+    expect(panel.props.previewViewport).toHaveBeenCalledWith('first', 390, 844)
+    expect(screen.queryByRole('alert')).toBeNull()
+    panel.unmount()
+  })
+
   it('退出预览恢复原尺寸，失败只显示操作提示', async () => {
     const panel = mount(ready)
-    panel.rerender(<AgentBrowserPanel {...panel.props} previewing={() => true} />)
+    panel.rerender(<AgentBrowserPanel {...panel.props} previewing={() => true}
+      previewSize={() => ({ width: 390, height: 844, devicePixelRatio: 1 })} />)
     const exit = screen.getByRole('button', { name: 'Exit size preview and restore original size' })
     await act(async () => { fireEvent.click(exit) })
     expect(panel.props.resetViewport).toHaveBeenCalledWith('first')
