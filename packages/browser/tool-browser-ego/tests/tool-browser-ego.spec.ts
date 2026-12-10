@@ -235,6 +235,50 @@ describe('Ego browser model tools', () => {
     expect(host.calls.mock.calls.map(([name]) => name)).toEqual(['ego_snapshot', 'ego_navigate'])
   })
 
+  it('refuses loopback URLs from a remote workspace before approval', async () => {
+    const { call, cwd, host, ctx } = await setup([
+      fixture('navigate', { url: { type: 'string', required: true } }),
+      fixture('http', { url: { type: 'string', required: true } }),
+      fixture('tabs', { url: { type: 'string' } }),
+    ], 'danger-full-access', 'ask')
+    await writeFile(join(cwd, REMOTE_WORKSPACE_MARKER), remoteMarker())
+    const asked = vi.fn(async () => 'allowed-once' as const)
+    ctx.on('approval/request', asked)
+    for (const url of ['http://127.0.0.1:3000/', 'http://localhost:3000/', 'http://[::1]:3000/', 'http://0.0.0.0:3000/']) {
+      const result = await call('navigate', { url })
+      expect(result.isError).toBe(true)
+      expect(content(result)).toContain('SSH remote workspace')
+      expect(content(result)).toContain('listen on 0.0.0.0')
+      expect(content(result)).toContain("remote server's IP address in place of 127.0.0.1")
+    }
+    expect((await call('http', { url: 'http://127.0.0.1:3000/api' })).isError).toBe(true)
+    expect((await call('tabs', { action: 'open', url: 'http://127.0.0.1:3000/' })).isError).toBe(true)
+    // 拒绝发生在审批之前：不消耗审批，也不触碰 Host。
+    expect(asked).not.toHaveBeenCalled()
+    expect(host.calls).not.toHaveBeenCalled()
+  })
+
+  it('refuses a loopback URL again when the workspace turns remote during approval', async () => {
+    const { call, cwd, host, ctx } = await setup([
+      fixture('navigate', { url: { type: 'string', required: true } }),
+    ], 'danger-full-access', 'ask')
+    ctx.on('approval/request', async () => {
+      await writeFile(join(cwd, REMOTE_WORKSPACE_MARKER), remoteMarker())
+      return 'allowed-once' as const
+    })
+    const result = await call('navigate', { url: 'http://127.0.0.1:3000/' })
+    expect(result.isError).toBe(true)
+    expect(content(result)).toContain('SSH remote workspace')
+    expect(host.calls).not.toHaveBeenCalled()
+  })
+
+  it('keeps loopback URLs usable in a local workspace', async () => {
+    const { call, host } = await setup([fixture('navigate', { url: { type: 'string', required: true } })])
+    const result = await call('navigate', { url: 'http://127.0.0.1:3000/' })
+    expect(result.isError).toBe(false)
+    expect(host.calls).toHaveBeenCalledOnce()
+  })
+
   it('refuses Host-local reads from a remote workspace before and after an approval', async () => {
     const { call, cwd, host, ctx } = await setup([
       fixture('upload'), fixture('download'), fixture('navigate', { url: { type: 'string', required: true } }),

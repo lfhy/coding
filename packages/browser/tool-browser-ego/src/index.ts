@@ -181,6 +181,34 @@ async function checkLocalFiles(cwd: string | undefined, name: string, args: Reco
   signal.throwIfAborted()
 }
 
+/** URL 里只指向执行浏览器那台机器的回环主机；远程工作区里它们永远到不了远端服务。 */
+const LOOPBACK_HOSTS: readonly string[] = ['127.0.0.1', 'localhost', '[::1]', '0.0.0.0']
+
+/**
+ * 远程工作区的导航边界：浏览器属于执行工具的那台 Host，URL 里的回环地址只指向本机，
+ * 打不开远端服务器上监听的服务。这类目标在审批前直接拒绝，引导模型让远端服务监听
+ * 0.0.0.0、改用服务器 IP。只检查带 `url` 参数的打开／抓取类工具；
+ * `browser_script`／`browser_cli` 里的地址不经过这里。
+ * @param cwd - 会话工作区；没有工作区锚点时不检查。
+ * @param name - 可见工具名。
+ * @param args - 本地化后的原始参数；只看 `url` 字段。
+ * @param signal - 调用取消信号。
+ */
+async function checkRemoteLoopbackUrl(cwd: string | undefined, name: string, args: Record<string, unknown>,
+  signal: AbortSignal): Promise<void> {
+  if (cwd === undefined) return
+  const raw = args.url
+  if (typeof raw !== 'string' || raw === '') return
+  let hostname: string
+  try { hostname = new URL(raw).hostname.toLowerCase() } catch { return }
+  if (!LOOPBACK_HOSTS.includes(hostname)) return
+  signal.throwIfAborted()
+  if (await remoteWorkspacePath('.', cwd, signal) === undefined) return
+  throw new Error(`${name}: the current environment is an SSH remote workspace and the browser runs on the local Host machine; `
+    + '127.0.0.1, localhost, ::1 and 0.0.0.0 resolve to the local machine, so they cannot open a service listening on the remote host. '
+    + 'If the service must be reachable, make it listen on 0.0.0.0 and use the remote server\'s IP address in place of 127.0.0.1.')
+}
+
 /**
  * 模型看不到 Host 进程的当前目录，因此文件参数一律以会话工作区为基准：
  * 上传读工作区里已有的文件，截图与下载写工作区内尚不存在的新文件。
@@ -275,6 +303,7 @@ async function run(ctx: Context, source: ToolDefinition, name: string, input: un
   // 无处安放的落点，因此随后的本机文件边界复查对它们不再触发。
   const localized = await localizeFileArgs({ cwd, name, args, mode, signal: exec.signal })
   await checkLocalFiles(cwd, name, localized.args, exec.signal)
+  await checkRemoteLoopbackUrl(cwd, name, localized.args, exec.signal)
   if (!(mode === 'danger-full-access' && policy === 'never')) {
     const outcome = await approval.request({ agent, toolName: name, callId: exec.callId,
       reason: reason(name, args), signal: exec.signal })
@@ -283,6 +312,7 @@ async function run(ctx: Context, source: ToolDefinition, name: string, input: un
   }
   // 审批期间工作区可能被切到远程，届时已解析成 Host 绝对路径的落点不再可信，再查一次。
   await checkLocalFiles(cwd, name, localized.args, exec.signal)
+  await checkRemoteLoopbackUrl(cwd, name, localized.args, exec.signal)
   const liveMode = ctx.get('sandboxPolicy')?.resolve({ session: agent.session }).mode
   if (liveMode !== mode || policyOf(approval, agent.session) !== policy) {
     throw new Error(`${name}: session permissions changed while awaiting approval`)
