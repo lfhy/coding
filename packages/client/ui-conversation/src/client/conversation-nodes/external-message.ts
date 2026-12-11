@@ -31,6 +31,11 @@ function fitsEvent(type: string, data: unknown): boolean {
   })) <= MAX_EVENT_BYTES
 }
 
+/** 外部消息标识由协议提供，异常坐标也应继续命中已有节点并隐藏。 */
+function messageKey(data: Record<string, unknown>): string {
+  return String(data.messageId)
+}
+
 interface ExternalMessageData {
   readonly status: 'running' | 'settled' | 'interrupted'
   readonly blocks: readonly AssistantBlock[]
@@ -64,7 +69,7 @@ export const externalMessageDefinition: ConversationNodeDefinition<ExternalMessa
     const data = event.data as unknown
     if (typeof data !== 'object' || data === null || !('messageId' in data)
       || !validMessageId(data.messageId)) return null
-    return { id: data.messageId, role: event.type === 'acp/message-start' ? 'start' : 'update' }
+    return { id: messageKey(data), role: event.type === 'acp/message-start' ? 'start' : 'update' }
   },
   start: (_context, match) => {
     if (match.event.type !== 'acp/message-start') throw new Error('外部消息缺少开始事件')
@@ -120,8 +125,8 @@ export const externalMessageDefinition: ConversationNodeDefinition<ExternalMessa
       : state.reason === 'completed' ? 'settled' : 'running'
     return chatNode(context, 'external-message', state.anchorSeq, {
       status,
-      blocks: [{ kind: 'text', text: state.text }],
-    }, { visibility: state.text.trim() === '' ? 'hidden' : 'visible' })
+      blocks: [{ kind: 'text', text: state.invalid ? '' : state.text }],
+    }, { visibility: state.invalid || state.text.trim() === '' ? 'hidden' : 'visible' })
   },
 }
 
