@@ -20,7 +20,7 @@
 
 ## 会话操作
 
-`info` 返回握手协商、远端会话 ID 和最新 `configOptions` 的独立快照。`setModel(configId, value)` 只发送已公布的模型 select 值，并要求 `session/set_config_option` 的完整回执确认相同模型配置 ID 和当前值；支持分组选项，未标注类别时仅接受 ID 为 `model` 的配置。模式和思考档位不能通过此方法设置。`config_option_update` 同步更新内部配置并向调用者交付独立副本。
+`info` 返回握手协商、远端会话 ID 和最新 `configOptions` 的独立快照。`setModel(configId, value)` 只发送已公布的模型 select 值，并要求 `session/set_config_option` 的完整回执确认相同模型配置 ID 和当前值；支持分组选项，未标注类别时仅接受 ID 为 `model` 的配置。模式和思考档位不能通过此方法设置。`config_option_update` 同步更新内部配置并向调用者交付独立副本；创建或恢复响应中明确提供的配置会覆盖此前通知，响应未提供配置时保留通知中的状态。
 
 `prompt(blocks, signal?)` 支持文本和 ACP 内联图片；图片仅在远端声明支持时发送。一个连接可顺序处理多轮，同一时刻只允许一个 prompt 或模型配置操作。`onUpdate` 必须同步消费更新；消息、思考、工具调用、计划、回放及其他 SDK 支持的更新均交给调用者，客户端不会执行或持久化它们。回调抛错会关闭连接。调用者负责在更高层保存消息、增量和关联状态。
 

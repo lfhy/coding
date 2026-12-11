@@ -103,13 +103,14 @@ export class AcpSession {
         client.remoteId = resumeId
         const response = await client.rpc.request(method, { ...base, sessionId: resumeId })
         const result = sessionResponse(method === 'session/load' ? response ?? {} : response, true)
-        client.currentOptions = result.configOptions ?? []
+        if (result.configOptions != null) client.currentOptions = result.configOptions
       } else {
         const result = sessionResponse(await client.rpc.request('session/new', base), false)
         if (!('sessionId' in result)) throw new Error('ACP 创建响应缺少会话标识')
         client.remoteId = sessionId(result.sessionId)
-        client.currentOptions = result.configOptions ?? []
         for (const update of client.earlyUpdates) client.publishUpdate(update)
+        // 响应晚于缓存的通知；若包含完整配置，以响应为准。
+        if (result.configOptions != null) client.currentOptions = result.configOptions
         client.earlyUpdates.length = 0
         client.earlyBytes = 0
       }

@@ -96,6 +96,32 @@ describe('ACP 会话通信', () => {
     expect(session.info.configOptions).toEqual([])
   })
 
+  it.each([
+    ['new-config-before', undefined, 'large'],
+    ['new-config-absent', undefined, 'small'],
+    ['load-config-before', 'remote-1', 'large'],
+    ['load-config-absent', 'remote-1', 'small'],
+  ] as const)('按到达次序处理会话初始配置（%s）', async (mode, sessionId, expected) => {
+    const updates: SessionNotification[] = []
+    const session = await setup(mode, {
+      ...(sessionId === undefined ? {} : { sessionId }),
+      onUpdate: (update) => { updates.push(update) },
+    }).connect()
+    expect(updates.some(({ update }) => update.sessionUpdate === 'config_option_update')).toBe(true)
+    expect(session.info.configOptions[0]).toMatchObject({ currentValue: expected })
+  })
+
+  it('创建响应之后的配置通知仍可更新模型', async () => {
+    const updated = Promise.withResolvers<undefined>()
+    const session = await setup('new-config-after', {
+      onUpdate: ({ update }) => {
+        if (update.sessionUpdate === 'config_option_update') updated.resolve(undefined)
+      },
+    }).connect()
+    await updated.promise
+    expect(session.info.configOptions[0]).toMatchObject({ currentValue: 'large' })
+  })
+
   it('不同子进程即使返回相同 ID 也不会交叉分发', async () => {
     const first: SessionNotification[] = []
     const second: SessionNotification[] = []

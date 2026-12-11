@@ -48,14 +48,27 @@ rl.on('line', line => {
   } else if (method === 'session/new') {
     update('other-session', text('wrong before creation'))
     update(sessionId, text('created'))
+    if (mode === 'new-config-before' || mode === 'new-config-absent') {
+      update(sessionId, { sessionUpdate: 'config_option_update', configOptions: config() })
+      model = 'large'
+    }
     if (mode === 'missing-session') answer(id, {})
     else if (mode === 'invalid-session') answer(id, { sessionId: '\n' })
     else if (mode === 'bad-config') answer(id, { sessionId, configOptions: [null] })
+    else if (mode === 'new-config-absent') answer(id, { sessionId })
     else answer(id, { sessionId, configOptions: config() })
+    if (mode === 'new-config-after') {
+      model = 'large'
+      update(sessionId, { sessionUpdate: 'config_option_update', configOptions: config() })
+    }
   } else if (method === 'session/load') {
     update('other-session', text('wrong replay'))
     update(params.sessionId, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'replay' } })
-    answer(id, mode === 'load-null' ? null : { configOptions: config() })
+    if (mode === 'load-config-before' || mode === 'load-config-absent') {
+      update(params.sessionId, { sessionUpdate: 'config_option_update', configOptions: config() })
+      model = 'large'
+    }
+    answer(id, mode === 'load-null' ? null : mode === 'load-config-absent' ? {} : { configOptions: config() })
   } else if (method === 'session/resume') {
     answer(id, { configOptions: config() })
   } else if (method === 'session/set_config_option') {
