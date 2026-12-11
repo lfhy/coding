@@ -126,6 +126,7 @@ const ACTION_TITLES: Readonly<Record<string, string>> = {
   generate_images: '批量生成图片',
   image_gen: '生成或编辑图片',
   lsp: '查询代码定义与引用',
+  notes_flowchart: '操作流程图',
   notes_mindmap: '操作思维导图',
   notes_office: '操作办公笔记',
   notes_tabs: '读取笔记标签',
@@ -181,8 +182,8 @@ const DOMAIN_TITLES: Readonly<Record<string, string>> = {
  * @returns 可供对话及轨迹使用的标题；未知工具返回 undefined。
  */
 export function toolActionTitle(name: string, argsRaw?: string): string | undefined {
-  if ((name === 'write_stdin' || name === 'notes_mindmap' || name === 'notes_office' || name === 'remote_host_exec')
-    && argsRaw !== undefined) {
+  if ((name === 'write_stdin' || name === 'notes_mindmap' || name === 'notes_flowchart' || name === 'notes_office'
+    || name === 'remote_host_exec') && argsRaw !== undefined) {
     try {
       const args: unknown = JSON.parse(argsRaw)
       if (typeof args === 'object' && args !== null && !Array.isArray(args)) {
@@ -199,6 +200,14 @@ export function toolActionTitle(name: string, argsRaw?: string): string | undefi
             case 'create': return '新建思维导图'
             case 'edit': return '编辑思维导图'
             default: return ACTION_TITLES.notes_mindmap
+          }
+        }
+        if (name === 'notes_flowchart') {
+          switch (record.action) {
+            case 'read': return '读取流程图'
+            case 'create': return '新建流程图'
+            case 'edit': return '编辑流程图'
+            default: return ACTION_TITLES.notes_flowchart
           }
         }
         if (name === 'notes_office') {

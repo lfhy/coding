@@ -21,6 +21,7 @@
   // 归 tsconfig.host.json 检查；本 Client 项目不能同时包含这些测试。
   "exclude": [
     "tests/scaffold.ts",
+    "tests/notes-flowchart.e2e.ts",
     "tests/git-overview.e2e.ts",
     "tests/staged-file-reference.e2e.ts",
     "tests/browser-use-mirror.e2e.ts",

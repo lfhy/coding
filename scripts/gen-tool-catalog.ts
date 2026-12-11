@@ -600,10 +600,11 @@ const TOOL_PACKAGES: ToolPackage[] = [
     source: {
       notes_tabs: 'packages/notes/tool-notes-tabs/src/index.ts',
       notes_mindmap: 'packages/notes/tool-notes-tabs/src/mindmap-tool.ts',
+      notes_flowchart: 'packages/notes/tool-notes-tabs/src/flowchart-tool.ts',
       notes_office: 'packages/notes/tool-notes-tabs/src/office-tool.ts',
     },
     requires: ['ctx.tools', 'ctx.webServer', 'ctx.connection', 'ctx.sessions', 'ctx.agents', 'ctx.fileLibrary', 'ctx.sandboxPolicy'],
-    writes: ['tool/call', 'verified notes-tab snapshot and local HTTP publish route', 'versioned mind-map and Office notes', 'managed Office exports', 'tool/result'],
+    writes: ['tool/call', 'verified notes-tab snapshot and local HTTP publish route', 'versioned mind-map, flowchart and Office notes', 'managed Office exports', 'tool/result'],
     async mount(ctx) {
       await ctx.plugin(AgentRegistry)
       await ctx.plugin(SessionStore)

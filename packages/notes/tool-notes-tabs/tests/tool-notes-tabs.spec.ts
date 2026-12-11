@@ -8,7 +8,9 @@ import AgentRegistry, { Inbox } from 'coding-agent'
 import type { Agent, AgentStatus } from 'coding-agent'
 import SessionStore, { SessionId, Session } from 'coding-session'
 import ToolRuntime from 'coding-tools'
-import { StaleNoteError, type FileLibrary, type MindMapSnapshot, type OfficeSnapshot } from 'coding-file-library'
+import {
+  StaleNoteError, type FileLibrary, type FlowchartSnapshot, type MindMapSnapshot, type OfficeSnapshot,
+} from 'coding-file-library'
 import SystemPrompt from 'coding-system-prompt'
 import { buildWordSnapshot } from '../../../attachment/file-library/src/office/word-snapshot.ts'
 import TypertRegistry from 'coding-typert-registry'
@@ -65,9 +67,14 @@ async function boot(mode: 'workspace-write' | 'read-only' = 'workspace-write', w
     exportNoteOffice: vi.fn<FileLibrary['exportNoteOffice']>(),
     saveExport: vi.fn<FileLibrary['saveExport']>(),
   }
+  const flowchart = {
+    createNoteFlowchart: vi.fn<FileLibrary['createNoteFlowchart']>(),
+    readNoteFlowchart: vi.fn<FileLibrary['readNoteFlowchart']>(),
+    editNoteFlowchart: vi.fn<FileLibrary['editNoteFlowchart']>(),
+  }
   ctx.provide('fileLibrary', {
     notesRootPath: () => notesRoot, readNoteMindmap: readMindmap, createNoteMindmap: createMindmap, editNoteMindmap: editMindmap,
-    ...office,
+    ...office, ...flowchart,
   } as never)
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode }) } as never)
   route = undefined
@@ -83,7 +90,7 @@ async function boot(mode: 'workspace-write' | 'read-only' = 'workspace-write', w
     } as never)
   }
   const plugin = await ctx.plugin(notesTabs)
-  return { agent: live.agent, plugin, readMindmap, createMindmap, editMindmap, office }
+  return { agent: live.agent, plugin, readMindmap, createMindmap, editMindmap, office, flowchart }
 }
 
 /** 以一次同源 POST 调用发布路由，返回状态码与解析后的响应体。 */
@@ -115,13 +122,14 @@ afterEach(async () => {
 })
 
 describe('notes tabs protocol', () => {
-  it('以 Loader 支持的函数插件注册笔记标签、导图和办公工具', async () => {
+  it('以 Loader 支持的函数插件注册笔记标签、导图、流程图和办公工具', async () => {
     const { agent } = await boot()
     expect('default' in notesTabs).toBe(false)
     expect(notesTabs.name).toBe('tool-notes-tabs')
     expect(notesTabs.inject).toEqual(['tools', 'sessions', 'agents', 'fileLibrary', 'sandboxPolicy'])
     expect(ctx?.tools.get('notes_tabs')?.name).toBe('notes_tabs')
     expect(ctx?.tools.get('notes_mindmap')?.name).toBe('notes_mindmap')
+    expect(ctx?.tools.get('notes_flowchart')?.name).toBe('notes_flowchart')
     expect(ctx?.tools.get('notes_office')?.name).toBe('notes_office')
     expect(ctx?.tools.get('notes_tabs')?.parameters).toEqual({ type: 'object', properties: {} })
     expect(agent.id).toBe(SESSION)
@@ -131,6 +139,7 @@ describe('notes tabs protocol', () => {
     const booted = await boot('workspace-write', false)
     expect(ctx?.tools.get('notes_tabs')?.name).toBe('notes_tabs')
     expect(ctx?.tools.get('notes_mindmap')?.name).toBe('notes_mindmap')
+    expect(ctx?.tools.get('notes_flowchart')?.name).toBe('notes_flowchart')
     expect(route).toBeUndefined()
     await booted.plugin.dispose()
   })
@@ -138,8 +147,10 @@ describe('notes tabs protocol', () => {
   it('卸载插件时同时移除模型工具与发布路由', async () => {
     const { plugin } = await boot()
     expect(ctx?.tools.get('notes_mindmap')).toBeDefined()
+    expect(ctx?.tools.get('notes_flowchart')).toBeDefined()
     await plugin.dispose()
     expect(ctx?.tools.get('notes_mindmap')).toBeUndefined()
+    expect(ctx?.tools.get('notes_flowchart')).toBeUndefined()
     expect(ctx?.tools.get('notes_office')).toBeUndefined()
     expect(ctx?.tools.get('notes_tabs')).toBeUndefined()
     expect(route).toBeUndefined()
@@ -279,6 +290,110 @@ function callOffice(agent: Agent | undefined, args: object) {
     signal: new AbortController().signal, ...(agent === undefined ? {} : { agent }),
   })
 }
+
+/** 经真实工具执行器验证流程图的参数、权限、分页和版本约束。 */
+function callFlowchart(agent: Agent | undefined, args: object) {
+  return ctx!.tools.execute({
+    name: 'notes_flowchart', callId: 'flowchart-call' as never, arguments: args,
+    signal: new AbortController().signal, ...(agent === undefined ? {} : { agent }),
+  })
+}
+
+describe('笔记助手流程图', () => {
+  const path = '上线.codingflowchart'
+  const snapshot: FlowchartSnapshot = {
+    path, revision: 'f1',
+    document: {
+      version: 1,
+      nodes: [
+        { id: 'start', text: '开始', shape: 'terminator' },
+        { id: 'check', text: '是否通过', shape: 'decision' },
+      ],
+      edges: [{ id: 'e1', from: 'start', to: 'check', text: '提交' }],
+    },
+  }
+
+  it('只从唯一真实活动窗口读取流程图，拒绝伪装类型与目录', async () => {
+    const { agent, flowchart } = await boot()
+    flowchart.readNoteFlowchart.mockResolvedValue(snapshot)
+    await writeFile(join(notesRoot!, path), '{}')
+    await mkdir(join(notesRoot!, 'false.codingflowchart'))
+    const body = { sessionId: SESSION, windowId: 'window', version: 1,
+      openTabs: [path], activeTabPath: path, activeKind: 'flowchart' }
+    for (const invalid of [
+      { ...body, activeKind: 'mindmap' },
+      { ...body, openTabs: ['false.codingflowchart'], activeTabPath: 'false.codingflowchart' },
+    ]) await expect(publish(invalid)).resolves.toMatchObject({ status: 400 })
+    expect((await callFlowchart(agent, { action: 'read' })).isError).toBe(true)
+    expect(flowchart.readNoteFlowchart).not.toHaveBeenCalled()
+    await expect(publish(body)).resolves.toMatchObject({ status: 200 })
+    await expect(callFlowchart(agent, { action: 'read' })).resolves.toMatchObject({
+      isError: false,
+      value: {
+        path, revision: 'f1', totalNodes: 2, totalEdges: 1, nextOffset: null,
+        items: [
+          { kind: 'node', id: 'start', text: '开始', shape: 'terminator' },
+          { kind: 'node', id: 'check', text: '是否通过', shape: 'decision' },
+          { kind: 'edge', id: 'e1', from: 'start', to: 'check', text: '提交' },
+        ],
+      },
+    })
+    await expect(publish({ ...body, windowId: 'another' })).resolves.toMatchObject({ status: 200 })
+    expect((await callFlowchart(agent, { action: 'read' })).isError).toBe(true)
+    expect((await callFlowchart(agent, { action: 'read', path })).isError).toBe(false)
+  })
+
+  it('分页把完整结果限制在 8 KiB 内，续读必须带回路径与版本', async () => {
+    const { agent, flowchart } = await boot()
+    const nodes = Array.from({ length: 40 }, (_, index) => ({
+      id: `n${index}`, text: '🙂'.repeat(100), shape: 'process' as const,
+    }))
+    flowchart.readNoteFlowchart.mockResolvedValue({
+      ...snapshot, document: { version: 1, nodes, edges: snapshot.document.edges },
+    })
+    const first = await callFlowchart(agent, { action: 'read', path })
+    expect(first.isError).toBe(false)
+    if (first.isError) return
+    expect(Buffer.byteLength(JSON.stringify(first.value))).toBeLessThanOrEqual(8192)
+    const offset = (first.value as { nextOffset: number }).nextOffset
+    expect(offset).toBeGreaterThan(0)
+    expect((await callFlowchart(agent, { action: 'read', offset })).isError).toBe(true)
+    const second = await callFlowchart(agent, { action: 'read', path, revision: 'f1', offset })
+    expect(second.isError).toBe(false)
+    if (second.isError) return
+    expect(Buffer.byteLength(JSON.stringify(second.value))).toBeLessThanOrEqual(8192)
+    expect((await callFlowchart(agent, { action: 'read', path, revision: 'old', offset })).isError).toBe(true)
+  })
+
+  it('只读会话允许读取但拒绝创建和编辑', async () => {
+    const { agent, flowchart } = await boot('read-only')
+    flowchart.readNoteFlowchart.mockResolvedValue(snapshot)
+    expect((await callFlowchart(undefined, { action: 'read', path })).isError).toBe(true)
+    expect((await callFlowchart(agent, { action: 'create', name: '禁止' })).isError).toBe(true)
+    expect((await callFlowchart(agent, {
+      action: 'edit', path, revision: 'f1', edits: [{ op: 'delete_node', id: 'check' }],
+    })).isError).toBe(true)
+    expect(flowchart.createNoteFlowchart).not.toHaveBeenCalled()
+    expect(flowchart.editNoteFlowchart).not.toHaveBeenCalled()
+    expect((await callFlowchart(agent, { action: 'read', path })).isError).toBe(false)
+  })
+
+  it('用显式目标与读取版本调用文件库；冲突不重试或覆盖', async () => {
+    const { agent, flowchart } = await boot()
+    flowchart.createNoteFlowchart.mockResolvedValue({ path })
+    expect(await callFlowchart(agent, { action: 'create', name: '上线' })).toMatchObject({ isError: false, value: { path } })
+    const edits = [{ op: 'add_node', text: '上线完成', shape: 'terminator' }]
+    expect((await callFlowchart(agent, { action: 'edit', revision: 'f1', edits })).isError).toBe(true)
+    expect(flowchart.editNoteFlowchart).not.toHaveBeenCalled()
+    flowchart.editNoteFlowchart.mockRejectedValueOnce(new StaleNoteError()).mockResolvedValueOnce({ ...snapshot, revision: 'f2' })
+    expect((await callFlowchart(agent, { action: 'edit', path, revision: 'old', edits })).isError).toBe(true)
+    expect(flowchart.editNoteFlowchart).toHaveBeenCalledExactlyOnceWith(path, 'old', edits)
+    await expect(callFlowchart(agent, { action: 'edit', path, revision: 'f1', edits }))
+      .resolves.toMatchObject({ isError: false, value: { path, revision: 'f2' } })
+    expect(flowchart.editNoteFlowchart).toHaveBeenLastCalledWith(path, 'f1', edits)
+    await expect(callFlowchart(agent, { action: 'create', name: '   ' })).resolves.toMatchObject({ isError: true })
+  })
+})
 
 describe('笔记助手 Word 和 Excel', () => {
   const wordPath = '会议纪要.codingword'
