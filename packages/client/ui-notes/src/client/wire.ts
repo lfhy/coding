@@ -1,11 +1,13 @@
 /** 笔记域的浏览器侧 wire 类型；响应只含相对笔记根目录的路径，绝对路径不进浏览器。 */
-import { isOfficeKind, NOTE_DECK_SUFFIX, NOTE_MINDMAP_SUFFIX, OFFICE_SUFFIXES, type OfficeKind } from './notes-tree.ts'
+import {
+  isOfficeKind, NOTE_DECK_SUFFIX, NOTE_FLOWCHART_SUFFIX, NOTE_MINDMAP_SUFFIX, OFFICE_SUFFIXES, type OfficeKind,
+} from './notes-tree.ts'
 
 /** 笔记目录树节点；`path` 相对笔记根目录，`children` 仅普通目录携带。 */
 export interface NotesTreeEntry {
   name: string
   /** `deck` 为不可展开的幻灯片工程；其余非目录条目是文档文件。 */
-  kind: 'dir' | 'file' | 'deck' | 'mindmap' | OfficeKind
+  kind: 'dir' | 'file' | 'deck' | 'mindmap' | 'flowchart' | OfficeKind
   path: string
   mtimeMs: number
   children?: NotesTreeEntry[]
@@ -40,7 +42,7 @@ export function assertNotePath(path: string): void {
 /** 在网络边界校验目录树节点，防止 Host 或中间层注入越界路径。 */
 function parseTreeEntry(value: unknown): NotesTreeEntry {
   if (!isObject(value) || (value.kind !== 'dir' && value.kind !== 'file' && value.kind !== 'deck'
-    && value.kind !== 'mindmap' && !isOfficeKind(value.kind))
+    && value.kind !== 'mindmap' && value.kind !== 'flowchart' && !isOfficeKind(value.kind))
     || !nonemptyString(value.name) || !nonemptyString(value.path)
     || typeof value.mtimeMs !== 'number' || !Number.isFinite(value.mtimeMs)
     || (value.children !== undefined && !Array.isArray(value.children))) {
@@ -164,6 +166,20 @@ export async function notesCreateMindmap(name: string, directory: string): Promi
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name, ...(directory === '' ? {} : { directory }) }),
   }), NOTE_MINDMAP_SUFFIX)
+}
+
+/**
+ * 由文件库在笔记目录生成并保存空流程图。
+ * @param name - 流程图名称。
+ * @param directory - 相对笔记根目录；空字符串表示根目录。
+ * @returns 新建流程图的相对路径。
+ */
+export async function notesCreateFlowchart(name: string, directory: string): Promise<{ path: string }> {
+  if (directory !== '') assertNotePath(directory)
+  return parseDocumentWrite(await fetch('/api/notes/flowchart/create', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name, ...(directory === '' ? {} : { directory }) }),
+  }), NOTE_FLOWCHART_SUFFIX)
 }
 
 /**

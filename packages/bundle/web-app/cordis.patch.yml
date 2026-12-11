@@ -242,6 +242,9 @@
     - id: ui-mindmap
       name: 'coding-client-ui-mindmap'
 
+    - id: ui-flowchart
+      name: 'coding-client-ui-flowchart'
+
     - id: ui-office
       name: 'coding-client-ui-office'
 

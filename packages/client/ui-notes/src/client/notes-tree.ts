@@ -4,6 +4,8 @@ import type { NotesTreeEntry } from './wire.ts'
 export const NOTE_DECK_SUFFIX = '.codingppt'
 /** 思维导图文件后缀，与文件库的同名常量一致。 */
 export const NOTE_MINDMAP_SUFFIX = '.codingmindmap'
+/** 流程图文件后缀，与文件库的同名常量一致。 */
+export const NOTE_FLOWCHART_SUFFIX = '.codingflowchart'
 
 /** 办公文件的笔记类型；磁盘后缀与文件库一致。 */
 export type OfficeKind = 'word' | 'excel'
@@ -20,21 +22,25 @@ export function isDeckPath(path: string): boolean {
 }
 
 /** 按已核验的文档路径分流；目录树中的普通目录不可传入。 */
-export function noteKindOf(path: string): 'note' | 'ppt' | 'mindmap' | OfficeKind {
+export function noteKindOf(path: string): 'note' | 'ppt' | 'mindmap' | 'flowchart' | OfficeKind {
   const filename = path.toLowerCase()
   if (filename.endsWith(OFFICE_SUFFIXES.word)) return 'word'
   if (filename.endsWith(OFFICE_SUFFIXES.excel)) return 'excel'
-  return isDeckPath(path) ? 'ppt' : filename.endsWith(NOTE_MINDMAP_SUFFIX) ? 'mindmap' : 'note'
+  if (isDeckPath(path)) return 'ppt'
+  // 两种图形笔记各有自己的后缀；其余文件都按 Markdown 处理。
+  if (filename.endsWith(NOTE_MINDMAP_SUFFIX)) return 'mindmap'
+  return filename.endsWith(NOTE_FLOWCHART_SUFFIX) ? 'flowchart' : 'note'
 }
 
 /** 文档类型在目录、标签和文档标题共享同一图标。 */
 export const NOTE_ICONS = {
-  note: 'notes', ppt: 'file-slides', mindmap: 'file-mindmap', word: 'file-word', excel: 'file-excel',
+  note: 'notes', ppt: 'file-slides', mindmap: 'file-mindmap', flowchart: 'file-flowchart',
+  word: 'file-word', excel: 'file-excel',
 } as const
 
 /** 去掉笔记类型的后缀，供目录与标签显示。 */
 export function labelOf(name: string): string {
-  return name.replace(/\.(md|markdown|codingppt|codingmindmap|codingword|codingexcel)$/iu, '')
+  return name.replace(/\.(md|markdown|codingppt|codingmindmap|codingflowchart|codingword|codingexcel)$/iu, '')
 }
 
 /** 在目录树中查找指定相对路径的条目。 */
@@ -101,7 +107,7 @@ export function filePaths(entries: readonly NotesTreeEntry[]): string[] {
 export function noteFiles(entries: readonly NotesTreeEntry[], parents: readonly string[] = []): NoteFile[] {
   const notes: NoteFile[] = []
   for (const entry of entries) {
-    if (entry.kind === 'file' || entry.kind === 'mindmap' || isOfficeKind(entry.kind)) {
+    if (entry.kind === 'file' || entry.kind === 'mindmap' || entry.kind === 'flowchart' || isOfficeKind(entry.kind)) {
       notes.push({ path: entry.path, mtimeMs: entry.mtimeMs, parents })
     } else if (entry.children !== undefined) {
       notes.push(...noteFiles(entry.children, [...parents, entry.path]))

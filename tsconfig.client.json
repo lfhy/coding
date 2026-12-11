@@ -96,6 +96,7 @@
     { "path": "./packages/client/ui-terminal" },
     { "path": "./packages/client/ui-notes" },
     { "path": "./packages/client/ui-mindmap" },
+    { "path": "./packages/client/ui-flowchart" },
     { "path": "./packages/client/ui-office" },
     { "path": "./packages/client/ui-browser" },
     { "path": "./packages/client/ui-browser-ego" },

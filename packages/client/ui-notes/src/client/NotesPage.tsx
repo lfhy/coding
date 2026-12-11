@@ -10,22 +10,23 @@ import { NotesDocument } from './NotesDocument.tsx'
 import { NotesTabs } from './NotesTabs.tsx'
 import { noteImportPickers } from './notes-import.ts'
 import {
-  NOTE_MINDMAP_SUFFIX, addTreeDirectory, filePaths, findEntry, isOfficeKind, labelOf, latestWritten, noteFiles, noteKindOf, removeTreeEntry,
+  NOTE_FLOWCHART_SUFFIX, NOTE_MINDMAP_SUFFIX, addTreeDirectory, filePaths, findEntry, isOfficeKind, labelOf, latestWritten,
+  noteFiles, noteKindOf, removeTreeEntry,
 } from './notes-tree.ts'
 import type { createNotesUiStore } from './notes-ui-store.ts'
 import { useNoteDraft } from './useNoteDraft.ts'
 import { useNoteMove } from './useNoteMove.ts'
 import { usePublishNotesTabs } from './usePublishNotesTabs.ts'
 import {
-  notesCreate, notesCreateDirectory, notesCreateMindmap, notesCreateOffice, notesCreateSlide, notesDelete, notesRename, notesTree,
-  type NotesTreeEntry,
+  notesCreate, notesCreateDirectory, notesCreateFlowchart, notesCreateMindmap, notesCreateOffice, notesCreateSlide, notesDelete,
+  notesRename, notesTree, type NotesTreeEntry,
 } from './wire.ts'
 import { exportImage, exportMarkdown, exportPdf, exportWord, type NoteExportFormat } from './export/index.ts'
 import css from './NotesPage.module.css'
 
 export type NotesPageProps = PropsRuntime<'shell.page'> & PropsLocale<typeof NS>
   & PropsStore<ReturnType<typeof createNotesUiStore>>
-  & PropsRenderSlots<'notes.document.ppt' | 'notes.document.mindmap' | 'notes.document.office'>
+  & PropsRenderSlots<'notes.document.ppt' | 'notes.document.mindmap' | 'notes.document.flowchart' | 'notes.document.office'>
 
 /** AI 助手改动检测的目录轮询间隔。 */
 const TREE_POLL_MS = 4000
@@ -35,19 +36,19 @@ type DialogKind = NoteCreateKind | 'reload' | 'rename' | 'delete'
 
 const createErrors = {
   create: 'createError', folder: 'createFolderError', presentation: 'createPresentationError', mindmap: 'createMindmapError',
-  word: 'createWordError', excel: 'createExcelError',
+  flowchart: 'createFlowchartError', word: 'createWordError', excel: 'createExcelError',
 } as const
 const createNotices = {
   create: 'noteCreated', folder: 'folderCreated', presentation: 'presentationCreated', mindmap: 'mindmapCreated',
-  word: 'wordCreated', excel: 'excelCreated',
+  flowchart: 'flowchartCreated', word: 'wordCreated', excel: 'excelCreated',
 } as const
 const renameTitles = {
   dir: 'renameFolder', deck: 'renamePresentation', file: 'renameNote', mindmap: 'renameMindmap',
-  word: 'renameWord', excel: 'renameExcel',
+  flowchart: 'renameFlowchart', word: 'renameWord', excel: 'renameExcel',
 } as const
 const deleteDescriptions = {
   dir: 'deleteFolderConfirm', deck: 'deletePresentationConfirm', file: 'deleteConfirm', mindmap: 'deleteMindmapConfirm',
-  word: 'deleteWordConfirm', excel: 'deleteExcelConfirm',
+  flowchart: 'deleteFlowchartConfirm', word: 'deleteWordConfirm', excel: 'deleteExcelConfirm',
 } as const
 
 /**
@@ -291,7 +292,9 @@ export function NotesPage({
       const extension = target.kind === 'file' && /\.(md|markdown)$/iu.test(target.name)
         ? target.name.slice(target.name.lastIndexOf('.')) : ''
       const finalName = target.kind === 'file' ? `${name}${extension || '.md'}`
-        : target.kind === 'mindmap' && !name.toLowerCase().endsWith(NOTE_MINDMAP_SUFFIX) ? `${name}${NOTE_MINDMAP_SUFFIX}` : name
+        : target.kind === 'mindmap' && !name.toLowerCase().endsWith(NOTE_MINDMAP_SUFFIX) ? `${name}${NOTE_MINDMAP_SUFFIX}`
+          : target.kind === 'flowchart' && !name.toLowerCase().endsWith(NOTE_FLOWCHART_SUFFIX)
+            ? `${name}${NOTE_FLOWCHART_SUFFIX}` : name
       const { path } = await notesRename(target.path, finalName)
       treeRevision.current += 1
       const fresh = await refreshTree()
@@ -363,7 +366,9 @@ export function NotesPage({
         : dialog === 'presentation'
           ? await notesCreateSlide(sessionId, name, creationDirectory)
           : dialog === 'mindmap' ? await notesCreateMindmap(name, creationDirectory)
-            : isOfficeKind(dialog) ? await notesCreateOffice(dialog, name, creationDirectory) : await notesCreate(name, creationDirectory)
+            : dialog === 'flowchart' ? await notesCreateFlowchart(name, creationDirectory)
+              : isOfficeKind(dialog) ? await notesCreateOffice(dialog, name, creationDirectory)
+                : await notesCreate(name, creationDirectory)
       request.signal.throwIfAborted()
       treeRevision.current += 1
       setExpanded((previous) => {
@@ -505,7 +510,8 @@ export function NotesPage({
           saveLabel={draft?.path === activePath ? saveLabel : undefined}
           structuredContent={activePath === null || kind === 'note' || !treeReady ? undefined
             : isOfficeKind(kind) ? renderSlot('notes.document.office', { kind, shown: true, path: activePath })
-              : renderSlot(kind === 'ppt' ? 'notes.document.ppt' : 'notes.document.mindmap', { shown: true, path: activePath })}
+              : kind === 'flowchart' ? renderSlot('notes.document.flowchart', { shown: true, path: activePath })
+                : renderSlot(kind === 'ppt' ? 'notes.document.ppt' : 'notes.document.mindmap', { shown: true, path: activePath })}
           treeState={treeState}
           exporting={exporting} exportMenuOpen={exportMenuOpen} exportEntries={exportEntries}
           assistantOpen={assistantOpen} assistantPanelId={assistantPanelId}

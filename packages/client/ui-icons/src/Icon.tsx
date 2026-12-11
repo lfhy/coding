@@ -13,6 +13,7 @@ import SemiRecent from '@douyinfe/semi-icons/lib/es/icons/IconClockStroked'
 import SemiFile from '@douyinfe/semi-icons/lib/es/icons/IconFile'
 import SemiGallery from '@douyinfe/semi-icons/lib/es/icons/IconGallery'
 import SemiBranch from '@douyinfe/semi-icons/lib/es/icons/IconBranch'
+import SemiFlowChart from '@douyinfe/semi-icons/lib/es/icons/IconFlowChartStroked'
 import SemiWord from '@douyinfe/semi-icons/lib/es/icons/IconWord'
 import SemiExcel from '@douyinfe/semi-icons/lib/es/icons/IconExcel'
 import SemiFolderOpen from '@douyinfe/semi-icons/lib/es/icons/IconFolderOpenStroked'
@@ -55,7 +56,8 @@ export type FormatIconName = 'format-bold' | 'format-italic' | 'format-underline
 /** 消费方使用的图标含义，不暴露第三方库中的组件名。 */
 export type IconName = 'sidebar' | 'files-panel' | 'bottom-panel' | 'terminal-menu' | 'remote-host'
   | 'model-vision' | 'model-reasoning' | 'open-window' | 'favorite' | 'ppt-workbench' | 'undo' | 'redo'
-  | 'drag-handle' | 'home' | 'conversation' | 'recent' | 'file' | 'file-slides' | 'file-mindmap' | 'files' | 'file-other'
+  | 'drag-handle' | 'home' | 'conversation' | 'recent' | 'file' | 'file-slides' | 'file-mindmap' | 'file-flowchart'
+  | 'files' | 'file-other'
   | 'pointer-shown' | 'pointer-hidden'
   | 'file-word' | 'file-excel' | 'notes' | FormatIconName | FindIconName
 
@@ -148,6 +150,9 @@ export function Icon({ name, size = 16, className }: SemanticIconProps) {
   }
   if (name === 'file-mindmap') {
     return <SemiBranch size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
+  }
+  if (name === 'file-flowchart') {
+    return <SemiFlowChart size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
   }
   if (name === 'file-word' || name === 'file-excel') {
     const Glyph = name === 'file-word' ? SemiWord : SemiExcel

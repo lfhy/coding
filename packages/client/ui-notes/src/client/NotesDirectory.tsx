@@ -16,7 +16,7 @@ import css from './NotesPage.module.css'
 /** 弹窗辨别条目类型及定位目录所需的信息。 */
 export type NoteActionTarget = Pick<NotesTreeEntry, 'kind' | 'name' | 'path'>
 /** 新建子菜单与创建弹窗共用的操作类型。 */
-export type NoteCreateKind = 'create' | 'folder' | 'presentation' | 'mindmap' | OfficeKind
+export type NoteCreateKind = 'create' | 'folder' | 'presentation' | 'mindmap' | 'flowchart' | OfficeKind
 type NoteContextMenu = { target: NoteActionTarget; x: number; y: number; trigger: HTMLButtonElement }
 type NotesDrag = { path: string; kind: NotesTreeEntry['kind'] }
 type NotesDrop = { path: string; position: 'before' | 'after' | 'inside' }
@@ -266,6 +266,7 @@ export function NotesDirectory({
         { id: 'create', label: t('entryNote'), icon: <Icon name="notes" size={16} /> },
         { id: 'presentation', label: t('entryPresentation'), icon: <Icon name="file-slides" size={16} /> },
         { id: 'mindmap', label: t('entryMindmap'), icon: <Icon name="file-mindmap" size={16} /> },
+        { id: 'flowchart', label: t('entryFlowchart'), icon: <Icon name="file-flowchart" size={16} /> },
         { id: 'word', label: t('entryWord'), icon: <Icon name="file-word" size={16} /> },
         { id: 'excel', label: t('entryExcel'), icon: <Icon name="file-excel" size={16} /> },
       ],
@@ -305,7 +306,8 @@ export function NotesDirectory({
                 setLauncherOpen(false)
                 launcherRef.current?.focus({ preventScroll: true })
                 importInputs.current[importKind]?.click()
-              } else if (id === 'create' || id === 'folder' || id === 'presentation' || id === 'mindmap' || isOfficeKind(id)) {
+              } else if (id === 'create' || id === 'folder' || id === 'presentation' || id === 'mindmap'
+                || id === 'flowchart' || isOfficeKind(id)) {
                 createIn(id, '', launcherRef.current)
               }
             }}

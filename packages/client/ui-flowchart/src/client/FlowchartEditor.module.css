@@ -1,0 +1,200 @@
+/* 工具栏与检查器固定在正文内，只让画布滚动。 */
+.editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 16px;
+  border-block-end: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.toolbar .refreshButton {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--dsw-alias-label-secondary);
+  margin-inline-start: 4px;
+}
+
+.status {
+  margin-inline-start: auto;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xs-13);
+}
+
+.hint,
+.empty {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+}
+
+.hint { padding: 6px 16px; }
+
+.empty {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+}
+
+/* 保存失败与外部改动都不能悄悄丢掉：提示条留在工具栏下方，带明确的处理按钮。 */
+.banner {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-block-end: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-state-error-primary);
+  font: var(--dsw-font-xs-13);
+}
+
+.banner > span { flex: 1; min-inline-size: 160px; }
+
+.inspector {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-block-end: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 200px;
+}
+
+.fieldLabel {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-strong-13);
+}
+
+.field .input { flex: 1; min-inline-size: 0; }
+
+.inspector .danger {
+  flex: none;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.viewport {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--dsw-alias-bg-base);
+}
+
+.surface {
+  display: block;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 连线画在节点下面：选中态只加粗线条，不改变节点底色。 */
+.edge { cursor: pointer; }
+
+.edgeLine {
+  fill: none;
+  stroke: var(--dsw-alias-border-l2);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.arrow { fill: var(--dsw-alias-label-tertiary); }
+
+.edge:hover .edgeLine,
+.edgeSelected .edgeLine {
+  stroke: var(--dsw-alias-state-business-primary);
+  stroke-width: 2;
+}
+
+.edgeSelected .arrow { fill: var(--dsw-alias-state-business-primary); }
+
+.edgeLabel rect {
+  fill: var(--dsw-alias-bg-layer-1);
+  stroke: var(--dsw-alias-border-l2);
+  stroke-width: 1;
+}
+
+.edgeLabel text {
+  fill: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  text-anchor: middle;
+}
+
+.node { cursor: grab; }
+
+.node:active { cursor: grabbing; }
+
+.nodeBody {
+  fill: var(--dsw-alias-bg-layer-1);
+  stroke: var(--dsw-alias-border-l2);
+  stroke-width: 1.5;
+}
+
+.node:hover .nodeBody { stroke: var(--dsw-alias-label-tertiary); }
+
+.nodeText {
+  fill: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.nodePlaceholder {
+  fill: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xs-13);
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.nodeSelected .nodeBody {
+  stroke: var(--dsw-alias-state-business-primary);
+  stroke-width: 2.5;
+}
+
+.nodeSelected .nodeBody:not(rect) { fill: var(--dsw-alias-state-business-tertiary); }
+
+.nodeTarget .nodeBody { stroke: var(--dsw-alias-state-business-primary); stroke-dasharray: 6 4; }
+
+.node:focus-visible { outline: none; }
+
+.node:focus-visible .nodeBody {
+  stroke: var(--dsw-alias-state-business-primary);
+  stroke-width: 2.5;
+  stroke-dasharray: 4 3;
+}

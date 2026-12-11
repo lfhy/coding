@@ -13,6 +13,8 @@ export type NotesLocaleKey =
   | 'newEntry' | 'entryFolder' | 'entryNote' | 'entryPresentation'
   | 'entryMindmap' | 'newMindmap' | 'mindmapName' | 'mindmapCreated' | 'mindmapImported'
   | 'createMindmapError' | 'importMindmapError' | 'renameMindmap' | 'deleteMindmapConfirm'
+  | 'entryFlowchart' | 'newFlowchart' | 'flowchartName' | 'flowchartCreated' | 'createFlowchartError'
+  | 'renameFlowchart' | 'deleteFlowchartConfirm'
   | 'entryWord' | 'newWord' | 'wordName' | 'wordCreated' | 'wordImported'
   | 'createWordError' | 'importWordError' | 'renameWord' | 'deleteWordConfirm'
   | 'entryExcel' | 'newExcel' | 'excelName' | 'excelCreated' | 'excelImported'
@@ -48,6 +50,10 @@ export const zh: Record<NotesLocaleKey, string> = {
   createMindmapError: '无法创建思维导图。请检查名称和保存位置后重试。',
   importMindmapError: '无法导入思维导图。请确认文件是有效的 XMind 或 Coding 思维导图。',
   renameMindmap: '重命名思维导图', deleteMindmapConfirm: '删除思维导图「{name}」？此操作不可撤销。',
+  entryFlowchart: '流程图', newFlowchart: '新建流程图', flowchartName: '流程图名称',
+  flowchartCreated: '流程图已创建',
+  createFlowchartError: '无法创建流程图。请检查名称和保存位置后重试。',
+  renameFlowchart: '重命名流程图', deleteFlowchartConfirm: '删除流程图「{name}」？此操作不可撤销。',
   entryWord: 'Word 文档', newWord: '新建 Word 文档', wordName: '文档名称',
   wordCreated: 'Word 文档已创建', wordImported: 'Word 文档已导入',
   createWordError: '无法创建 Word 文档。请检查名称和保存位置后重试。',
@@ -106,6 +112,10 @@ export const en: Record<NotesLocaleKey, string> = {
   createMindmapError: 'Could not create the mind map. Check the name and location, then try again.',
   importMindmapError: 'Could not import the mind map. Use a valid XMind or Coding mind map file.',
   renameMindmap: 'Rename mind map', deleteMindmapConfirm: 'Delete the mind map “{name}”? This cannot be undone.',
+  entryFlowchart: 'Flowchart', newFlowchart: 'New flowchart', flowchartName: 'Flowchart name',
+  flowchartCreated: 'Flowchart created',
+  createFlowchartError: 'Could not create the flowchart. Check the name and location, then try again.',
+  renameFlowchart: 'Rename flowchart', deleteFlowchartConfirm: 'Delete the flowchart “{name}”? This cannot be undone.',
   entryWord: 'Word document', newWord: 'New Word document', wordName: 'Document name',
   wordCreated: 'Word document created', wordImported: 'Word document imported',
   createWordError: 'Could not create the Word document. Check the name and location, then try again.',

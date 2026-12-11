@@ -81,6 +81,7 @@ describe('NotesPage 加号菜单', () => {
       types.getByRole('menuitem', { name: '笔记' }),
       types.getByRole('menuitem', { name: '幻灯片' }),
       types.getByRole('menuitem', { name: '思维导图' }),
+      types.getByRole('menuitem', { name: '流程图' }),
       types.getByRole('menuitem', { name: 'Word 文档' }),
       types.getByRole('menuitem', { name: 'Excel 表格' }),
     ])

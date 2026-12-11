@@ -1776,6 +1776,9 @@ importers:
       coding-client-ui-files:
         specifier: workspace:^
         version: link:../../client/ui-files
+      coding-client-ui-flowchart:
+        specifier: workspace:^
+        version: link:../../client/ui-flowchart
       coding-client-ui-goal:
         specifier: workspace:^
         version: link:../../client/ui-goal
@@ -2721,6 +2724,52 @@ importers:
       coding-client-ui-settings:
         specifier: workspace:^
         version: link:../ui-settings
+      coding-client-ui-slots:
+        specifier: workspace:^
+        version: link:../ui-slots
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
+
+  packages/client/ui-flowchart:
+    dependencies:
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@testing-library/react':
+        specifier: ^16.1.0
+        version: 16.3.2(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@types/react':
+        specifier: ~18.3.1
+        version: 18.3.31
+      '@types/react-dom':
+        specifier: ~18.3.0
+        version: 18.3.7(@types/react@18.3.31)
+      coding-brand:
+        specifier: workspace:^
+        version: link:../../util/brand
+      coding-client-locale:
+        specifier: workspace:^
+        version: link:../locale
+      coding-client-runtime:
+        specifier: workspace:^
+        version: link:../runtime
+      coding-client-ui-notes:
+        specifier: workspace:^
+        version: link:../ui-notes
+      coding-client-ui-primitives:
+        specifier: workspace:^
+        version: link:../ui-primitives
       coding-client-ui-slots:
         specifier: workspace:^
         version: link:../ui-slots
