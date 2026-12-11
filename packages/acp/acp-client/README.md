@@ -18,6 +18,14 @@
 
 选择器或认证请求等待期间，`spawnSpec.signal` 中止、远端 EOF 或传输失败会中止选择器信号并执行进程树清理；即使选择器不响应中止，连接也只等待进程树清理，不等待该回调。调用者负责停止回调自身的外部操作。本包不设置认证超时，调用者可通过该信号取消。
 
+## 连接级认证状态
+
+`session.authStatus` 返回 `{ supported, state }` 的独立快照。`state` 仅为 `authenticated`、`unauthenticated`、`not_required` 或 `unknown`；这只是远端连接的最近观察，不证明某次 OAuth 登录完成，也不证明凭据在线有效。只有原始 `initialize` 响应明确声明 `agentCapabilities.auth.status` 为有效对象时，`supported` 才为 true；旧版 SDK 会丢弃此字段，因此不从其解析结果推断能力。本包不自动登录，也不自动发起状态查询。
+
+`refreshAuthStatus(signal?)` 在支持时发送 `auth/status` 并返回最新安全快照；未声明支持时拒绝且不发送。会话创建或恢复完成后调用方才能主动查询；创建前只能通过 `onAuthStatus` 接收远端推送。一个连接同时最多有一个状态查询；调用者可用信号中止，发送前已中止不会关闭连接，发送后中止会关闭连接并等待进程树退出。本包不设置查询超时。`onAuthStatus` 可同步接收能力确认和 `auth/status_update` 的完整替换，包括会话建立前收到的安全状态；能力确认前只保留最近一条投影。回调抛错或返回 Promise 会关闭连接。查询在途时若收到新通知，不用迟到的查询回执覆盖它；关闭或传输失败后快照恢复为 `{ supported: false, state: 'unknown' }`。
+
+状态回执和通知的完整 JSON-RPC 帧各限 16 KiB（不含换行），且不得超过连接的 `maxMessageBytes`。超限通知、未知状态字符串、无效状态字段或无效账户结构投影为 `unknown`；超限或失败的查询拒绝，且不会覆盖在途期间更新的状态。账户列表最多接受 64 条，只校验类型，不向调用者透传、持久化或记录账户、邮箱、`_meta` 和其他未知字段。未知扩展字段被忽略。查询失败、能力缺失和 `unknown` 都不等于已退出登录。
+
 ## 会话操作
 
 `info` 返回握手协商、远端会话 ID 和最新 `configOptions` 的独立快照。`setModel(configId, value)` 只发送已公布的模型 select 值，并要求 `session/set_config_option` 的完整回执确认相同模型配置 ID 和当前值；支持分组选项，未标注类别时仅接受 ID 为 `model` 的配置。模式和思考档位不能通过此方法设置。`config_option_update` 同步更新内部配置并向调用者交付独立副本；创建或恢复响应中明确提供的配置会覆盖此前通知，响应未提供配置时保留通知中的状态。

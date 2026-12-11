@@ -21,6 +21,15 @@ export type AcpSessionId = Branded<'AcpSessionId'>
 /** 支持发送的 ACP 输入块。 */
 export type AcpPromptBlock = (TextContent & { type: 'text' }) | (ImageContent & { type: 'image' })
 
+/** 远端最近报告的认证状态，不代表凭据已验证或某次登录已完成。 */
+export type AcpAuthState = 'authenticated' | 'unauthenticated' | 'not_required' | 'unknown'
+
+/** 仅包含当前连接的认证状态与已验证的能力声明。 */
+export interface AcpAuthStatus {
+  readonly supported: boolean
+  readonly state: AcpAuthState
+}
+
 /** 可信调用方负责兑现的非敏感认证扩展声明；不声明本包不支持的客户端方法。 */
 export interface AcpClientCapabilities {
   _meta?: Readonly<Record<string, boolean>>
@@ -39,6 +48,8 @@ export interface AcpConnectOptions {
   clientCapabilities?: AcpClientCapabilities
   /** 必须同步消费事件，调用者负责持久化与展示。 */
   onUpdate?: (notification: SessionNotification) => void
+  /** 必须同步消费连接级认证状态；只包含能力与四态，不包含账户资料。 */
+  onAuthStatus?: (status: AcpAuthStatus) => void
   /** 返回选项 ID；未提供、失败、取消或非法选项均拒绝。 */
   requestPermission?: (request: RequestPermissionRequest, signal: AbortSignal) => Promise<string | undefined>
   /** 每条 JSON 消息的最大 UTF-8 字节数，不含换行。 */

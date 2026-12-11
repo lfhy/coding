@@ -7,11 +7,12 @@ import { isAbsolute } from 'node:path'
 import { PROTOCOL_VERSION, type InitializeResponse, type PromptResponse, type SessionConfigOption, type SessionNotification } from '@agentclientprotocol/sdk'
 import type { SubprocessHandle } from 'coding-subprocess'
 import { authenticationMethods, authenticationRequest, authenticationResponse, clientCapabilities } from './auth.ts'
+import { AuthStatusTracker, MAX_AUTH_STATUS_BYTES } from './auth-status.ts'
 import { RpcTransport, isId } from './transport.ts'
 import { configResponse, initializeResponse, notification, permissionRequest, promptResponse, sessionId, sessionResponse } from './validate.ts'
-import type { AcpConnectOptions, AcpPromptBlock, AcpSessionId, AcpSessionInfo } from './types.ts'
+import type { AcpAuthStatus, AcpConnectOptions, AcpPromptBlock, AcpSessionId, AcpSessionInfo } from './types.ts'
 
-export type { AcpClientCapabilities, AcpConnectOptions, AcpPromptBlock, AcpSessionId, AcpSessionInfo } from './types.ts'
+export type { AcpAuthState, AcpAuthStatus, AcpClientCapabilities, AcpConnectOptions, AcpPromptBlock, AcpSessionId, AcpSessionInfo } from './types.ts'
 
 const DEFAULT_MESSAGE_BYTES = 16 * 1024 * 1024
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024
@@ -23,6 +24,7 @@ const MAX_PERMISSION_IDS = 4096
 /** 一个已建立会话的通信与进程所有者；不执行远端报告的工具。 */
 export class AcpSession {
   private readonly rpc: RpcTransport
+  private readonly authTracker: AuthStatusTracker
   private readonly closeController = new AbortController()
   private readonly permissionControllers = new Map<AbortController, string | number | null>()
   private readonly permissionIds = new Set<string | number | null>()
@@ -33,6 +35,7 @@ export class AcpSession {
   private currentOptions: SessionConfigOption[] = []
   private busy = false
   private prompting = false
+  private authQuery = false
   private disposal: Promise<void> | undefined
   private readonly lifetimeSignal: AbortSignal | undefined
   private readonly onLifetimeAbort = (): void => { void this.close().catch(() => {}) }
@@ -54,8 +57,9 @@ export class AcpSession {
     this.closed.catch(() => {})
     this.lifetimeSignal = options.spawnSpec.signal
     if (!child.stdin || !child.stdout) throw new Error('ACP 子进程缺少协议管道')
+    this.authTracker = new AuthStatusTracker(options.onAuthStatus)
     this.rpc = new RpcTransport(child.stdout, child.stdin, maxBytes,
-      (message) => { this.handleMessage(message) },
+      (message, bytes) => { this.handleMessage(message, bytes) },
       () => { void this.close().catch(() => {}) },
     )
     void child.done.catch(() => { this.rpc.fail(new Error('ACP 子进程启动或运行失败')) })
@@ -93,6 +97,7 @@ export class AcpSession {
       const init = initializeResponse(rawInit)
       if (init.protocolVersion !== PROTOCOL_VERSION) throw new Error('ACP 协议版本不受支持')
       client.initialization = init
+      client.authTracker.initialize(rawInit)
       await client.authenticate(rawInit, init)
       const base = { cwd: spec.cwd, mcpServers: [] }
       if (resumeId !== undefined) {
@@ -167,11 +172,80 @@ export class AcpSession {
     return structuredClone({ sessionId: this.remoteId, initialize: this.initialization, configOptions: this.currentOptions })
   }
 
-  private handleMessage(message: Record<string, unknown>): void {
+  /** 当前连接的能力与最近观察；关闭后始终恢复为不支持和未知。 */
+  get authStatus(): AcpAuthStatus {
+    return this.authTracker.snapshot()
+  }
+
+  /**
+   * 显式查询连接级认证状态；回执和通知都不证明登录完成或凭据有效。
+   * @param signal - 查询发出后中止会关闭连接并等待进程树退出。
+   * @returns 最近的安全状态；查询期间的新通知优先于迟到回执。
+   */
+  async refreshAuthStatus(signal?: AbortSignal): Promise<AcpAuthStatus> {
+    if (this.closeController.signal.aborted) throw new Error('ACP 会话已关闭')
+    if (!this.authStatus.supported) throw new Error('ACP 远端不支持认证状态查询')
+    if (this.authQuery) throw new Error('ACP 认证状态查询已在进行')
+    if (signal?.aborted) throw new Error('ACP 认证状态查询已取消')
+    this.authQuery = true
+    const revision = this.authTracker.revision()
+    const onAbort = (): void => { void this.close().catch(() => {}) }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    try {
+      let result: unknown
+      try {
+        result = await this.rpc.request('auth/status', {}, MAX_AUTH_STATUS_BYTES)
+      } catch {
+        if (this.disposal) await this.awaitAuthDisposal(this.disposal)
+        if (signal?.aborted) throw new Error('ACP 认证状态查询已取消')
+        if (this.disposal) throw new Error('ACP 会话已关闭')
+        await this.publishAuthResponse(null, revision)
+        throw new Error('ACP 认证状态查询失败')
+      }
+      if (this.disposal) {
+        await this.awaitAuthDisposal(this.disposal)
+        throw new Error(signal?.aborted ? 'ACP 认证状态查询已取消' : 'ACP 会话已关闭')
+      }
+      await this.publishAuthResponse(result, revision)
+      const disposal = this.currentDisposal()
+      if (disposal) {
+        await this.awaitAuthDisposal(disposal)
+        throw new Error(signal?.aborted ? 'ACP 认证状态查询已取消' : 'ACP 会话已关闭')
+      }
+      return this.authStatus
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+      this.authQuery = false
+    }
+  }
+
+  /** 异步回调期间连接可能已关闭，不能沿用 await 前的收窄。 */
+  private currentDisposal(): Promise<void> | undefined { return this.disposal }
+
+  /** 清理错误不回显底层进程提供方的原始异常。 */
+  private async awaitAuthDisposal(disposal: Promise<void>): Promise<void> {
+    try { await disposal } catch { throw new Error('ACP 认证状态清理失败') }
+  }
+
+  /** 回调失败时仍须完成进程清理，不传播外部异常。 */
+  private async publishAuthResponse(value: unknown, revision: number): Promise<void> {
+    try {
+      this.authTracker.response(value, revision)
+    } catch {
+      await this.awaitAuthDisposal(this.close())
+      throw new Error('ACP 认证状态接收方失败')
+    }
+  }
+
+  private handleMessage(message: Record<string, unknown>, bytes: number): void {
     if ('id' in message) {
       if (!isId(message.id)) throw new Error('ACP 请求标识无效')
       if (message.method === 'session/request_permission') this.handlePermission(message.id, message.params)
       else this.rpc.rejectMethod(message.id)
+      return
+    }
+    if (message.method === 'auth/status_update') {
+      this.authTracker.update(message.params, bytes)
       return
     }
     if (message.method !== 'session/update') return
@@ -326,6 +400,7 @@ export class AcpSession {
     this.disposal = deferred.promise
     this.disposal.then(this.resolveClosed, this.rejectClosed)
     this.closeController.abort()
+    this.authTracker.reset()
     if (this.prompting && this.remoteId) {
       try { this.rpc.notify('session/cancel', { sessionId: this.remoteId }) } catch { /* 对端已关闭。 */ }
     }

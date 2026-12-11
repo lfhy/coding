@@ -7,7 +7,7 @@ import type { Readable, Writable } from 'node:stream'
 
 type RpcId = string | number | null
 type RpcMessage = Record<string, unknown>
-type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void }
+type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; maxResponseBytes?: number }
 
 /** 单个进程的 JSON-RPC 请求、响应和关闭状态。 */
 export class RpcTransport {
@@ -19,7 +19,7 @@ export class RpcTransport {
     private readonly input: Readable,
     private readonly output: Writable,
     private readonly maxBytes: number,
-    private readonly onMessage: (message: RpcMessage) => void,
+    private readonly onMessage: (message: RpcMessage, bytes: number) => void,
     private readonly onClose: (error: Error) => void,
   ) {
     output.on('error', this.handleOutputError)
@@ -60,7 +60,7 @@ export class RpcTransport {
               throw new Error('ACP 消息不是有效的 UTF-8 JSON')
             }
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('ACP 消息格式无效')
-            this.receive(parsed as RpcMessage)
+            this.receive(parsed as RpcMessage, size)
             // 让响应的等待者先提交轮次状态，再处理同一数据块中的后续请求。
             await Promise.resolve()
             if (this.error) return
@@ -76,17 +76,21 @@ export class RpcTransport {
     }
   }
 
-  private receive(message: RpcMessage): void {
+  private receive(message: RpcMessage, bytes: number): void {
     if (message.jsonrpc !== '2.0') throw new Error('ACP JSON-RPC 版本无效')
     if (typeof message.method === 'string') {
       if ('id' in message && !isId(message.id)) throw new Error('ACP 请求标识无效')
-      this.onMessage(message)
+      this.onMessage(message, bytes)
       return
     }
     if (typeof message.id !== 'number' || !Number.isSafeInteger(message.id)) throw new Error('ACP 响应标识无效')
     const pending = this.pending.get(message.id)
     if (!pending) return
     this.pending.delete(message.id)
+    if (pending.maxResponseBytes !== undefined && bytes > pending.maxResponseBytes) {
+      pending.reject(new Error('ACP 响应超过字节上限'))
+      return
+    }
     if ('result' in message && !('error' in message)) pending.resolve(message.result)
     else if ('error' in message && !('result' in message)) pending.reject(new Error('ACP 请求被远端拒绝'))
     else pending.reject(new Error('ACP 响应格式无效'))
@@ -103,12 +107,13 @@ export class RpcTransport {
    * 发送请求并等待相同标识的响应；连接关闭时拒绝。
    * @param method - ACP 方法名。
    * @param params - 请求参数。
+   * @param maxResponseBytes - 可选的完整响应帧字节上限。
    * @returns 未经方法专属校验的响应。
    */
-  request(method: string, params: unknown): Promise<unknown> {
+  request(method: string, params: unknown, maxResponseBytes?: number): Promise<unknown> {
     const id = ++this.nextId
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
+      this.pending.set(id, { resolve, reject, ...(maxResponseBytes === undefined ? {} : { maxResponseBytes }) })
       try { this.send({ jsonrpc: '2.0', id, method, params }) } catch (error) {
         this.pending.delete(id)
         reject(error instanceof Error ? error : new Error('ACP 消息发送失败'))
