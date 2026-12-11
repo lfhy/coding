@@ -32,23 +32,20 @@
   `vless://`、`vmess://`（base64 JSON）、`hy2://`/`hysteria2://`、`socks5://`、
   `http(s)://` 形态；不可解析的行跳过并计数。
 - **双形态入站**：本地端口同时接受 CONNECT 隧道（https 目标）与正向代理请求
-  （明文 http 目标——undici 的 ProxyAgent 对 http 目标不发 CONNECT，这是它的设计）。
+  （明文 http 目标——undici 的 ProxyAgent 对 http 目标不发 CONNECT，这是它的设计）。正向请求不会将下游的 `Proxy-Authorization` 头转发给目标站点。
 - **组选择**：`fallback`（按序取第一个健康节点）与 `url-test`（取延迟最低的健康节点），
   无健康数据时回落首位候选。
 - **健康检查**：池的出站为 `pool` 时周期经每节点拨号探测（间隔/超时可配），结果记入
   `ProxyHealth` 并以 `node-health` 事件发布；`checkNode` 也可手动触发。
-- **生命周期**：`ctx.effect` 持有入站监听、后台定时器与活跃连接表；fiber 释放或池
-  出站切到直连/自定义代理时全部停止，不留悬挂定时器与进行中的后台刷新排期。
+- **生命周期**：入站客户端断开时取消对应在途拨号；拨号及正向请求的响应头各有 15 秒上限，握手前缓存的 CONNECT 数据不超过 64 KiB。fiber 释放会停止监听、中止在途拨号并等待入站与上游套接字关闭；池出站切到直连/自定义代理时只停止后台循环。
+- **独立拨号**：`dialThrough` 的 `signal` 可中止握手，失败在其持有的套接字关闭后返回；需要截止时间的调用方须提供带超时的信号。拨号错误不包含节点地址或凭据，链接解析错误不回显输入。
 
 ## 协议实现说明
 
 - HTTP 与 SOCKS5 按 RFC 逐字节实现握手（SOCKS5 支持无认证与用户名/密码两种方法）。`http://` 节点通过明文 TCP 发送 CONNECT 与可选 Basic 凭据；`https://` 节点先验证代理服务器的 TLS 证书与主机名，握手成功后才通过加密连接发送 CONNECT 和凭据。HTTPS 节点可用 `sni` 指定证书主机名，默认使用节点地址；不允许以 `allowInsecure` 或 `insecure` 跳过校验，证书无效时拨号失败。
 - VLESS 按官方规范实现请求头（版本 0 + UUID + 指令 + 地址）；TLS 与 WebSocket 传输
   由节点描述符声明。
-- VMess 只实现 **AEAD**（alterId=0）请求头：HKDF 派生密钥 + ChaCha20-Poly1305 封装
-  （Node webcrypto）；legacy alterId 明确拒绝。**注意**：VMess 的负载流加密
-  （AES-128-CFB chunk 流）尚未实现，当前 VMess 节点能完成握手但数据面不可用——
-  见「已知限制」。
+- VMess 仅有 **AEAD**（alterId=0）请求头的尝试实现，legacy alterId 明确拒绝；当前密钥长度和 WebCrypto 支持均未满足要求，负载流加密也未实现，节点不可用，见「已知限制」。
 - Hysteria2 需要 QUIC 栈；当前构建对 hysteria2 节点拨号直接给出
   `PROXY_PROTOCOL_UNSUPPORTED`，不静默直连。
 
@@ -126,9 +123,8 @@ None — 代理池是纯传输层能力，模型可见内容不因出站路径�
 
 ## Known Limitations and Deferred Work
 
-- **VMess 数据面未完成**：AEAD 请求头已实现并可完成握手，但负载的 chunk 流加解密
-  （AES-128-CFB）尚未接线；接好前 VMess 节点不可用于真实转发。VLESS/HTTP/SOCKS5
-  均已完整可用。
+- **VMess 尚不可用**：请求头代码派生 16 字节密钥，但 Node 的 ChaCha20-Poly1305 需要 32 字节；Node 24.18 也不支持该代码使用的 WebCrypto `raw` 导入方式。数据面的 chunk 流加解密尚未接线。请求头 WebCrypto 操作不可取消，若其不结算，释放虽会销毁套接字，仍无法保证有界返回；不得以更改密钥长度或超时掩盖未验证的协议语义。
+- **其他 TLS 传输的取消未验收**：VLESS/VMess over TLS 尚无针对性的握手取消测试；HTTPS 代理的证书与取消测试不能证明这些变体已收敛。
 - **Hysteria2 需要 QUIC 栈**：引入 QUIC 实现前该协议明确拒绝。
 - **节点凭据是明文链接行**：持久化分节按分享链接原文（含凭据）存放在本机
   设置文档里；接入凭据存储前由设置层决定是否加密。

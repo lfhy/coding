@@ -283,7 +283,7 @@ workspace 共 293 个包，按 group 分节。每行给出包目录、职责（R
 ## packages/net
 
 - `packages/net/acp-outbound` — ACP 渠道的 Host 侧无状态出站解析库 入口 `src/index.ts`（tests 3）
-- `packages/net/proxy-pool` — 出站代理池：把一组代理节点（HTTP/SOCKS5/VLESS/VMess/Hysteria2 分享链接导入）聚合成 入口 `src/index.ts`（tests 5）
+- `packages/net/proxy-pool` — 出站代理池：把一组代理节点（HTTP/SOCKS5/VLESS/VMess/Hysteria2 分享链接导入）聚合成 入口 `src/index.ts`（tests 6）
 
 ## packages/notes
 

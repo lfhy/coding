@@ -32,47 +32,77 @@ export type DialedStream = Socket | TLSSocket
  * @param node - 出站节点描述符。
  * @param target - 要到达的目标地址。
  * @returns 已完成协议握手的流。
- * @throws ProxyPoolError `PROXY_DIAL_FAILED` 握手失败，`cause` 携带底层错误。
+ * @throws 握手失败或中止时在持有的套接字关闭后抛出脱敏错误。
  */
 export async function dialThrough(node: ProxyNode, target: DialTarget): Promise<DialedStream> {
-  switch (node.protocol) {
-    case 'http': return dialHttp(node, target)
-    case 'socks5': return dialSocks5(node, target)
-    case 'vless': return dialVless(node, target)
-    case 'vmess': return dialVmess(node, target)
-    case 'hysteria2': return dialHysteria2(node, target)
+  if (target.signal?.aborted) throw new ProxyPoolError('proxy dial aborted', 'PROXY_DIAL_FAILED')
+  const owned = new Set<Socket>()
+  const track = (socket: Socket): void => {
+    owned.add(socket)
+    socket.once('close', () => { owned.delete(socket) })
+  }
+  try {
+    let stream: DialedStream
+    switch (node.protocol) {
+      case 'http': stream = await dialHttp(node, target, track); break
+      case 'socks5': stream = await dialSocks5(node, target, track); break
+      case 'vless': stream = await dialVless(node, target, track); break
+      case 'vmess': stream = await dialVmess(node, target, track); break
+      case 'hysteria2': stream = await dialHysteria2(node, target); break
+    }
+    if (target.signal?.aborted) throw new ProxyPoolError('proxy dial aborted', 'PROXY_DIAL_FAILED')
+    return stream
+  } catch (error) {
+    await Promise.all([...owned].map(destroyAndWait))
+    if (error instanceof ProxyPoolError) throw error
+    throw new ProxyPoolError('proxy dial failed', 'PROXY_DIAL_FAILED')
   }
 }
 
+/** 失败路径必须等待真正关闭，才能把资源所有权交还调用方。 */
+function destroyAndWait(socket: Socket): Promise<void> {
+  if (socket.closed) return Promise.resolve()
+  return new Promise((resolve) => {
+    socket.once('close', resolve)
+    socket.destroy()
+  })
+}
+
 /** 建立到节点服务器的底层 TCP；端口与地址来自节点描述符。 */
-function connectToNode(node: ProxyNode, signal?: AbortSignal): Promise<Socket> {
+function connectToNode(node: ProxyNode, track: (socket: Socket) => void, signal?: AbortSignal): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const socket = tcpConnect(node.port, node.address)
-    const fail = (error: Error) => {
+    track(socket)
+    const fail = () => {
       socket.destroy()
-      reject(new ProxyPoolError(`cannot reach proxy node ${node.address}:${node.port}: ${error.message}`, 'PROXY_DIAL_FAILED'))
+      reject(new ProxyPoolError('cannot reach proxy node', 'PROXY_DIAL_FAILED'))
     }
+    const onAbort = () => { fail() }
     socket.once('connect', () => {
-      socket.removeAllListeners('error')
+      socket.off('error', fail)
       resolve(socket)
     })
     socket.once('error', fail)
-    signal?.addEventListener('abort', () => { fail(new Error('aborted')) }, { once: true })
+    socket.once('close', () => { signal?.removeEventListener('abort', onAbort) })
+    signal?.addEventListener('abort', onAbort, { once: true })
+    if (signal?.aborted) onAbort()
   })
 }
 
 /** 需要 TLS 的节点先完成 TLS 握手（VLESS/VMess over TLS、Hysteria2 的 QUIC 内含 TLS）。 */
-async function connectNodeTls(node: ProxyNode, signal?: AbortSignal): Promise<TLSSocket> {
-  const raw = await connectToNode(node, signal)
-  return tlsConnect({
+async function connectNodeTls(node: ProxyNode, track: (socket: Socket) => void, signal?: AbortSignal): Promise<TLSSocket> {
+  const raw = await connectToNode(node, track, signal)
+  const socket = tlsConnect({
     socket: raw,
     servername: node.tls?.serverName ?? node.address,
     ...(node.tls?.allowInsecure ? { rejectUnauthorized: false } : {}),
   })
+  track(socket)
+  return socket
 }
 
 /** HTTPS 代理必须验证节点证书，握手成功之前不能发送代理凭据。 */
-function connectHttpTls(node: ProxyNode, signal?: AbortSignal): Promise<TLSSocket> {
+function connectHttpTls(node: ProxyNode, track: (socket: Socket) => void, signal?: AbortSignal): Promise<TLSSocket> {
   return new Promise((resolve, reject) => {
     const serverName = node.tls?.serverName || node.address
     const socket = tlsConnect({
@@ -82,27 +112,28 @@ function connectHttpTls(node: ProxyNode, signal?: AbortSignal): Promise<TLSSocke
       rejectUnauthorized: true,
       checkServerIdentity: (_hostname, certificate) => checkServerIdentity(serverName, certificate),
     })
+    track(socket)
     let settled = false
-    const fail = (error: Error) => {
+    const fail = () => {
       settled = true
       socket.off('secureConnect', onSecure)
       socket.off('error', fail)
       socket.off('close', onClose)
       signal?.removeEventListener('abort', onAbort)
       socket.destroy()
-      reject(new ProxyPoolError(`HTTPS proxy ${node.address}:${node.port} TLS failed: ${error.message}`, 'PROXY_DIAL_FAILED'))
+      reject(new ProxyPoolError('HTTPS proxy TLS or certificate verification failed', 'PROXY_DIAL_FAILED'))
     }
     const onAbort = () => {
       if (settled) socket.destroy()
-      else fail(new Error('aborted'))
+      else fail()
     }
     const onClose = () => {
       signal?.removeEventListener('abort', onAbort)
-      if (!settled) fail(new Error('connection closed during TLS handshake'))
+      if (!settled) fail()
     }
     const onSecure = () => {
       if (signal?.aborted) {
-        fail(new Error('aborted'))
+        fail()
         return
       }
       settled = true
@@ -118,79 +149,75 @@ function connectHttpTls(node: ProxyNode, signal?: AbortSignal): Promise<TLSSocke
 }
 
 /** HTTP CONNECT 隧道。 */
-async function dialHttp(node: ProxyNode, target: DialTarget): Promise<DialedStream> {
+async function dialHttp(node: ProxyNode, target: DialTarget, track: (socket: Socket) => void): Promise<DialedStream> {
   if (node.tls?.allowInsecure === true) {
     throw new ProxyPoolError('HTTPS proxy cannot disable TLS verification', 'PROXY_DIAL_FAILED')
   }
   const socket = node.tls === undefined
-    ? await connectToNode(node, target.signal)
-    : await connectHttpTls(node, target.signal)
-  if (node.tls !== undefined && target.signal?.aborted) {
+    ? await connectToNode(node, track, target.signal)
+    : await connectHttpTls(node, track, target.signal)
+  if (target.signal?.aborted) {
     socket.destroy()
-    throw new ProxyPoolError('aborted before HTTPS proxy CONNECT', 'PROXY_DIAL_FAILED')
+    throw new ProxyPoolError('aborted before proxy CONNECT', 'PROXY_DIAL_FAILED')
   }
   const auth = node.username !== undefined
     ? `Proxy-Authorization: Basic ${Buffer.from(`${node.username}:${node.secret ?? ''}`).toString('base64')}\r\n`
     : ''
   socket.write(`CONNECT ${target.host}:${target.port} HTTP/1.1\r\nHost: ${target.host}:${target.port}\r\n${auth}\r\n`)
-  return await settleConnect(socket, node, target.signal)
+  return await settleConnect(socket, target.signal)
 }
 
 /** 等待 CONNECT 的 2xx 应答行；非 2xx 按代理错误失败。 */
-function settleConnect(socket: Socket, node: ProxyNode, signal?: AbortSignal): Promise<DialedStream> {
+function settleConnect(socket: Socket, signal?: AbortSignal): Promise<DialedStream> {
   return new Promise((resolve, reject) => {
-    let head = ''
-    const chunks: Buffer[] = []
-    let received = 0
-    // TCP 连上但永远不应答 CONNECT 的「半死」节点必须被 abort 信号割断，
-    // 否则一次探测就永久占住一个并发槽。
-    const onAbort = () => { cleanup(new Error('aborted while awaiting the proxy response')) }
-    signal?.addEventListener('abort', onAbort, { once: true })
-    const onData = (chunk: Buffer) => {
-      chunks.push(chunk)
-      received += chunk.length
-      head += chunk.toString('latin1')
-      const end = head.indexOf('\r\n\r\n')
-      if (end === -1) {
-        if (head.length > 8192) cleanup(new Error('proxy response header too large'))
-        return
-      }
-      const status = Number(head.split(' ', 3)[1])
-      if (status >= 200 && status < 300) {
-        // 2xx 应答后可能紧随目标站的首批字节：放回读取队列再交还调用方。
-        const consumed = Buffer.concat(chunks)
-        const extra = consumed.subarray(end + 4)
-        socket.off('data', onData)
-        socket.off('error', onErr)
-        signal?.removeEventListener('abort', onAbort)
-        if (extra.length > 0) socket.unshift(extra)
-        resolve(socket)
-      } else {
-        cleanup(new Error(`proxy refused CONNECT with ${status}`))
-      }
-    }
-    const onErr = (error: Error) => { cleanup(error) }
-    const cleanup = (error: Error | null) => {
+    let head = Buffer.alloc(0)
+    let settled = false
+    const cleanup = () => {
       socket.off('data', onData)
-      socket.off('error', onErr)
+      socket.off('error', onError)
+      socket.off('end', onEnd)
+      socket.off('close', onEnd)
       signal?.removeEventListener('abort', onAbort)
-      if (error !== null) {
-        socket.destroy()
-        reject(new ProxyPoolError(`HTTP proxy ${node.address}:${node.port} handshake failed: ${error.message}`, 'PROXY_DIAL_FAILED'))
-      }
+    }
+    const fail = (message: string) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      socket.destroy()
+      reject(new ProxyPoolError(`HTTP proxy handshake failed: ${message}`, 'PROXY_DIAL_FAILED'))
+    }
+    const onAbort = () => { fail('aborted') }
+    const onError = () => { fail('connection error') }
+    const onEnd = () => { fail('connection closed') }
+    const onData = (chunk: Buffer) => {
+      head = Buffer.concat([head, chunk])
+      const end = head.indexOf('\r\n\r\n')
+      if (end > 8192 || (end === -1 && head.length > 8192)) { fail('response header too large'); return }
+      if (end === -1) return
+      const status = Number(head.subarray(0, end).toString('latin1').split(' ', 3)[1])
+      if (!(status >= 200 && status < 300)) { fail(`proxy refused CONNECT with ${status}`); return }
+      settled = true
+      cleanup()
+      const extra = head.subarray(end + 4)
+      if (extra.length > 0) socket.unshift(extra)
+      resolve(socket)
     }
     socket.on('data', onData)
-    socket.once('error', onErr)
+    socket.once('error', onError)
+    socket.once('end', onEnd)
+    socket.once('close', onEnd)
+    signal?.addEventListener('abort', onAbort, { once: true })
+    if (signal?.aborted) onAbort()
   })
 }
 
 /** SOCKS5 greeting + CONNECT（RFC 1928，仅无认证与用户名/密码两种方法）。 */
-async function dialSocks5(node: ProxyNode, target: DialTarget): Promise<DialedStream> {
-  const socket = await connectToNode(node, target.signal)
+async function dialSocks5(node: ProxyNode, target: DialTarget, track: (socket: Socket) => void): Promise<DialedStream> {
+  const socket = await connectToNode(node, track, target.signal)
   /** 失败即销毁套接字并以稳定错误结束本次拨号。 */
   const fail = (message: string): never => {
     socket.destroy()
-    throw new ProxyPoolError(`SOCKS5 proxy ${node.address}:${node.port} failed: ${message}`, 'PROXY_DIAL_FAILED')
+    throw new ProxyPoolError(`SOCKS5 proxy failed: ${message}`, 'PROXY_DIAL_FAILED')
   }
   const hasAuth = node.username !== undefined
   socket.write(hasAuth ? Buffer.from([0x05, 0x02, 0x00, 0x02]) : Buffer.from([0x05, 0x01, 0x00]))
@@ -225,45 +252,51 @@ function readExact(socket: Socket, n: number, signal?: AbortSignal): Promise<Buf
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let received = 0
-    const onAbort = () => {
+    let settled = false
+    const cleanup = () => {
+      socket.pause()
       socket.off('data', onData)
-      socket.off('error', onErr)
-      socket.destroy()
-      reject(new ProxyPoolError('aborted while awaiting proxy bytes', 'PROXY_DIAL_FAILED'))
+      socket.off('error', onError)
+      socket.off('end', onEnd)
+      socket.off('close', onEnd)
+      signal?.removeEventListener('abort', onAbort)
     }
-    signal?.addEventListener('abort', onAbort, { once: true })
+    const fail = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+      socket.destroy()
+      reject(new ProxyPoolError('proxy response interrupted', 'PROXY_DIAL_FAILED'))
+    }
+    const onAbort = () => { fail() }
+    const onError = () => { fail() }
+    const onEnd = () => { fail() }
     const onData = (chunk: Buffer) => {
       chunks.push(chunk)
       received += chunk.length
       if (received >= n) {
-        socket.off('data', onData)
-        socket.off('error', onErr)
-        signal?.removeEventListener('abort', onAbort)
+        settled = true
+        cleanup()
         const all = Buffer.concat(chunks)
-        // 先暂停再放回多余字节：分段到达时，握手后半段可能与头同处一个 chunk，
-        // 若此刻保持流动，下一次 readExact 挂上监听前这些字节会被静默丢弃。
-        socket.pause()
+        // 已暂停的流先放回多余字节，避免下一轮握手尚未注册时丢失数据。
         if (all.length > n) socket.unshift(all.subarray(n))
         resolve(all.subarray(0, n))
       }
     }
-    const onErr = (error: Error) => {
-      socket.off('data', onData)
-      signal?.removeEventListener('abort', onAbort)
-      reject(error)
-    }
     socket.on('data', onData)
-    // 上一轮读取结束时套接字被显式暂停，而 on('data') 不会替它恢复流动：
-    // 每一轮读取都要自己 resume，否则握手后半段永远等不到数据。
+    socket.once('error', onError)
+    socket.once('end', onEnd)
+    socket.once('close', onEnd)
+    signal?.addEventListener('abort', onAbort, { once: true })
+    if (signal?.aborted) { onAbort(); return }
     socket.resume()
-    socket.once('error', onErr)
   })
 }
 
 /** VLESS 请求头：版本(0) + UUID(16) + 附加长度(0) + 指令(1=TCP) + 端口 + 地址。 */
-async function dialVless(node: ProxyNode, target: DialTarget): Promise<DialedStream> {
+async function dialVless(node: ProxyNode, target: DialTarget, track: (socket: Socket) => void): Promise<DialedStream> {
   const needTls = node.tls !== undefined
-  const socket = needTls ? await connectNodeTls(node, target.signal) : await connectToNode(node, target.signal)
+  const socket = needTls ? await connectNodeTls(node, track, target.signal) : await connectToNode(node, track, target.signal)
   const uuid = parseUuid(node.secret ?? '')
   const host = Buffer.from(target.host, 'utf8')
   const header = Buffer.concat([
@@ -284,7 +317,7 @@ async function dialVless(node: ProxyNode, target: DialTarget): Promise<DialedStr
 function parseUuid(text: string): Buffer {
   const clean = text.replace(/-/g, '')
   if (clean.length !== 32) {
-    throw new ProxyPoolError(`VLESS user id is not a UUID: ${text.slice(0, 12)}`, 'PROXY_LINK_INVALID')
+    throw new ProxyPoolError('VLESS user id is not a UUID', 'PROXY_LINK_INVALID')
   }
   return Buffer.from(clean, 'hex')
 }
@@ -293,9 +326,9 @@ function parseUuid(text: string): Buffer {
  * VMess AEAD 请求头（alterId=0）：按规范以 `HKDF(authKey, "VMess Header AEAD Key")`
  * 派生的密钥加密指令段，前缀 16 字节随机 nonce 与长度标签。
  */
-async function dialVmess(node: ProxyNode, target: DialTarget): Promise<DialedStream> {
+async function dialVmess(node: ProxyNode, target: DialTarget, track: (socket: Socket) => void): Promise<DialedStream> {
   const needTls = node.tls !== undefined
-  const socket = needTls ? await connectNodeTls(node, target.signal) : await connectToNode(node, target.signal)
+  const socket = needTls ? await connectNodeTls(node, track, target.signal) : await connectToNode(node, track, target.signal)
   const alterId = node.alterId ?? 0
   if (alterId !== 0) {
     socket.destroy()

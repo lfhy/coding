@@ -19,7 +19,7 @@ function newNodeId(): string {
 }
 
 /** 查询参数里的整数端口；空串按协议默认端口（http/https 80/443）处理。 */
-function portOf(value: string | undefined, protocol: string, source: string): number {
+function portOf(value: string | undefined, protocol: string): number {
   // URL 会把显式的默认端口归一化为空串（`http://h:80` 的 port 是 ""），
   // 订阅源的地址常带冗余的 :80/:443——按协议补回，而不是判为非法。
   const raw = value === undefined || value.length === 0
@@ -27,7 +27,7 @@ function portOf(value: string | undefined, protocol: string, source: string): nu
     : value
   const port = Number(raw)
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new ProxyPoolError(`invalid port in proxy link: ${source}`, 'PROXY_LINK_INVALID')
+    throw new ProxyPoolError('invalid port in proxy link', 'PROXY_LINK_INVALID')
   }
   return port
 }
@@ -66,13 +66,18 @@ export function parseProxyLink(raw: string): ProxyNode {
   if (source.length === 0) {
     throw new ProxyPoolError('proxy link is empty', 'PROXY_LINK_INVALID')
   }
-  if (source.startsWith('vless://')) return parseVless(source)
-  if (source.startsWith('vmess://')) return parseVmess(source)
-  if (source.startsWith('hy2://') || source.startsWith('hysteria2://')) return parseHysteria2(source)
-  if (source.startsWith('socks5://') || source.startsWith('http://') || source.startsWith('https://')) {
-    return parseClassic(source)
+  try {
+    if (source.startsWith('vless://')) return parseVless(source)
+    if (source.startsWith('vmess://')) return parseVmess(source)
+    if (source.startsWith('hy2://') || source.startsWith('hysteria2://')) return parseHysteria2(source)
+    if (source.startsWith('socks5://') || source.startsWith('http://') || source.startsWith('https://')) {
+      return parseClassic(source)
+    }
+    throw new ProxyPoolError('unsupported proxy link scheme', 'PROXY_LINK_INVALID')
+  } catch (error) {
+    if (error instanceof ProxyPoolError) throw error
+    throw new ProxyPoolError('invalid proxy link', 'PROXY_LINK_INVALID')
   }
-  throw new ProxyPoolError(`unsupported proxy link scheme: ${source.slice(0, 24)}`, 'PROXY_LINK_INVALID')
 }
 
 /** `vless://uuid@host:port?tls=1&type=ws&path=/p&sni=h#name` */
@@ -80,7 +85,7 @@ function parseVless(source: string): ProxyNode {
   const url = new URL(source)
   const secret = decodeURIComponent(url.username)
   if (secret.length === 0) {
-    throw new ProxyPoolError(`vless link is missing its user id: ${source.slice(0, 32)}`, 'PROXY_LINK_INVALID')
+    throw new ProxyPoolError('vless link is missing its user id', 'PROXY_LINK_INVALID')
   }
   const params = url.searchParams
   const transport = (params.get('type') ?? 'tcp') === 'ws' ? wsOf(params) : { type: 'tcp' } as const
@@ -89,7 +94,7 @@ function parseVless(source: string): ProxyNode {
     name: decodeURIComponent(url.hash.slice(1)) || `${url.hostname}:${url.port}`,
     protocol: 'vless',
     address: url.hostname,
-    port: portOf(url.port || undefined, url.protocol, source),
+    port: portOf(url.port || undefined, url.protocol),
     secret,
     ...tlsOf(params, url.hostname) !== undefined || flagOf(params, 'tls') || flagOf(params, 'security')
       ? { tls: tlsOf(params, url.hostname) ?? { serverName: url.hostname } }
@@ -105,13 +110,13 @@ function parseVmess(source: string): ProxyNode {
   try {
     decoded = Buffer.from(encoded, 'base64').toString('utf8')
   } catch {
-    throw new ProxyPoolError(`vmess link is not valid base64: ${source.slice(0, 32)}`, 'PROXY_LINK_INVALID')
+    throw new ProxyPoolError('vmess link is not valid base64', 'PROXY_LINK_INVALID')
   }
   let json: Record<string, unknown>
   try {
     json = JSON.parse(decoded) as Record<string, unknown>
   } catch {
-    throw new ProxyPoolError(`vmess link payload is not JSON: ${decoded.slice(0, 32)}`, 'PROXY_LINK_INVALID')
+    throw new ProxyPoolError('vmess link payload is not JSON', 'PROXY_LINK_INVALID')
   }
   const address = typeof json.add === 'string' ? json.add : undefined
   const secret = typeof json.id === 'string' ? json.id : undefined
@@ -120,7 +125,7 @@ function parseVmess(source: string): ProxyNode {
   }
   const port = Number(json.port)
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new ProxyPoolError(`vmess link payload has an invalid port: ${String(json.port)}`, 'PROXY_LINK_INVALID')
+    throw new ProxyPoolError('vmess link payload has an invalid port', 'PROXY_LINK_INVALID')
   }
   const tlsOn = json.tls === 'tls' || json.tls === true
   const transport = json.net === 'ws'
@@ -151,7 +156,7 @@ function parseHysteria2(source: string): ProxyNode {
     name: decodeURIComponent(url.hash.slice(1)) || `${url.hostname}:${url.port}`,
     protocol: 'hysteria2',
     address: url.hostname,
-    port: portOf(url.port || undefined, url.protocol, source),
+    port: portOf(url.port || undefined, url.protocol),
     ...(secret !== undefined ? { secret } : {}),
     tls: { serverName: sni ?? url.hostname, ...allowInsecure ? { allowInsecure } : {} },
   }
@@ -170,7 +175,7 @@ function parseClassic(source: string): ProxyNode {
     name: decodeURIComponent(url.hash.slice(1)) || `${url.hostname}:${url.port}`,
     protocol,
     address,
-    port: portOf(url.port || undefined, url.protocol, source),
+    port: portOf(url.port || undefined, url.protocol),
     ...url.protocol === 'https:' ? { tls: { ...tls, serverName: tls?.serverName || address } } : {},
     ...url.username.length > 0 ? { username: decodeURIComponent(url.username) } : {},
     ...url.password.length > 0 ? { secret: decodeURIComponent(url.password) } : {},
