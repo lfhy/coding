@@ -3,13 +3,14 @@
 
 # 包清单
 
-workspace 共 289 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
+workspace 共 290 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
 
 模型可见工具的名称与 schema 见 [tool-catalog.md](../tool-catalog.md)，插件可配置项见 [config-catalog.md](../config-catalog.md)，依赖边见 [module-graph.md](../module-graph.md)。
 
 ## packages/acp
 
 - `packages/acp/acp` — 通过 JSON-RPC stdio 提供的仅面向自动化的 ACP（Agent Client Protocol） 服务器 入口 `src/index.ts`（tests 8）
+- `packages/acp/acp-client` — 本包在调用者提供的受管子进程上建立一个独立 ACP 会话 入口 `src/index.ts`（tests 3）
 
 ## packages/api
 

@@ -1,0 +1,30 @@
+{
+  "name": "coding-acp-client",
+  "description": "受管子进程中的 ACP 会话通信客户端",
+  "version": "0.1.0-rc.8",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": { "types": "./lib/types/index.d.ts", "default": "./lib/index.js" },
+    "./invariant": { "types": "./lib/types/invariant.d.ts", "default": "./lib/invariant.js" },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib/index.js", "lib/invariant.js", "lib/types/**/*.d.ts"],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:^",
+    "coding-brand": "workspace:^",
+    "coding-invariants": "workspace:^",
+    "coding-subprocess": "workspace:^"
+  },
+  "dependencies": { "@agentclientprotocol/sdk": "0.25.1" },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:^",
+    "coding-brand": "workspace:^",
+    "coding-invariants": "workspace:^",
+    "coding-subprocess": "workspace:^",
+    "coding-subprocess-local": "workspace:^"
+  }
+}

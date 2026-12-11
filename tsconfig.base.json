@@ -39,6 +39,8 @@
       "@deepseek-ai/cordis-plugin-logger-console": ["./vendor/logger-console/src"],
       "@deepseek-ai/node-addon-landlock-run": ["./native/landlock-run/packages/entry/src/index.ts"],
       "coding-invariants": ["./packages/runtime-diagnostics/invariants/src/index.ts"],
+      "coding-acp-client": ["./packages/acp/acp-client/src/index.ts"],
+      "coding-acp-client/invariant": ["./packages/acp/acp-client/src/invariant.ts"],
       "coding-tool-call-timeout-policy": ["./packages/guard/timeout-policy/src"],
       "coding-ppt-model": ["./packages/ppt/model/src/index.ts"],
       "coding-ppt-model/invariant": ["./packages/ppt/model/src/invariant.ts"],

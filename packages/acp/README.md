@@ -1,9 +1,10 @@
 # acp/：Agent Client Protocol 自动化
 
-ACP（Agent Client Protocol）组通过该协议将 harness 中的 agent（智能体）公开给程序化客户端。它是互操作传输层，不是展示或人机交互层；配对的进程外 subagent *客户端*在 [`subagent/subagent-acp`](../subagent/subagent-acp/README.md)，因为它实现的是 subagent 提供方接口。
+ACP（Agent Client Protocol）组提供自动化服务器，以及由调用方持有外部进程的会话通信客户端。它们是互操作传输层，不提供展示或人机交互；进程外 subagent 提供方仍在 [`subagent/subagent-acp`](../subagent/subagent-acp/README.md)。
 
 | 包 | 职责 |
 |---|---|
 | [`acp/`](acp/README.md) | 仅面向自动化的 ACP 服务器。 |
+| [`acp-client/`](acp-client/README.md) | 受管进程的独立 ACP 会话通信和权限回调。 |
 
 服务器约定见 [`acp/README.md`](acp/README.md)。
