@@ -1,12 +1,24 @@
 # coding-acp-client
 
-本包在调用者提供的受管子进程上建立一个独立 ACP 会话。它只处理标准输入输出协议、协商、会话、模型配置、权限回调及生命周期；不提供 UI、Agent 驱动、安装、认证或代理，也不执行远端报告的工具。
+本包在调用者提供的受管子进程上建立一个独立 ACP 会话。它处理标准输入输出协议、协商、显式认证、会话、模型配置、权限回调及生命周期；不提供 UI、Agent 驱动、安装或代理，也不执行远端报告的工具。
 
 ## 连接与会话
 
 `connectAcpSession(options)` 接受 `spawn(spec)` 和完整的 `SubprocessSpawnSpec`。`cwd` 必须是绝对路径，同一目录用于启动进程与 ACP 会话。客户端强制使用管道 stdin／stdout，将 stderr 限定为最多 16 KiB 的无落盘收集，不读取、输出或记录其内容；其他启动参数交给调用者及其进程提供方。环境变量的清除、实际执行位置和进程树管理由注入的提供方负责。
 
-连接先执行 `initialize` 并检查协议版本，再创建会话；传入 `sessionId` 时优先使用 `session/load`，否则在远端声明支持时使用 `session/resume`。`load` 的历史更新可在连接返回前通过 `onUpdate` 实时到达；`resume` 不产生客户端伪造的历史。外部 ID 必须非空、不含控制字符且不超过 1024 字节，且仅在当前远端 Agent 命名空间内使用；一个客户端实例独占一个进程和会话。连接失败在进程树清理完成后拒绝。
+连接先执行 `initialize` 并检查协议版本，按需认证后创建会话；传入 `sessionId` 时优先使用 `session/load`，否则在远端声明支持时使用 `session/resume`。`load` 的历史更新可在连接返回前通过 `onUpdate` 实时到达；`resume` 不产生客户端伪造的历史。外部 ID 必须非空、不含控制字符且不超过 1024 字节，且仅在当前远端 Agent 命名空间内使用；一个客户端实例独占一个进程和会话。连接失败在进程树清理完成后拒绝。
+
+## 显式认证
+
+默认不调用 `authenticate`。调用者可设置异步 `selectAuthentication(initialize, signal)`，从本次握手返回的 `authMethods` 快照中选择并返回 `{ methodId, _meta? }`；返回 `undefined` 则跳过。方法声明必须格式有效、ID 唯一，校验器丢弃声明字段时拒绝；选择必须匹配远端实际声明的 ID，且无法通过修改回调快照伪造声明。`_meta` 可承载远端协议要求的数据，由调用者负责提供、保密与生命周期；本包不读取本机账号，也不将认证方法或凭据写入日志或错误。只有远端返回符合协议的对象且没有未识别字段时才继续创建或恢复会话；空值和格式错误的响应均拒绝。认证成功只代表远端接受该请求，不保证凭据已验证。
+
+可信调用者可在 `clientCapabilities._meta` 与 `clientCapabilities.auth._meta` 提供布尔扩展声明，不得放入凭据；其他字段及非布尔值会在启动进程前拒绝。本包不声明或实现 ACP 文件、终端、elicitation 等客户端方法。调用者若声明额外的终端认证扩展，必须自行承担其实际交互，本包不会运行方法描述中的命令。
+
+[固定版本](../managed-install/README.md)中，codex-acp 2.13.0 需要 `clientCapabilities.auth._meta.gateway: true` 才声明网关认证；OpenCode 1.19.6 需要 `clientCapabilities._meta['terminal-auth']: true` 才提供终端认证提示。两者的 ACP `authenticate` 成功均返回空对象；OpenCode 接受方法 ID 不等于已完成外部登录。
+
+选择器或认证请求等待期间，`spawnSpec.signal` 中止、远端 EOF 或传输失败会中止选择器信号并执行进程树清理；即使选择器不响应中止，连接也只等待进程树清理，不等待该回调。调用者负责停止回调自身的外部操作。本包不设置认证超时，调用者可通过该信号取消。
+
+## 会话操作
 
 `info` 返回握手协商、远端会话 ID 和最新 `configOptions` 的独立快照。`setModel(configId, value)` 只发送已公布的模型 select 值，并要求 `session/set_config_option` 的完整回执确认相同模型配置 ID 和当前值；支持分组选项，未标注类别时仅接受 ID 为 `model` 的配置。模式和思考档位不能通过此方法设置。`config_option_update` 同步更新内部配置并向调用者交付独立副本。
 
@@ -40,4 +52,4 @@
 
 ## Known Limitations and Deferred Work
 
-本包不实现认证交互、Agent 安装、代理、MCP 服务、客户端文件／终端能力或历史持久化；需由其他层明确提供。远端未声明恢复能力时不能冷恢复。SDK 的协议类型和运行时校验固定于 `@agentclientprotocol/sdk` 0.25.1；本包使用该版本的生成校验器，升级时应验证其导出路径及容错行为。
+本包不实现认证 UI、OAuth 交互、Agent 安装、代理、MCP 服务、客户端文件／终端能力或历史持久化；需由其他层明确提供。远端未声明恢复能力时不能冷恢复。SDK 的协议类型和运行时校验固定于 `@agentclientprotocol/sdk` 0.25.1；本包使用该版本的生成校验器，升级时应验证其导出路径及容错行为。

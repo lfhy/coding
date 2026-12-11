@@ -5,6 +5,7 @@
 
 import type {
   ImageContent,
+  AuthenticateRequest,
   InitializeResponse,
   RequestPermissionRequest,
   SessionConfigOption,
@@ -20,12 +21,22 @@ export type AcpSessionId = Branded<'AcpSessionId'>
 /** 支持发送的 ACP 输入块。 */
 export type AcpPromptBlock = (TextContent & { type: 'text' }) | (ImageContent & { type: 'image' })
 
+/** 可信调用方负责兑现的非敏感认证扩展声明；不声明本包不支持的客户端方法。 */
+export interface AcpClientCapabilities {
+  _meta?: Readonly<Record<string, boolean>>
+  auth?: { _meta?: Readonly<Record<string, boolean>> }
+}
+
 /** 由调用者注入的进程、会话和实时通知。 */
 export interface AcpConnectOptions {
   spawn: (spec: SubprocessSpawnSpec) => SubprocessHandle
   spawnSpec: SubprocessSpawnSpec
   /** 指定时通过 session/load 冷恢复；否则创建新会话。 */
   sessionId?: string
+  /** 根据握手声明选择认证请求；返回 undefined 时不主动认证。 */
+  selectAuthentication?: (initialize: InitializeResponse, signal: AbortSignal) => Promise<AuthenticateRequest | undefined>
+  /** 可信调用方提供的布尔认证扩展声明，不包含凭据。 */
+  clientCapabilities?: AcpClientCapabilities
   /** 必须同步消费事件，调用者负责持久化与展示。 */
   onUpdate?: (notification: SessionNotification) => void
   /** 返回选项 ID；未提供、失败、取消或非法选项均拒绝。 */

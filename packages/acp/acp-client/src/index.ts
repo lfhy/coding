@@ -6,11 +6,12 @@
 import { isAbsolute } from 'node:path'
 import { PROTOCOL_VERSION, type InitializeResponse, type PromptResponse, type SessionConfigOption, type SessionNotification } from '@agentclientprotocol/sdk'
 import type { SubprocessHandle } from 'coding-subprocess'
+import { authenticationMethods, authenticationRequest, authenticationResponse, clientCapabilities } from './auth.ts'
 import { RpcTransport, isId } from './transport.ts'
 import { configResponse, initializeResponse, notification, permissionRequest, promptResponse, sessionId, sessionResponse } from './validate.ts'
 import type { AcpConnectOptions, AcpPromptBlock, AcpSessionId, AcpSessionInfo } from './types.ts'
 
-export type { AcpConnectOptions, AcpPromptBlock, AcpSessionId, AcpSessionInfo } from './types.ts'
+export type { AcpClientCapabilities, AcpConnectOptions, AcpPromptBlock, AcpSessionId, AcpSessionInfo } from './types.ts'
 
 const DEFAULT_MESSAGE_BYTES = 16 * 1024 * 1024
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024
@@ -22,6 +23,7 @@ const MAX_PERMISSION_IDS = 4096
 /** 一个已建立会话的通信与进程所有者；不执行远端报告的工具。 */
 export class AcpSession {
   private readonly rpc: RpcTransport
+  private readonly closeController = new AbortController()
   private readonly permissionControllers = new Map<AbortController, string | number | null>()
   private readonly permissionIds = new Set<string | number | null>()
   private readonly earlyUpdates: SessionNotification[] = []
@@ -74,6 +76,7 @@ export class AcpSession {
     if (!isAbsolute(options.spawnSpec.cwd)) throw new Error('ACP 工作目录必须为绝对路径')
     if (options.spawnSpec.signal?.aborted) throw new Error('ACP 会话已取消')
     const resumeId = options.sessionId === undefined ? undefined : sessionId(options.sessionId)
+    const capabilities = clientCapabilities(options.clientCapabilities)
     const { signal: _signal, ...spec } = options.spawnSpec
     const child = options.spawn({ ...spec, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 16384 } } })
     void child.done.catch(() => {})
@@ -83,12 +86,14 @@ export class AcpSession {
     }
     const client = new AcpSession(child, options, maxBytes, eofGraceMs)
     try {
-      const init = initializeResponse(await client.rpc.request('initialize', {
+      const rawInit = await client.rpc.request('initialize', {
         protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {},
-      }))
+        clientCapabilities: capabilities,
+      })
+      const init = initializeResponse(rawInit)
       if (init.protocolVersion !== PROTOCOL_VERSION) throw new Error('ACP 协议版本不受支持')
       client.initialization = init
+      await client.authenticate(rawInit, init)
       const base = { cwd: spec.cwd, mcpServers: [] }
       if (resumeId !== undefined) {
         const method = init.agentCapabilities?.loadSession
@@ -114,6 +119,45 @@ export class AcpSession {
       await client.close()
       throw error
     }
+  }
+
+  private async authenticate(rawInit: unknown, init: InitializeResponse): Promise<void> {
+    const select = this.options.selectAuthentication
+    if (!select) return
+    const methods = authenticationMethods(rawInit)
+    const ids = new Set(methods.map(method => method.id))
+    const signal = this.closeController.signal
+    const isClosed = (): boolean => signal.aborted
+    const onAbort = Promise.withResolvers<never>()
+    const abort = (): void => { onAbort.reject(new Error('ACP 会话已关闭')) }
+    signal.addEventListener('abort', abort, { once: true })
+    if (isClosed()) abort()
+    let selected
+    try {
+      selected = await Promise.race([
+        Promise.resolve().then(() => {
+          if (isClosed()) throw new Error('ACP 会话已关闭')
+          return select(structuredClone({ ...init, authMethods: methods }), signal)
+        }),
+        onAbort.promise,
+      ])
+    } catch {
+      throw new Error(isClosed() ? 'ACP 会话已关闭' : 'ACP 认证选择失败')
+    } finally {
+      signal.removeEventListener('abort', abort)
+    }
+    if (isClosed()) throw new Error('ACP 会话已关闭')
+    if (selected === undefined) return
+    let request
+    try { request = authenticationRequest(structuredClone(selected), ids) } catch { throw new Error('ACP 认证请求无效') }
+    let response
+    try {
+      response = await this.rpc.request('authenticate', request)
+    } catch {
+      throw new Error(isClosed() ? 'ACP 会话已关闭' : 'ACP 认证请求失败')
+    }
+    if (isClosed()) throw new Error('ACP 会话已关闭')
+    authenticationResponse(response)
   }
 
   /** 返回当前配置快照；标识只在本连接的远端命名空间内有效。 */
@@ -280,6 +324,7 @@ export class AcpSession {
     const deferred = Promise.withResolvers<void>()
     this.disposal = deferred.promise
     this.disposal.then(this.resolveClosed, this.rejectClosed)
+    this.closeController.abort()
     if (this.prompting && this.remoteId) {
       try { this.rpc.notify('session/cancel', { sessionId: this.remoteId }) } catch { /* 对端已关闭。 */ }
     }

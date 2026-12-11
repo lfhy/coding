@@ -10,7 +10,7 @@ workspace 共 292 个包，按 group 分节。每行给出包目录、职责（R
 ## packages/acp
 
 - `packages/acp/acp` — 通过 JSON-RPC stdio 提供的仅面向自动化的 ACP（Agent Client Protocol） 服务器 入口 `src/index.ts`（tests 8）
-- `packages/acp/acp-client` — 本包在调用者提供的受管子进程上建立一个独立 ACP 会话 入口 `src/index.ts`（tests 3）
+- `packages/acp/acp-client` — 本包在调用者提供的受管子进程上建立一个独立 ACP 会话 入口 `src/index.ts`（tests 4）
 - `packages/acp/managed-install` — 本包提供受管 ACP 程序发行包的固定清单、流式下载校验和隔离暂存解包原语；它不注册服务，也不接入设置、会话或组合配置 入口 `src/index.ts`（tests 2）
 
 ## packages/api
