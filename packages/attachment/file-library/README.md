@@ -12,7 +12,7 @@
 
 ## 笔记存储
 
-笔记域使用同一根目录下的 `notes/`，不占用 `files` 领域表。`notesTree()` 按各目录保存的顺序返回普通目录、真实 Markdown、思维导图和办公笔记文件，以及 `.codingppt` 幻灯片工程目录。`kind: 'mindmap'`、`'word'`、`'excel'` 和 `'deck'` 均不携带 `children`；只有真实文件按思维导图或办公后缀分类，符号链接不入树。幻灯片工程内部不扫描且不计入预算。其余条目（含不展示的文件与链接）共用 4096 个条目预算，目录超过 8 层或超出预算时整棵树按 `TypeError` 拒绝。
+笔记域使用同一根目录下的 `notes/`，不占用 `files` 领域表。`notesTree()` 按各目录保存的顺序返回普通目录、真实 Markdown、思维导图、流程图和办公笔记文件，以及 `.codingppt` 幻灯片工程目录。`kind: 'mindmap'`、`'flowchart'`、`'word'`、`'excel'` 和 `'deck'` 均不携带 `children`；只有真实文件按思维导图或办公后缀分类，符号链接不入树。幻灯片工程内部不扫描且不计入预算。其余条目（含不展示的文件与链接）共用 4096 个条目预算，目录超过 8 层或超出预算时整棵树按 `TypeError` 拒绝。
 
 每个目录用隐藏私有 `.coding-notes-order.json` 保存直属名称顺序；该文件不进入目录树、节点预算或文件索引。清单读取有界且使用 no-follow 句柄，写入经临时文件原子替换。清单缺失、损坏或被替换时回退名称排序，未记录条目按名称排在已记录条目之后。移动普通目录时，其内部清单随目录一起移动。
 
@@ -20,7 +20,7 @@
 
 `createNoteDeck(name, directory?)` 只供 Host 的 PPT 服务使用：以 `0700` 独占创建 `.codingppt` 工程目录，同步父目录后返回相对路径与只在仍拥有本次目录时递归清理的句柄。文件库不写工程内容。同名、符号链接、越界路径或层级／条目超限按 `TypeError` 拒绝。
 
-`renameNote(path, name)` 在同一父目录内改名且拒绝覆盖。Markdown、思维导图及办公笔记保留原扩展名及大小写；名称可省略原扩展名，但不能转换格式。`.codingppt` 工程目录同样保留后缀。`deleteNote(path)` 单独删除一个笔记文件，或递归删除一个真实目录（包括幻灯片工程目录）。路径只接受笔记根目录内的相对路径，父链经 `realpath` 核对；条目符号链接不得改名或删除，递归删除不跟随目录内的链接。
+`renameNote(path, name)` 在同一父目录内改名且拒绝覆盖。Markdown、思维导图、流程图及办公笔记保留原扩展名及大小写；名称可省略原扩展名，但不能转换格式。`.codingppt` 工程目录同样保留后缀。`deleteNote(path)` 单独删除一个笔记文件，或递归删除一个真实目录（包括幻灯片工程目录）。路径只接受笔记根目录内的相对路径，父链经 `realpath` 核对；条目符号链接不得改名或删除，递归删除不跟随目录内的链接。
 
 `FileLibrary.moveNote(path, directory, before?)` 委托 `NoteStore.moveNote` 在同一写入队列内移动或排序：`directory: ''` 表示根目录，`before` 必须是目标目录直属条目路径，`null` 或省略表示末尾。同目录只写顺序，不重命名磁盘条目；跨目录保留名称并拒绝覆盖同名。源／目标父目录在 POSIX 上收紧为 `0700`；源条目、源／目标父链的符号链接及幻灯片工程父目录均拒绝，普通目录不能移入自身或后代，并继续遵守 8 层与 4096 节点预算。创建、改名和删除会尽量同步已有顺序清单；清单维护失败不撤销已成功的文件操作。跨目录移动若在磁盘改名后遇到目录同步或顺序写入失败，操作可能已经落盘但向调用方抛出错误，调用方应刷新最新目录。
 
@@ -35,6 +35,16 @@
 `readNoteMindmap(path)` 返回 `{path,revision,document}`，`revision` 是原始字节的 SHA-256 摘要，调用方按不透明字符串原样回传。`editNoteMindmap(path, revision, edits)` 与笔记目录移动、改名和删除使用同一写入队列，在队列内核对基准、按顺序验证和应用整批，再以一次原子替换发布。每批需要 1–32 个 `add`、`rename`、`move` 或 `delete` 操作；拒绝不明字段、未知主题、循环或删除／移动中心主题。`move.index` 按移除原节点后的目标子主题数组计数，从零开始；不传则追加。任一无效操作使整批不落盘。旧版本或重名抛出 `NoteConflictError`，文件或父目录已消失抛出 `NoteNotFoundError`，非法路径、文件结构或操作抛出 `TypeError`。
 
 目录和 Markdown 由 [`src/notes.ts`](src/notes.ts) 持有写入队列；思维导图在 [`src/mindmap-notes.ts`](src/mindmap-notes.ts) 检查文件身份及提交，在 [`src/mindmap.ts`](src/mindmap.ts) 校验主题与编辑，在 [`src/xmind.ts`](src/xmind.ts) 限定解包。
+
+### 流程图笔记
+
+包入口导出 `NOTE_FLOWCHART_SUFFIX`（`.codingflowchart`）以及 `FlowchartDocument`、`FlowchartNode`、`FlowchartEdge`、`FlowchartShape`、`FlowchartEdit`、`FlowchartSnapshot`。`createNoteFlowchart(name, directory?)` 独占创建一份还没有节点的原生文件，返回 `{path}`；目录参数必须为真实相对目录，不接受符号链接、幻灯片工程目录或越界路径，同名不覆盖。
+
+原生文档的 `version` 为 `1`，只包含 `nodes` 与 `edges`。节点含 `id`、`text`、封闭枚举 `shape`（`process` 步骤、`decision` 判断、`terminator` 开始结束、`io` 输入输出）和可选的 `x`／`y` 手动位置：两个坐标同时存在才有效，省略表示由编辑器按连线自动排版。连线含 `id`、`from`、`to`、`text`（分支标签，空串表示无标签）；端点必须指向已有节点，不能自连，同一方向只允许一条连线。文件最多 1 MiB、200 个节点、400 条连线；标识最多 64 字节，节点与连线文字最多 200 个 Unicode 码点且不超过 1024 个 UTF-8 字节，坐标是不超过 100000 的非负整数。
+
+`readNoteFlowchart(path)` 返回 `{path,revision,document}`，`revision` 是原始字节的 SHA-256 摘要，调用方按不透明字符串原样回传。`saveNoteFlowchart(path, revision, document)` 供编辑器整份替换：先校验完整文档，再在写入队列内核对基版并原子替换。`editNoteFlowchart(path, revision, edits)` 供助手按操作提交，每批 1–64 个 `add_node`、`update_node`、`delete_node`、`add_edge`、`update_edge`、`delete_edge` 或 `auto_layout`；`delete_node` 同时移除该节点的所有连线，`auto_layout` 清除所有手动位置。任一无效操作使整批不落盘。旧版本或重名抛出 `NoteConflictError`，文件或父目录已消失抛出 `NoteNotFoundError`，非法路径、结构或操作抛出 `TypeError`。
+
+目录和 Markdown 由 [`src/notes.ts`](src/notes.ts) 持有写入队列；流程图在 [`src/flowchart-notes.ts`](src/flowchart-notes.ts) 检查文件身份及提交，在 [`src/flowchart.ts`](src/flowchart.ts) 校验结构、预算与编辑。
 
 ### Word 与 Excel 笔记
 
@@ -60,6 +70,12 @@
 - `POST /api/notes/mindmap/import?name=<原文件名>&directory=<可选>`：`application/octet-stream` 请求体，按实际接收字节限制大小，成功返回 201 `{path}`。
 - `GET /api/notes/mindmap/read?path=<相对路径>`：成功返回 200 `MindMapSnapshot`。
 - `POST /api/notes/mindmap/edit`：JSON `{path,revision,edits}`，成功返回 200 `MindMapSnapshot`。
+
+流程图路由位于 `/api/notes/flowchart/`，与其他笔记路由共用回环同源检查与错误码约定；结构化操作编辑只经 Host 服务提供给助手工具，没有 HTTP 编辑路由。
+
+- `POST /api/notes/flowchart/create`：JSON `{name,directory?}`，成功返回 201 `{path}`。
+- `GET /api/notes/flowchart/read?path=<相对路径>`：成功返回 200 `FlowchartSnapshot`。
+- `POST /api/notes/flowchart/save`：JSON `{path,revision,document}`，成功返回 200 `FlowchartSnapshot`。
 
 Office 路由位于 `/api/notes/office/`，与其他笔记路由共用回环同源检查，不接收会话参数。成功和错误响应均标记 `private, no-store`。非法请求返回 400，跨源返回 403，缺失返回 404，方法不符返回 405，版本冲突或重名返回 409；其他失败返回不包含本机路径的 500。
 

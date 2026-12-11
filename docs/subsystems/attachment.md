@@ -165,6 +165,56 @@ export interface MindMapSnapshot {
 }
 ```
 
+### 流程图文档与快照
+
+流程图与 Markdown 入口同样隔离。`readNoteFlowchart` 返回文档与对应版本；`saveNoteFlowchart` 供编辑器按该版本整份替换，`editNoteFlowchart` 供助手按操作提交，版本变化或任一操作不合法时都不会写入，并与笔记目录移动、改名和删除共用写入队列。原生格式是自有 JSON，不读写 `.drawio` 等外部交换格式；路径、预算与操作清单见[文件库的流程图说明](../../packages/attachment/file-library/README.md#流程图笔记)。
+
+```ts type-equiv
+/** 流程图的节点形状；封闭联合，新增形状必须同时更新编辑器渲染与助手工具枚举。 */
+export type FlowchartShape = 'process' | 'decision' | 'terminator' | 'io'
+
+/** 流程图节点；`x`/`y` 是用户摆放的左上角坐标，省略时由编辑器按连线自动排版。 */
+export interface FlowchartNode {
+  id: string
+  text: string
+  shape: FlowchartShape
+  x?: number
+  y?: number
+}
+
+/** 有向连线；同一对节点只允许一条连线，`text` 是分支或条件标签，空串表示无标签。 */
+export interface FlowchartEdge {
+  id: string
+  from: string
+  to: string
+  text: string
+}
+
+/** 原生流程图的文件结构；版本、引用完整性和数量预算由 Host 校验。 */
+export interface FlowchartDocument {
+  version: 1
+  nodes: FlowchartNode[]
+  edges: FlowchartEdge[]
+}
+
+/** 一项结构化编辑；省略 `x`/`y` 的节点参与自动排版。 */
+export type FlowchartEdit =
+  | { op: 'add_node'; id?: string; text: string; shape?: FlowchartShape; x?: number; y?: number }
+  | { op: 'update_node'; id: string; text?: string; shape?: FlowchartShape; x?: number; y?: number }
+  | { op: 'delete_node'; id: string }
+  | { op: 'add_edge'; id?: string; from: string; to: string; text?: string }
+  | { op: 'update_edge'; id: string; from?: string; to?: string; text?: string }
+  | { op: 'delete_edge'; id: string }
+  | { op: 'auto_layout' }
+
+/** 流程图的一次磁盘读写；路径相对于笔记根目录。 */
+export interface FlowchartSnapshot {
+  path: string
+  revision: string
+  document: FlowchartDocument
+}
+```
+
 ### Word 与 Excel 文档快照
 
 文件库在笔记根目录下将 Word、Excel 分别存为 `.codingword`、`.codingexcel`；不走 Markdown 的读写接口。[文档类型](../../packages/attachment/file-library/src/types.ts)的格式版本为 `1`，`OfficeKind` 以 `word` 和 `excel` 区分段落文档与工作簿。`readNoteOffice` 返回 `OfficeSnapshot`，其中 `path` 相对笔记根目录，`revision` 对应实际磁盘字节。[文件库实现](../../packages/attachment/file-library/src/office-notes.ts)只接受根目录内的真实文件与父目录。

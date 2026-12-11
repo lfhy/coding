@@ -659,6 +659,7 @@
 - `ui-terminal` → `coding-client-ui-terminal`
 - `ui-notes` → `coding-client-ui-notes`
 - `ui-mindmap` → `coding-client-ui-mindmap`
+- `ui-flowchart` → `coding-client-ui-flowchart`
 - `ui-office` → `coding-client-ui-office`
 - `ui-settings-models` → `coding-client-ui-settings-models`
 - `ui-settings-proxy-pool` → `coding-client-ui-settings-proxy-pool`

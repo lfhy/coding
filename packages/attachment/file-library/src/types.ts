@@ -10,9 +10,9 @@ export interface NotesTreeNode {
   /**
    * `deck` 是以 `.codingppt` 结尾的幻灯片工程目录：它是一行幻灯片条目而不是可展开目录，
    * 因此不携带 `children`。目录内的工程文件由 PPT 工作台读写，不进入笔记树。
-   * `mindmap`、`word` 和 `excel` 是独立的结构化笔记文件，不能通过 Markdown 读写入口处理。
+   * `mindmap`、`flowchart`、`word` 和 `excel` 是独立的结构化笔记文件，不能通过 Markdown 读写入口处理。
    */
-  kind: 'dir' | 'file' | 'deck' | 'mindmap' | OfficeKind
+  kind: 'dir' | 'file' | 'deck' | 'mindmap' | 'flowchart' | OfficeKind
   path: string
   /** 文件修改时间戳（毫秒）；目录取其最后一次写入时间，供编辑端检测外部改动。 */
   mtimeMs: number
@@ -44,6 +44,50 @@ export interface MindMapSnapshot {
   path: string
   revision: string
   document: MindMapDocument
+}
+
+/** 流程图的节点形状；封闭联合，新增形状必须同时更新编辑器渲染与助手工具枚举。 */
+export type FlowchartShape = 'process' | 'decision' | 'terminator' | 'io'
+
+/** 流程图节点；`x`/`y` 是用户摆放的左上角坐标，省略时由编辑器按连线自动排版。 */
+export interface FlowchartNode {
+  id: string
+  text: string
+  shape: FlowchartShape
+  x?: number
+  y?: number
+}
+
+/** 有向连线；同一对节点只允许一条连线，`text` 是分支或条件标签，空串表示无标签。 */
+export interface FlowchartEdge {
+  id: string
+  from: string
+  to: string
+  text: string
+}
+
+/** 原生流程图的文件结构；版本、引用完整性和数量预算由 Host 校验。 */
+export interface FlowchartDocument {
+  version: 1
+  nodes: FlowchartNode[]
+  edges: FlowchartEdge[]
+}
+
+/** 一项结构化编辑；省略 `x`/`y` 的节点参与自动排版。 */
+export type FlowchartEdit =
+  | { op: 'add_node'; id?: string; text: string; shape?: FlowchartShape; x?: number; y?: number }
+  | { op: 'update_node'; id: string; text?: string; shape?: FlowchartShape; x?: number; y?: number }
+  | { op: 'delete_node'; id: string }
+  | { op: 'add_edge'; id?: string; from: string; to: string; text?: string }
+  | { op: 'update_edge'; id: string; from?: string; to?: string; text?: string }
+  | { op: 'delete_edge'; id: string }
+  | { op: 'auto_layout' }
+
+/** 流程图的一次磁盘读写；路径相对于笔记根目录。 */
+export interface FlowchartSnapshot {
+  path: string
+  revision: string
+  document: FlowchartDocument
 }
 
 /** 具有独立原生后缀的 Office 笔记类型。 */

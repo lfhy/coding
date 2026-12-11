@@ -2,6 +2,8 @@
 import { constants, type Stats } from 'node:fs'
 import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
+import { isFlowchartName } from './flowchart.ts'
+import { FlowchartNotes } from './flowchart-notes.ts'
 import { isMindmapName } from './mindmap.ts'
 import { MindmapNotes } from './mindmap-notes.ts'
 import {
@@ -75,10 +77,12 @@ export function isMarkdownNoteName(name: string): boolean {
 /** 文件库内部的笔记存储；根目录在每次操作时由文件库校验。 */
 export class NoteStore {
   readonly mindmaps: MindmapNotes
+  readonly flowcharts: FlowchartNotes
   readonly office: OfficeNotes
 
   constructor(private readonly root: string, private readonly openRoot: () => Promise<string>) {
     this.mindmaps = new MindmapNotes(root, openRoot, action => this.scheduleNotesWrite(action))
+    this.flowcharts = new FlowchartNotes(root, openRoot, action => this.scheduleNotesWrite(action))
     this.office = new OfficeNotes(root, openRoot, action => this.scheduleNotesWrite(action))
   }
 
@@ -186,7 +190,8 @@ export class NoteStore {
           }
         } else if (entry.isFile()) {
           const kind = officeKindOfName(entry.name)
-            ?? (isMindmapName(entry.name) ? 'mindmap' : isMarkdownNoteName(entry.name) ? 'file' : undefined)
+            ?? (isMindmapName(entry.name) ? 'mindmap'
+              : isFlowchartName(entry.name) ? 'flowchart' : isMarkdownNoteName(entry.name) ? 'file' : undefined)
           if (kind === undefined) continue
           const info = await lstat(full)
           if (info.isFile() && !info.isSymbolicLink()) nodes.push({ name: entry.name, kind, path: rel, mtimeMs: info.mtimeMs })
@@ -415,9 +420,10 @@ export class NoteStore {
       })
       if (current.isSymbolicLink() || !current.isFile() && !current.isDirectory()) throw new TypeError('笔记条目无效')
       const mindmap = current.isFile() && isMindmapName(basename(target))
+      const flowchart = current.isFile() && isFlowchartName(basename(target))
       const office = current.isFile() && officeKind !== undefined
       const sourceExtension = current.isFile() ? extname(target) : ''
-      if (current.isFile() && !office && !mindmap && !isMarkdownNoteName(target)) throw new TypeError('笔记扩展名无效')
+      if (current.isFile() && !office && !mindmap && !flowchart && !isMarkdownNoteName(target)) throw new TypeError('笔记扩展名无效')
       const leaf = safeName(name)
       const requestedExtension = current.isFile() ? extname(leaf) : ''
       if (current.isFile() && requestedExtension !== '' && requestedExtension.toLowerCase() !== sourceExtension.toLowerCase()) {
@@ -428,9 +434,10 @@ export class NoteStore {
         // 幻灯片工程目录与文件一样保留自己的后缀，用户只改名称部分。
         : isDeckDirectoryName(basename(target)) ? deckDirectoryName(leaf) : leaf
       const source = office ? await this.office.confirmEntry(rel, current)
-        : mindmap ? await this.mindmaps.confirmEntry(rel, current) : target
+        : mindmap ? await this.mindmaps.confirmEntry(rel, current)
+          : flowchart ? await this.flowcharts.confirmEntry(rel, current) : target
       const writeParent = dirname(source)
-      const targetPath = join(writeParent, office || mindmap ? safeName(fileName) : fileName)
+      const targetPath = join(writeParent, office || mindmap || flowchart ? safeName(fileName) : fileName)
       if (targetPath === source) return { path: rel }
       try { await lstat(targetPath); throw new NoteConflictError('笔记已存在') }
       catch (error) {
@@ -520,11 +527,13 @@ export class NoteStore {
 
       const officeKind = current.isFile() ? officeKindOfName(sourceName) : undefined
       const mindmap = current.isFile() && isMindmapName(sourceName)
-      if (current.isFile() && officeKind === undefined && !mindmap && !isMarkdownNoteName(sourceName)) {
+      const flowchart = current.isFile() && isFlowchartName(sourceName)
+      if (current.isFile() && officeKind === undefined && !mindmap && !flowchart && !isMarkdownNoteName(sourceName)) {
         throw new TypeError('笔记扩展名无效')
       }
       const source = officeKind !== undefined ? await this.office.confirmEntry(sourcePath.rel, current)
-        : mindmap ? await this.mindmaps.confirmEntry(sourcePath.rel, current) : sourceEntryPath
+        : mindmap ? await this.mindmaps.confirmEntry(sourcePath.rel, current)
+          : flowchart ? await this.flowcharts.confirmEntry(sourcePath.rel, current) : sourceEntryPath
       if (!sameEntry(await lstat(source), current)) throw new NoteConflictError('笔记条目已更换')
       const targetPath = join(destinationParent.target, sourceName)
       try {
@@ -575,6 +584,7 @@ export class NoteStore {
       } else {
         if (officeKind !== undefined) await unlink(await this.office.confirmEntry(rel, current))
         else if (isMindmapName(basename(entry))) await unlink(await this.mindmaps.confirmEntry(rel, current))
+        else if (isFlowchartName(basename(entry))) await unlink(await this.flowcharts.confirmEntry(rel, current))
         else if (!isMarkdownNoteName(entry)) throw new TypeError('笔记扩展名无效')
         else await unlink(entry)
       }

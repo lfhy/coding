@@ -293,6 +293,7 @@ export function installFileRoutes(ctx: Context, service: FileLibrary): void {
       },
     }), 'file-library: GET /api/notes/cwd')
     installMindmapRoutes(webCtx, service)
+    installFlowchartRoutes(webCtx, service)
     installOfficeRoutes(webCtx, service)
   })
 }
@@ -364,6 +365,54 @@ function installMindmapRoutes(ctx: Context, service: FileLibrary): void {
       throw new TypeError('编辑思维导图的载荷无效')
     }
     return service.editNoteMindmap(body.path, body.revision, body.edits)
+  })
+}
+
+function installFlowchartRoutes(ctx: Context, service: FileLibrary): void {
+  const subject = '流程图'
+  function route(
+    name: string, method: 'GET' | 'POST', status: number, respond: (req: IncomingMessage) => Promise<unknown>,
+  ): void {
+    const path = `/api/notes/flowchart/${name}`
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact', path,
+      handler: async (req, res) => {
+        res.setHeader('cache-control', 'private, no-store')
+        if (!trusted(ctx, req, res)) return
+        if (req.method !== method) { res.writeHead(405, { allow: method }); res.end(); return }
+        try {
+          json(res, status, await respond(req))
+        } catch (error) {
+          if (error instanceof NoteConflictError) { json(res, 409, { error: error.message }); return }
+          if (error instanceof NoteNotFoundError) { json(res, 404, { error: error.message }); return }
+          if (error instanceof TypeError) { json(res, 400, { error: error.message }); return }
+          ctx.logger.warn('file-library notes flowchart request failed', error)
+          json(res, 503, { error: '流程图暂不可用' })
+        }
+      },
+    }), `file-library: ${method} ${path}`)
+  }
+
+  route('create', 'POST', 201, async (req) => {
+    query(req, [], subject)
+    requestType(req, 'application/json', subject)
+    const body = await readJsonBody(req)
+    if (Object.keys(body).some(key => key !== 'name' && key !== 'directory')
+      || typeof body.name !== 'string' || body.directory !== undefined && typeof body.directory !== 'string') {
+      throw new TypeError('新建流程图的载荷无效')
+    }
+    return service.createNoteFlowchart(body.name, body.directory)
+  })
+  route('read', 'GET', 200, async req => service.readNoteFlowchart(query(req, ['path'], subject).get('path') ?? ''))
+  route('save', 'POST', 200, async (req) => {
+    query(req, [], subject)
+    requestType(req, 'application/json', subject)
+    const body = await readJsonBody(req)
+    if (Object.keys(body).some(key => key !== 'path' && key !== 'revision' && key !== 'document')
+      || typeof body.path !== 'string' || typeof body.revision !== 'string') {
+      throw new TypeError('保存流程图的载荷无效')
+    }
+    return service.saveNoteFlowchart(body.path, body.revision, body.document)
   })
 }
 

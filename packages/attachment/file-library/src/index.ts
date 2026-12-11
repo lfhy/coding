@@ -16,17 +16,19 @@ import { installFileRoutes } from './routes.ts'
 import { privateDirectory, safeName, syncDirectory } from './private-files.ts'
 import { isMarkdownNoteName, NoteStore } from './notes.ts'
 import type {
-  ManagedFileCategory, ManagedFileKind, ManagedFilePage, ManagedFileRecord, MindMapSnapshot, NotesTreeNode,
-  OfficeExport, OfficeKind, OfficeSnapshot,
+  FlowchartSnapshot, ManagedFileCategory, ManagedFileKind, ManagedFilePage, ManagedFileRecord, MindMapSnapshot,
+  NotesTreeNode, OfficeExport, OfficeKind, OfficeSnapshot,
 } from './types.ts'
 
 export { FileId } from './brand.ts'
 export { isDeckDirectoryName, NOTE_DECK_SUFFIX, NoteConflictError, NoteNotFoundError, StaleNoteError } from './note-path.ts'
+export { NOTE_FLOWCHART_SUFFIX } from './flowchart.ts'
 export { NOTE_MINDMAP_SUFFIX } from './mindmap.ts'
 export { NOTE_EXCEL_SUFFIX, NOTE_WORD_SUFFIX } from './office-notes.ts'
 export { hasRichWordContent, readWordParagraphs, readWordTables, type WordTableSnapshotEntry } from './office/word-snapshot.ts'
 export type {
   ExcelCell, ExcelMerge, ExcelSheet, ExcelStyle,
+  FlowchartDocument, FlowchartEdge, FlowchartEdit, FlowchartNode, FlowchartShape, FlowchartSnapshot,
   ManagedFileCategory, ManagedFileKind, ManagedFileRecord, ManagedFilePage,
   MindMapDocument, MindMapEdit, MindMapNode, MindMapSnapshot, NotesTreeNode,
   OfficeDocument, OfficeEdit, OfficeExport, OfficeKind, OfficeSnapshot, WordParagraph, WordParagraphAlign, WordParagraphStyle, WordRun,
@@ -426,6 +428,47 @@ export class FileLibrary extends Service {
    */
   async editNoteMindmap(path: string, revision: string, edits: unknown): Promise<MindMapSnapshot> {
     return this.notes.mindmaps.edit(path, revision, edits)
+  }
+
+  /**
+   * 独占创建还没有节点的原生流程图；画布内容由编辑器或助手写入。
+   * @param name - 期望的文件名，缺省补 `.codingflowchart`。
+   * @param directory - 可选的真实相对父目录。
+   * @returns 相对笔记根目录的新文件路径。
+   */
+  async createNoteFlowchart(name: string, directory?: string): Promise<{ path: string }> {
+    return this.notes.flowcharts.create(name, directory)
+  }
+
+  /**
+   * 读取流程图结构与实际磁盘字节对应的版本。
+   * @param path - 相对笔记根目录的真实流程图文件路径。
+   * @returns 规范路径、内容版本和结构化文档。
+   */
+  async readNoteFlowchart(path: string): Promise<FlowchartSnapshot> {
+    return this.notes.flowcharts.read(path)
+  }
+
+  /**
+   * 在版本一致时用整份文档替换流程图；无效文档不会落盘。
+   * @param path - 相对笔记根目录的真实流程图文件路径。
+   * @param revision - 读取时取得的不透明版本；过期时抛出 `NoteConflictError`。
+   * @param document - 待校验的完整原生文档。
+   * @returns 提交后的快照。
+   */
+  async saveNoteFlowchart(path: string, revision: string, document: unknown): Promise<FlowchartSnapshot> {
+    return this.notes.flowcharts.save(path, revision, document)
+  }
+
+  /**
+   * 串行校验基准版本并原子提交整批流程编辑；任何无效编辑都不会落盘。
+   * @param path - 相对笔记根目录的真实流程图文件路径。
+   * @param revision - 读取时取得的不透明版本；过期时抛出 `NoteConflictError`。
+   * @param edits - 非空且不超过 64 项的编辑操作。
+   * @returns 提交后的快照。
+   */
+  async editNoteFlowchart(path: string, revision: string, edits: unknown): Promise<FlowchartSnapshot> {
+    return this.notes.flowcharts.edit(path, revision, edits)
   }
 
   /** 独占创建完整的空白原生笔记。
