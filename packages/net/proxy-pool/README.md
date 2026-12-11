@@ -15,7 +15,7 @@
 
 - **节点持久化**：手工导入的节点镜像到 `proxy-pool-nodes` 设置分节（链接行
   形态，导入/删除即写盘），重启后自动重放恢复；订阅刷新的 `feed:` 临时节点
-  不落盘。链接行覆盖各协议字段（vless 的 TLS/ws 参数、vmess 的 base64 JSON、
+  不落盘。链接行保留 HTTP 代理的 http/https 区别与 HTTPS 的 SNI，也覆盖各协议字段（vless 的 TLS/ws 参数、vmess 的 base64 JSON、
   hysteria2 的 sni/insecure），往返无损。没有设置提供方时为 no-op，池照常
   运行只是节点随进程结束。
 - **池的出站控制**：`proxy-pool` 分节的 `mode` 是池自己的出站。`direct`（缺省）与
@@ -42,7 +42,7 @@
 
 ## 协议实现说明
 
-- HTTP 与 SOCKS5 按 RFC 逐字节实现握手（SOCKS5 支持无认证与用户名/密码两种方法）。
+- HTTP 与 SOCKS5 按 RFC 逐字节实现握手（SOCKS5 支持无认证与用户名/密码两种方法）。`http://` 节点通过明文 TCP 发送 CONNECT 与可选 Basic 凭据；`https://` 节点先验证代理服务器的 TLS 证书与主机名，握手成功后才通过加密连接发送 CONNECT 和凭据。HTTPS 节点可用 `sni` 指定证书主机名，默认使用节点地址；不允许以 `allowInsecure` 或 `insecure` 跳过校验，证书无效时拨号失败。
 - VLESS 按官方规范实现请求头（版本 0 + UUID + 指令 + 地址）；TLS 与 WebSocket 传输
   由节点描述符声明。
 - VMess 只实现 **AEAD**（alterId=0）请求头：HKDF 派生密钥 + ChaCha20-Poly1305 封装
@@ -132,6 +132,7 @@ None — 代理池是纯传输层能力，模型可见内容不因出站路径�
 - **Hysteria2 需要 QUIC 栈**：引入 QUIC 实现前该协议明确拒绝。
 - **节点凭据是明文链接行**：持久化分节按分享链接原文（含凭据）存放在本机
   设置文档里；接入凭据存储前由设置层决定是否加密。
+- **旧节点的 TLS 信息无法恢复**：已保存为 `http://` 的节点不会自动改为 HTTPS；如原代理使用 TLS，需删除旧节点并重新导入 `https://` 链接。
 - **Free 渠道并发请求共享全局 dispatcher**：`llm-opencode` 的出站切换按请求替换
   undici 全局 dispatcher；两个真正并发的代理请求会互相覆盖，Free 渠道的串行请求模式
   不受影响，见 `llm-opencode/src/outbound.ts` 的说明。DeepSeek 渠道改为逐请求注入

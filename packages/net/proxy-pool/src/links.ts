@@ -161,12 +161,17 @@ function parseHysteria2(source: string): ProxyNode {
 function parseClassic(source: string): ProxyNode {
   const url = new URL(source)
   const protocol: ProxyProtocol = source.startsWith('socks5://') ? 'socks5' : 'http'
+  const address = url.protocol === 'https:' && url.hostname.startsWith('[')
+    ? url.hostname.slice(1, -1)
+    : url.hostname
+  const tls = url.protocol === 'https:' ? tlsOf(url.searchParams, address) : undefined
   return {
     id: newNodeId(),
     name: decodeURIComponent(url.hash.slice(1)) || `${url.hostname}:${url.port}`,
     protocol,
-    address: url.hostname,
+    address,
     port: portOf(url.port || undefined, url.protocol, source),
+    ...url.protocol === 'https:' ? { tls: { ...tls, serverName: tls?.serverName || address } } : {},
     ...url.username.length > 0 ? { username: decodeURIComponent(url.username) } : {},
     ...url.password.length > 0 ? { secret: decodeURIComponent(url.password) } : {},
   }

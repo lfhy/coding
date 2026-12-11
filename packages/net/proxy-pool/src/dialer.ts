@@ -9,8 +9,8 @@
  */
 
 import { createHash, hkdfSync, randomBytes, webcrypto } from 'node:crypto'
-import { connect as tcpConnect, Socket } from 'node:net'
-import { connect as tlsConnect, TLSSocket } from 'node:tls'
+import { connect as tcpConnect, isIP, Socket } from 'node:net'
+import { checkServerIdentity, connect as tlsConnect, TLSSocket } from 'node:tls'
 import type { ProxyNode } from './types.ts'
 import { ProxyPoolError } from './types.ts'
 
@@ -71,9 +71,64 @@ async function connectNodeTls(node: ProxyNode, signal?: AbortSignal): Promise<TL
   })
 }
 
+/** HTTPS 代理必须验证节点证书，握手成功之前不能发送代理凭据。 */
+function connectHttpTls(node: ProxyNode, signal?: AbortSignal): Promise<TLSSocket> {
+  return new Promise((resolve, reject) => {
+    const serverName = node.tls?.serverName || node.address
+    const socket = tlsConnect({
+      host: node.address,
+      port: node.port,
+      ...(isIP(serverName) === 0 ? { servername: serverName } : {}),
+      rejectUnauthorized: true,
+      checkServerIdentity: (_hostname, certificate) => checkServerIdentity(serverName, certificate),
+    })
+    let settled = false
+    const fail = (error: Error) => {
+      settled = true
+      socket.off('secureConnect', onSecure)
+      socket.off('error', fail)
+      socket.off('close', onClose)
+      signal?.removeEventListener('abort', onAbort)
+      socket.destroy()
+      reject(new ProxyPoolError(`HTTPS proxy ${node.address}:${node.port} TLS failed: ${error.message}`, 'PROXY_DIAL_FAILED'))
+    }
+    const onAbort = () => {
+      if (settled) socket.destroy()
+      else fail(new Error('aborted'))
+    }
+    const onClose = () => {
+      signal?.removeEventListener('abort', onAbort)
+      if (!settled) fail(new Error('connection closed during TLS handshake'))
+    }
+    const onSecure = () => {
+      if (signal?.aborted) {
+        fail(new Error('aborted'))
+        return
+      }
+      settled = true
+      socket.off('error', fail)
+      resolve(socket)
+    }
+    socket.once('secureConnect', onSecure)
+    socket.once('error', fail)
+    socket.once('close', onClose)
+    signal?.addEventListener('abort', onAbort, { once: true })
+    if (signal?.aborted) onAbort()
+  })
+}
+
 /** HTTP CONNECT 隧道。 */
 async function dialHttp(node: ProxyNode, target: DialTarget): Promise<DialedStream> {
-  const socket = await connectToNode(node, target.signal)
+  if (node.tls?.allowInsecure === true) {
+    throw new ProxyPoolError('HTTPS proxy cannot disable TLS verification', 'PROXY_DIAL_FAILED')
+  }
+  const socket = node.tls === undefined
+    ? await connectToNode(node, target.signal)
+    : await connectHttpTls(node, target.signal)
+  if (node.tls !== undefined && target.signal?.aborted) {
+    socket.destroy()
+    throw new ProxyPoolError('aborted before HTTPS proxy CONNECT', 'PROXY_DIAL_FAILED')
+  }
   const auth = node.username !== undefined
     ? `Proxy-Authorization: Basic ${Buffer.from(`${node.username}:${node.secret ?? ''}`).toString('base64')}\r\n`
     : ''

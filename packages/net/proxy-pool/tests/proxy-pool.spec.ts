@@ -98,6 +98,19 @@ describe('parseProxyLink', () => {
     expect(socks).toMatchObject({ protocol: 'socks5', address: '1.2.3.4', port: 1080, username: 'user', secret: 'pass', name: 'sk' })
   })
 
+  it('区分 HTTPS、明文 HTTP 与 SOCKS5 代理的传输', () => {
+    expect(parseProxyLink('https://user:p%40ss@proxy.example#tls')).toMatchObject({
+      protocol: 'http', address: 'proxy.example', port: 443,
+      username: 'user', secret: 'p@ss', tls: { serverName: 'proxy.example' },
+    })
+    expect(parseProxyLink('https://[::1]:8443#ipv6')).toMatchObject({
+      protocol: 'http', address: '::1', port: 8443, tls: { serverName: '::1' },
+    })
+    expect(parseProxyLink('http://proxy.example')).toMatchObject({ protocol: 'http', port: 80 })
+    expect(parseProxyLink('http://proxy.example').tls).toBeUndefined()
+    expect(parseProxyLink('socks5://proxy.example:1080').tls).toBeUndefined()
+  })
+
   it('无法解析的链接给出稳定诊断；批量解析跳过坏行', () => {
     expect(() => parseProxyLink('trojan://x@y:443')).toThrow(/unsupported proxy link scheme/)
     const { nodes, skipped } = parseProxyLinks('socks5://1.2.3.4:1080\n\nnot-a-link\nhttp://5.6.7.8:8080')
@@ -139,12 +152,14 @@ async function fakeSocks5(send: (reply: Buffer, socket: import('node:net').Socke
 }
 
 describe('dialThrough', () => {
-  /** 起一个本地 HTTP CONNECT 假代理，记录收到的权威串。 */
-  function fakeHttpProxy(onConnect: (authority: string) => void): Promise<{ server: Server; port: number }> {
+  /** 起一个本地明文 HTTP CONNECT 假代理。 */
+  function fakeHttpProxy(
+    onConnect: (authority: string, authorization: string | undefined) => void,
+  ): Promise<{ server: Server; port: number }> {
     return new Promise((resolve) => {
       const server = createServer()
       server.on('connect', (req, socket) => {
-        onConnect(req.url ?? '')
+        onConnect(req.url ?? '', req.headers['proxy-authorization'])
         socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
       })
       server.listen(0, '127.0.0.1', () => {
@@ -156,10 +171,12 @@ describe('dialThrough', () => {
 
   it('HTTP 节点发出 CONNECT 并透传双向数据', async () => {
     let saw: string | undefined
-    const { server, port } = await fakeHttpProxy(authority => (saw = authority))
-    const node = parseProxyLink(`http://127.0.0.1:${port}#local`)
+    let authorization: string | undefined
+    const { server, port } = await fakeHttpProxy((authority, auth) => { saw = authority; authorization = auth })
+    const node = parseProxyLink(`http://u:p@127.0.0.1:${port}#local`)
     const stream = await dialThrough(node, { host: 'opencode.ai', port: 443 })
     expect(saw).toBe('opencode.ai:443')
+    expect(authorization).toBe(`Basic ${Buffer.from('u:p').toString('base64')}`)
     // 写一段数据应原样回到本地（假代理不转发，但流保持可写不报错）。
     stream.write('ping')
     stream.destroy()

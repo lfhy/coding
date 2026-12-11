@@ -84,9 +84,8 @@ export function mirrorPoolNodes(
 }
 
 /**
- * 把节点描述符还原成可再导入的分享链接行。socks5/http 带 TLS 与附加字段时
- * 降级为基线形态（协议本身不承载这些字段）；vless/vmess/hysteria2 的链接
- * 语法完整承载各自字段，往返无损。
+ * 把节点描述符还原成可再导入的分享链接行。HTTP 节点的 TLS 设置决定链接
+ * 使用 https；SOCKS5 的附加传输字段不写入链接。
  */
 export function nodeLink(node: ProxyNode): string {
   const fragment = `#${encodeURIComponent(node.name)}`
@@ -150,7 +149,16 @@ function classicLink(node: ProxyNode, fragment: string): string {
   const auth = node.username !== undefined
     ? `${encodeURIComponent(node.username)}:${encodeURIComponent(node.secret ?? '')}@`
     : node.secret !== undefined ? `${encodeURIComponent(node.secret)}@` : ''
-  return `${node.protocol}://${auth}${node.address}:${node.port}${fragment}`
+  const tls = node.protocol === 'http' ? node.tls : undefined
+  const scheme = tls === undefined ? node.protocol : 'https'
+  const params = new URLSearchParams()
+  if (tls?.serverName !== undefined && tls.serverName !== node.address) params.set('sni', tls.serverName)
+  if (tls?.allowInsecure === true) params.set('allowInsecure', '1')
+  const query = params.toString()
+  const address = tls !== undefined && node.address.includes(':') && !node.address.startsWith('[')
+    ? `[${node.address}]`
+    : node.address
+  return `${scheme}://${auth}${address}:${node.port}${query.length > 0 ? `?${query}` : ''}${fragment}`
 }
 
 /** 把当前注册表序列化为分节值（导入/删除后调用写入）。 */

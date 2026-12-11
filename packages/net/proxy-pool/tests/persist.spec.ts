@@ -78,7 +78,7 @@ describe('pool node persistence', () => {
     await new Promise((resolve) => { setTimeout(resolve, 0) })
 
     const disposeA = pool.registerNode(parseProxyLink('socks5://u:p@1.2.3.4:1080#a'))
-    pool.registerNode(parseProxyLink('http://5.6.7.8:8080#b'))
+    pool.registerNode(parseProxyLink('https://u:p@5.6.7.8:8443?sni=proxy.example#b'))
     // 写回在注册事件的监听器里同步发起、经设置的写队列落盘；等一个宏任务。
     await new Promise((resolve) => { setTimeout(resolve, 0) })
     const saved = settings.doc[PROXY_POOL_NODES_SETTINGS_NAMESPACE] as { links: string[] }
@@ -89,7 +89,7 @@ describe('pool node persistence', () => {
     disposeA()
     await new Promise((resolve) => { setTimeout(resolve, 0) })
     const afterRemove = settings.doc[PROXY_POOL_NODES_SETTINGS_NAMESPACE] as { links: string[] }
-    expect(afterRemove.links).toEqual(['http://5.6.7.8:8080#b'])
+    expect(afterRemove.links).toEqual(['https://u:p@5.6.7.8:8443?sni=proxy.example#b'])
 
     // 重启语义：新池在同一设置文档上重放，存者回归。
     const next = new Context()
@@ -103,7 +103,10 @@ describe('pool node persistence', () => {
     const rebooted = new ProxyPoolService(next, {})
     await rebooted.ready()
     await new Promise((resolve) => { setTimeout(resolve, 0) })
-    expect(rebooted.listNodes().map(node => node.name)).toEqual(['b'])
+    expect(rebooted.listNodes()).toMatchObject([{
+      name: 'b', protocol: 'http', address: '5.6.7.8', port: 8443,
+      username: 'u', secret: 'p', tls: { serverName: 'proxy.example' },
+    }])
     await next.fiber.dispose()
   })
 
@@ -132,6 +135,8 @@ describe('pool node persistence', () => {
       'hy2://letmein@example.com:8443?sni=cdn.example.com&insecure=1#hy',
       'socks5://u:p@1.2.3.4:1080#名字',
       'http://5.6.7.8:8080#plain',
+      'https://u:p%40ss@proxy.example#secure',
+      'https://u:p@[::1]:8443?sni=proxy.example#ipv6',
     ]
     for (const link of cases) {
       // id 每次解析都会重铸，往返断言看 id 之外的全部字段。

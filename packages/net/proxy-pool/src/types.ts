@@ -11,11 +11,11 @@
 /** 支持的出站协议。HTTP 与 SOCKS5 走既有 TCP 栈；其余三者参考对应官方协议规范实现。 */
 export type ProxyProtocol = 'http' | 'socks5' | 'vless' | 'vmess' | 'hysteria2'
 
-/** 传输层加密设置；VLESS/VMess 常见裸 TCP 或 WebSocket，Hysteria2 恒为 TLS over QUIC。 */
+/** 传输层加密设置；HTTP 节点包含此设置时使用 HTTPS 代理。 */
 export interface ProxyTls {
-  /** SNI 主机名；缺省用节点地址。 */
+  /** 证书校验使用的主机名；域名同时用于 SNI，缺省用节点地址。 */
   serverName?: string
-  /** 跳过证书校验（自签服务器）。 */
+  /** 跳过证书校验；HTTPS 代理不允许启用此选项。 */
   allowInsecure?: boolean
 }
 
@@ -50,7 +50,7 @@ export interface ProxyNode {
   secret?: string
   /** VMess 的 alterId；0 表示 AEAD。 */
   alterId?: number
-  /** TLS 设置；协议不需要 TLS 时省略。 */
+  /** TLS 设置；HTTP 节点省略时使用明文代理。 */
   tls?: ProxyTls
   /** 传输层设置；省略表示裸 TCP。 */
   transport?: ProxyTransport
