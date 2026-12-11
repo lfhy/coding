@@ -312,6 +312,7 @@ flowchart TD
     pkg_tool_memory["tool-memory"]
   end
   subgraph group_net["packages/net"]
+    pkg_acp_outbound["acp-outbound"]
     pkg_proxy_pool["proxy-pool"]
   end
   subgraph group_notes["packages/notes"]
@@ -437,6 +438,7 @@ flowchart TD
   pkg_host_directory_picker_browse --> pkg_invariants
   pkg_host_directory_picker_native --> pkg_invariants
   pkg_host_webserver --> pkg_invariants
+  pkg_acp_outbound --> pkg_invariants
   pkg_ppt_model --> pkg_invariants
   pkg_sandbox_windows_acl --> pkg_invariants
   pkg_storage --> pkg_invariants
@@ -1961,6 +1963,7 @@ flowchart TD
 | [`host-directory-picker-browse`](../packages/host/directory-picker-browse) | `host` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`host-directory-picker-native`](../packages/host/directory-picker-native) | `host` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`host-webserver`](../packages/host/webserver) | `host` | [`invariants`](../packages/runtime-diagnostics/invariants) |
+| [`acp-outbound`](../packages/net/acp-outbound) | `net` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`ppt-model`](../packages/ppt/model) | `ppt` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`sandbox-windows-acl`](../packages/sandbox/sandbox-windows-acl) | `sandbox` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`storage`](../packages/storage/storage) | `storage` | [`invariants`](../packages/runtime-diagnostics/invariants) |
