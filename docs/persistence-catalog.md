@@ -93,16 +93,23 @@ Sources: [`packages/core/session/src/types.ts:337`](../packages/core/session/src
 
 ### `agent/*`
 
+<a id="agentexecution-target--log-only"></a>
+
+#### `agent/execution-target` — log-only
+
+```ts persistence-catalog
+/** 会话下一轮使用的执行目标；只记录身份，不承载认证信息。 */
+'agent/execution-target': { target: AgentExecutionTarget }
+```
+
+Source: [`packages/core/agent/src/types.ts:24`](../packages/core/agent/src/types.ts)
+
 <a id="agentinboxspliced--log-only"></a>
 
 #### `agent/inbox/spliced` — log-only
 
 ```ts persistence-catalog
-/**
- * One normalized mutation of an agent's durable pending-message lists.
- * Live dispatch precedes projection mutation, so synchronous observers may
- * read the pre-splice inbox to recover the removed messages.
- */
+/** 队列的一次归一化变更；实时通知先于投影更新，监听器可读取移除前的消息。 */
 'agent/inbox/spliced': {
   target: InboxTarget
   start: number
@@ -112,7 +119,7 @@ Sources: [`packages/core/session/src/types.ts:337`](../packages/core/session/src
 }
 ```
 
-Source: [`packages/core/agent/src/types.ts:19`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:26`](../packages/core/agent/src/types.ts)
 
 ### `agent-preset/*`
 
@@ -572,7 +579,7 @@ Source: [`packages/plan/plan-mode/src/index.ts:50`](../packages/plan/plan-mode/s
 'ppt/project-opened': { sessionId: string; dir: string }
 ```
 
-Source: [`packages/ppt/ppt-workbench/src/index.ts:97`](../packages/ppt/ppt-workbench/src/index.ts)
+Source: [`packages/ppt/ppt-workbench/src/index.ts:106`](../packages/ppt/ppt-workbench/src/index.ts)
 
 ### `request/*`
 

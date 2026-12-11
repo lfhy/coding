@@ -18,6 +18,7 @@
  */
 export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'agent-preset/selected',
+  'agent/execution-target',
   'agent/inbox/spliced',
   'approval/asked',
   'approval/decided',
