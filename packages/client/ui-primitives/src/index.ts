@@ -22,7 +22,10 @@ export type {
   DesktopOverlayRequest,
 } from './desktop-overlay.ts'
 export { OutboundSelect } from './OutboundSelect.tsx'
-export type { OutboundSelectLabels, OutboundSelectMode, OutboundSelectProps, OutboundSelectValue } from './OutboundSelect.tsx'
+export type {
+  OutboundSelectLabels, OutboundSelectMode, OutboundSelectProps, OutboundSelectValue,
+  OutboundSelectSystemProps, OutboundSelectSystemValue,
+} from './OutboundSelect.tsx'
 export type { MenuEntry, MenuItem, MenuSeparator, MenuLabel } from './Menu.tsx'
 export { useAnchoredMaxHeight } from './useAnchoredMaxHeight.ts'
 export { useAnchoredPosition } from './useAnchoredPosition.ts'

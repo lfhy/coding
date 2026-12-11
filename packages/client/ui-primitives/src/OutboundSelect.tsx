@@ -1,5 +1,5 @@
 /**
- * 出站三选一控件：直连、内置代理池或自定义代理。
+ * 出站选择控件：直连、内置代理池、自定义代理，或按需启用的系统代理。
  *
  * 模型渠道详情、代理池设置和联网搜索设置都渲染同一份选择语义，因此这里只做
  * 受控呈现：调用方持有值、文案与保存时机，控件不读任何服务、不写设置。
@@ -7,6 +7,7 @@
  */
 
 import { useId } from 'react'
+import clsx from 'clsx'
 import type { ReactNode } from 'react'
 import css from './OutboundSelect.module.css'
 
@@ -30,7 +31,7 @@ export interface OutboundSelectLabels {
   url: string
 }
 
-/** Props of {@link OutboundSelect}. */
+/** {@link OutboundSelect} 的默认三种模式。 */
 export interface OutboundSelectProps {
   /** 当前选择。 */
   value: OutboundSelectValue
@@ -46,34 +47,61 @@ export interface OutboundSelectProps {
   onChange: (next: OutboundSelectValue) => void
   /** 自定义地址的键入；由调用方决定是否即时校验。 */
   onCustomUrlChange: (url: string) => void
+  /** 只有显式提供系统选项时才允许使用系统模式。 */
+  systemOption?: never
+}
+
+/** 启用系统选项时的受控值。 */
+export interface OutboundSelectSystemValue extends Omit<OutboundSelectValue, 'mode'> {
+  mode: OutboundSelectMode | 'system'
+}
+
+/** 显式提供系统选项及其文案，允许选择和回传系统模式。 */
+export interface OutboundSelectSystemProps extends Omit<OutboundSelectProps, 'systemOption' | 'value' | 'onChange'> {
+  systemOption: { label: string }
+  value: OutboundSelectSystemValue
+  onChange: (next: OutboundSelectSystemValue) => void
 }
 
 /**
- * 绘制出站三选一。
+ * 绘制受控的出站选择；只有传入系统选项时才显示系统模式。
  * @param props - 当前值、文案、禁用状态与回调。
  * @returns 分段控件，以及自定义模式下的地址输入。
  */
-export function OutboundSelect(props: OutboundSelectProps): ReactNode {
+export function OutboundSelect(props: OutboundSelectSystemProps): ReactNode
+// oxlint-disable-next-line typescript/unified-signatures -- 保留旧调用方的回调推断与 ComponentProps 类型。
+export function OutboundSelect(props: OutboundSelectProps): ReactNode
+export function OutboundSelect(props: OutboundSelectProps | OutboundSelectSystemProps): ReactNode {
   const { value, labels, disabled = false, invalid = false, urlPlaceholder, onChange, onCustomUrlChange } = props
   const urlId = useId()
-  const modes: readonly OutboundSelectMode[] = ['direct', 'pool', 'custom']
+  const modes: { mode: OutboundSelectMode | 'system'; label: string; onSelect: () => void }[] =
+    (['direct', 'pool', 'custom'] as const).map(mode => ({
+      mode,
+      label: labels[mode],
+      onSelect: () => {
+        onChange(mode === 'custom'
+          ? { mode: 'custom', customUrl: value.customUrl ?? '' }
+          : { mode })
+      },
+    }))
+  if (props.systemOption !== undefined) {
+    const onSystemChange = props.onChange
+    modes.unshift({ mode: 'system', label: props.systemOption.label, onSelect: () => { onSystemChange({ mode: 'system' }) } })
+  }
   return (
     <div className={css.outbound}>
-      <div className={css.segmented} role="group" aria-label={labels.group}>
-        {modes.map(mode => (
+      <div className={clsx(css.segmented, props.systemOption !== undefined && css.withSystem)}
+        role="group" aria-label={labels.group}>
+        {modes.map(({ mode, label, onSelect }) => (
           <button
             key={mode}
             type="button"
             className={css.segment}
             aria-pressed={value.mode === mode}
             disabled={disabled}
-            onClick={() => {
-              onChange(mode === 'custom'
-                ? { mode: 'custom', customUrl: value.customUrl ?? '' }
-                : { mode })
-            }}
+            onClick={onSelect}
           >
-            {mode === 'direct' ? labels.direct : mode === 'pool' ? labels.pool : labels.custom}
+            {label}
           </button>
         ))}
       </div>

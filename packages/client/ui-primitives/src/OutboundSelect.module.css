@@ -1,4 +1,4 @@
-/* 出站三选一：分段控件与自定义地址之间固定 8px 间距，三处设置页共用。 */
+/* 出站分段控件与自定义地址之间固定 8px 间距。 */
 .outbound {
   display: flex;
   flex-direction: column;
@@ -14,6 +14,17 @@
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 10px;
   background: var(--dsw-alias-bg-layer-1);
+}
+
+.withSystem {
+  box-sizing: border-box;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.withSystem .segment {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .segment {
