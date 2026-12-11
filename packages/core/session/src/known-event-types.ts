@@ -17,6 +17,11 @@
  * consumer exists.
  */
 export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'acp/message-delta',
+  'acp/message-end',
+  'acp/message-start',
+  'acp/prompt',
+  'acp/prompt-completed',
   'agent-preset/selected',
   'agent/execution-target',
   'agent/inbox/spliced',

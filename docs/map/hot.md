@@ -67,6 +67,12 @@
 - **渠道与模型**：设置和欢迎引导共用 `ProviderEditor.tsx`、`ModelListEditor.tsx`；`CustomProviderCard.tsx` 是唯一新增表单，不选渠道类型，新路由写入 `llm-pi-ai.providers`。`llm-deepseek` 在升级时将旧渠道与完成标记一并写入通用设置；保存成功后由 `llm-pi-ai` 接管同 ID 路由，失败则保留旧适配器；pi-ai 模型用 `models[].api` 或 `modelOverrides.<模型 ID>.api`。思考档位按模型声明解析，协议变更只改变发送方式；清除协议覆盖后恢复继承，只有 Free 的协议固定且不展示。新会话默认 Agent 模式仍写入 `packages/preset/agent-presets` 的 `modelDefaults`，切换既有会话的模型不切模式。
 - **连带与验证**：模型导航、欢迎引导或列布局变化时同步 `ui-settings-general`、`ui-settings-models` 与用户指南；搜索配置需同步 `ui-settings-search`、所属 Web 提供方和用户指南；搜索出站与模型渠道共用 `coding-proxy-pool` 的 `OutboundConfig`（直连／内置代理池／自定义代理），`pool` 模式按池自己的出站规则解析，因此改池规则要一并验证搜索请求路径；文件分区改动同步 `ui-files`、`file-library` 的列表协议与用户指南，并验证分页和同源拒绝；新 namespace 同步 schema、Host RPC、设置卡片和包 README；凭据字段不能只改表单，需验证来源及遮蔽拒绝。改主题目录时同步 `ui-theme` 的包 README、`NOTICE.md` 与用户指南：换缩略图后要重跑 `pnpm --filter coding-client-ui-theme gen:thumbnails`，改动配色后要看真实渲染（底纹是否透出、深浅两套是否都读得清）。定向运行 `pnpm exec vitest run packages/client/ui-settings/tests packages/client/ui-settings-general/tests packages/client/ui-settings-models/tests packages/client/ui-settings-search/tests packages/client/ui-theme/tests packages/host/apiproxy/tests/api-proxy-config.spec.ts`，可见界面再跑 `pnpm run test:gui`。
 
+## ACP 外部执行渠道
+
+- **路线**：[会话目标](../../packages/core/agent/src/execution-target.ts)记录原生或 ACP 渠道；[主循环](../../packages/core/agent-loop/src/acp-turn.ts)沿用同一 Agent、轮次和队列，把已记录输入交给可选的外部执行方，不伪造本地模型请求或工具调用。通信、受管配置、安装与代理解析分别见 [acp-client](../../packages/acp/acp-client/README.md)、[acp-profile](../../packages/acp/acp-profile/README.md)、[managed-install](../../packages/acp/managed-install/README.md) 和 [acp-outbound](../../packages/net/acp-outbound/README.md)；产品执行方、历史交接与设置界面仍需接入。
+- **目标**：新增由应用管理的 OpenCode 与 Codex 安装、登录、模型发现和按会话执行；ACP 渠道复用模型设置现有的代理入口、渠道出站配置与代理池能力，不另设代理设置，缺省解析系统代理。外部 Agent 的工具由它自己执行，不能冒充本地工具流水线。
+- **影响与验收**：关联模型设置、会话驱动与事件、审批和沙箱、受管子进程及代理；验证安装恢复、匿名与 OAuth、模型切换、按目标代理解析、权限拒绝、取消和冷回放，再更新本路线为已实现事实。
+
 ## PPT 创作模式的工作台
 
 - **路线**：`packages/client/runtime/src/client/sessions/service.ts` 的会话摘要持有 `agentPreset` 与 `blank`；`packages/client/ui-ppt-workbench/src/client/index.ts` 只为当前已开始对话的 `ppt` 会话自动打开一个外部标签，不向工作台 `+` 菜单贡献入口。标签由 `packages/client/ui-open-in-app/src/client/sidebar-tab-service.ts` 按会话管理，面板控制器位于 `ui-ppt-workbench/src/client/controller.ts`。

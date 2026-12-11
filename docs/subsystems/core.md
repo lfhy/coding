@@ -169,7 +169,7 @@ interface AgentOptions {
 
 在 `agent/request` 之后，分发要求 `provider` 与 `model` 都存在。提供 `maxTokens` 时，它必须是正安全整数，并限制每次对话模型请求的输出；省略时，系统会在写入请求 header 前填入确切模型的适配器默认值，否则提供方行为保持不变。agent 作用域的 `deployment:persona` 提示词段落可以遮蔽全局默认 persona。
 
-会话的 [`AgentExecutionTarget`](../../packages/core/agent/src/types.ts) 记录原生模型或 ACP 渠道与模型标识。目标切换在独占维护期间校验并写入日志，队列有待处理消息时拒绝；目标本身不包含凭据，也不启动外部进程。
+会话的 [`AgentExecutionTarget`](../../packages/core/agent/src/types.ts) 记录原生模型或 ACP 渠道与模型标识。目标切换在独占维护期间校验并写入日志，队列有待处理消息时拒绝；目标本身不包含凭据，也不启动外部进程。可选 [`AcpExecution`](../../packages/core/agent/src/acp-execution.ts) 接收已记录输入，负责外部请求、事件与清理。外部事件不进入原生 surface；历史交接完成前，不兼容的跨渠道切换、临时会话选择 ACP 和继承外部记录的 fork 使用 ACP 会被拒绝。
 
 inbox 即投递词汇——agent 以持久投影形式拥有的两条有序待处理消息列表：
 

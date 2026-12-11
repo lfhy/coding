@@ -2,6 +2,9 @@
 import type { SessionEvent } from 'coding-session'
 import type { Agent } from './runtime-types.ts'
 import type { AcpConnectionId, AgentExecutionTarget } from './types.ts'
+import { assertExecutionHistoryCompatible } from './execution-history-guard.ts'
+
+export { assertExecutionHistoryCompatible } from './execution-history-guard.ts'
 
 const NATIVE_TARGET: AgentExecutionTarget = Object.freeze({ kind: 'native' })
 const CONNECTION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
@@ -90,7 +93,7 @@ function assertNoPending(agent: Agent): void {
  * @param value - 调用方选择的目标。
  * @param prepare - 校验目标可用性；申请的资源由调用方在失败时释放。
  * @returns 目标发生变化时为 true。
- * @throws Agent 正忙、准备失败、操作取消或准备期间进入了待处理消息。
+ * @throws Agent 正忙、历史不能安全交接、准备失败、操作取消或准备期间进入了待处理消息。
  */
 export async function selectAgentExecutionTarget(
   agent: Agent,
@@ -100,11 +103,13 @@ export async function selectAgentExecutionTarget(
   const target = parseAgentExecutionTarget(value)
   return agent.runMaintenance(async (signal) => {
     assertNoPending(agent)
+    assertExecutionHistoryCompatible(agent.session, target)
     const current = foldAgentExecutionTarget(agent.session.events)
     if (JSON.stringify(current) === JSON.stringify(target)) return false
     await prepare(target, signal)
     signal.throwIfAborted()
     assertNoPending(agent)
+    assertExecutionHistoryCompatible(agent.session, target)
     agent.session.append('agent/execution-target', { target })
     return true
   })

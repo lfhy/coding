@@ -52,6 +52,7 @@
     "coding-llm": "workspace:^",
     "coding-scope": "workspace:^",
     "coding-session": "workspace:^",
+    "coding-session-persistence-jsonl": "workspace:^",
     "coding-system-prompt": "workspace:^",
     "coding-typert-protocol": "workspace:^",
     "coding-typert-registry": "workspace:^",

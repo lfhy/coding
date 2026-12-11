@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createUserMessage } from 'coding-llm'
 import { Session, SessionId } from 'coding-session'
 import type { TurnEndReason } from 'coding-session'
-import { foldConsumedWork } from 'coding-agent'
+import { createAcpConnectionId, foldConsumedWork } from 'coding-agent'
 
 /** One pending message, as the inbox records it. */
 function message(text: string) {
@@ -35,6 +35,14 @@ function steppedTurn(session: Session, turn: number, reason: TurnEndReason): voi
   session.append('turn/end', { turn, reason })
 }
 
+/** 记录外部请求的发送意图，不能单独证明远端已执行。 */
+function externalPrompt(session: Session, turn: number, promptIndex: number): void {
+  session.append('acp/prompt', {
+    turn, promptIndex, connectionId: createAcpConnectionId('opencode'), modelId: 'example/model',
+    remoteSessionId: 'remote-1', content: [{ type: 'text', text: '你好' }],
+  })
+}
+
 describe('foldConsumedWork', () => {
   it('reports nothing for a log that consumed no work', () => {
     const session = Session.create(SessionId('empty'))
@@ -50,6 +58,107 @@ describe('foldConsumedWork', () => {
 
     expect(foldConsumedWork(session.events).end?.data)
       .toEqual({ turn: 2, reason: { kind: 'max-tokens' } })
+  })
+
+  it('将完成响应与本轮外部请求匹配后计入已消费工作', () => {
+    const session = Session.create(SessionId('acp-completed'))
+    session.append('turn/start', { turn: 1 })
+    claim(session)
+    externalPrompt(session, 1, 1)
+    session.append('acp/prompt-completed', { turn: 1, promptIndex: 1, outcome: 'completed' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    expect(foldConsumedWork(session.events).end?.data.turn).toBe(1)
+  })
+
+  it('归属后缀从轮次内部开始时仍可结算完整外部请求', () => {
+    const session = Session.create(SessionId('acp-owned-suffix'))
+    session.append('turn/start', { turn: 1 })
+    const boundary = session.events.length
+    externalPrompt(session, 1, 1)
+    session.append('acp/prompt-completed', { turn: 1, promptIndex: 1, outcome: 'completed' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    expect(foldConsumedWork(session.events.slice(boundary)).end?.data.turn).toBe(1)
+    expect(foldConsumedWork(session.events.slice(boundary + 1)).end).toBeUndefined()
+  })
+
+  it('用边界前的请求匹配归属范围内的完成响应，但不计入旧结果', () => {
+    const session = Session.create(SessionId('acp-cross-boundary'))
+    steppedTurn(session, 1, { kind: 'completed' })
+    session.append('turn/start', { turn: 2 })
+    claim(session)
+    externalPrompt(session, 2, 1)
+    const boundary = session.events.length
+    session.append('acp/prompt-completed', { turn: 2, promptIndex: 1, outcome: 'max-tokens' })
+    session.append('turn/end', { turn: 2, reason: { kind: 'max-tokens' } })
+
+    expect(foldConsumedWork(session.events, boundary).end?.data)
+      .toEqual({ turn: 2, reason: { kind: 'max-tokens' } })
+    expect(foldConsumedWork(session.events, boundary + 1).end).toBeUndefined()
+    expect(foldConsumedWork(session.events, session.events.length).end).toBeUndefined()
+    expect(() => foldConsumedWork(session.events, -1)).toThrow(/边界/)
+    expect(() => foldConsumedWork(session.events, session.events.length + 1)).toThrow(/边界/)
+  })
+
+  it('边界前的请求不能与边界后不匹配的响应结算', () => {
+    const session = Session.create(SessionId('acp-cross-boundary-mismatch'))
+    session.append('turn/start', { turn: 1 })
+    externalPrompt(session, 1, 1)
+    const boundary = session.events.length
+    session.append('acp/prompt-completed', { turn: 1, promptIndex: 2, outcome: 'completed' })
+    session.append('acp/prompt-completed', { turn: 1, promptIndex: 1, outcome: 'completed' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    expect(foldConsumedWork(session.events, boundary)).toMatchObject({ unconfirmedExternal: true })
+  })
+
+  it('不将缺失或不匹配的完成响应当作外部请求已完成', () => {
+    const session = Session.create(SessionId('acp-unconfirmed'))
+    steppedTurn(session, 1, { kind: 'completed' })
+    session.append('turn/start', { turn: 2 })
+    claim(session)
+    externalPrompt(session, 2, 1)
+    session.append('acp/prompt-completed', { turn: 2, promptIndex: 2, outcome: 'completed' })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    session.append('turn/start', { turn: 3 })
+    claim(session)
+    externalPrompt(session, 3, 1)
+    session.append('turn/end', { turn: 3, reason: { kind: 'completed' } })
+
+    expect(foldConsumedWork(session.events)).toMatchObject({
+      end: { data: { turn: 3 } }, unconfirmedExternal: true,
+    })
+  })
+
+  it('未关闭的外部请求不能被旧结果掩盖，取消后保留实际取消原因', () => {
+    const session = Session.create(SessionId('acp-open-intent'))
+    steppedTurn(session, 1, { kind: 'completed' })
+    session.append('turn/start', { turn: 2 })
+    externalPrompt(session, 2, 1)
+    const boundary = session.events.length
+    expect(foldConsumedWork(session.events, boundary)).toMatchObject({ unconfirmedExternal: true })
+
+    session.append('turn/end', { turn: 2, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+    expect(foldConsumedWork(session.events, boundary)).toMatchObject({
+      end: { data: { turn: 2, reason: { kind: 'aborted' } } },
+    })
+    expect(foldConsumedWork(session.events, boundary).unconfirmedExternal).toBeUndefined()
+  })
+
+  it('外部请求完成后仍以轮次实际错误结算，并保留后续取消', () => {
+    const session = Session.create(SessionId('acp-failed'))
+    session.append('turn/start', { turn: 1 })
+    claim(session)
+    externalPrompt(session, 1, 1)
+    session.append('acp/prompt-completed', { turn: 1, promptIndex: 1, outcome: 'max-tokens' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { message: '失败', code: 'UNKNOWN' } } })
+    cancelPending(session)
+
+    expect(foldConsumedWork(session.events)).toEqual({
+      end: session.events.findLast(event => event.type === 'turn/end'),
+      droppedUnrun: true,
+    })
   })
 
   it('reports a turn that claimed its input and then failed before any step', () => {

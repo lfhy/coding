@@ -134,9 +134,9 @@ workspace 共 293 个包，按 group 分节。每行给出包目录、职责（R
 
 ## packages/core
 
-- `packages/core/agent` — Agent 接口、注册表、进程本地发起方作用域，以及 `agent/*` 事件词汇 入口 `src/index.ts`（tests 7）
+- `packages/core/agent` — Agent 接口、注册表、进程本地发起方作用域，以及 `agent/*` 事件词汇 入口 `src/index.ts`（tests 10）
 - `packages/core/agent-default-model` — 该部署默认值供入口在创建尚无会话级模型选择的 Agent 时使用 入口 `src/index.ts`（tests 1）
-- `packages/core/agent-loop` — agent（智能体）的唯一具体实现插件和循环驱动器 入口 `src/index.ts`（tests 19）
+- `packages/core/agent-loop` — agent（智能体）的唯一具体实现插件和循环驱动器 入口 `src/index.ts`（tests 21）
 - `packages/core/agent-tool-presentation` — agent preset 用来声明「模型看到的工具是哪一种形态」的那一行：`native`（全部 schema）、`code`… 入口 `src/index.ts`（tests 1）
 - `packages/core/scope` — 带作用域的注册原语 入口 `src/index.ts`（tests 3）
 - `packages/core/session` — 事件溯源的会话日志和内存存储 入口 `src/index.ts`（tests 13）
@@ -395,7 +395,7 @@ workspace 共 293 个包，按 group 分节。每行给出包目录、职责（R
 
 ## packages/subagent
 
-- `packages/subagent/subagent` — subagent seam 允许一个 agent（智能体）通过具名提供方把工作委派给子 agent [client] 入口 `src/index.ts`（tests 10）
+- `packages/subagent/subagent` — subagent seam 允许一个 agent（智能体）通过具名提供方把工作委派给子 agent [client] 入口 `src/index.ts`（tests 11）
 - `packages/subagent/subagent-acp` — ACP（Agent Client Protocol）提供方会在全新的子进程中运行每个 subagent… 入口 `src/index.ts`（tests 1）
 - `packages/subagent/subagent-claude-code` — 本包（package）注册由 Profile 命名、默认名称为 `claude-code` 的 Claude Code subagent 提供方 [bundle] 入口 `src/index.ts`（tests 2）
 - `packages/subagent/subagent-codex` — 本包注册由 Profile 命名、默认名称为 `codex` 的 Codex subagent 提供方 [bundle] 入口 `src/index.ts`（tests 2）

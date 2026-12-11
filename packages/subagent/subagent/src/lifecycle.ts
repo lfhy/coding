@@ -197,11 +197,15 @@ export function createActivationObserver(
       emit('subagent/start', identity, parent)
     },
     capture: (child: Agent): void => {
-      const own = child.session.events.slice(boundary)
-      const output = finalAssistantOutput(own)
-      captured = {
-        stopReason: epochStopReason(own),
-        ...output === undefined ? {} : { output },
+      try {
+        const output = finalAssistantOutput(child.session.events, boundary)
+        captured = {
+          stopReason: epochStopReason(child.session.events, boundary),
+          ...output === undefined ? {} : { output },
+        }
+      } catch {
+        // 损坏的外部事件不能作为结果，也不能阻止生命周期结算。
+        captured = { stopReason: 'error' }
       }
     },
     terminal,
@@ -217,23 +221,15 @@ export function createActivationObserver(
 }
 
 /**
- * Why this child's epoch ended, for the terminal lifecycle edge and the
- * manager's own parent delivery. The child's own log is authoritative:
- * teardown succeeding says nothing about whether the model errored, hit its
- * token ceiling, or was cancelled, so deriving the reason from disposal would
- * report failed work as completed.
- *
- * {@link foldConsumedWork} supplies both halves the raw turn sequence cannot:
- * which turn accounts for the work this epoch consumed, and whether accepted
- * work was cancelled after it without any turn opening over it. A recorded
- * failure still wins over a cancellation — stopping a child that had already
- * failed does not turn its failure into a cancellation.
- * @param events - this epoch's own event suffix.
- * @returns its terminal stop reason; `completed` only for an epoch that both
- *   closed cleanly and had nothing left to run.
+ * 根据子会话日志确定本次生命周期的结束原因，而不是从资源释放是否成功推断。
+ * 已记录的失败优先于随后发生的取消；边界前的记录只用于核对未完成的请求。
+ * @param events - 子会话的完整日志。
+ * @param boundary - 本次生命周期在日志中的起始位置。
+ * @returns 本次生命周期的结束原因；仅正常结束且无待运行工作时返回 completed。
  */
-function epochStopReason(events: readonly SessionEvent[]): SubagentResult['stopReason'] {
-  const { end, droppedUnrun } = foldConsumedWork(events)
+function epochStopReason(events: readonly SessionEvent[], boundary: number): SubagentResult['stopReason'] {
+  const { end, droppedUnrun, unconfirmedExternal } = foldConsumedWork(events, boundary)
+  if (unconfirmedExternal) return 'error'
   switch (end?.data.reason.kind) {
     case 'max-tokens':
       return 'max-tokens'

@@ -1,15 +1,11 @@
 /**
- * Canonical selection of a child's final assistant output. Backend run results
- * and `subagent/end.lastAssistantMessage` apply the same rule: select the last
- * non-empty assistant message. An empty-content message records usage only
- * when the loop appends it after a max-tokens step with no executable blocks,
- * so it does not replace earlier output. If no non-empty message exists,
- * select the accumulated assistant text. Selection is independent of the
- * run's stop reason.
+ * 选择子会话最终输出：原生完整消息与 ACP 外部文本按实际顺序竞争，
+ * 没有完整结果时沿用原生文本流回退；归属边界之前的正文不会交付。
  *
  * @module coding-subagent/assistant-output
  */
 
+import { createAcpValidationState, prepareAcpEvent } from 'coding-agent'
 import type { ContentBlock } from 'coding-llm'
 import type { SessionEvent } from 'coding-session'
 
@@ -59,16 +55,39 @@ export class AssistantOutputFold {
 }
 
 /**
- * Apply the selection rule to one complete child-owned event suffix.
- * @param events - the child-owned events (after any seed or epoch boundary).
- * @returns the selected output, or `undefined` when the child produced none.
+ * 从子会话中选择归属范围内的最终输出；含 ACP 事件时须提供从头开始的完整日志。
+ * @param events - 完整日志，或仅含原生事件的兼容后缀。
+ * @param ownedFrom - 归属范围的起始下标；此前内容只参与 ACP 状态校验。
+ * @returns 最新的非空外部文本或原生完整消息；两者皆无时回退原生流式文本。
+ * @throws 归属边界或 ACP 事件序列无效。
  */
-export function finalAssistantOutput(events: readonly SessionEvent[]): ContentBlock[] | undefined {
-  // TODO: this folds the complete suffix once per run/epoch settlement. If a
-  // long continuable epoch ever profiles hot here, scan backward with early
-  // exit for the last non-empty message and fold text deltas only on the
-  // no-message fallback.
-  const fold = new AssistantOutputFold()
-  for (const event of events) fold.push(event)
-  return fold.collect()
+export function finalAssistantOutput(events: readonly SessionEvent[], ownedFrom = 0): ContentBlock[] | undefined {
+  if (!Number.isSafeInteger(ownedFrom) || ownedFrom < 0 || ownedFrom > events.length) {
+    throw new RangeError('输出归属边界无效')
+  }
+  const hasAcp = events.some(event => event.type.startsWith('acp/'))
+  let state = hasAcp ? createAcpValidationState() : undefined
+  const native = new AssistantOutputFold()
+  let winner: { kind: 'native'; content: ContentBlock[] } | { kind: 'acp'; parts: string[] } | undefined
+  let parts: string[] = []
+  for (const [index, event] of events.entries()) {
+    const transition = state === undefined ? undefined : prepareAcpEvent(state, event)
+    if (transition !== undefined) state = transition.next
+    if (index < ownedFrom) continue
+    const current = transition === undefined ? event : transition.acp ?? transition.candidate as unknown as SessionEvent
+    native.push(current)
+    if (current.type === 'assistant/message' && current.data.message.content.length > 0) {
+      winner = { kind: 'native', content: current.data.message.content }
+    } else if (current.type === 'acp/message-start') {
+      parts = []
+    } else if (current.type === 'acp/message-delta' && current.data.text.length > 0) {
+      parts.push(current.data.text)
+      winner = { kind: 'acp', parts }
+    } else if (current.type === 'acp/message-end' || current.type === 'turn/end') {
+      parts = []
+    }
+  }
+  if (winner?.kind === 'native') return winner.content
+  if (winner?.kind === 'acp') return [{ type: 'text', text: winner.parts.join('') }]
+  return native.collect()
 }

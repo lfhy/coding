@@ -129,6 +129,7 @@ export const SERVICE_PAGE: Record<string, string> = {
  * `cordis_runtime_inspect what:"client"` 读取）。
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
+  acpExecution: 'Host 的可选接口型 ACP 执行提供方；packages/core/agent/README.md 持有契约',
   agent: 'not a service: the DX accessor field on Agent.ctx (root accessor defaulting to undefined) — docs/subsystems/core.md owns the Agent handle',
   appExit: 'not a service: launcher-provided bounded process-exit callback — packages/boot/cmdline/README.md owns the launcher contract',
   cmdlineArgs: 'not a service: launcher-provided immutable app argument accessor — packages/boot/cmdline/README.md owns the launcher contract',

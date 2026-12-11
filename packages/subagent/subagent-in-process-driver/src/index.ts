@@ -204,24 +204,24 @@ function drivePublishedRun(
   }
 }
 
-/** Read one settled child's result from events after its activation boundary. */
+/** 从子会话归属边界后的事件中读取结算结果。 */
 function readResult(
   child: Agent,
   boundary: number,
   cancelled: boolean,
   structured?: { captured?: { value: unknown } | undefined },
 ): SubagentResult {
-  const own = child.session.events.slice(boundary)
-  // `droppedUnrun` is deliberately unread: a one-shot prompt is claimed by its
-  // awaited first turn almost immediately, and the owner's own teardown is the
-  // `cancelled` flag below. A cancellation with no accounting turn resolves
-  // `error` through `toStopReason(undefined)`, which never overstates success.
-  const lastEnd = foldConsumedWork(own).end
-  // The seam's canonical selection rule; a partial answer survives cancel and truncation.
-  const output: ContentBlock[] = finalAssistantOutput(own) ?? []
-  const recorded = toStopReason(lastEnd?.data.reason)
-  // Disposal can tear the owner down before the loop records its ordinary
-  // `aborted` end, yielding `disposed` instead.
+  let output: ContentBlock[]
+  let recorded: SubagentStopReason
+  try {
+    // 边界前的日志只用于校验尚未结束的外部请求，不作为本次输出。
+    const consumed = foldConsumedWork(child.session.events, boundary)
+    output = finalAssistantOutput(child.session.events, boundary) ?? []
+    recorded = consumed.unconfirmedExternal ? 'error' : toStopReason(consumed.end?.data.reason)
+  } catch {
+    return { output: [], stopReason: cancelled ? 'aborted' : 'error' }
+  }
+  // 资源释放可能先于普通 aborted 结束事件。
   const stopReason: SubagentStopReason = cancelled && recorded !== 'completed' ? 'aborted' : recorded
   if (structured !== undefined) {
     if (structured.captured !== undefined) {

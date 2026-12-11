@@ -5188,6 +5188,9 @@ importers:
       coding-session:
         specifier: workspace:^
         version: link:../session
+      coding-session-persistence-jsonl:
+        specifier: workspace:^
+        version: link:../../session/session-persistence-jsonl
       coding-system-prompt:
         specifier: workspace:^
         version: link:../system-prompt

@@ -65,9 +65,8 @@ export interface SubagentRunEndInfo {
   /** The terminal stop reason. */
   readonly stopReason: SubagentResult['stopReason']
   /**
-   * The child's final assistant output, selected by the same rule as
-   * {@link SubagentResult.output}; absent on infrastructure rejection or when
-   * the child produced none.
+   * 子级最终输出，选择规则与 {@link SubagentResult.output} 一致；
+   * 基础设施拒绝或子级没有输出时不存在。
    */
   readonly lastAssistantMessage?: ContentBlock[]
 }
@@ -218,10 +217,8 @@ export type SubagentStopReason = SubagentStopReasonMap[keyof SubagentStopReasonM
  */
 export interface SubagentResult {
   /**
-   * The child's final assistant output is the content of its last non-empty
-   * assistant message. Empty-content messages, including usage-only messages,
-   * are skipped. Without a non-empty message, the output is its accumulated
-   * assistant text stream, or `[]` when the child produced neither.
+   * 子级最后的非空原生消息或外部文本；没有时回退到累计的原生文本流。
+   * 空消息不覆盖已有输出；两者都没有时为 `[]`。
    */
   readonly output: ContentBlock[]
   /**

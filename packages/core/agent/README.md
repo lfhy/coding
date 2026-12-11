@@ -14,7 +14,11 @@ Agent 接口、注册表、进程本地发起方作用域，以及 `agent/*` 事
 
 `AgentOptions` 提供初始的提供方／模型路由，以及可选的正数 `maxTokens` 输出上限。具体循环会解析确切模型的适配器默认值，把生效上限记录到请求 header，并应用到每次对话模型请求；显式 Agent 选项优先，省略时由适配器或提供方路由默认值控制。
 
-`AgentExecutionTarget` 区分原生模型和 ACP 渠道／模型，默认原生；`selectAgentExecutionTarget` 在独占维护边界校验目标并检查待处理队列，准备成功且期间没有新输入时才追加 `agent/execution-target`。`foldAgentExecutionTarget` 从日志恢复，遇到非法目标时拒绝。此接口只负责选择事实，不负责启动或驱动外部 Agent。
+`AgentExecutionTarget` 区分原生模型和 ACP 渠道／模型，默认原生；`selectAgentExecutionTarget` 在独占维护边界校验目标并检查待处理队列，准备成功且期间没有新输入时才追加 `agent/execution-target`。`foldAgentExecutionTarget` 从日志恢复，遇到非法目标时拒绝。可选的 `ctx.get('acpExecution')` 接收已记录输入并负责真实 ACP 请求、外部事件和资源收敛；缺席时 ACP 目标明确失败。
+
+ACP 的发送意图、完成响应及外部文本增量使用仅日志事件，不进入原生消息 surface。`foldAcpEvents` 验证完整日志并回放；生产方可用 `createAcpValidationState`、`prepareAcpEvent` 和 `commitAcpEvent` 在追加前校验、追加成功后提交状态。发送意图必须在发出请求前持久化，只有验证匹配的远端响应后才可写完成事件；完成事件缺失不证明远端未执行。事件、单次输出、消息和增量数量均受导出常量限制。
+
+`assertExecutionHistoryCompatible` 在选择和实际执行前拒绝尚未交接的跨渠道或跨模型历史；同渠道同模型可继续，推理档位变化不改变历史归属。临时会话以及种子含外部事件的 fork 不能使用 ACP，以免丢失持久记录或误用父会话的远端身份。原生／外部历史交接尚未实现，不能把该检查当作切换功能。
 
 - `ctx.agents.register(agent: Agent): () => void`：记录一个 **已经构造完成** 的 agent。随调用 fiber dispose。
 - 高级有序生命周期：`enter(agent, owner): () => void` 强制 `agent.id === agent.session.id`，执行权威 ID 冲突检查，并在不通知的情况下插入；`owner` 显式记录实时创建方 agent 关系（根 agent 为 `undefined`），与持久会话谱系无关。`announce(agent)` 恰好发出一次 `agent/created`。创建监听器同步请求的 detach 会延后到该次分发结束；每次 detach 都会检查捕获的条目对象，因此陈旧能力无法删除后续使用同一 ID 的替代项。异步工厂使用这一拆分；普通插件使用 `register()`。

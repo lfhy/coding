@@ -91,6 +91,63 @@ Sources: [`packages/core/session/src/types.ts:337`](../packages/core/session/src
 
 ## Events
 
+### `acp/*`
+
+<a id="acpmessage-delta--log-only"></a>
+
+#### `acp/message-delta` — log-only
+
+```ts persistence-catalog
+/** ACP 文本消息的有序增量。 */
+'acp/message-delta': AcpMessageDelta
+```
+
+Source: [`packages/core/agent/src/types.ts:72`](../packages/core/agent/src/types.ts)
+
+<a id="acpmessage-end--log-only"></a>
+
+#### `acp/message-end` — log-only
+
+```ts persistence-catalog
+/** ACP 文本消息结束；关闭前缀也可标记为中断。 */
+'acp/message-end': AcpMessageEnd
+```
+
+Source: [`packages/core/agent/src/types.ts:74`](../packages/core/agent/src/types.ts)
+
+<a id="acpmessage-start--log-only"></a>
+
+#### `acp/message-start` — log-only
+
+```ts persistence-catalog
+/** ACP 文本消息开始，身份由本地生成。 */
+'acp/message-start': AcpMessageIdentity
+```
+
+Source: [`packages/core/agent/src/types.ts:70`](../packages/core/agent/src/types.ts)
+
+<a id="acpprompt--log-only"></a>
+
+#### `acp/prompt` — log-only
+
+```ts persistence-catalog
+/** 实际发送前记录的 ACP 提示词，仅属于日志而非本地模型请求。 */
+'acp/prompt': AcpPromptEvent
+```
+
+Source: [`packages/core/agent/src/types.ts:66`](../packages/core/agent/src/types.ts)
+
+<a id="acpprompt-completed--log-only"></a>
+
+#### `acp/prompt-completed` — log-only
+
+```ts persistence-catalog
+/** 收到并校验本次提示词成功响应后的完成事实，不可由发送意图推断。 */
+'acp/prompt-completed': AcpPromptCompleted
+```
+
+Source: [`packages/core/agent/src/types.ts:68`](../packages/core/agent/src/types.ts)
+
 ### `agent/*`
 
 <a id="agentexecution-target--log-only"></a>
@@ -102,7 +159,7 @@ Sources: [`packages/core/session/src/types.ts:337`](../packages/core/session/src
 'agent/execution-target': { target: AgentExecutionTarget }
 ```
 
-Source: [`packages/core/agent/src/types.ts:24`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:64`](../packages/core/agent/src/types.ts)
 
 <a id="agentinboxspliced--log-only"></a>
 
@@ -119,7 +176,7 @@ Source: [`packages/core/agent/src/types.ts:24`](../packages/core/agent/src/types
 }
 ```
 
-Source: [`packages/core/agent/src/types.ts:26`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:76`](../packages/core/agent/src/types.ts)
 
 ### `agent-preset/*`
 

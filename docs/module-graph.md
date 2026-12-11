@@ -119,6 +119,7 @@ flowchart TD
     pkg_acp["acp"]
     pkg_acp_client["acp-client"]
     pkg_acp_managed_install["acp-managed-install"]
+    pkg_acp_profile["acp-profile"]
   end
   subgraph group_api["packages/api"]
     pkg_api_gateway["api-gateway"]
@@ -451,6 +452,8 @@ flowchart TD
   pkg_acp_client --> pkg_brand
   pkg_acp_client --> pkg_invariants
   pkg_acp_client --> pkg_subprocess
+  pkg_acp_profile --> pkg_brand
+  pkg_acp_profile --> pkg_invariants
   pkg_attachment --> pkg_brand
   pkg_attachment --> pkg_invariants
   pkg_client_modules --> pkg_host_webserver
@@ -1976,6 +1979,7 @@ flowchart TD
 | [`typert-protocol`](../packages/typert/protocol) | `typert` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`typert-registry`](../packages/typert/registry) | `typert` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`acp-client`](../packages/acp/acp-client) | `acp` | [`brand`](../packages/util/brand), [`invariants`](../packages/runtime-diagnostics/invariants), [`subprocess`](../packages/subprocess/subprocess) |
+| [`acp-profile`](../packages/acp/acp-profile) | `acp` | [`brand`](../packages/util/brand), [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`attachment`](../packages/attachment/attachment) | `attachment` | [`brand`](../packages/util/brand), [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`client-modules`](../packages/client/modules) | `client` | [`host-webserver`](../packages/host/webserver), [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`credentials`](../packages/credentials/credentials) | `credentials` | [`brand`](../packages/util/brand), [`invariants`](../packages/runtime-diagnostics/invariants) |

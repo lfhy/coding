@@ -335,3 +335,6 @@ declare module '@deepseek-ai/cordis' {
     'agent/error'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; error: unknown }): void
   }
 }
+
+export * from './acp-events.ts'
+export type { AcpExecution, AcpPromptInput } from './acp-execution.ts'

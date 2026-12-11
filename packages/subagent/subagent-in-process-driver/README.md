@@ -12,7 +12,7 @@
 2. 直接调用 `parent.ctx.agents.create`，把必需的请求信号传入工厂的创建事务。
 3. 在该事务未发布的设置窗口中，安装请求的 persona、工具限制和结构化输出运行时。
 4. 发布子 agent，保留返回的 `AgentHandle`，并通过先调用 `child.followup(prompt)`、再调用 `child.whenIdle()` 来驱动一项任务。
-5. 从完整的自有子运行中读取子 agent 自身的输出——最后一条非空 assistant 消息（记录 usage 的空内容消息会被跳过），若没有这类消息则取其累积的 assistant 文本——以及最终持久化的轮次原因，并排除任何 fork 初始内容。
+5. 从子 agent 完整日志校验并读取归属范围内的原生消息或外部文本及轮次原因；fork 初始内容只参与事件身份校验，不进入结果。外部事件损坏或成功响应未确认时报告失败。
 
 子 agent 会获得父 agent 的工作目录／会话谱系；父会话为 `transient` 时，通过 `parent.ctx.agents.create` 在发布前继承这一属性，子日志不进入会话持久化或全文查询。除非 `request.agentOptions` 覆盖，否则还会继承父 agent 的提供方、模型和输出 token 上限。它获得全新的扁平注册作用域：父级所有权不会导入父 agent 的工具限制，也不会建立权限子集。
 

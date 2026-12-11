@@ -66,6 +66,8 @@ dsh --profile web --dump-config
 
 一个**步骤**是一次模型请求加上它调用的工具。一个**轮次**包含零个或多个步骤：它在领取首条输入之前打开，并在不再欠下任何工作时关闭。
 
+原生模型执行沿以下步骤流转：
+
 ```text
 turn/start
   claim next-step input plus one queued message
@@ -83,6 +85,8 @@ turn/start
   -> agent/turn-stopping
 turn/end
 ```
+
+ACP 外部目标使用同一轮次和消息队列：输入写入会话并请求持久化后，由外部执行提供方处理。该分支不创建原生模型步骤或本地工具事件；外部进程的权限与沙箱由其提供方负责，缺少提供方时不会回退原生模型。
 
 `turn/*`、`step/*`、`user/message`、`assistant/*` 和 `tool/*` 是持久会话事件；其余是分属三个事件域的实时扩展点。`agent/pre-step`、`agent/request`、`agent/request-history`、`llm/stream` 和三个 `tools/*` 事件是 waterfall（瀑布式事件），其监听器必须调用 `next()` 才能委托下去；`agent/turn-stopping` 是 serial 事件，没有 `next()`。
 

@@ -15,7 +15,7 @@ import type {
   PreStepDecision,
   RequestErrorAction,
 } from 'coding-agent'
-import { Inbox, agentEvents, assembleContextFor } from 'coding-agent'
+import { Inbox, agentEvents, assembleContextFor, assertExecutionHistoryCompatible } from 'coding-agent'
 import type { GenerateOptions, LlmCallConfig, PreparedLlmCall } from 'coding-llm'
 import {
   BlockAssembler,
@@ -27,11 +27,14 @@ import {
 } from 'coding-llm'
 import type { Scope } from 'coding-scope'
 import { createScope } from 'coding-scope'
-import type { EpochHeader, RequestContext, Session, SessionId, SurfaceIntent, TurnEndReason, UserMessage } from 'coding-session'
+import type { EpochHeader, RequestContext, Session, SessionId, TurnEndReason, UserMessage } from 'coding-session'
 import { canonicalHeader, headerEquals } from 'coding-session'
 import { joinContextSections, renderContextSections, renderPrompt } from 'coding-system-prompt'
 import type { PromptAssembly } from 'coding-system-prompt'
 import type { Context } from '@deepseek-ai/cordis'
+import { runAcpTurn } from './acp-turn.ts'
+import { claimedSurfaceIntent } from './claimed-surface.ts'
+import { ExecutionTargetProjection } from './execution-target.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { executeToolCalls } from './tool-calls.ts'
 
@@ -60,19 +63,6 @@ function requestProposal(header: EpochHeader): LlmCallConfig {
   return proposal
 }
 
-/**
- * 已认领消息的 surface 落位：普通输入追加到尾部；Host 重跑失败轮次投递的复制消息
- * 顶替它记录的原节点（内容与位置都不变），因此重跑不会在模型历史里多出一条用户消息。
- * @param message - 本步认领的一条用户消息。
- * @returns 该 message 事件的 surface 落位意图。
- */
-function claimedSurfaceIntent(message: UserMessage): SurfaceIntent {
-  const { source } = message
-  if (!('retry' in source)) return { surfaceOp: 'append' }
-  const { replaceSeq } = source.retry
-  return { surfaceOp: { op: 'replace', start: replaceSeq, end: replaceSeq }, sourceEventSeqs: [replaceSeq] }
-}
-
 /** Drives one session through turn and step boundaries. */
 export class ReactLoopAgent implements Agent {
   readonly inbox: Inbox
@@ -89,6 +79,7 @@ export class ReactLoopAgent implements Agent {
   /** Whether this loop instance has appended its initial/resume request anchor. */
   private requestHeaderLogged = false
   private readonly runtimeContext: RuntimeContextProjection
+  private readonly executionTarget: ExecutionTargetProjection
 
   constructor(
     private loopCtx: Context,
@@ -107,6 +98,7 @@ export class ReactLoopAgent implements Agent {
     this.scope = createScope(loopCtx, this)
     this.ctx = this.scope.ctx.extend({ agent: this })
     this.runtimeContext = new RuntimeContextProjection(this.ctx, session)
+    this.executionTarget = new ExecutionTargetProjection(this.ctx, session)
   }
 
   get status(): AgentStatus {
@@ -278,44 +270,48 @@ export class ReactLoopAgent implements Agent {
     let turnEnds: TurnEndReason | null = null
     let target: InboxTarget = 'next-turn'
     try {
-      while (true) {
-        signal.throwIfAborted()
-        const step = phase.step + 1
-        const decision = await this.preStep(target, { turn, step })
-        if (decision.kind === 'reject') {
-          turnEnds = { kind: 'blocked' }
-          return false
-        }
-        if (turnEnds && decision.messages.length === 0) break
-        // A removed waking message or an enter decision rewritten to empty
-        // still owns the initial turn boundary, but it spends no model call.
-        if (phase.step === 0 && decision.messages.length === 0) {
-          turnEnds = { kind: 'completed' }
-          return false
-        }
-        signal.throwIfAborted()
-        this.session.append('step/start', { turn, step })
-        phase.step = step
-        try {
-          for (const message of decision.messages) {
-            this.session.append('user/message', message, claimedSurfaceIntent(message))
-          }
-          // max-tokens is sticky: once any step hits the ceiling, later steps
-          // that complete normally must not downgrade the turn outcome.
-          const stepEnd = await this.step(decision.assembly)
-          // max-tokens stays sticky: a later completed step must not
-          // downgrade the turn outcome.
-          if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepEnd
-        } finally {
-          this.session.append('step/end', { turn, step })
-        }
-        signal.throwIfAborted()
-        if (turnEnds && this.inbox.nextStep.length === 0) {
-          await this.dispatch.serial('agent/turn-stopping', { turn, signal })
+      const execution = this.executionTarget.current()
+      if (execution.kind === 'acp' || this.executionTarget.hasExternalHistory()) {
+        assertExecutionHistoryCompatible(this.session, execution)
+      }
+      if (execution.kind === 'acp') {
+        turnEnds = await runAcpTurn(this.loopCtx, this, this.dispatch, execution, turn, signal)
+      } else {
+        while (true) {
           signal.throwIfAborted()
+          const step = phase.step + 1
+          const decision = await this.preStep(target, { turn, step })
+          if (decision.kind === 'reject') {
+            turnEnds = { kind: 'blocked' }
+            return false
+          }
+          if (turnEnds && decision.messages.length === 0) break
+          // 被移除或被改为空的首条输入仍拥有轮次，但不会触发模型调用。
+          if (phase.step === 0 && decision.messages.length === 0) {
+            turnEnds = { kind: 'completed' }
+            return false
+          }
+          signal.throwIfAborted()
+          this.session.append('step/start', { turn, step })
+          phase.step = step
+          try {
+            for (const message of decision.messages) {
+              this.session.append('user/message', message, claimedSurfaceIntent(message))
+            }
+            // 任一步骤达到 token 上限后，后续正常完成不能覆盖该原因。
+            const stepEnd = await this.step(decision.assembly)
+            if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepEnd
+          } finally {
+            this.session.append('step/end', { turn, step })
+          }
+          signal.throwIfAborted()
+          if (turnEnds && this.inbox.nextStep.length === 0) {
+            await this.dispatch.serial('agent/turn-stopping', { turn, signal })
+            signal.throwIfAborted()
+          }
+          if (turnEnds && this.inbox.nextStep.length === 0) break
+          target = 'next-step'
         }
-        if (turnEnds && this.inbox.nextStep.length === 0) break
-        target = 'next-step'
       }
     } catch (error: unknown) {
       if (signal.aborted) {
