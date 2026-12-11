@@ -2,7 +2,12 @@
   "name": "coding-acp-outbound",
   "description": "目标 URL 与 ACP 渠道出站配置的独立解析能力",
   "version": "0.1.0-rc.8",
-  "private": true,
+  "publishConfig": { "access": "public" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deepseek-ai/deepseek-harness.git",
+    "directory": "packages/net/acp-outbound"
+  },
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
