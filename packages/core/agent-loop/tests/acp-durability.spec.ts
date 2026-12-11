@@ -1,5 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
-import AgentRegistry, { createAcpConnectionId, selectAgentExecutionTarget } from 'coding-agent'
+import AgentRegistry, {
+  createAcpConnectionId, foldAcpEvents, selectAgentExecutionTarget, type AcpPromptInput,
+} from 'coding-agent'
 import AgentLoop from 'coding-agent-loop'
 import LlmRuntime, { MessageId, createUserMessage } from 'coding-llm'
 import SessionStore, { SessionId } from 'coding-session'
@@ -9,9 +11,7 @@ import ToolRuntime from 'coding-tools'
 import { lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import JsonlSessionPersistence from '../../../session/session-persistence-jsonl/src/index.ts'
-import { foldAcpEvents } from '../../agent/src/acp-events.ts'
-import type { AcpPromptInput } from '../../agent/src/acp-execution.ts'
+import JsonlSessionPersistence from 'coding-session-persistence-jsonl'
 
 const target = { kind: 'acp', connectionId: createAcpConnectionId('test-channel'), modelId: 'vendor/model' } as const
 
@@ -37,10 +37,10 @@ async function removeWorkspaceTemp(root: string): Promise<void> {
 }
 
 /** 通过真实服务组合创建主会话驱动，不注册本地模型适配器。 */
-async function mount(ctx: Context, root: string): Promise<void> {
+async function mount(ctx: Context, root: string, compression: 'none' | 'zstd' = 'none'): Promise<void> {
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.plugin(JsonlSessionPersistence, { root, compression })
   await ctx.plugin(SystemPrompt, { persona: '不发送本地模型提示词' })
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(AgentRegistry)
@@ -61,12 +61,12 @@ async function cleanup(writer: Context, reader: Context, root: string): Promise<
 }
 
 describe('ACP 主会话耐久性检查点', () => {
-  it('从真实 JSONL 核验输入及完成事件，关闭后冷加载回放', async () => {
+  it.each(['none', 'zstd'] as const)('从真实 JSONL 核验输入及完成事件，关闭后冷加载回放（%s）', async (compression) => {
     const root = await createWorkspaceTemp()
     const writer = new Context()
     const reader = new Context()
     try {
-      await mount(writer, root)
+      await mount(writer, root, compression)
       const id = SessionId('acp-durable-success')
       const agent = writer.agentLoop.create(id)
       const persistence = writer.sessionPersistence
@@ -129,7 +129,7 @@ describe('ACP 主会话耐久性检查点', () => {
       readSpy.mockRestore()
 
       await writer.fiber.dispose()
-      await mount(reader, root)
+      await mount(reader, root, compression)
       expect(reader.sessions.get(id)).toBeUndefined()
       const loaded = await reader.sessionPersistence.load(id)
       expect(loaded.meta.version).toBe(0)
