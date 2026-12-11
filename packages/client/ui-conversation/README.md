@@ -36,6 +36,8 @@ Hero 前方的标记是独立的根作用域 `conversation.hero.brand.mark` slot
 
 Chat 业务行是彼此独立的注册表贡献，不是封闭的内建联合。Client 插件通过 declaration merging 增加类型化 `ChatNodeDataMap` key，在 `ctx.conversationEvents` 上注册 `ConversationNodeDefinition`，再向 `conversation.chat.node` 注册匹配的 keyed renderer；它无须修改会话 fold 或中央 renderer switch。每行的 `data-chat-node-key` 对应当前 `ChatSnapshot.nodes` 的稳定 key，供围栏等 DOM 扩展读取源码；该标记在流式输出与定稿之间保持一致。稳定事件 id、append/prepend 回放、Location data 与 renderer 约束见 [Conversation Node 实操手册](../../../docs/cookbook/adding-a-conversation-node.md)。
 
+外部执行的持久文本按消息身份归并为独立 Chat 行，按消息开始位置排序，实时增量与历史回放复用助手 Markdown 正文；中断或轮次结束时保留已确认前缀。开始事件尚未加载时，后续片段等待旧页补齐；关联坐标、片段序号或结束数量不一致时隐藏该消息，不展示损坏的拼接结果。这些行不产生本地模型步骤、用量或工具调用，也不声称外部渠道已经装配。
+
 Chat 视图左缘的细轨为当前已加载的持久用户消息与中途引导消息按消息顺序排列标记，每条一枚；标记以 10px 行高密集排列在垂直居中、限高的轨道内，不按消息在对话中的实际高度分布。轨道过长时可独立滚动，阅读位置变化时突出对应标记并使其保持可见。悬停或键盘聚焦可预览截取后的消息文本，点击或键盘激活会把对话滚动到对应消息的稳定位置。未加载的旧消息不占标记，加载旧页后才加入；尚未写入历史的用户气泡也不占标记。对话滚动区域宽度不足 864px 时隐藏整个轨道及跳转入口，避免弹层遮挡历史消息；加宽后重新显示。该导航只读取 Chat 视图数据，不写入会话日志或持久状态。
 
 会话页头左侧渲染会话作用域的 `'conversation.session.header.actions'` 列表（模式标签等上下文优先），最右侧渲染独立的 `'conversation.session.header.utilities'` 列表；可选工具不会挤占左侧模式。编辑器链的 currency 包含当前对话 `session`；ui-subagent 会选取 one-shot 或 parent 不可用的已寻址会话，并按原因显示只读文案，而普通 InputBar 会让所有已寻址 child 仅保留 Send，因为继续执行服务不公开逐 Activation 取消操作，`session.cancel` 也会绕过其所有权。
@@ -106,6 +108,7 @@ Assistant 正文中的 Markdown 链接仅在用户无修饰键主键点击时交
 
 ## 已知限制与暂缓事项
 
+- **外部文本消息没有回答操作栏**：当前正文不提供助手回答的复制、时钟、分支或反馈入口。
 - **概览卡的回退折算只覆盖窗口内消息流**：未组合 `sessionStats` 投影单元的装配中，轮次、步骤、耗时与速度由快照的 assistant `timing` 与工具 call/result 配对折算，落在已加载事件窗口之外的节点（更早的历史）不计入，数字随加载页数增长。
 - **工具详情没有入口**：`ChatViewInjected.openDetails` 虽已实现却无人调用，因此工具 Input/Output 的原始详情在组装后的应用中不可达。没有 Input/Output/Metadata 切换、Prev/Next 步进，也没有 trajectory 深链接。
 - **assistant 逐消息分页是预留 slot**：设计中已有图稿，尚未实现。已定稿的内容 IconActions 行（复制／时钟／分支）只挂在每个已结束轮次中最后一条带 text 内容的 assistant 下；轮次中间的叙述、纯 Think 节点，以及仍在产出步骤的轮次里的所有节点都不带 chrome。除非该消息同时也是已完成轮次的最后一个 transcript 节点，否则分支保持禁用；启用后，它会 fork 到该轮次末尾，在 client 端递增继承标题并打开子会话。fork 或改名失败时源会话保持选中（决策）。

@@ -1,5 +1,5 @@
 /** 代理池前向入站：持有监听、在途拨号与转发流的生命周期。 */
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { createServer, request, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
 import type { Duplex, Writable } from 'node:stream'
 import { dialThrough } from './dialer.ts'
@@ -132,67 +132,57 @@ export class ProxyFrontend {
 
   private handleForward(req: IncomingMessage, res: ServerResponse): void {
     const rawUrl = req.url ?? ''
-    if (!/^https?:\/\//.test(rawUrl)) { res.writeHead(400); res.end(); return }
+    if (!/^http:\/\//.test(rawUrl)) { res.writeHead(400); res.end(); return }
     const node = this.selectNode()
     if (node === undefined) { res.writeHead(502); res.end(); return }
     let target: URL
     try { target = new URL(rawUrl) } catch { res.writeHead(400); res.end(); return }
+    if (target.protocol !== 'http:' || target.username || target.password) { res.writeHead(400); res.end(); return }
     this.dial(res, node, { host: target.hostname, port: target.port === '' ? 80 : Number(target.port) }, (upstream) => {
-      const headers = { ...req.headers }
-      delete headers.connection
-      delete headers['proxy-connection']
-      // 下游入站认证只用于代理，不得转发给目标站点。
-      delete headers['proxy-authorization']
-      delete headers.host
-      upstream.write(`${req.method} ${target.pathname}${target.search} HTTP/1.1\r\n`)
-      upstream.write(`Host: ${target.hostname}${target.port === '' ? '' : `:${target.port}`}\r\n`)
-      for (const [key, value] of Object.entries(headers)) {
-        if (value === undefined) continue
-        upstream.write(Array.isArray(value) ? value.map(item => `${key}: ${item}`).join('\r\n') : `${key}: ${value}\r\n`)
-      }
-      upstream.write('\r\n')
-      req.pipe(upstream)
-      this.forwardResponse(upstream, res)
-      res.once('close', () => { upstream.destroy() })
-      req.once('error', () => { upstream.destroy() })
+      this.forwardRequest(req, res, upstream, target)
     }, () => { res.writeHead(502); res.end() })
   }
 
-  private forwardResponse(upstream: Duplex, res: ServerResponse): void {
-    let header = Buffer.alloc(0)
-    const timeout = setTimeout(() => { upstream.destroy(); res.destroy() }, HANDSHAKE_TIMEOUT_MS)
-    const cleanup = () => { clearTimeout(timeout); upstream.off('data', onData) }
-    const onData = (chunk: Buffer) => {
-      header = Buffer.concat([header, chunk])
-      const split = header.indexOf('\r\n\r\n')
-      if (split === -1) {
-        if (header.length > MAX_RESPONSE_HEADER_BYTES) { cleanup(); upstream.destroy(); res.destroy() }
-        return
-      }
-      if (split > MAX_RESPONSE_HEADER_BYTES) { cleanup(); upstream.destroy(); res.destroy(); return }
-      cleanup()
-      const headText = header.subarray(0, split).toString('latin1')
-      const status = Number(headText.split(' ', 3)[1] ?? 502)
-      const outHeaders: Record<string, string> = {}
-      for (const line of headText.split('\r\n').slice(1)) {
-        const colon = line.indexOf(':')
-        if (colon > 0) outHeaders[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim()
-      }
-      delete outHeaders['transfer-encoding']
+  /** 使用 Node HTTP 解析器处理分块和响应结束，不能把隧道半关闭当作消息结束。 */
+  private forwardRequest(req: IncomingMessage, res: ServerResponse, upstream: Duplex, target: URL): void {
+    const headers: OutgoingHttpHeaders = { ...req.headers, host: target.host }
+    delete headers.connection
+    delete headers['proxy-connection']
+    // 下游入站认证只用于代理，不得转发给目标站点。
+    delete headers['proxy-authorization']
+    const outgoing = request({
+      hostname: target.hostname,
+      port: target.port === '' ? 80 : Number(target.port),
+      method: req.method,
+      path: `${target.pathname}${target.search}`,
+      headers,
+      maxHeaderSize: MAX_RESPONSE_HEADER_BYTES,
+      createConnection: () => upstream,
+    })
+    const timeout = setTimeout(() => { outgoing.destroy(); res.destroy() }, HANDSHAKE_TIMEOUT_MS)
+    outgoing.once('response', (response) => {
+      clearTimeout(timeout)
       try {
-        res.writeHead(status, outHeaders)
-        const rest = header.subarray(split + 4)
-        if (rest.length > 0) res.write(rest)
-        upstream.pipe(res)
+        const responseHeaders = { ...response.headers }
+        delete responseHeaders.connection
+        delete responseHeaders['proxy-connection']
+        res.writeHead(response.statusCode ?? 502, responseHeaders)
+        response.once('error', () => { res.destroy() })
+        response.pipe(res)
       } catch {
-        upstream.destroy()
+        outgoing.destroy()
         res.destroy()
       }
-    }
-    upstream.on('data', onData)
-    upstream.once('error', () => { cleanup(); res.destroy() })
-    upstream.once('close', () => { cleanup(); if (!res.writableEnded) res.destroy() })
-    res.once('close', cleanup)
+    })
+    outgoing.once('error', () => {
+      clearTimeout(timeout)
+      if (res.destroyed) return
+      if (res.headersSent) res.destroy()
+      else { res.writeHead(502); res.end() }
+    })
+    res.once('close', () => { clearTimeout(timeout); outgoing.destroy(); upstream.destroy() })
+    req.once('error', () => { outgoing.destroy() })
+    req.pipe(outgoing)
   }
 }
 

@@ -32,3 +32,19 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     />
   )
 })
+
+/** 外部文本复用助手正文，不构造本地步骤或用量。 */
+export const ExternalMessageNodeView = memo(function ExternalMessageNodeView({
+  node, openBrowserUrl, renderMessageImages, t,
+}: ChatNodeViewProps<'external-message'>) {
+  return (
+    <AssistantMarkdown
+      blocks={node.data.blocks}
+      streaming={node.data.status === 'running'}
+      interrupted={node.data.status === 'interrupted'}
+      renderMessageImages={renderMessageImages}
+      onOpenUrl={openBrowserUrl}
+      t={t}
+    />
+  )
+})
