@@ -6,5 +6,6 @@ ACP（Agent Client Protocol）组提供自动化服务器，以及由调用方�
 |---|---|
 | [`acp/`](acp/README.md) | 仅面向自动化的 ACP 服务器。 |
 | [`acp-client/`](acp-client/README.md) | 受管进程的独立 ACP 会话通信和权限回调。 |
+| [`managed-install/`](managed-install/README.md) | 固定发行包的校验下载与安全暂存解包。 |
 
 服务器约定见 [`acp/README.md`](acp/README.md)。

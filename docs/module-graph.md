@@ -118,6 +118,7 @@ flowchart TD
   subgraph group_acp["packages/acp"]
     pkg_acp["acp"]
     pkg_acp_client["acp-client"]
+    pkg_acp_managed_install["acp-managed-install"]
   end
   subgraph group_api["packages/api"]
     pkg_api_gateway["api-gateway"]
@@ -424,6 +425,7 @@ flowchart TD
   pkg_output_retention --> pkg_invariants
   pkg_timeout --> pkg_invariants
   pkg_scope --> pkg_invariants
+  pkg_acp_managed_install --> pkg_invariants
   pkg_cmdline --> pkg_invariants
   pkg_base --> pkg_invariants
   pkg_client_ui_icons --> pkg_invariants
@@ -1949,6 +1951,7 @@ flowchart TD
 | [`output-retention`](../packages/util/output-retention) | `util` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`timeout`](../packages/util/timeout) | `util` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`scope`](../packages/core/scope) | `core` | [`invariants`](../packages/runtime-diagnostics/invariants) |
+| [`acp-managed-install`](../packages/acp/managed-install) | `acp` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`cmdline`](../packages/boot/cmdline) | `boot` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`base`](../packages/bundle/base) | `bundle` | [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`client-ui-icons`](../packages/client/ui-icons) | `client` | [`invariants`](../packages/runtime-diagnostics/invariants) |
