@@ -1,9 +1,9 @@
 /** ACP 渠道出站解析的纯类型，不保存任何渠道状态。 */
 
-/** 单个渠道的选择；自定义地址不允许携带凭据或其他参数。 */
-export type AcpOutboundConfig =
-  | { mode: 'system' | 'direct' | 'pool' }
-  | { mode: 'custom'; customUrl: string }
+import type { OutboundConfig, ProxyPoolService } from 'coding-proxy-pool'
+
+/** 复用模型渠道的出站配置，并为 ACP 增加系统代理选择。 */
+export type AcpOutboundConfig = OutboundConfig | { mode: 'system' }
 
 /** 本次请求的一条候选路线；代理 URL 不含凭据。 */
 export type AcpOutboundRoute =
@@ -17,14 +17,8 @@ export type AcpOutboundRoute =
  */
 export type NativeSystemProxyResolver = (targetUrl: string) => Promise<string>
 
-/** 兼容代理池 `proxyURL({ kind: 'pool' })` 的最小接口。 */
-export interface ProxyPoolResolver {
-  /**
-   * @param mode - 要求池按自身出站规则解析。
-   * @returns 代理地址；undefined 表示池自身的规则明确选择直连。
-   */
-  proxyURL(mode: { kind: 'pool' }): string | undefined
-}
+/** 直接复用代理池的地址解析接口。 */
+export type ProxyPoolResolver = Pick<ProxyPoolService, 'proxyURL'>
 
 /** 一次请求的输入；OAuth 回调必须使用回环地址。 */
 export interface AcpOutboundRequest {

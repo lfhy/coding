@@ -31,10 +31,13 @@
   "license": "MIT",
   "peerDependencies": {
     "coding-invariants": "workspace:^",
+    "coding-proxy-pool": "workspace:^",
     "@deepseek-ai/cordis": "workspace:^"
   },
   "devDependencies": {
     "coding-invariants": "workspace:^",
+    "coding-proxy-pool": "workspace:^",
+    "coding-settings": "workspace:^",
     "@deepseek-ai/cordis": "workspace:^"
   }
 }

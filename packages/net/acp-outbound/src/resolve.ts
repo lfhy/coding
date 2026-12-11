@@ -1,5 +1,7 @@
 /** 按目标 URL 和渠道配置计算显式出站路线。 */
 import { isIP } from 'node:net'
+import { resolveOutboundURL } from 'coding-proxy-pool'
+import type { OutboundConfig } from 'coding-proxy-pool'
 import { parseAcpOutboundConfig } from './config.ts'
 import { AcpOutboundError } from './errors.ts'
 import { normalizeProxyUrl } from './proxy-url.ts'
@@ -27,24 +29,9 @@ export async function resolveAcpOutbound(
 
   switch (config.mode) {
     case 'direct':
-      return direct('direct')
     case 'custom':
-      return { source: 'custom', routes: [{ kind: 'proxy', url: config.customUrl }] }
-    case 'pool': {
-      if (dependencies.pool === undefined) {
-        throw new AcpOutboundError('ACP_PROXY_POOL_UNAVAILABLE', 'ACP proxy pool is unavailable')
-      }
-      let rawUrl: string | undefined
-      try {
-        rawUrl = dependencies.pool.proxyURL({ kind: 'pool' })
-      } catch {
-        throw new AcpOutboundError('ACP_PROXY_POOL_FAILED', 'ACP proxy pool resolution failed')
-      }
-      if (rawUrl === undefined) return direct('pool')
-      const url = normalizeProxyUrl(rawUrl, ['http:', 'https:'])
-      if (url === undefined) throw new AcpOutboundError('ACP_PROXY_POOL_INVALID', 'Invalid ACP proxy pool result')
-      return { source: 'pool', routes: [{ kind: 'proxy', url }] }
-    }
+    case 'pool':
+      return resolveSharedOutbound(config, dependencies)
     case 'system': {
       if (dependencies.resolveSystemProxy === undefined) {
         throw new AcpOutboundError('ACP_PROXY_SYSTEM_UNAVAILABLE', 'System proxy resolver is unavailable')
@@ -58,6 +45,33 @@ export async function resolveAcpOutbound(
       return { source: 'system', routes: parseSystemProxyResult(result) }
     }
   }
+}
+
+/** ACP 显式要求池存在，其他渠道仍沿用共享契约的缺席直连规则。 */
+function resolveSharedOutbound(config: OutboundConfig, dependencies: AcpOutboundDependencies): AcpOutboundDecision {
+  if (config.mode === 'pool' && dependencies.pool === undefined) {
+    throw new AcpOutboundError('ACP_PROXY_POOL_UNAVAILABLE', 'ACP proxy pool is unavailable')
+  }
+  let rawUrl: string | undefined
+  try {
+    // 共享地址解析目前只支持 HTTP(S)；SOCKS5 交给 ACP 传输适配器。
+    rawUrl = config.mode === 'custom' && config.customUrl?.startsWith('socks5://')
+      ? config.customUrl
+      : resolveOutboundURL(dependencies.pool, config)
+  } catch {
+    if (config.mode === 'pool') throw new AcpOutboundError('ACP_PROXY_POOL_FAILED', 'ACP proxy pool resolution failed')
+    throw new AcpOutboundError('ACP_PROXY_CONFIG_INVALID', 'Invalid ACP outbound configuration')
+  }
+  if (rawUrl === undefined) {
+    if (config.mode === 'custom') throw new AcpOutboundError('ACP_PROXY_CONFIG_INVALID', 'Invalid ACP outbound configuration')
+    return direct(config.mode)
+  }
+  const url = normalizeProxyUrl(rawUrl, config.mode === 'custom' ? ['http:', 'https:', 'socks5:'] : ['http:', 'https:'])
+  if (url === undefined) {
+    if (config.mode === 'pool') throw new AcpOutboundError('ACP_PROXY_POOL_INVALID', 'Invalid ACP proxy pool result')
+    throw new AcpOutboundError('ACP_PROXY_CONFIG_INVALID', 'Invalid ACP outbound configuration')
+  }
+  return { source: config.mode, routes: [{ kind: 'proxy', url }] }
 }
 
 function parseTarget(value: string): URL {

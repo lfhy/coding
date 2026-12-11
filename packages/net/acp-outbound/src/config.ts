@@ -1,4 +1,6 @@
 /** 校验独立渠道的外部出站配置。 */
+import { OutboundConfigSchema, toProxyMode } from 'coding-proxy-pool'
+import type { OutboundConfig } from 'coding-proxy-pool'
 import { AcpOutboundError } from './errors.ts'
 import { normalizeProxyUrl } from './proxy-url.ts'
 import type { AcpOutboundConfig } from './types.ts'
@@ -14,16 +16,24 @@ export function parseAcpOutboundConfig(input: unknown): AcpOutboundConfig {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) throw invalidConfig()
   const record = input as Record<string, unknown>
   if (Object.keys(record).some(key => key !== 'mode' && key !== 'customUrl')) throw invalidConfig()
-  const mode = record.mode === undefined ? 'system' : record.mode
-  if (mode === 'system' || mode === 'direct' || mode === 'pool') {
+  if (record.mode === undefined || record.mode === 'system') {
     if ('customUrl' in record) throw invalidConfig()
-    return { mode }
+    return { mode: 'system' }
   }
-  if (mode === 'custom') {
-    const customUrl = normalizeProxyUrl(record.customUrl, ['http:', 'https:', 'socks5:'])
-    if (customUrl !== undefined) return { mode, customUrl }
+  // 共享 schema 的 null 默认值为 direct；ACP 不允许无效配置变成直连。
+  if (typeof record.mode !== 'string') throw invalidConfig()
+  try {
+    const selection = OutboundConfigSchema(record as unknown as OutboundConfig)
+    if (selection.mode !== 'custom') return { mode: selection.mode }
+    const customUrl = normalizeProxyUrl(selection.customUrl, ['http:', 'https:', 'socks5:'])
+    if (customUrl === undefined) throw invalidConfig()
+    const config = { mode: 'custom', customUrl } as const
+    // SOCKS5 不在共享 HTTP 出站规则中，由 ACP 传输适配器处理。
+    if (!customUrl.startsWith('socks5://')) toProxyMode(config)
+    return config
+  } catch {
+    throw invalidConfig()
   }
-  throw invalidConfig()
 }
 
 function invalidConfig(): AcpOutboundError {
