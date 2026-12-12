@@ -148,7 +148,7 @@ describe('外部消息 Conversation Node', () => {
     const escaped = Math.floor((capacity - 1) / 2)
     const exact = '\n'.repeat(escaped) + 'a'.repeat(capacity - escaped * 2)
     const value = assembler([turnStart, start(2, 'bounded'), delta(3, 'bounded', 0, exact)])
-    expect(visible(value)[0]?.data.blocks).toEqual([{ kind: 'text', text: exact }])
+    expect(visible(value)[0]).toMatchObject({ data: { blocks: [{ kind: 'text', text: exact }] } })
     expect(visible(assembler([turnStart, start(2, 'bounded'), delta(3, 'bounded', 0, `${exact}界`)]))).toEqual([])
   })
 
@@ -176,7 +176,7 @@ describe('外部消息 Conversation Node', () => {
     const empty = Array.from({ length: ACP_MESSAGE_MAX_DELTAS - 1 }, (_, index) => delta(index + 4, 'many', index + 1, ''))
     const prefix = [turnStart, start(2, 'many'), delta(3, 'many', 0, '有效'), ...empty]
     const value = assembler(prefix)
-    expect(visible(value)[0]?.data.blocks).toEqual([{ kind: 'text', text: '有效' }])
+    expect(visible(value)[0]).toMatchObject({ data: { blocks: [{ kind: 'text', text: '有效' }] } })
     value.append(delta(prefix.length + 1, 'many', ACP_MESSAGE_MAX_DELTAS, ''))
     value.flush()
     expect(visible(value)).toEqual([])

@@ -140,7 +140,7 @@ describe('正向代理分块与流式语义', () => {
       req.on('data', (chunk: Buffer) => { body += chunk.toString('utf8') })
       req.on('error', () => {})
       req.once('end', () => {
-        targetResult.resolve({ body, method: req.method })
+        targetResult.resolve({ body, ...(req.method === undefined ? {} : { method: req.method }) })
         res.writeHead(200, { 'content-length': '2' })
         res.end('ok')
       })

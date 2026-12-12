@@ -144,7 +144,7 @@ describe('进程环境覆盖', () => {
     }
     const syntheticSecret = 'synthetic-value-not-for-snapshots'
     const overrides = spawnEnvironment(profile, Object.keys(parent), [syntheticSecret])
-    const child = { ...parent, ...overrides }
+    const child: NodeJS.ProcessEnv = { ...parent, ...overrides }
     expect(child.HOME).toBe(join(root, 'home'))
     expect(child.CODEX_CONFIG).toBeUndefined()
     expect(child.DEFAULT_AUTH_REQUEST).toBeUndefined()

@@ -40,7 +40,7 @@ function fakeAgent(ctx: Context, id: string, transient = false): Agent {
     id: session.id,
     options: {},
     session,
-    inbox: {},
+    inbox: {} as Agent['inbox'],
     status: 'idle',
     ctx,
     cancel: () => {},

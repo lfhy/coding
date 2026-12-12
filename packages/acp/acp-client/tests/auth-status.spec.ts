@@ -135,6 +135,7 @@ function setup(options: AgentOptions = {}, extra: Partial<AcpConnectOptions> = {
       spawnSpec: {
         argv: ['memory-agent'], cwd: process.cwd(),
         stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' },
+        graceMs: 10,
       },
       eofGraceMs: 10,
       ...extra,

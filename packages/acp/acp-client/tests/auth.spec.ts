@@ -196,7 +196,7 @@ describe('ACP 显式认证', () => {
       { auth: { terminal: true } },
     ]
     for (const value of invalid) {
-      const attempt = driver('optional', { clientCapabilities: value as AcpConnectOptions['clientCapabilities'] })
+      const attempt = driver('optional', { clientCapabilities: value as NonNullable<AcpConnectOptions['clientCapabilities']> })
       await expect(attempt.connect()).rejects.toThrow('ACP 客户端能力声明无效')
       expect(attempt.spawnCount()).toBe(0)
     }
