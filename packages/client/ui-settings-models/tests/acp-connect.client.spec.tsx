@@ -1,0 +1,264 @@
+// @vitest-environment jsdom
+/** 模型管理的 ACP 入口只展示 Host 确认的检测与安装状态。 */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import Schema from '@deepseek-ai/schemastery'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { SettingsNamespaceView } from 'coding-api-remotes/client'
+import { bindSnapshotSelector } from 'coding-client-test-runtime'
+import { SettingsDescribeMirror } from 'coding-client-ui-settings/src/client/settings-mirror.ts'
+import type { AcpProgramStatus } from '../src/client/acp-protocol.ts'
+import { ModelsSection } from '../src/client/ModelsSection.tsx'
+import { en } from '../src/client/locales.ts'
+import { ModelsSettingsStore } from '../src/client/store.ts'
+import { settingsSchema } from './settings-schema.client.ts'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function programs(): AcpProgramStatus[] {
+  return [
+    {
+      program: 'codex',
+      system: { state: 'installed', version: '0.172.0' },
+      managed: { state: 'not-installed' },
+      availableVersions: ['0.172.0'],
+      canInstall: true,
+      canUpgrade: false,
+      operation: 'idle',
+      connection: { state: 'blocked', reason: 'codex-adapter-unverified' },
+    },
+    {
+      program: 'opencode',
+      system: { state: 'not-found' },
+      managed: { state: 'not-installed' },
+      availableVersions: ['1.19.6', '1.18.0'],
+      canInstall: true,
+      canUpgrade: true,
+      operation: 'idle',
+      connection: { state: 'blocked', reason: 'opencode-runtime-unverified' },
+    },
+  ]
+}
+
+function json(value: unknown): Response {
+  return new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } })
+}
+
+function statusResponse(value: readonly AcpProgramStatus[]): Response {
+  return json({ ok: true, value: { programs: value } })
+}
+
+function requestPath(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+}
+
+async function mount(fetcher: typeof fetch, writable = true): Promise<void> {
+  vi.stubGlobal('fetch', fetcher)
+  const profile = { apiKeyEnv: 'READY_API_KEY', baseURL: 'https://ready.test' }
+  const namespace: SettingsNamespaceView = {
+    ns: 'llm-pi-ai',
+    schema: JSON.parse(JSON.stringify(Schema.object({ providers: Schema.dict(Schema.object({
+      apiKeyEnv: Schema.string().role('credential-ref'),
+      baseURL: Schema.string(),
+      api: Schema.union(['openai-completions']),
+      models: Schema.array(Schema.object({ id: Schema.string().required() })),
+    })) }).toJSON())) as unknown,
+    value: { providers: { ready: profile } },
+    user: { providers: { ready: profile } },
+    revision: 2,
+    applies: 'live',
+    secrets: [],
+  }
+  const api = {
+    llm: { providers: vi.fn(async () => ({ result: { ok: true, value: { providers: [{
+      provider: 'ready', displayName: 'Ready', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'ready'], active: true,
+    }] } } })) },
+    settings: {
+      describe: vi.fn(async () => ({ result: { ok: true, value: { writable, hasDocument: true, namespaces: [namespace] } } })),
+      mutate: vi.fn(),
+    },
+    credentials: {
+      describe: vi.fn(async () => ({ result: { ok: true, value: { credentials: {
+        READY_API_KEY: { configured: true, writable: true },
+      } } } })),
+    },
+  }
+  const controller = new ModelsSettingsStore(api as never, settingsSchema, new SettingsDescribeMirror(api as never))
+  await controller.load()
+  render(<ModelsSection controller={controller} useSnapshot={bindSnapshotSelector(controller.store)}
+    api={api as never} schema={settingsSchema} t={key => en[key]} />)
+}
+
+function open(): { trigger: HTMLButtonElement; dialog: HTMLElement } {
+  const rail = screen.getByRole('complementary', { name: en.provider })
+  const trigger = within(rail).getByRole<HTMLButtonElement>('button', { name: en.acpConnect })
+  trigger.focus()
+  fireEvent.click(trigger)
+  return { trigger, dialog: screen.getByRole('dialog', { name: en.acpConnect }) }
+}
+
+describe('模型管理 ACP 入口', () => {
+  it('检测并区分系统 CLI、应用托管版本和连接状态，可在两个程序之间切换', async () => {
+    const pending = Promise.withResolvers<Response>()
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      expect(requestPath(input)).toBe('/api/acp/status')
+      return pending.promise
+    })
+    await mount(fetcher)
+    const { dialog } = open()
+    expect(within(dialog).getByText(en.acpStatusLoading)).toBeTruthy()
+
+    await act(async () => { pending.resolve(statusResponse(programs())) })
+    const codex = within(dialog).getByRole<HTMLInputElement>('radio', { name: /^Codex/ })
+    const opencode = within(dialog).getByRole<HTMLInputElement>('radio', { name: /^OpenCode/ })
+    expect(codex.checked).toBe(true)
+    expect(opencode.checked).toBe(false)
+    expect(within(dialog).getAllByText(en.acpInstalled.replace('{version}', '0.172.0')).length).toBeGreaterThan(0)
+    expect(within(dialog).getAllByText(en.acpNotInstalled).length).toBeGreaterThan(0)
+    expect(within(dialog).getByText(en.acpCodexBlocked)).toBeTruthy()
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpConnect }).disabled).toBe(true)
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstall }).disabled).toBe(false)
+
+    fireEvent.click(opencode)
+    expect(opencode.checked).toBe(true)
+    expect(within(dialog).getAllByText(en.acpNotInstalled).length).toBeGreaterThan(0)
+    expect(within(dialog).getByText(en.acpOpencodeBlocked)).toBeTruthy()
+    expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: en.acpVersion }).value).toBe('1.19.6')
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstall }).disabled).toBe(false)
+  })
+
+  it('仅在用户操作后安装所选程序和版本，完成后重新读取 Host 状态', async () => {
+    let current = programs()
+    const installing = Promise.withResolvers<Response>()
+    const calls: { path: string; init?: RequestInit }[] = []
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestPath(input)
+      calls.push({ path, ...init === undefined ? {} : { init } })
+      if (path === '/api/acp/status') return statusResponse(current)
+      if (path === '/api/acp/install') return installing.promise
+      throw new Error(`unexpected request: ${path}`)
+    })
+    await mount(fetcher)
+    const { dialog } = open()
+    await within(dialog).findByRole('radio', { name: /^OpenCode/ })
+    fireEvent.click(within(dialog).getByRole('radio', { name: /^OpenCode/ }))
+    const install = within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstall })
+    fireEvent.click(install)
+    fireEvent.click(install)
+    expect(calls.filter(call => call.path === '/api/acp/install')).toHaveLength(1)
+    const request = calls.find(call => call.path === '/api/acp/install')?.init
+    expect(request?.method).toBe('POST')
+    expect(JSON.parse(typeof request?.body === 'string' ? request.body : '')).toEqual({ program: 'opencode', version: '1.19.6' })
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstalling }).disabled).toBe(true)
+
+    current = programs().map(item => item.program === 'opencode'
+      ? { ...item, managed: { state: 'ready', version: '1.19.6' } } : item)
+    await act(async () => {
+      installing.resolve(json({ ok: true, value: { program: 'opencode', managed: { state: 'ready', version: '1.19.6' } } }))
+    })
+    expect(within(dialog).getAllByText(en.acpInstalled.replace('{version}', '1.19.6')).length).toBeGreaterThan(0)
+    expect(calls.filter(call => call.path === '/api/acp/status')).toHaveLength(2)
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpCurrentVersion }).disabled).toBe(true)
+    fireEvent.change(within(dialog).getByRole('combobox', { name: en.acpVersion }), { target: { value: '1.18.0' } })
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpSwitchVersion }).disabled).toBe(false)
+  })
+
+  it('可以为 Codex 安装所选的受管 CLI 版本', async () => {
+    let current = programs()
+    const installing = Promise.withResolvers<Response>()
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestPath(input)
+      if (path === '/api/acp/status') return statusResponse(current)
+      if (path === '/api/acp/install') {
+        expect(JSON.parse(typeof init?.body === 'string' ? init.body : '')).toEqual({ program: 'codex', version: '0.172.0' })
+        return installing.promise
+      }
+      throw new Error(`unexpected request: ${path}`)
+    })
+    await mount(fetcher)
+    const { dialog } = open()
+    await within(dialog).findByRole('radio', { name: /^Codex/ })
+    fireEvent.click(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstall }))
+
+    current = programs().map(item => item.program === 'codex'
+      ? { ...item, managed: { state: 'ready' as const, version: '0.172.0' } } : item)
+    await act(async () => {
+      installing.resolve(json({ ok: true, value: { program: 'codex', managed: { state: 'ready', version: '0.172.0' } } }))
+    })
+    await waitFor(() => {
+      expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpCurrentVersion }).disabled).toBe(true)
+    })
+  })
+
+  it('检测和安装失败都保留所选程序并允许重试', async () => {
+    let statusCalls = 0
+    let installCalls = 0
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const path = requestPath(input)
+      if (path === '/api/acp/status') {
+        statusCalls += 1
+        return statusCalls === 1 ? json({ ok: false, error: 'failed' }) : statusResponse(programs())
+      }
+      if (path === '/api/acp/install') {
+        installCalls += 1
+        return json({ ok: false, error: 'failed' })
+      }
+      throw new Error(`unexpected request: ${path}`)
+    })
+    await mount(fetcher)
+    const { dialog } = open()
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(en.acpStatusFailed)
+    fireEvent.click(within(dialog).getByRole('button', { name: en.acpRefresh }))
+    fireEvent.click(await within(dialog).findByRole('radio', { name: /^OpenCode/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en.acpInstall }))
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(en.acpInstallFailed)
+    expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: /^OpenCode/ }).checked).toBe(true)
+    fireEvent.click(within(dialog).getByRole('button', { name: en.acpInstall }))
+    await waitFor(() => { expect(installCalls).toBe(2) })
+  })
+
+  it('关闭后中止浏览器请求并恢复焦点，迟到的旧结果不覆盖重新打开的状态', async () => {
+    const first = Promise.withResolvers<Response>()
+    let statusCalls = 0
+    let firstSignal: AbortSignal | null | undefined
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(requestPath(input)).toBe('/api/acp/status')
+      statusCalls += 1
+      if (statusCalls === 1) {
+        firstSignal = init?.signal
+        return first.promise
+      }
+      return statusResponse(programs())
+    })
+    await mount(fetcher)
+    const { trigger } = open()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: en.acpConnect })).toBeNull()
+    expect(firstSignal?.aborted).toBe(true)
+    await waitFor(() => { expect(document.activeElement).toBe(trigger) })
+
+    fireEvent.click(trigger)
+    const reopened = screen.getByRole('dialog', { name: en.acpConnect })
+    await waitFor(() => {
+      expect(within(reopened).queryAllByText(en.acpInstalled.replace('{version}', '0.172.0')).length).toBeGreaterThan(0)
+    })
+    const stale: AcpProgramStatus[] = programs().map(item => item.program === 'codex'
+      ? { ...item, system: { state: 'installed' as const, version: '0.1.0' } } : item)
+    await act(async () => { first.resolve(statusResponse(stale)) })
+    expect(within(reopened).queryAllByText(en.acpInstalled.replace('{version}', '0.1.0'))).toHaveLength(0)
+    expect(within(reopened).getAllByText(en.acpInstalled.replace('{version}', '0.172.0')).length).toBeGreaterThan(0)
+  })
+
+  it('Host 正在安装时禁止重复安装；设置只读不隐藏状态入口', async () => {
+    const busy = programs().map(item => item.program === 'opencode' ? { ...item, operation: 'installing' as const } : item)
+    const fetcher = vi.fn(async () => statusResponse(busy))
+    await mount(fetcher, false)
+    const { dialog } = open()
+    fireEvent.click(await within(dialog).findByRole('radio', { name: /^OpenCode/ }))
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstalling }).disabled).toBe(true)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+})

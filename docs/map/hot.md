@@ -69,9 +69,9 @@
 
 ## ACP 外部执行渠道
 
-- **路线**：[会话目标](../../packages/core/agent/src/execution-target.ts)记录原生或 ACP 渠道；[主循环](../../packages/core/agent-loop/src/acp-turn.ts)沿用同一 Agent、轮次和队列，把已记录输入交给可选的外部执行方，不伪造本地模型请求或工具调用。通信、执行适配、受管配置、安装与代理解析分别见 [acp-client](../../packages/acp/acp-client/README.md)、[acp-execution](../../packages/acp/acp-execution/README.md)、[acp-profile](../../packages/acp/acp-profile/README.md)、[managed-install](../../packages/acp/managed-install/README.md) 和 [acp-outbound](../../packages/net/acp-outbound/README.md)；外部文本显示由 [对话节点](../../packages/client/ui-conversation/src/client/conversation-nodes/external-message.ts) 按消息身份归并。Host connector、历史交接与设置界面仍需接入。
-- **目标**：新增由应用管理的 OpenCode 与 Codex 安装、登录、模型发现和按会话执行；ACP 渠道复用模型设置现有的代理入口、渠道出站配置与代理池能力，不另设代理设置，缺省解析系统代理。外部 Agent 的工具由它自己执行，不能冒充本地工具流水线。
-- **影响与验收**：关联模型设置、会话驱动与事件、审批和沙箱、受管子进程及代理；验证安装恢复、匿名与 OAuth、模型切换、按目标代理解析、权限拒绝、取消和冷回放，再更新本路线为已实现事实。
+- **路线**：[会话目标](../../packages/core/agent/src/execution-target.ts)记录原生或 ACP 渠道；[主循环](../../packages/core/agent-loop/src/acp-turn.ts)沿用同一 Agent、轮次和队列，把已记录输入交给可选的外部执行方，不伪造本地模型请求或工具调用。通信、执行适配、受管配置、安装与代理解析分别见 [acp-client](../../packages/acp/acp-client/README.md)、[acp-execution](../../packages/acp/acp-execution/README.md)、[acp-profile](../../packages/acp/acp-profile/README.md)、[managed-install](../../packages/acp/managed-install/README.md) 和 [acp-outbound](../../packages/net/acp-outbound/README.md)；外部文本显示由 [对话节点](../../packages/client/ui-conversation/src/client/conversation-nodes/external-message.ts) 按消息身份归并。设置页的 [ACP 管理服务](../../packages/acp/acp-manager/README.md) 通过同源 Host 路由探测系统 CLI、投影受管版本并执行固定发行包安装，不能启动会话或代替 connector。
+- **管理与执行边界**：`coding-acp-manager` 的 `/api/acp/status` 和 `/api/acp/install` 只接受固定程序与发行版本，响应区分系统 CLI、应用受管版本和 ACP 连接阻止原因；模型设置入口由 [ui-settings-models](../../packages/client/ui-settings-models/README.md) 渲染这些状态。Codex CLI、`codex-acp` 适配器和 OpenCode ACP 启动能力分别计算；安装或版本探测成功不代表会话可连接。外部 Agent 的工具由它自己执行，不能冒充本地工具流水线。
+- **连带与验证**：改会话目标、外部更新或权限时同步核心执行、事件回放、审批和对话节点；改程序状态或安装时同步 `acp-manager`、`managed-install`、模型设置和 Web bundle。受管安装使用固定清单、摘要校验、私有目录和取消清理；Codex 运行闭包与 OpenCode ACP 启动安全性未满足前，界面必须保留阻止原因。定向运行 `pnpm exec vitest run packages/acp/acp-manager/tests packages/acp/managed-install/tests packages/client/ui-settings-models/tests`，装配变化补 `pnpm run gen-code-map --check`、`pnpm run verify-cordis-config`，可见界面再跑 `pnpm run test:gui`。
 
 ## PPT 创作模式的工作台
 

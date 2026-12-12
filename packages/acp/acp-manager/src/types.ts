@@ -1,0 +1,47 @@
+/** ACP 管理服务向设置页投影的脱敏状态与固定操作结果。 @module coding-acp-manager/types */
+
+/** 支持管理的 ACP 程序标识。 */
+export type AcpManagedProgram = 'codex' | 'opencode'
+
+/** 当前 Host PATH 中系统 CLI 的版本事实。 */
+export type SystemCliStatus =
+  | { readonly state: 'installed'; readonly version: string }
+  | { readonly state: 'not-found' | 'unsupported' | 'probe-failed' }
+
+/** 应用私有受管版本的状态事实。 */
+export type ManagedProgramStatus =
+  | { readonly state: 'ready'; readonly version: string }
+  | { readonly state: 'not-installed' | 'invalid' | 'unsupported' }
+  | { readonly state: 'blocked'; readonly reason: 'unverified-runtime-closure' }
+
+/** ACP 连接能力；安装或 CLI 版本通过不代表连接可用。 */
+export type AcpConnectionStatus =
+  | { readonly state: 'blocked'; readonly reason: 'codex-adapter-unverified' | 'opencode-runtime-unverified' }
+
+/** 一个程序在设置页的完整脱敏投影。 */
+export interface AcpProgramStatus {
+  readonly program: AcpManagedProgram
+  readonly system: SystemCliStatus
+  readonly managed: ManagedProgramStatus
+  readonly availableVersions: readonly string[]
+  readonly canInstall: boolean
+  readonly canUpgrade: boolean
+  readonly operation: 'idle' | 'installing'
+  readonly connection: AcpConnectionStatus
+}
+
+/** ACP 管理状态响应。 */
+export interface AcpStatusResponse {
+  readonly programs: readonly AcpProgramStatus[]
+}
+
+/** 固定 ACP 管理错误；不向浏览器透传底层异常。 */
+export type AcpManagerError =
+  | 'invalid-request'
+  | 'method-not-allowed'
+  | 'unavailable'
+  | 'unsupported'
+  | 'blocked'
+  | 'busy'
+  | 'cancelled'
+  | 'failed'

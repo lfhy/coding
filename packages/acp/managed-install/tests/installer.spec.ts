@@ -11,7 +11,7 @@ import * as probe from '../src/managed-probe.ts'
 import * as platform from '../src/platform.ts'
 import * as managedFiles from '../src/managed-files.ts'
 
-const fixture = vi.hoisted(() => ({ bytes: undefined as Buffer | undefined }))
+const fixture = vi.hoisted(() => ({ bytes: undefined as Buffer | undefined, codexBytes: undefined as Buffer | undefined }))
 
 vi.mock('../src/platform.ts', () => ({ isSupportedPlatform: vi.fn(() => true) }))
 vi.mock('node:fs', async (importOriginal) => {
@@ -34,13 +34,25 @@ vi.mock('../src/releases.ts', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/releases.ts')>()
   const { createHash } = await import('node:crypto')
   const { tarball } = await import('./fixtures.ts')
-  const executable = `#!${process.execPath}\nif (process.env.CODING_TEST_SECRET || process.env.PATH || process.argv[2] !== '--version') process.exit(2)\nprocess.stdout.write('1.19.6\\n')\n`
+  const opencodeExecutable = `#!${process.execPath}\nif (process.env.CODING_TEST_SECRET || process.env.PATH || process.argv[2] !== '--version') process.exit(2)\nprocess.stdout.write('1.19.6\\n')\n`
+  const codexExecutable = `#!${process.execPath}\nif (process.env.CODING_TEST_SECRET || process.argv[2] !== '--version') process.exit(2)\nprocess.stdout.write('codex-cli 0.172.0\\n')\n`
   fixture.bytes = tarball([
-    { path: 'package/bin/opencode', data: executable, mode: 0o755 },
+    { path: 'package/bin/opencode', data: opencodeExecutable, mode: 0o755 },
     { path: 'package/package.json', data: '{"name":"fake-opencode"}' },
   ])
+  fixture.codexBytes = tarball([
+    { path: 'package/vendor/aarch64-apple-darwin/bin/codex', data: codexExecutable, mode: 0o755 },
+    { path: 'package/package.json', data: '{"name":"fake-codex"}' },
+  ])
   const integrity = `sha512-${createHash('sha512').update(fixture.bytes).digest('base64')}`
-  return { RELEASES: { ...original.RELEASES, opencode: { ...original.RELEASES.opencode, integrity } } }
+  const codexIntegrity = `sha512-${createHash('sha512').update(fixture.codexBytes).digest('base64')}`
+  return {
+    RELEASES: {
+      ...original.RELEASES,
+      opencode: { ...original.RELEASES.opencode, integrity },
+      codexDarwinArm64: { ...original.RELEASES.codexDarwinArm64, integrity: codexIntegrity },
+    },
+  }
 })
 
 const realProbe = await vi.importActual<typeof import('../src/managed-probe.ts')>('../src/managed-probe.ts')
@@ -68,9 +80,13 @@ afterEach(async () => {
 })
 
 function fakeFetch(): typeof fetch {
-  if (!fixture.bytes) throw new Error('测试归档未初始化')
-  const bytes = fixture.bytes
-  return vi.fn(async () => new Response(Uint8Array.from(bytes)))
+  if (!fixture.bytes || !fixture.codexBytes) throw new Error('测试归档未初始化')
+  const opencodeBytes = fixture.bytes
+  const codexBytes = fixture.codexBytes
+  return vi.fn(async (input) => {
+    const bytes = String(input).includes('codex-0.172.0-darwin-arm64') ? codexBytes : opencodeBytes
+    return new Response(Uint8Array.from(bytes))
+  }) as typeof fetch
 }
 
 function installer(fetch: typeof globalThis.fetch = fakeFetch()) {
@@ -89,7 +105,24 @@ async function readyPath(): Promise<string> {
   return status.executable
 }
 
+async function readyCodexPath(): Promise<string> {
+  const status = await installer().install('codex')
+  if (status.state !== 'ready') throw new Error('测试 Codex CLI 安装未完成')
+  return status.executable
+}
+
 describe('受管安装事务', () => {
+  it('从固定归档安装 Codex CLI，并与 codex-acp 阻止状态分离', async () => {
+    const executable = await readyCodexPath()
+    expect(executable.endsWith('/vendor/aarch64-apple-darwin/bin/codex')).toBe(true)
+    expect(await installer().status('codex')).toEqual({
+      program: 'codex', state: 'ready', version: '0.172.0', executable,
+    })
+    expect(await installer().status('codex-acp')).toEqual({
+      program: 'codex-acp', state: 'blocked', reason: 'unverified-runtime-closure',
+    })
+  })
+
   it('从受控归档安装，新实例重新复核并保留登录和配置', async () => {
     await mkdir(join(root, 'auth'), { mode: 0o700 })
     await mkdir(join(root, 'config'), { mode: 0o700 })

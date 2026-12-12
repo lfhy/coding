@@ -30,7 +30,7 @@ export async function ensurePrivateDirectory(path: string): Promise<void> {
  * @returns 操作结果；释放锁失败时保留原始结果或错误的清理诊断。
  */
 export async function withInstallLock<T>(root: string, id: string, operation: () => Promise<T>): Promise<T> {
-  if (id !== 'opencode' && id !== 'codex-acp') throw new Error('受管程序标识无效')
+  if (id !== 'opencode' && id !== 'codex-acp' && id !== 'codex-cli') throw new Error('受管程序标识无效')
   await assertPrivateDirectory(root)
   const locks = join(root, 'locks')
   await ensurePrivateDirectory(locks)

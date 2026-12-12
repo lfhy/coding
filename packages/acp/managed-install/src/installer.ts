@@ -8,18 +8,27 @@ import type { VerifiedArchive } from './download.ts'
 import { extractVerifiedArchive } from './extract.ts'
 import type { ExtractedArchive } from './extract.ts'
 import { assertPrivateDirectory, ensurePrivateDirectory, withInstallLock } from './install-lock.ts'
-import { executableDigest, inspectRelease, OPENCODE_EXECUTABLE, readPointer, writeRecord } from './managed-files.ts'
+import {
+  CODEX_EXECUTABLE,
+  executableDigest,
+  inspectCodexRelease,
+  inspectRelease,
+  OPENCODE_EXECUTABLE,
+  readPointer,
+  writeRecord,
+} from './managed-files.ts'
 import { probeManagedExecutable } from './managed-probe.ts'
 import { isSupportedPlatform } from './platform.ts'
 import { ProbeStillRunningError } from './probe-error.ts'
 import { RELEASES } from './releases.ts'
 
 /** 当前可由 Host 选择的受管程序。 */
-export type ManagedProgram = 'opencode' | 'codex-acp'
+export type ManagedProgram = 'opencode' | 'codex' | 'codex-acp'
 
 /** 状态只在磁盘记录、文件摘要和隔离版本探测均通过时报告 ready。 */
 export type ManagedInstallStatus =
   | { program: 'opencode'; state: 'ready'; version: string; executable: string }
+  | { program: 'codex'; state: 'ready'; version: string; executable: string }
   | { program: ManagedProgram; state: 'not-installed' | 'invalid' | 'unsupported' }
   | { program: 'codex-acp'; state: 'blocked'; reason: 'unverified-runtime-closure' }
 
@@ -37,12 +46,12 @@ export interface ManagedInstaller {
 }
 
 function assertProgram(program: unknown): asserts program is ManagedProgram {
-  if (program !== 'opencode' && program !== 'codex-acp') throw new Error('受管程序标识无效')
+  if (program !== 'opencode' && program !== 'codex' && program !== 'codex-acp') throw new Error('受管程序标识无效')
 }
 
-async function appDirectories(root: string): Promise<string> {
+async function appDirectories(root: string, program: 'opencode' | 'codex-cli'): Promise<string> {
   const apps = join(root, 'apps')
-  const app = join(apps, 'opencode')
+  const app = join(apps, program)
   await ensurePrivateDirectory(apps)
   await ensurePrivateDirectory(app)
   await ensurePrivateDirectory(join(app, 'releases'))
@@ -56,7 +65,7 @@ async function currentStatus(root: string, nodePath: string, program: ManagedPro
   if (!isSupportedPlatform()) return { program, state: 'unsupported' }
   if (program === 'codex-acp') return { program, state: 'blocked', reason: 'unverified-runtime-closure' }
   const apps = join(root, 'apps')
-  const app = join(apps, 'opencode')
+  const app = join(apps, program === 'codex' ? 'codex-cli' : 'opencode')
   try {
     await assertPrivateDirectory(apps)
     await assertPrivateDirectory(app)
@@ -73,6 +82,12 @@ async function currentStatus(root: string, nodePath: string, program: ManagedPro
   }
   if (!pointer) return { program, state: 'not-installed' }
   try {
+    if (program === 'codex') {
+      const executable = await inspectCodexRelease(app, pointer, signal)
+      await probeManagedExecutable(executable, `codex-cli ${RELEASES.codex.version}`, app, nodePath, signal)
+      await inspectCodexRelease(app, pointer, signal)
+      return { program, state: 'ready', version: RELEASES.codex.version, executable }
+    }
     const executable = await inspectRelease(app, pointer, signal)
     await probeManagedExecutable(executable, RELEASES.opencode.version, app, nodePath, signal)
     await inspectRelease(app, pointer, signal)
@@ -92,7 +107,7 @@ async function installOpenCode(
 ): Promise<ManagedInstallStatus> {
   return withInstallLock(root, 'opencode', async () => {
     signal?.throwIfAborted()
-    const app = await appDirectories(root)
+    const app = await appDirectories(root, 'opencode')
     const release = randomBytes(16).toString('hex')
     const directory = join(app, 'releases', release)
     const pointer = join(directory, 'current.json')
@@ -156,6 +171,78 @@ async function installOpenCode(
   })
 }
 
+/** 安装固定的 Codex CLI；该事务不改变 codex-acp 的安全阻止状态。 */
+async function installCodexCli(
+  root: string,
+  nodePath: string,
+  network: typeof globalThis.fetch | undefined,
+  signal?: AbortSignal,
+): Promise<ManagedInstallStatus> {
+  return withInstallLock(root, 'codex-cli', async () => {
+    signal?.throwIfAborted()
+    const app = await appDirectories(root, 'codex-cli')
+    const release = randomBytes(16).toString('hex')
+    const directory = join(app, 'releases', release)
+    const pointer = join(directory, 'current.json')
+    let created = false
+    let committed = false
+    let archive: VerifiedArchive | undefined
+    let extracted: ExtractedArchive | undefined
+    let nestedCleanup: (() => Promise<void>) | undefined
+    const cleanup = retryableCleanup([
+      async () => { await nestedCleanup?.() },
+      async () => { await archive?.dispose() },
+      async () => { await extracted?.dispose() },
+      async () => { if (created && !committed) await rm(directory, { recursive: true, force: true }) },
+    ])
+    try {
+      await mkdir(directory, { mode: 0o700 })
+      created = true
+      archive = await downloadVerifiedArchive(RELEASES.codexDarwinArm64, {
+        directory,
+        maxBytes: 512 * 1024 * 1024,
+        ...(network ? { fetch: network } : {}),
+        ...(signal ? { signal } : {}),
+      })
+      extracted = await extractVerifiedArchive(archive, {
+        directory,
+        maxUnpackedBytes: 1024 * 1024 * 1024,
+        maxEntries: 20_000,
+        ...(signal ? { signal } : {}),
+      })
+      const payload = join(directory, 'payload')
+      await rename(extracted.directory, payload)
+      await extracted.dispose()
+      extracted = undefined
+      await archive.dispose()
+      archive = undefined
+      const executable = join(payload, CODEX_EXECUTABLE)
+      const executableHash = await executableDigest(executable, signal)
+      await probeManagedExecutable(executable, `codex-cli ${RELEASES.codex.version}`, directory, nodePath, signal)
+      if (await executableDigest(executable, signal) !== executableHash) throw new Error('受管程序探测时发生更改')
+      await writeRecord(join(directory, 'receipt.json'), {
+        format: 1,
+        name: 'codex',
+        version: RELEASES.codex.version,
+        integrity: RELEASES.codexDarwinArm64.integrity,
+        executableHash,
+      })
+      await writeRecord(pointer, { format: 1, release })
+      signal?.throwIfAborted()
+      renameSync(pointer, join(app, 'current.json'))
+      committed = true
+      return { program: 'codex', state: 'ready', version: RELEASES.codex.version, executable }
+    } catch (error) {
+      if (error instanceof ProbeStillRunningError) throw error
+      const errors: unknown[] = []
+      if (error instanceof ArchiveCleanupError) nestedCleanup = error.retryCleanup
+      await collectCleanup(cleanup, errors)
+      if (errors.length) throw new ArchiveCleanupError(error, errors, cleanup)
+      throw error
+    }
+  })
+}
+
 /**
  * 创建 Host 持有的受管安装器；不搜索 PATH，也不运行安装脚本。
  * @param options - 已存在的私有根、受管 Node 路径及可选的网络出站。
@@ -171,6 +258,7 @@ export function createManagedInstaller(options: ManagedInstallerOptions): Manage
       signal?.throwIfAborted()
       if (!isSupportedPlatform()) throw new Error('当前平台不支持受管程序安装')
       if (program === 'codex-acp') throw new Error('Codex ACP 运行依赖闭包尚未验证，无法安全安装')
+      if (program === 'codex') return installCodexCli(root, nodePath, network, signal)
       return installOpenCode(root, nodePath, network, signal)
     },
     status: (program, signal) => currentStatus(root, nodePath, program, signal),

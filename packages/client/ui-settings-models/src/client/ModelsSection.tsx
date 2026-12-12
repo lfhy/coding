@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ReactNode } from 'react'
 import type { IApiClient } from 'coding-api-remotes/client'
 import { Button, Modal } from 'coding-client-ui-primitives'
-import { IconBrowseOutline16, IconChevronLeftOutline14, IconPlusOutline16, IconSearchOutline16, IconTrashOutline16 } from 'coding-client-ui-icons'
+import { IconBrowseOutline16, IconChevronLeftOutline14, IconLinkOutline16, IconPlusOutline16, IconSearchOutline16, IconTrashOutline16 } from 'coding-client-ui-icons'
 import type { InjectFace } from 'coding-client-ui-slots'
 import { ChannelLoginDialog } from './ChannelLoginDialog.tsx'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
@@ -18,6 +18,7 @@ import { channelOutboundOf, deriveKeyRef, isBuiltinChannel, messageOf, protocolC
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import { ProviderEditor } from './ProviderEditor.tsx'
+import { AcpConnectDialog } from './AcpConnectDialog.tsx'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
 
@@ -167,6 +168,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
   const [deleteFailure, setDeleteFailure] = useState<string | undefined>(undefined)
   const [declaring, setDeclaring] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
+  const [acpOpen, setAcpOpen] = useState(false)
   const [selected, setSelected] = useState<string | undefined>(undefined)
   const [providerQuery, setProviderQuery] = useState('')
   const [mobileDetail, setMobileDetail] = useState(false)
@@ -179,6 +181,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
     if (reloadTimer.current !== null) clearTimeout(reloadTimer.current)
   }, [])
   const loginButtonRef = useRef<HTMLButtonElement>(null)
+  const acpButtonRef = useRef<HTMLButtonElement>(null)
   const detailRef = useRef<HTMLElement>(null)
   const restoreTriggerFocus = useRef(false)
   const focusCreatedDetail = useRef(false)
@@ -187,12 +190,16 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
   const closingCustom = useRef(false)
   const loginBusy = useRef(false)
   const focusLoginTrigger = useRef(false)
+  const focusAcpTrigger = useRef(false)
 
   useLayoutEffect(() => {
-    if (declaring || signingIn) return
+    if (declaring || signingIn || acpOpen) return
     if (focusLoginTrigger.current) {
       focusLoginTrigger.current = false
       loginButtonRef.current?.focus()
+    } else if (focusAcpTrigger.current) {
+      focusAcpTrigger.current = false
+      acpButtonRef.current?.focus()
     } else if (restoreTriggerFocus.current) {
       restoreTriggerFocus.current = false
       addButtonRef.current?.focus()
@@ -203,7 +210,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
       const focusTarget = detail?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled)') ?? detail
       focusTarget?.focus()
     }
-  }, [declaring, signingIn, mobileDetail])
+  }, [acpOpen, declaring, signingIn, mobileDetail])
 
   /** 关闭登录向导；渠道已创建时重新联接目录并选中它。 */
   const closeLogin = useCallback(async (provider?: string): Promise<void> => {
@@ -412,6 +419,10 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
               }}>
               <IconBrowseOutline16 size={16} />{t('loginChannel')}
             </button>
+            <button ref={acpButtonRef} type="button" className={styles['channelAdd']}
+              onClick={() => { focusAcpTrigger.current = true; setAcpOpen(true) }}>
+              <IconLinkOutline16 size={16} />{t('acpConnect')}
+            </button>
             <button ref={addButtonRef} type="button" className={styles['channelAdd']}
               disabled={protocols.length === 0 || !state.writable || state.status !== 'ready'}
               onClick={() => {
@@ -495,6 +506,12 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
             onClose={(_changed, provider) => {
               void closeLogin(provider ?? committedRoute.current)
             }} /> : null}
+        </Modal>
+        <Modal open={acpOpen} trapFocus onClose={() => { setAcpOpen(false) }} title={t('acpConnect')}
+          closeLabel={t('close')} description={t('acpDescription')}
+          className={styles['acpDialog'] as string}
+          contentClassName={styles['customChannelContent'] as string}>
+          {acpOpen ? <AcpConnectDialog t={t} /> : null}
         </Modal>
         <Modal open={deleteTarget !== undefined} onClose={closeDelete}
           title={deleteTarget === undefined ? '' : providerCopy(t('deleteTitle'), deleteTarget)} closeLabel={t('close')}

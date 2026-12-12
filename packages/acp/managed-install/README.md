@@ -12,9 +12,11 @@
 
 `install('opencode', signal?)` 仅支持 macOS arm64：校验固定 SHA-512 后安全解包官方 `package/bin/opencode`，使用调用方指定的受管 `nodePath` 启动监督进程，以私有临时 HOME、空 PATH 和不继承凭据的环境运行原生程序的 `--version`，确认版本为 `1.19.6` 且同组进程停稳后发布。探测限制运行时间和输出大小，不把进程输出、密钥或原始异常写入日志。`status('opencode', signal?)` 重新读取活动记录，复核固定发行摘要、可执行文件摘要与版本探测，返回 `ready` 和绝对可执行路径，或返回 `not-installed`、`invalid`、`unsupported`；不从系统程序推断状态。
 
+`install('codex', signal?)` 仅支持 macOS arm64：校验固定 `@openai/codex` 平台包的 SHA-512，安全解包 `vendor/aarch64-apple-darwin/bin/codex` 及其配套载荷到应用私有的 `apps/codex-cli`，并在隔离 HOME、清理环境和受管 Node 下执行固定的 `--version` 探测。只有输出严格匹配 `codex-cli 0.172.0`、文件摘要复核通过且进程组停稳时才原子发布；`status('codex', signal?)` 返回的是受管 CLI 状态。该 CLI 与 `codex-acp` 适配器分开管理，CLI 就绪不代表 ACP 连接、认证或会话执行可用。
+
 Codex ACP 2.13.0 的只读包入口是 `package/dist/index.js`；Codex 0.172.0 主包入口是 `package/bin/codex.js`，macOS arm64 原生程序是 `package/vendor/aarch64-apple-darwin/bin/codex`。静态核验及 `CODEX_PATH` 的模拟分支不等于真实运行验收；平台 vendor 树必须原样保留，主包设置的 `CODEX_MANAGED_PACKAGE_ROOT` 和 `CODEX_MANAGED_BY_*` 语义尚未确认。在受支持平台上 `status('codex-acp')` 报 `blocked: unverified-runtime-closure`，安装在下载前拒绝，不回退到系统 Codex 或 ACP 程序。
 
-每次安装先取得 `<root>/locks/opencode` 独占目录锁，将候选版本及记录写入 `<root>/apps/opencode/releases/`，然后以同一文件系统内的同步重命名替换 `current.json`。同步提交开始前的失败或取消会清理本次候选并保留旧指针；提交一经开始即不可取消，替换后新版本已提交，即使释放锁失败也须通过 `status()` 复核。旧版本保留，以免破坏仍在使用它的进程；本包不清理调用方的认证和配置。
+每次安装先取得对应程序的独占目录锁（`<root>/locks/opencode` 或 `<root>/locks/codex-cli`），将候选版本及记录写入相应的 `apps/<program>/releases/`，然后以同一文件系统内的同步重命名替换 `current.json`。同步提交开始前的失败或取消会清理本次候选并保留旧指针；提交一经开始即不可取消，替换后新版本已提交，即使释放锁失败也须通过 `status()` 复核。旧版本保留，以免破坏仍在使用它的进程；本包不清理调用方的认证和配置。
 
 进程异常退出可能留下锁或未引用候选，状态查询仍只读取已发布指针；与发布并发时，它可能返回读取指针时的旧版本快照。监督进程保持进程组标识，探测结束、取消或超时时先终止同组进程；若无法确认进程组退出，返回 `ProbeStillRunningError` 并保留探测目录，安装时还保留候选和锁。遗留锁不会自动抢占；仅在确认相关进程均已退出后，由调用方人工清理空锁和孤儿目录。已脱离进程组的后代不受此机制监督。此约定覆盖进程中断和单文件原子替换，不承诺断电持久性，也不自动清理孤儿候选。
 
@@ -50,7 +52,9 @@ Codex ACP 2.13.0 的只读包入口是 `package/dist/index.js`；Codex 0.172.0 �
 
 ## Known Limitations and Deferred Work
 
-- **发行包与启动待实机验收**：官方包只读扫描的条目均为 USTAR 普通文件；尚未用本解包器完整解包真实发行包，也未验证真实程序启动。解包器拒绝 PAX/GNU 扩展头。
+- **发行包与启动验收范围**：固定的 Codex macOS arm64 归档已用本解包器完整解包，并在隔离环境通过 `codex --version` 与 `codex app-server --help`；OpenCode 归档仍只在测试替身和受控发行包路径上验收。解包器拒绝 PAX/GNU 扩展头。
+- **Codex CLI 与 ACP 适配器分离**：`codex` 的受管版本探测和文件完整性只能证明 CLI 载荷可执行，不解除 `codex-acp` 的运行闭包阻止，也不会替代 ACP 握手、认证或权限验证。
 - **Codex ACP 运行闭包未验证**：在固定依赖闭包和受管 Node／Codex 协同执行得到验证前，该渠道始终不可安装或报告可运行。
+- **版本清单固定**：安装和升级只能选择代码内固定的已校验发行包；本包不查询 registry 的动态 `latest`，也不修改用户全局 CLI。
 - **未实现卸载与自动回收**：保留旧版本和崩溃留下的孤儿候选；调用方不得把认证或配置放入版本目录并期待卸载保护。
 - **信任边界**：受管根与注入的网络实现由调用方保护；不防御能同时修改本进程私有目录的同用户进程。

@@ -36,7 +36,7 @@ interface Config {
 }
 ```
 
-`host` 只接受 `127.0.0.1`（默认姿态）和 `0.0.0.0`（刻意的网络暴露）；没有 TLS、认证或 origin 策略，因此绑定到非回环地址会把服务器暴露给该网络。dist 位置是认领席位的前端插件的组装事实。
+`host` 只接受 `127.0.0.1`（默认姿态）和 `0.0.0.0`（刻意的网络暴露）；没有 TLS、认证或 origin 策略，因此绑定到非回环地址会把服务器暴露给该网络。dist 位置是认领席位的前端插件的组装事实。Web 组合中的 [`ctx.acpManager`](../../packages/acp/acp-manager/README.md) 只在同源路由上投影本机 CLI 状态并执行固定受管安装；它不启动 ACP 会话。
 
 ## 服务
 
@@ -51,6 +51,25 @@ interface Config {
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog`; regenerate with `pnpm run gen-cordis-catalog`) — this section is byte-identical in both language sides of the page. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxacpmanager--acpmanager"></a>
+
+### `ctx.acpManager` — `AcpManager`
+
+ACP 管理 Host 服务；只拥有本机状态和受管安装，不启动外部 ACP 会话。
+
+```ts cordis-catalog
+/**
+ * 读取两个程序的系统 CLI、受管安装和连接能力。
+ * @param signal - 可选的取消信号；取消会终止探测并拒绝调用。
+ * @returns 脱敏的程序状态与受信发行版本。
+ */
+async status(signal?: AbortSignal): Promise<AcpStatusResponse>
+```
+
+Types: [AcpStatusResponse](../../packages/acp/acp-manager/README.md)
+
+Source: [`packages/acp/acp-manager/src/index.ts:232`](../../packages/acp/acp-manager/src/index.ts)
 
 <a id="ctxwebserver--webserver"></a>
 

@@ -5,6 +5,9 @@
     - textbox "搜索模型平台…"
     - button "Free"
     - button "DeepSeek"
+    - button "连接 ACP":
+      - img
+      - text: 连接 ACP
     - button "添加渠道":
       - img
       - text: 添加渠道

@@ -167,6 +167,26 @@ Depends on: [`AcpPromptBlock`](../packages/acp/acp-client/src/index.ts) · [`Acp
 
 Source: [`packages/acp/acp-execution/src/types.ts:71`](../packages/acp/acp-execution/src/types.ts)
 
+<a id="coding-acp-manager"></a>
+
+## `coding-acp-manager`
+
+Requires: `webServer` · `connection`
+
+```ts config-catalog
+/** ACP 管理服务配置；路径只能由可信 Host 组合注入。 */
+export interface Config {
+  /** 应用私有 ACP 安装根；不接受浏览器传入的路径。 */
+  readonly root: string
+  /** 可信 Host 提供的 plain Node 绝对路径；不能来自浏览器。 */
+  readonly nodePath: string
+  /** 单次下载、解包和探测操作的 Host 上限（毫秒）。 */
+  readonly installTimeoutMs: number
+}
+```
+
+Source: [`packages/acp/acp-manager/src/index.ts:42`](../packages/acp/acp-manager/src/index.ts)
+
 <a id="coding-agent-default-model"></a>
 
 ## `coding-agent-default-model`

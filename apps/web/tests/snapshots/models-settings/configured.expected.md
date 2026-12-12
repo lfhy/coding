@@ -48,6 +48,9 @@
     - button "Free"
     - button "minimax-cn 已配置"
     - button "DeepSeek 已配置"
+    - button "连接 ACP":
+      - img
+      - text: 连接 ACP
     - button "添加渠道":
       - img
       - text: 添加渠道

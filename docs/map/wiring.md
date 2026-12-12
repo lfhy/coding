@@ -624,6 +624,7 @@
 - `message-feedback` → `coding-message-feedback`
 - `session-log-download` → `coding-session-log-export`
 - `file-library` → `coding-file-library`
+- `acp-manager` → `coding-acp-manager`
 - `open-in-app` → `coding-host-open-in-app`
 - `ui-open-in-app` → `coding-client-ui-open-in-app`
 - `ui-browser-ego` → `coding-client-ui-browser-ego`

@@ -9,6 +9,8 @@ import { RELEASES } from './releases.ts'
 
 /** 已校验发行包中的 OpenCode 可执行文件相对路径。 */
 export const OPENCODE_EXECUTABLE = 'bin/opencode'
+/** 已校验发行包中的 Codex CLI 可执行文件相对路径。 */
+export const CODEX_EXECUTABLE = 'vendor/aarch64-apple-darwin/bin/codex'
 const MAX_RECORD_BYTES = 4096
 
 interface Pointer {
@@ -18,7 +20,7 @@ interface Pointer {
 
 interface Receipt {
   format: 1
-  name: 'opencode'
+  name: 'opencode' | 'codex'
   version: string
   integrity: string
   executableHash: string
@@ -133,6 +135,35 @@ export async function inspectRelease(app: string, release: string, signal?: Abor
     throw new Error('受管安装记录无效')
   }
   const executable = join(payload, OPENCODE_EXECUTABLE)
+  if (await executableDigest(executable, signal) !== receipt.executableHash) throw new Error('受管程序文件已更改')
+  return executable
+}
+
+/**
+ * 复核受管 Codex CLI 的活动版本；该路径不代表 codex-acp 适配器已验证。
+ * @param app - Codex CLI 私有目录。
+ * @param release - 已发布的随机版本标识。
+ * @param signal - 可选取消信号。
+ * @returns 通过摘要和文件边界检查的 Codex 可执行文件绝对路径。
+ */
+export async function inspectCodexRelease(app: string, release: string, signal?: AbortSignal): Promise<string> {
+  if (!validReleaseId(release)) throw new Error('受管安装记录无效')
+  const releases = join(app, 'releases')
+  const directory = join(releases, release)
+  const payload = join(directory, 'payload')
+  const vendor = join(payload, 'vendor')
+  const platform = join(vendor, 'aarch64-apple-darwin')
+  const bin = join(platform, 'bin')
+  for (const path of [releases, directory, payload, vendor, platform, bin]) await assertPrivateDirectory(path)
+  const raw = await readRecord(join(directory, 'receipt.json'))
+  if (!raw || typeof raw !== 'object') throw new Error('受管安装记录无效')
+  const receipt = raw as Partial<Receipt>
+  if (receipt.format !== 1 || receipt.name !== 'codex' || receipt.version !== RELEASES.codex.version
+    || receipt.integrity !== RELEASES.codexDarwinArm64.integrity || typeof receipt.executableHash !== 'string'
+    || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(receipt.executableHash)) {
+    throw new Error('受管安装记录无效')
+  }
+  const executable = join(payload, CODEX_EXECUTABLE)
   if (await executableDigest(executable, signal) !== receipt.executableHash) throw new Error('受管程序文件已更改')
   return executable
 }

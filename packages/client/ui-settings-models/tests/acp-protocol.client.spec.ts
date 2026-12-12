@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import {
+  parseAcpInstallResponse,
+  parseAcpStatusResponse,
+  type AcpProgramStatus,
+} from '../src/client/acp-protocol.ts'
+
+const status = (program: 'codex' | 'opencode'): AcpProgramStatus => ({
+  program,
+  system: { state: 'installed', version: program === 'codex' ? '0.172.0' : '1.19.6' },
+  managed: { state: 'ready', version: program === 'codex' ? '2.13.0' : '1.19.6' },
+  availableVersions: ['1.0.0', '2.0.0'],
+  canInstall: true,
+  canUpgrade: true,
+  operation: 'idle',
+  connection: {
+    state: 'blocked',
+    reason: program === 'codex' ? 'codex-adapter-unverified' : 'opencode-runtime-unverified',
+  },
+})
+
+const response = (programs: readonly unknown[]) => ({ ok: true, value: { programs } })
+
+describe('ACP status protocol', () => {
+  it('accepts both programs and returns a stable order', () => {
+    expect(parseAcpStatusResponse(response([status('opencode'), status('codex')]))).toEqual([status('codex'), status('opencode')])
+  })
+
+  it('keeps distinct system and managed installation states', () => {
+    const codex = status('codex')
+    const opencode = status('opencode')
+    expect(parseAcpStatusResponse(response([
+      { ...codex, system: { state: 'not-found' }, managed: { state: 'blocked', reason: 'unverified-runtime-closure' }, canInstall: false },
+      { ...opencode, system: { state: 'unsupported' }, managed: { state: 'not-installed' }, availableVersions: [] },
+    ]))).toMatchObject([
+      { system: { state: 'not-found' }, managed: { state: 'blocked' }, canInstall: false },
+      { system: { state: 'unsupported' }, managed: { state: 'not-installed' }, availableVersions: [] },
+    ])
+  })
+
+  it.each([
+    null,
+    {},
+    { ok: false, value: { programs: [] } },
+    response([status('codex')]),
+    response([status('codex'), status('codex')]),
+    response([{ ...status('codex'), availableVersions: [''] }, status('opencode')]),
+    response([{ ...status('codex'), availableVersions: ['1.0.0', '1.0.0'] }, status('opencode')]),
+    response([{ ...status('codex'), availableVersions: ['界'.repeat(43)] }, status('opencode')]),
+    response([{ ...status('codex'), operation: 'unknown' }, status('opencode')]),
+    response([{ ...status('codex'), connection: { state: 'blocked', reason: 'other' } }, status('opencode')]),
+    response([{ ...status('codex'), connection: { state: 'blocked', reason: 'opencode-runtime-unverified' } }, status('opencode')]),
+    response([{ ...status('codex'), system: { state: 'installed', version: '1\n2' } }, status('opencode')]),
+    { ok: true, value: { programs: [status('codex'), status('opencode')], secret: 'unexpected' } },
+    { ok: true, value: { programs: new Array(2) } },
+  ])('rejects malformed status response %#', (value) => {
+    expect(parseAcpStatusResponse(value)).toBeUndefined()
+  })
+})
+
+describe('ACP install protocol', () => {
+  it('accepts matching success and stable errors', () => {
+    expect(parseAcpInstallResponse({ ok: true, value: { program: 'codex', managed: { state: 'ready', version: '2.13.0' } } }, 'codex')).toBe('ok')
+    for (const error of [
+      'invalid-request', 'method-not-allowed', 'unavailable', 'unsupported', 'blocked', 'busy', 'cancelled', 'failed',
+    ] as const) {
+      expect(parseAcpInstallResponse({ ok: false, error }, 'codex')).toBe(error)
+    }
+  })
+
+  it.each([
+    [{ ok: true, value: { program: 'opencode', managed: { state: 'ready', version: '1.0.0' } } }, 'codex'],
+    [{ ok: true, value: { program: 'codex', managed: { state: 'blocked', reason: 'wrong' } } }, 'codex'],
+    [{ ok: true, value: { program: 'codex', managed: { state: 'not-installed' }, extra: true } }, 'codex'],
+    [{ ok: false, error: 'unknown' }, 'codex'],
+    [null, 'codex'],
+  ] as const)('rejects malformed install response %#', (value, program) => {
+    expect(parseAcpInstallResponse(value, program)).toBeUndefined()
+  })
+})

@@ -1103,6 +1103,7 @@ select.input {
 .customChannelDialog { width: min(640px, 100%); max-height: calc(100dvh - 48px); }
 /* 登录向导要放下一整页控制台画面，比添加渠道的表单宽一些。 */
 .loginChannelDialog { width: min(880px, 100%); max-height: calc(100dvh - 48px); }
+.acpDialog { width: min(560px, 100%); max-height: calc(100dvh - 48px); }
 .customChannelContent { min-height: 0; overflow-y: auto; }
 .customChannelForm { display: flex; flex-direction: column; min-width: 0; gap: 14px; }
 
