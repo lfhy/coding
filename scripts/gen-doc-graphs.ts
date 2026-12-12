@@ -99,6 +99,14 @@ const GROUP_ORDER = [
 
 const SERVICE_ROLES: ServiceRole[] = [
   {
+    key: 'acpManager',
+    pkg: 'acp-manager',
+    title: 'Web Host ACP program management',
+    mode: 'bundle',
+    consumers: ['ui-settings-models'],
+    note: 'The Web Host projects system CLI and trusted managed-release status to the model settings page and serializes explicit installs; it does not start ACP sessions or replace the execution connector.',
+  },
+  {
     key: 'attachments',
     pkg: 'attachment',
     title: 'Durable binary attachment storage',

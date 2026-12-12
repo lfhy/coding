@@ -7,6 +7,9 @@ A service can be a core spine service, a swappable capability seam, or a bundle/
 
 ```mermaid
 flowchart LR
+  pkg_acp_manager["acp-manager"]
+  svc_acpManager["ctx.acpManager<br/>Web Host ACP program management"]
+  pkg_ui_settings_models["ui-settings-models"]
   pkg_attachment["attachment"]
   svc_attachments["ctx.attachments<br/>Durable binary attachment storage"]
   pkg_attachment_local["attachment-local"]
@@ -243,6 +246,7 @@ flowchart LR
   svc_dynamicCordisRunner["ctx.dynamicCordisRunner<br/>Dynamic Cordis package host runner"]
   svc_cordisInspect["ctx.cordisInspect<br/>Dynamic Cordis inspect registry"]
   pkg_acp --> svc_approval
+  pkg_acp_manager --> svc_acpManager
   pkg_agent --> svc_agents
   pkg_agent_default_model --> svc_agentDefaultModel
   pkg_agent_loop --> svc_agentLoop
@@ -365,6 +369,7 @@ flowchart LR
   pkg_workflow --> svc_workflowEngine
   pkg_workflow_worker_thread --> svc_workflowEngine
   pkg_workspace --> svc_workspaceRegistry
+  svc_acpManager --> pkg_ui_settings_models
   svc_agentDefaultModel --> pkg_headless
   svc_agentDefaultModel --> pkg_host_apiproxy
   svc_agentLoop --> pkg_agent_spine_demo
@@ -513,6 +518,7 @@ flowchart LR
 
 | ctx key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |
 | --- | --- | --- | --- | --- | --- | --- |
+| `ctx.acpManager` | `bundle` | [`acp-manager`](../packages/acp/acp-manager) | - | `ui-settings-models` | - | The Web Host projects system CLI and trusted managed-release status to the model settings page and serializes explicit installs; it does not start ACP sessions or replace the execution connector. |
 | `ctx.attachments` | `seam` | [`attachment`](../packages/attachment/attachment) | [`attachment-local`](../packages/attachment/attachment-local) | `host-runtime`, [`llm-pi-ai`](../packages/llm/llm-pi-ai), [`llm-opencode`](../packages/llm/llm-opencode) | - | The host commits accepted images before session events; provider adapters resolve authorized durable references into provider-native content. |
 | `ctx.fileLibrary` | `core` | [`file-library`](../packages/attachment/file-library) | - | [`host-open-in-app`](../packages/host/open-in-app), [`image-gen`](../packages/image/image-gen), [`ppt-workbench`](../packages/ppt/ppt-workbench), [`tool-browser`](../packages/browser/tool-browser) | - | Stores local uploads and generated-image copies under the resolved Coding home; the SQLite metadata index feeds a read-only Settings list, while session logs still own image gallery references. |
 | `ctx.imageGeneration` | `core` | [`image-gen`](../packages/image/image-gen) | - | [`tool-image-gen`](../packages/image/tool-image-gen) | - | Admits generated images through durable attachments, registers a managed copy, and appends session gallery events only after both writes succeed. |
