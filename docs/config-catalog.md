@@ -90,6 +90,83 @@ Depends on: [`agentCore`](../packages/examples/agent-spine-demo/src/index.ts) ·
 
 Source: [`packages/examples/acp-demo/src/index.ts:40`](../packages/examples/acp-demo/src/index.ts)
 
+<a id="coding-acp-execution"></a>
+
+## `coding-acp-execution`
+
+```ts config-catalog
+/** 仅允许可信程序内回调的 Provider 配置。 */
+export interface AcpExecutionConfig {
+  /** 创建或恢复远端 ACP 会话，并持有连接级更新与权限转发器。 */
+  readonly connector: AcpExecutionConnector
+  /** 将会话日志中的图片引用解析为发送给远端的 ACP 内联图片。 */
+  readonly resolveImage: ResolveAcpImage
+  /** 可选的权限请求转发器；未提供时所有请求均保持未决定。 */
+  readonly requestPermission?: AcpPermissionHandler
+}
+
+/**
+ * Host owner 注入的连接工厂。
+ *
+ * `onUpdate` 与 `requestPermission` 是连接级稳定回调；适配器通过可变当前
+ * handler 把它们路由到当前提示词，避免复用连接时捕获上一轮闭包。
+ */
+export interface AcpExecutionConnector {
+  connect(input: {
+    readonly target: AcpExecutionTarget
+    readonly agent: Agent
+    readonly onUpdate: (notification: SessionNotification) => void
+    readonly requestPermission: AcpPermissionHandler
+    readonly signal: AbortSignal
+  }): Promise<AcpExecutionConnection>
+}
+
+/**
+ * 将会话里的不可变图片引用解析为 ACP 内联图片。
+ *
+ * 解析器由 Host owner 注入，适配器不会读取文件、拼接路径或解析凭据。
+ */
+export type ResolveAcpImage = (
+  attachment: ImageAttachmentRef,
+  signal: AbortSignal,
+) => Promise<AcpInlineImage>
+
+/** ACP 权限请求的可信转发器；适配器不在本包内选择允许或拒绝。 */
+export type AcpPermissionHandler = (
+  request: RequestPermissionRequest,
+  signal: AbortSignal,
+) => Promise<string | undefined>
+
+/** 适配器接受的 ACP 目标；目标本身不含程序路径、凭据或进程参数。 */
+export type AcpExecutionTarget = Extract<AgentExecutionTarget, {
+  /** ACP 目标判别字段。 */
+  kind: 'acp'
+}>
+
+/**
+ * 一个可复用的远端连接。
+ *
+ * `close` 可由 connector 负责额外的宿主资源清理；适配器始终先关闭
+ * `session`。连接一旦从适配器缓存移除，不能再次用于提示词。
+ */
+export interface AcpExecutionConnection {
+  /** 已完成握手并绑定远端会话身份的 ACP 会话。 */
+  readonly session: AcpSession
+  /** 可选的连接所有者清理钩子；Provider 关闭会话后调用它释放宿主资源。 */
+  readonly close?: () => Promise<void>
+}
+
+/** 解析已持久化图片引用后交给 ACP 的内联图片。 */
+export type AcpInlineImage = Extract<AcpPromptBlock, {
+  /** ACP 图片块判别字段。 */
+  type: 'image'
+}>
+```
+
+Depends on: [`AcpPromptBlock`](../packages/acp/acp-client/src/index.ts) · [`AcpSession`](../packages/acp/acp-client/src/index.ts) · [`Agent`](subsystems/core.md) · [`AgentExecutionTarget`](../packages/core/agent/src/index.ts) · [`ImageAttachmentRef`](subsystems/attachment.md) · `RequestPermissionRequest` (`@agentclientprotocol/sdk`) · `SessionNotification` (`@agentclientprotocol/sdk`)
+
+Source: [`packages/acp/acp-execution/src/types.ts:71`](../packages/acp/acp-execution/src/types.ts)
+
 <a id="coding-agent-default-model"></a>
 
 ## `coding-agent-default-model`
@@ -431,6 +508,82 @@ export interface Config {
 
 Source: [`packages/browser/browser-electron/src/index.ts:23`](../packages/browser/browser-electron/src/index.ts)
 
+<a id="coding-channel-login"></a>
+
+## `coding-channel-login`
+
+Requires: `webServer` · `connection`
+
+```ts config-catalog
+/** 插件配置与设置分节共用同一 schema。 */
+export interface Config {
+  /** 按渠道路由保存的控制台会话。 */
+  sessions: Record<string, ChannelConsoleSession>
+  /** 按渠道路由保存的推理 key 归属记录。 */
+  keys: Record<string, ChannelKeyRecord>
+  /** 后台续期的检查间隔（毫秒）。 */
+  refreshIntervalMs: number
+}
+
+/** 控制台登录成功后读到的会话凭据；按用户要求明文保存。 */
+export interface ChannelConsoleSession {
+  /** 网关种类。 */
+  readonly kind: ChannelGatewayKind
+  /** 控制台根地址。 */
+  readonly baseUrl: string
+  /** Bearer 访问令牌；New API 与 Sub2API 都放在 `Authorization` 头。 */
+  readonly accessToken: string
+  /** 续期凭据：Sub2API 的 refresh token，或 New API 的 `new_api_refresh` cookie 值。 */
+  readonly refreshToken: string
+  /**
+   * New API 家族的两代分支：v2 用 JWT 访问令牌加续期 cookie，v1 系分支用会话 cookie。
+   *
+   * 用户在选择控制台类型时就定下这一项，登录与后续调用都只走对应那条路；
+   * 缺省表示沿用自动判断（老记录没有这一项）。
+   */
+  readonly apiVersion?: 'v1' | 'v2'
+  /**
+   * 老版本 New API 家族的浏览器会话 cookie 值（gin sessions 的 `session`）。
+   *
+   * v1 系分支用会话 cookie 鉴权，没有可续期的访问令牌；Host 侧调用改为带这个
+   * cookie。它与 `accessToken` 二选一：存在时不再用 Bearer。
+   */
+  readonly sessionCookie?: string
+  /** 访问令牌过期的 Unix 毫秒时间戳；网关未声明时缺省。 */
+  readonly accessExpiresAt?: number
+  /** New API 的用户 id；建令牌与拉目录时随 `New-Api-User` 头发送。 */
+  readonly userId?: number
+  /** 登录用户名，仅用于展示。 */
+  readonly username?: string
+}
+
+/** 落盘的一条推理 key 归属记录。 */
+export interface ChannelKeyRecord {
+  /** 网关侧的 key 记录 id；用于改绑分组。 */
+  readonly id: string
+  /** key 名称。 */
+  readonly name: string
+  /** key 当前绑定的分组标识；未绑定时缺省。 */
+  readonly group?: string
+  /** 该 key 在凭据服务里的引用名。 */
+  readonly credentialRef: string
+  /** 上次成功列出的分组；控制台连不上时用它维持选择器可用。 */
+  groups?: {
+    /** 分组标识。 */
+    id: string
+    /** 分组名称。 */
+    name: string
+    /** 分组描述；远端未提供时省略。 */
+    description?: string
+  }[]
+}
+
+/** 支持控制台登录的网关种类。 */
+export type ChannelGatewayKind = 'new-api' | 'sub2api'
+```
+
+Source: [`packages/llm/channel-login/src/config.ts:73`](../packages/llm/channel-login/src/config.ts)
+
 <a id="coding-client-connection"></a>
 
 ## `coding-client-connection`
@@ -689,7 +842,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/attachment/file-library/src/index.ts:43`](../packages/attachment/file-library/src/index.ts)
+Source: [`packages/attachment/file-library/src/index.ts:45`](../packages/attachment/file-library/src/index.ts)
 
 <a id="coding-file-reference-local"></a>
 
@@ -1759,7 +1912,7 @@ export interface RefreshConfig {
 }
 ```
 
-Source: [`packages/net/proxy-pool/src/index.ts:120`](../packages/net/proxy-pool/src/index.ts)
+Source: [`packages/net/proxy-pool/src/index.ts:118`](../packages/net/proxy-pool/src/index.ts)
 
 <a id="coding-pwsh-local"></a>
 
@@ -3753,6 +3906,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `coding-client-ui-directory-picker-browse` ([`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts))
 - `coding-client-ui-directory-picker-native` ([`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts))
 - `coding-client-ui-files` ([`packages/client/ui-files/src/index.ts`](../packages/client/ui-files/src/index.ts))
+- `coding-client-ui-flowchart` ([`packages/client/ui-flowchart/src/index.ts`](../packages/client/ui-flowchart/src/index.ts))
 - `coding-client-ui-goal` ([`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts))
 - `coding-client-ui-ide` ([`packages/client/ui-ide/src/index.ts`](../packages/client/ui-ide/src/index.ts))
 - `coding-client-ui-image-gen` ([`packages/client/ui-image-gen/src/index.ts`](../packages/client/ui-image-gen/src/index.ts))
@@ -3830,7 +3984,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `coding-tool-context-compact` — requires `tools` · `compaction` ([`packages/compaction/tool-context-compact/src/index.ts`](../packages/compaction/tool-context-compact/src/index.ts))
 - `coding-tool-cordis` — requires `tools` · `systemPrompt` · `dynamicCordisRunner` · `cordisInspect` ([`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts))
 - `coding-tool-memory` — requires `tools` · `memory` ([`packages/memory/tool-memory/src/index.ts`](../packages/memory/tool-memory/src/index.ts))
-- `coding-tool-notes-tabs` — requires `tools` · `webServer` · `connection` · `sessions` · `agents` · `fileLibrary` · `sandboxPolicy` ([`packages/notes/tool-notes-tabs/src/index.ts`](../packages/notes/tool-notes-tabs/src/index.ts))
+- `coding-tool-notes-tabs` — requires `tools` · `sessions` · `agents` · `fileLibrary` · `sandboxPolicy` ([`packages/notes/tool-notes-tabs/src/index.ts`](../packages/notes/tool-notes-tabs/src/index.ts))
 - `coding-tool-ppt` — requires `tools` · `llm` · `attachments` ([`packages/ppt/tool-ppt/src/index.ts`](../packages/ppt/tool-ppt/src/index.ts))
 - `coding-tool-status` — requires `tools` ([`packages/session/tool-status/src/index.ts`](../packages/session/tool-status/src/index.ts))
 - `coding-user-questions` ([`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts))
@@ -3863,6 +4017,10 @@ Abstract service classes — a deployment loads a concrete implementation packag
 
 Imported as libraries by other packages; a `cordis.yml` cannot load them.
 
+- `coding-acp-client` ([`packages/acp/acp-client/src/index.ts`](../packages/acp/acp-client/src/index.ts))
+- `coding-acp-managed-install` ([`packages/acp/managed-install/src/index.ts`](../packages/acp/managed-install/src/index.ts))
+- `coding-acp-outbound` ([`packages/net/acp-outbound/src/index.ts`](../packages/net/acp-outbound/src/index.ts))
+- `coding-acp-profile` ([`packages/acp/acp-profile/src/index.ts`](../packages/acp/acp-profile/src/index.ts))
 - `coding-acp-snapshot` ([`packages/test-support/acp-snapshot/src/index.ts`](../packages/test-support/acp-snapshot/src/index.ts))
 - `coding-agent-loop-testkit` ([`packages/test-support/agent-loop-testkit/src/index.ts`](../packages/test-support/agent-loop-testkit/src/index.ts))
 - `coding-anonymous-user-id` ([`packages/identity/anonymous-user-id/src/index.ts`](../packages/identity/anonymous-user-id/src/index.ts))

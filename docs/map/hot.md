@@ -69,7 +69,7 @@
 
 ## ACP 外部执行渠道
 
-- **路线**：[会话目标](../../packages/core/agent/src/execution-target.ts)记录原生或 ACP 渠道；[主循环](../../packages/core/agent-loop/src/acp-turn.ts)沿用同一 Agent、轮次和队列，把已记录输入交给可选的外部执行方，不伪造本地模型请求或工具调用。通信、受管配置、安装与代理解析分别见 [acp-client](../../packages/acp/acp-client/README.md)、[acp-profile](../../packages/acp/acp-profile/README.md)、[managed-install](../../packages/acp/managed-install/README.md) 和 [acp-outbound](../../packages/net/acp-outbound/README.md)；外部文本显示由 [对话节点](../../packages/client/ui-conversation/src/client/conversation-nodes/external-message.ts) 按消息身份归并。产品执行方、历史交接与设置界面仍需接入。
+- **路线**：[会话目标](../../packages/core/agent/src/execution-target.ts)记录原生或 ACP 渠道；[主循环](../../packages/core/agent-loop/src/acp-turn.ts)沿用同一 Agent、轮次和队列，把已记录输入交给可选的外部执行方，不伪造本地模型请求或工具调用。通信、执行适配、受管配置、安装与代理解析分别见 [acp-client](../../packages/acp/acp-client/README.md)、[acp-execution](../../packages/acp/acp-execution/README.md)、[acp-profile](../../packages/acp/acp-profile/README.md)、[managed-install](../../packages/acp/managed-install/README.md) 和 [acp-outbound](../../packages/net/acp-outbound/README.md)；外部文本显示由 [对话节点](../../packages/client/ui-conversation/src/client/conversation-nodes/external-message.ts) 按消息身份归并。Host connector、历史交接与设置界面仍需接入。
 - **目标**：新增由应用管理的 OpenCode 与 Codex 安装、登录、模型发现和按会话执行；ACP 渠道复用模型设置现有的代理入口、渠道出站配置与代理池能力，不另设代理设置，缺省解析系统代理。外部 Agent 的工具由它自己执行，不能冒充本地工具流水线。
 - **影响与验收**：关联模型设置、会话驱动与事件、审批和沙箱、受管子进程及代理；验证安装恢复、匿名与 OAuth、模型切换、按目标代理解析、权限拒绝、取消和冷回放，再更新本路线为已实现事实。
 

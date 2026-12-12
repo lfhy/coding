@@ -59,7 +59,14 @@ export interface ChannelKeyRecord {
   /** 该 key 在凭据服务里的引用名。 */
   readonly credentialRef: string
   /** 上次成功列出的分组；控制台连不上时用它维持选择器可用。 */
-  groups?: { id: string; name: string; description?: string }[]
+  groups?: {
+    /** 分组标识。 */
+    id: string
+    /** 分组名称。 */
+    name: string
+    /** 分组描述；远端未提供时省略。 */
+    description?: string
+  }[]
 }
 
 /** 插件配置与设置分节共用同一 schema。 */

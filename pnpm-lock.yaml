@@ -955,6 +955,40 @@ importers:
         specifier: workspace:^
         version: link:../../subprocess/subprocess-local
 
+  packages/acp/acp-execution:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 0.25.1
+        version: 0.25.1(zod@4.4.3)
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      coding-acp-client:
+        specifier: workspace:^
+        version: link:../acp-client
+      coding-agent:
+        specifier: workspace:^
+        version: link:../../core/agent
+      coding-attachment:
+        specifier: workspace:^
+        version: link:../../attachment/attachment
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      coding-llm:
+        specifier: workspace:^
+        version: link:../../llm/llm
+      coding-session:
+        specifier: workspace:^
+        version: link:../../core/session
+      coding-session-persistence:
+        specifier: workspace:^
+        version: link:../../session/session-persistence
+
   packages/acp/acp-profile:
     devDependencies:
       '@deepseek-ai/cordis':
