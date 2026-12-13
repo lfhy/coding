@@ -244,6 +244,10 @@
     - id: ui-terminal
       name: 'coding-client-ui-terminal'
 
+    # 视频创作的独立剪辑页；Remotion 工程依赖留在用户工作区。
+    - id: ui-video-editor
+      name: 'coding-client-ui-video-editor'
+
     - id: ui-notes
       name: 'coding-client-ui-notes'
 

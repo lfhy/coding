@@ -1998,6 +1998,9 @@ importers:
       coding-client-ui-user-questions:
         specifier: workspace:^
         version: link:../../client/ui-user-questions
+      coding-client-ui-video-editor:
+        specifier: workspace:^
+        version: link:../../client/ui-video-editor
       coding-client-ui-workflow-run:
         specifier: workspace:^
         version: link:../../client/ui-workflow-run
@@ -4612,6 +4615,54 @@ importers:
       react:
         specifier: ^18.2.0
         version: 18.3.1
+
+  packages/client/ui-video-editor:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@testing-library/react':
+        specifier: ^16.1.0
+        version: 16.3.2(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@types/react':
+        specifier: ~18.3.1
+        version: 18.3.31
+      coding-api-remotes:
+        specifier: workspace:^
+        version: link:../../api/remotes
+      coding-client-connection:
+        specifier: workspace:^
+        version: link:../connection
+      coding-client-locale:
+        specifier: workspace:^
+        version: link:../locale
+      coding-client-runtime:
+        specifier: workspace:^
+        version: link:../runtime
+      coding-client-ui-icons:
+        specifier: workspace:^
+        version: link:../ui-icons
+      coding-client-ui-layout:
+        specifier: workspace:^
+        version: link:../ui-layout
+      coding-client-ui-open-in-app:
+        specifier: workspace:^
+        version: link:../ui-open-in-app
+      coding-client-ui-primitives:
+        specifier: workspace:^
+        version: link:../ui-primitives
+      coding-client-ui-slots:
+        specifier: workspace:^
+        version: link:../ui-slots
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
 
   packages/client/ui-workflow-run:
     devDependencies:

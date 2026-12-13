@@ -53,6 +53,12 @@
 - **不拥有**：终端模式的工具面（`apps/cli/config/agent-presets/terminal/`）、跨主机命令工具（`packages/subprocess/tool-remote-host`，模型侧主机清单读取同一份 `$DSH_HOME/ssh_config.yaml` 投影，不经过 Client 服务）、PTY 后端与 Host 终端网关，以及 xterm 画面的基础样式——后者是 [ui-theme](../../packages/client/ui-theme/README.md) 全局样式表 `xterm.css` 的唯一来源，底栏终端与终端页面都只写自己的间距。SSH 档案本身（含加密凭据、主机密钥确认与远端目录选择）由 `ui-workspace` 的远程向导与桌面壳拥有，终端页只消费投影后的主机行，不保存凭据也不判断连接模式。
 - **连带与验证**：改主机列表或连接流程时同步 `ui-terminal` 的 store、页面与测试；改可选服务 `remoteHosts`／`remoteWorkspace` 的契约同步 `coding-client-runtime` 的 `contract/remote-hosts.ts`、`ui-workspace` 的 provide 与终端页注入面；改预设名单同步 `ui-agent-preset` 的词典与名单断言、`apps/cli/tests/web-agent-presets.e2e.ts` 与菜单快照；改跨主机工具同步 `tool-remote-host` 的工具 schema、包 README 与 `docs/tool-catalog.md`。定向运行 `pnpm exec vitest run packages/client/ui-terminal/tests packages/client/ui-workspace/tests packages/client/ui-icons/tests packages/subprocess/tool-remote-host/tests packages/client/ui-agent-preset/tests packages/client/ui-directory-picker-browse/tests packages/client/ui-directory-picker-native/tests`，可见输出补充 `DSH_SNAPSHOT=replay pnpm run test:web`。
 
+## 剪辑页面与视频模式
+
+- **拥有**：`packages/client/ui-video-editor` 注册外侧 `shell.navigation.entry` 与 keyed `shell.page`（`video-editor`），页内分类栏复用 `SidebarRoot`，展示视频工作区入口、素材说明与渲染交付提示。页面只负责导航与说明，不在浏览器端安装或运行 Remotion、Chromium、FFmpeg。
+- **数据与边界**：页面复用 `coding-client-runtime` 的工作区投影和 `coding-api-remotes` 的 `agentPresets.select`；只有空白会话才尝试切换到 `video` 预设，已有历史会话不回写模式。视频工程、依赖安装、渲染与逐帧验收属于用户工作区和 `apps/cli/config/agent-presets/video/` 随包技能，不由本页面复制文件或伪造渲染状态。
+- **连带与验证**：修改视频模式同步预设元数据、`ui-agent-preset` locale/名单断言、随包技能 NOTICE 与技能隔离测试；修改页面同步 Web bundle 的 `dsh.client` 行、Client tsconfig reference、包 README 与页面测试。定向运行 `pnpm exec vitest run apps/cli/tests/video-preset.spec.ts packages/client/ui-video-editor/tests packages/client/ui-agent-preset/tests/locales.client.spec.ts`、`pnpm exec tsc -b packages/client/ui-video-editor`，可见输出补充 `pnpm run test:gui` 与 `DSH_SNAPSHOT=replay pnpm run test:web`。
+
 ## Git seam 与克隆仓库
 
 - **路线**：能力定义在 `packages/git/git/src/index.ts`（`ctx.git`，`capability()` 报告 `cli`／`js` 与可执行操作），本机实现在 `packages/git/git-local/src/index.ts`：`cli-process.ts` 负责子进程环境与超时，`cli-repository.ts` 负责状态／分支／历史／切换／推送／拉取，`credentials.ts` 持有凭据优先级与 askpass，`clone.ts` 是两条克隆路径，`http-node.ts` 是内置实现自己的 `node:http(s)` 传输。消费方是 `packages/host/apiproxy/src/api-proxy.ts` 的 `workspace.git*` RPC；客户端入口在 `packages/client/ui-workspace/src/client/`（选择器菜单“打开仓库”、克隆向导与认证弹窗，保存路径可借用同一个目录流程槽位挑选），注入面见 `contract/slots.ts`。

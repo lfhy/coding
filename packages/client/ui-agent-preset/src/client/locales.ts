@@ -16,6 +16,7 @@ export type AgentPresetSettingsKey =
   | 'presetNotesName' | 'presetNotesDescription'
   | 'presetTerminalName' | 'presetTerminalDescription'
   | 'presetWebcloneName' | 'presetWebcloneDescription'
+  | 'presetVideoName' | 'presetVideoDescription'
   | 'duplicate' | 'duplicateUnavailable' | 'delete' | 'presetId' | 'presetIdPlaceholder' | 'copyOf'
   | 'displayName' | 'displayNamePlaceholder'
   | 'inUse' | 'noDescription' | 'builtInGroup' | 'customGroup'
@@ -83,6 +84,11 @@ export const en: Record<AgentPresetSettingsKey, string> = {
     'All Standard mode capabilities plus bundled website-cloning skills: give it a URL and it rebuilds the real copy, '
     + 'fonts, assets, and interactions as a runnable local page; when a site needs a login you sign in yourself in the '
     + 'Agent browser panel on the right and cloning continues.',
+  presetVideoName: 'Video mode',
+  presetVideoDescription:
+    'Creates and edits video with Remotion: motion design, captions, intros and outros, asset compositing, '
+    + 'and renders checked frame by frame; a bundled skill carries the motion rules, and the editing page '
+    + 'opens the workspace where the project lives.',
   duplicate: 'Duplicate',
   duplicateUnavailable: 'This deployment has no writable preset directory',
   delete: 'Delete',
@@ -159,6 +165,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   presetTerminalDescription: '面向终端工作台：提供多路持久 shell，以及列主机、在任意主机执行命令的工具，助手可以直接驱动本地或远端终端。',
   presetWebcloneName: '网页复刻模式',
   presetWebcloneDescription: '具备标准模式的全部能力，并随模式分发网页复刻技能：给定网址就复刻真实文案、字体、资产与交互，产出本地可运行、可编辑的页面；需要登录时在右侧 Agent 浏览器面板由你本人登录后继续。',
+  presetVideoName: '视频模式',
+  presetVideoDescription: '用 Remotion 创建和剪辑视频：动效、字幕、片头片尾、素材合成都写成可编辑的工程代码，渲染后逐帧核对画面；随模式提供专业动效技能，剪辑页打开工程所在的工作区。',
   duplicate: '复制',
   duplicateUnavailable: '此部署未配置可写的预设目录',
   delete: '删除',
@@ -232,6 +240,7 @@ const BUILT_IN_PRESET_KEYS: Readonly<Partial<Record<string, PresetLocaleKeys>>> 
   notes: { name: 'presetNotesName', description: 'presetNotesDescription' },
   terminal: { name: 'presetTerminalName', description: 'presetTerminalDescription' },
   webclone: { name: 'presetWebcloneName', description: 'presetWebcloneDescription' },
+  video: { name: 'presetVideoName', description: 'presetVideoDescription' },
 }
 
 /**

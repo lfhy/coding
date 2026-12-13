@@ -219,7 +219,7 @@ describe('the shipped Web composition', () => {
     const listed = await ctx.agentPresets.list()
 
     expect(listed.map(preset => preset.id).sort())
-      .toEqual(['chat', 'codex', 'cordis', 'image', 'longrun', 'minimal', 'notes', 'ppt', 'reverse', 'standard', 'terminal', 'webclone'])
+      .toEqual(['chat', 'codex', 'cordis', 'image', 'longrun', 'minimal', 'notes', 'ppt', 'reverse', 'standard', 'terminal', 'video', 'webclone'])
     expect(listed.every(preset => preset.trust === 'system')).toBe(true)
     expect(ctx.agentPresets.defaultId).toBe('standard')
   })

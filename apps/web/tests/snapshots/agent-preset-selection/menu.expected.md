@@ -13,3 +13,4 @@
   - menuitem "Notes mode Reads, writes, organizes, rewrites, and summarizes Markdown notes while preserving their structure and checking every change."
   - 'menuitem "Chat mode Q&A and discussion outside a project: the same tools as Standard mode, but the prompt asks for a web search of the latest information first instead of answering from memory or scanning your disk."'
   - 'menuitem "Terminal mode Built for terminal work: several persistent shells plus tools that list hosts and run one command on any of them, so the assistant drives local or remote terminals directly."'
+  - 'menuitem "Video mode Creates and edits video with Remotion: motion design, captions, intros and outros, asset compositing, and renders checked frame by frame; a bundled skill carries the motion rules, and the editing page opens the workspace where the project lives."'

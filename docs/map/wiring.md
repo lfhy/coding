@@ -372,6 +372,51 @@
 - `tool-jobs` → `coding-tool-jobs`
 - `progress-reminder` → `coding-progress-reminder`
 
+## `apps/cli/config/agent-presets/video/agent.cordis.yml`
+
+- `persona` → `coding-persona`
+- `agent-instructions` → `coding-agent-instructions`
+- `tool-bash` → `coding-tool-bash`
+- `tool-pwsh` → `coding-tool-pwsh`
+- `tool-remote-host` → `coding-tool-remote-host`
+- `tool-fs` → `coding-tool-fs`
+- `tool-apply-patch` → `coding-tool-apply-patch`
+- `tool-fs-search` → `coding-tool-fs-search`
+- `tool-jobs` → `coding-tool-jobs`
+- `skill-filesystem` → `coding-skill-filesystem`
+- `skill-browser-use` → `coding-skill-browser-use`
+- `skill-frontend-development` → `coding-skill-frontend-development`
+- `skill-project-init` → `coding-skill-project-init`
+- `skill-go-backend` → `coding-skill-go-backend`
+- `tool-skill` → `coding-tool-skill`
+- `tool-goal` → `coding-tool-goal`
+- `planning` → `cordis:group`
+- `plan-mode` → `coding-plan-mode`
+- `compaction` → `cordis:group`
+- `compaction-basic` → `coding-compaction-basic`
+- `command-compact` → `coding-command-compact`
+- `tool-context-compact` → `coding-tool-context-compact`
+- `tool-result-pruner` → `coding-compaction-tool-result-pruner`
+- `delegation` → `cordis:group`
+- `tool-subagent-control` → `coding-tool-subagent-control`
+- `tool-session-control` → `coding-tool-session-control`
+- `tool-subagent-list-agents` → `coding-tool-subagent-control/list-agents`
+- `tool-subagent` → `coding-tool-subagent`
+- `tool-subagent-fork` → `coding-tool-subagent`
+- `tool-subagent-codex` → `coding-tool-subagent`（disabled）
+- `tool-subagent-claude-code` → `coding-tool-subagent`（disabled）
+- `workflow-worker-thread` → `coding-workflow-worker-thread`
+- `tool-workflow` → `coding-tool-workflow`
+- `tool-ralph` → `coding-tool-ralph`
+- `tool-ask-user` → `coding-tool-ask-user`
+- `tool-todo` → `coding-tool-todo`
+- `progress-reminder` → `coding-progress-reminder`
+- `tool-web` → `coding-tool-web`
+- `tool-browser` → `coding-tool-browser-ego`
+- `tool-computer-use` → `coding-tool-computer-use`
+- `tool-image-gen` → `coding-tool-image-gen`
+- `tool-presentation` → `coding-agent-tool-presentation`
+
 ## `apps/cli/config/agent-presets/webclone/agent.cordis.yml`
 
 - `persona` → `coding-persona`
@@ -658,6 +703,7 @@
 - `ui-files` → `coding-client-ui-files`
 - `ui-ide` → `coding-client-ui-ide`
 - `ui-terminal` → `coding-client-ui-terminal`
+- `ui-video-editor` → `coding-client-ui-video-editor`
 - `ui-notes` → `coding-client-ui-notes`
 - `ui-mindmap` → `coding-client-ui-mindmap`
 - `ui-flowchart` → `coding-client-ui-flowchart`

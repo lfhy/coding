@@ -3,7 +3,7 @@
 
 # 包清单
 
-workspace 共 295 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
+workspace 共 296 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
 
 模型可见工具的名称与 schema 见 [tool-catalog.md](../tool-catalog.md)，插件可配置项见 [config-catalog.md](../config-catalog.md)，依赖边见 [module-graph.md](../module-graph.md)。
 
@@ -102,6 +102,7 @@ workspace 共 295 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/client/ui-tool` — Client 工具展示插件 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 15）
 - `packages/client/ui-trajectory` — Trajectory 渲染按轮次组织的事件记录表，其中可选择用户、助手、工具和嵌套子工具记录 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 9）
 - `packages/client/ui-user-questions` — Web 提问功能插件：其浏览器侧把 `question` 条目注册到会话拥有的 `conversation.composer` 键控 slot … [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 5）
+- `packages/client/ui-video-editor` — 外侧窄导航的「剪辑」进入独立页面，为视频工作区提供项目入口、素材说明和渲染交付提示 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 1）
 - `packages/client/ui-workflow-run` — 这个浏览器插件把持久化的顶层工作流运行重建为独立 Chat 节点 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 1）
 - `packages/client/ui-workspace` — 共享 Workspace 浏览器与选择器插件 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 16）
 - `packages/client/web` — Web 启动内核：`new AppWebEntry(el, seams?).run()` 分两个阶段挂载客户端 入口 `src/index.ts`（tests 3）
