@@ -1,10 +1,8 @@
 /**
  * `FreeChannelAdapter`：Free 渠道的 LlmAdapter 实现。
  *
- * 线协议层复用 `@earendil-works/pi-ai` 的 `openai-completions`（与通用
- * llm-pi-ai 适配器同一实现），本模块只补它不提供的一件事：匿名凭据。免费上游把
- * 空 Bearer 读作免费通道，因此凭据是包内字面量，不进凭据存储。
- *
+ * 本模块只补它不提供的一件事：匿名免费层不需要凭据，但 pi-ai/OpenAI SDK 的本地校验要求非空占位 key；
+ * 请求头由适配器显式抑制，匿名上游实际收不到 Authorization。
  * 连接事实按模型取自 {@link FREE_CHANNEL_MODELS}：同一个渠道下的模型可以来自
  * 不同上游，端点与凭据因此是每条请求按模型解析的，而不是整条路由共用一个。
  *
@@ -56,6 +54,9 @@ import {
 } from './channel.ts'
 import { applyOutbound } from './outbound.ts'
 import { isFailoverCode, isFailoverError, toStreamChunks } from './stream.ts'
+
+/** pi-ai/OpenAI SDK 要求一个非空本地 key，但匿名上游必须完全省略 Authorization。 */
+const ANONYMOUS_API_KEY = 'free-anonymous-placeholder'
 
 /** 空闲超时使用的稳定错误码。 */
 const STREAM_IDLE_TIMEOUT_CODE = 'LLM_STREAM_IDLE_TIMEOUT'
@@ -456,14 +457,14 @@ export class FreeChannelAdapter extends LlmAdapter {
     using watchdog = idleWatchdog(upstream, STREAM_IDLE_TIMEOUT_MS, STREAM_IDLE_TIMEOUT_CODE)
 
     try {
-      // 上游的匿名免费层把空 Bearer 读作免费通道；OpenAI SDK 要求非空 key，
-      // 因此经 headers 显式携带空 Authorization 覆盖 SDK 的默认拼接。请求体
-      // 不做改写：免费上游接受标准 `chat/completions` 形状。
+      // 匿名免费层不接受伪造的 Bearer。pi-ai 需要非空本地 key 才会创建客户端，
+      // 以占位值满足这一门槛，再用 null 明确抑制 OpenAI SDK 的 Authorization 头。
+      // 请求体不做改写：免费上游接受标准 `chat/completions` 形状。
       const shape = {
-        headers: { Authorization: 'Bearer ' },
+        headers: { Authorization: null },
       }
       const events = this.provider(served).streamSimple(model, context, {
-        apiKey: served.upstream.apiKey,
+        apiKey: ANONYMOUS_API_KEY,
         ...shape,
         maxRetries: 0,
         ...reasoning === undefined ? {} : { reasoning },

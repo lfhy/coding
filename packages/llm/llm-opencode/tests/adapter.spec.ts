@@ -111,7 +111,7 @@ async function harness(
 }
 
 describe('adapter wire shape', () => {
-  it('匿名免费层只发空 Bearer，端点与凭据按模型所属上游解析', async () => {
+  it('匿名免费层省略 Authorization，仍满足 SDK 的本地 key 门槛', async () => {
     const calls: Call[] = []
     const ctx = await harness(textEvents('hi'), calls)
     const chunks = []
@@ -123,12 +123,13 @@ describe('adapter wire shape', () => {
 
     const call = calls[0]!
     const options = call.options
-    const headers = options.headers as Record<string, string>
-    // OVH 与 Kilo 都把空 Bearer 读作免费层；SDK 默认拼接的 Authorization 因此必须被覆盖。
-    expect(headers.Authorization).toBe('Bearer ')
+    const headers = options.headers as Record<string, unknown>
+    // OpenAI SDK 会把尾随空格裁掉，`Bearer ` 实际会上游变成 `Bearer` 并被当作无效 key；
+    // null 是 pi-ai 的显式抑制标记，真实 HTTP 请求不会带 Authorization。
+    expect(headers.Authorization).toBeNull()
     // 没有伪装、指纹或工具形状门：请求形状就是标准 chat/completions。
     expect(options.onPayload).toBeUndefined()
-    expect(options.apiKey).toBe('')
+    expect(options.apiKey).toBe('free-anonymous-placeholder')
     expect(call.model.baseUrl).toBe('https://oai.endpoints.kepler.ai.cloud.ovh.net/v1')
     // 能力声明进入 pi-ai 的模型描述符：模态决定图片是否内联。
     expect(call.model.input).toEqual(['text'])
@@ -139,7 +140,7 @@ describe('adapter wire shape', () => {
     expect(chunks.at(-2)).toMatchObject({ type: 'usage', usage: { inputTokens: 5, outputTokens: 2 } })
   })
 
-  it('Kilo 的免费池整体：同一种凭据形状、另一条端点', async () => {
+  it('Kilo 的免费池整体：同一种匿名请求形状、另一条端点', async () => {
     const calls: Call[] = []
     const ctx = await harness(textEvents('hi'), calls)
     for await (const _chunk of ctx.llm.stream({
@@ -148,7 +149,7 @@ describe('adapter wire shape', () => {
       messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
     })) { /* drain */ }
     const call = calls[0]!
-    expect((call.options.headers as Record<string, string>).Authorization).toBe('Bearer ')
+    expect((call.options.headers as Record<string, unknown>).Authorization).toBeNull()
     expect(call.model.baseUrl).toBe('https://api.kilo.ai/api/gateway')
     expect(call.model.input).toEqual(['text'])
     expect(call.model.thinkingLevelMap).toBeUndefined()

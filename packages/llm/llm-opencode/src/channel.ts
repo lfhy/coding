@@ -74,16 +74,13 @@ export interface FreeUpstream {
   id: string
   /** 端点基址；适配器按上游拼 `{baseURL}/chat/completions`。 */
   baseURL: string
-  /**
-   * 上游要求的凭据字面量。免费上游对匿名客户端只认固定值，它不是机密，
-   * 因此不进凭据存储，也不出现在任何设置描述里。
-   */
+  /** 匿名上游的占位字段；实际请求由适配器抑制 Authorization，不向线上发送。 */
   apiKey: string
   models: readonly FreeUpstreamModel[]
 }
 
 /**
- * 内置免费上游表。两条上游都是匿名免费层：空 Bearer 就是它们的免费标识，
+ * 内置免费上游表。两条上游都是匿名免费层：不发送 Authorization 仍可进入免费层，
  * 因此不需要伪装、指纹或工具形状门，请求形状就是标准 `chat/completions`。
  *
  * OVHcloud AI Endpoints（`ovh-ai-endpoints`）按出口 IP 限流，能力以 2026-10-26 的

@@ -1,5 +1,5 @@
 /**
- * Free 渠道的真实上游 e2e：这条渠道的凭据就是空 Bearer，端点与目录都是包内事实，
+ * Free 渠道的真实上游 e2e：这条渠道不需要任何密钥或 Authorization，端点与目录都是包内事实，
  * 因此它不需要任何密钥。它是 `pnpm run test:e2e` 里唯一默认会真的发出模型请求的
  * 套件；需要凭据的提供方套件仍各自按自己的密钥自跳过。
  *
@@ -26,16 +26,13 @@ afterEach(async () => {
 })
 
 /**
- * 探测匿名免费通道此刻是否可用。空 Bearer 是免费层的标识，探活请求与真实请求
+ * 探测匿名免费通道此刻是否可用。请求不带 Authorization，探活请求与真实请求
  * 用同一形状，因此它验证的是「这条线路能不能用」，而不只是域名解析。
  * @returns 上游目录端点是否返回成功。
  */
 async function freeLaneReachable(): Promise<boolean> {
   try {
-    const response = await fetch(`${PROBE_BASE_URL}/models`, {
-      headers: { authorization: 'Bearer ' },
-      signal: AbortSignal.timeout(15_000),
-    })
+    const response = await fetch(`${PROBE_BASE_URL}/models`, { signal: AbortSignal.timeout(15_000) })
     return response.ok
   } catch {
     return false
@@ -63,7 +60,7 @@ describe.skipIf(!REACHABLE)('Free channel e2e (real keyless upstream)', () => {
     expect(catalog.map(entry => entry.id)).toContain(MODEL)
   })
 
-  it('streams a real completion with an empty bearer', async () => {
+  it('streams a real completion without Authorization', async () => {
     const ctx = await harness()
     const assembler = new BlockAssembler()
 
