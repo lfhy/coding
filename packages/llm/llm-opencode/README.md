@@ -15,14 +15,13 @@
 
 一条渠道可以聚合多条免费上游：`FREE_UPSTREAMS` 里每条记录带自己的端点、凭据与模型表，
 `FREE_CHANNEL_MODELS` 把它们展开成渠道目录，适配器按请求里的模型 id 选择上游的端点与
-凭据。接入新的免费上游＝加一条记录。两条上游都靠**空 Bearer** 表达匿名免费层：上游把
-空凭据读作免费通道，非空值反而会被当成失效令牌拒绝，因此请求形状就是标准
+凭据。接入新的免费上游＝加一条记录。两条上游都接受不带 Authorization 的匿名请求；适配器用本地占位 key 满足 SDK 门槛，但显式抑制线上 Authorization，避免空 Bearer 被网关当作失效令牌。请求形状就是标准
 `chat/completions`，不需要伪装、指纹或工具形状门。
 
 | 上游 | 端点 | 凭据 | 请求形状 |
 | --- | --- | --- | --- |
-| `ovh-ai-endpoints` | `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1` | 空 Bearer | 匿名直连 |
-| `kilo-free-pool` | `https://api.kilo.ai/api/gateway` | 空 Bearer | 匿名直连 |
+| `ovh-ai-endpoints` | `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1` | 无 Authorization | 匿名直连 |
+| `kilo-free-pool` | `https://api.kilo.ai/api/gateway` | 无 Authorization | 匿名直连 |
 
 目录（显示名固定；能力以 2026-10-26 的线协议实测为准）：
 
@@ -59,7 +58,7 @@ Auto 的候选顺序（即失败时的转移顺序）是：`Qwen3.5-397B-A17B` �
 
 ## 与上游的协议约定
 
-- **端点**：`{baseURL}/chat/completions`。两条上游都用空 `Authorization: Bearer `（匿名免费层的标识）；Kilo 也接受完全不带凭据的请求，OVH 要求至少出现这个空头。
+- **端点**：`{baseURL}/chat/completions`。两条上游都接受完全不带凭据的请求；`Authorization: Bearer ` 会被 HTTP 客户端裁成 `Bearer`，两家上游都把它读作失效令牌，因此适配器不发该头。
 - **限流**：OVH 按出口 IP 每模型每分钟级限流，Kilo 的免费池由各家上游分别限流（实测出现过 `temporarily rate-limited upstream`），429 直接透传为 `RATE_LIMIT`，由 Auto 转移或宿主重试策略吸收。
 - **不收工具表的模型**：OVH 的 Qwen2.5 VL 72B 对带 `tools` 的请求直接回 `feature 'tool calls' is not currently supported`；编码会话每轮都带工具，因此它不在目录里。Kilo 侧 `nemotron-3.5-super-vl`（502）、`nemotron-3-super-120b-a12b`（404）、`laguna-xs-2.1`（429）在实测当时不可用，同样没有收录。
 - **模型路由**：只有目录里收录的模型会发往上游；未收录的 id 在适配器里以 `UNKNOWN_MODEL`
@@ -135,7 +134,7 @@ token 起失效。Auto 的候选固定有序，同一会话里连续成功的候
 ## 真实上游验收
 
 `tests/adapter.e2e.ts` 在 `pnpm run test:e2e` 下对真实上游跑一次目录读取与一次完整
-流式回复。它是本仓库唯一不需要任何密钥的真实模型套件：请求带的就是空 Bearer，
+流式回复。它是本仓库唯一不需要任何密钥的真实模型套件：请求不携带 Authorization，
 端点与目录来自本包。整组用例先探活上游目录端点，离线或该网络被地区封锁时自跳过，
 不让无网络的环境变红；上游限流仍按出口 IP 生效，持续 429 会由宿主的重试策略吸收。
 需要凭据的提供方套件（DeepSeek 路由、联网搜索等）另按各自密钥自跳过。
