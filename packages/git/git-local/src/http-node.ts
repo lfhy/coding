@@ -98,7 +98,8 @@ export function createNodeHttpClient(options: { timeoutMs?: number; proxy?: GitH
     request: async (request) => {
       const { protocol, hostname, port, pathname, search } = new URL(request.url)
       const proxyUrl = options.proxy?.url ?? proxyFromEnv(protocol)
-      const proxy = proxyUrl !== undefined && !bypassedByNoProxy(hostname, process.env.NO_PROXY ?? process.env.no_proxy)
+      const proxy = proxyUrl !== undefined && (options.proxy?.url !== undefined
+        || !bypassedByNoProxy(hostname, process.env.NO_PROXY ?? process.env.no_proxy))
         ? proxyUrl
         : undefined
       // 走代理时先建立到目标的隧道，再把这条套接字交给 http(s) 客户端；目标为

@@ -444,6 +444,7 @@
 - `tool-result-pruner` → `coding-compaction-tool-result-pruner`
 - `delegation` → `cordis:group`
 - `tool-subagent-control` → `coding-tool-subagent-control`
+- `tool-session-control` → `coding-tool-session-control`
 - `tool-subagent-list-agents` → `coding-tool-subagent-control/list-agents`
 - `tool-subagent` → `coding-tool-subagent`
 - `tool-subagent-fork` → `coding-tool-subagent`

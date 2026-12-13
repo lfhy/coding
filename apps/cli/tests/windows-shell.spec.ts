@@ -102,8 +102,9 @@ describe('the shipped shell composition (real bundle layers)', () => {
 
 describe('shipped agent presets gate both shell tools by platform', () => {
   const presetRoot = resolve(fileURLToPath(new URL('../package.json', import.meta.url)), '..', 'config', 'agent-presets')
+  // 极简模式与终端模式不挂一次性 shell 工具行，各自的持久 shell 栈单独断言。
   const fullPresets = readdirSync(presetRoot, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && entry.name !== 'minimal')
+    .filter(entry => entry.isDirectory() && entry.name !== 'minimal' && entry.name !== 'terminal')
     .map(entry => entry.name)
 
   it.each(fullPresets)('preset %s gates its shell tool rows by platform', (preset) => {
@@ -156,6 +157,34 @@ describe('shipped agent presets gate both shell tools by platform', () => {
       expect(disabledOn(byId.get(id)!, 'win32'), `${id} on win32`).toBe(false)
       expect(disabledOn(byId.get(id)!, 'linux'), `${id} on linux`).toBe(true)
     }
+    expect(byId.get('terminal-pwsh')?.config).toMatchObject({ shellDialect: 'pwsh' })
+  })
+
+  it('terminal mounts no one-shot shell tool row and gates its persistent shell stack by platform', () => {
+    const entries: unknown = yaml.load(
+      readFileSync(join(presetRoot, 'terminal', 'agent.cordis.yml'), 'utf8'),
+      { schema: entryListSchema },
+    )
+    if (!Array.isArray(entries)) throw new TypeError('terminal preset must parse to an entry array')
+    for (const id of ['tool-bash', 'tool-pwsh']) {
+      expect(entries.some(entry => (
+        typeof entry === 'object' && entry !== null && (entry as Record<string, unknown>).id === id
+      )), `${id} must be absent from terminal`).toBe(false)
+    }
+    const group = entries.find((entry): entry is Record<string, unknown> => (
+      typeof entry === 'object' && entry !== null && (entry as Record<string, unknown>).id === 'persistent-shell'
+    ))
+    if (group === undefined) throw new TypeError('terminal preset must mount persistent-shell')
+    const rows = group.config as unknown[]
+    if (!Array.isArray(rows)) throw new TypeError('persistent-shell must carry a row list')
+    const byId = new Map(rows
+      .filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null)
+      .map(entry => [entry.id, entry]))
+    // 终端页自己拥有持久 shell：bash 只在 POSIX 挂载，pwsh 孪生行只在 win32 挂载。
+    expect(disabledOn(byId.get('terminal-bash')!, 'win32'), 'terminal-bash on win32').toBe(true)
+    expect(disabledOn(byId.get('terminal-bash')!, 'linux'), 'terminal-bash on linux').toBe(false)
+    expect(disabledOn(byId.get('terminal-pwsh')!, 'win32'), 'terminal-pwsh on win32').toBe(false)
+    expect(disabledOn(byId.get('terminal-pwsh')!, 'linux'), 'terminal-pwsh on linux').toBe(true)
     expect(byId.get('terminal-pwsh')?.config).toMatchObject({ shellDialect: 'pwsh' })
   })
 })

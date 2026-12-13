@@ -261,6 +261,8 @@
       "coding-client-ui-notes/client": ["./packages/client/ui-notes/src/client"],
       "coding-client-ui-mindmap": ["./packages/client/ui-mindmap/src"],
       "coding-client-ui-mindmap/client": ["./packages/client/ui-mindmap/src/client"],
+      "coding-client-ui-flowchart": ["./packages/client/ui-flowchart/src"],
+      "coding-client-ui-flowchart/client": ["./packages/client/ui-flowchart/src/client"],
       "coding-client-ui-office": ["./packages/client/ui-office/src"],
       "coding-client-ui-office/client": ["./packages/client/ui-office/src/client"],
       "coding-client-ui-ppt-workbench": ["./packages/client/ui-ppt-workbench/src"],

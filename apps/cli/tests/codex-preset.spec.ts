@@ -32,6 +32,9 @@ beforeAll(async () => {
     ...loadOverlayPatches('dsh-codex-preset', join(ROOT, 'packages/bundle/web-app/cordis.patch.yml')),
     { id: 'browser-playwright', disabled: true },
     { id: 'webserver', disabled: true },
+    // 渠道控制台登录与 ACP 管理依赖 webServer／connection，两个服务禁用后必须一并停用。
+    { id: 'channel-login', disabled: true },
+    { id: 'acp-manager', disabled: true },
     { id: 'ppt-workbench', disabled: true },
     // 图像服务继续加载；客户端展示依赖被禁用的浏览器运行时。
     { id: 'ui-image-generation', disabled: true },

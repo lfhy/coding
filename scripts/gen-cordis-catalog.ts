@@ -47,6 +47,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   agentDefaultModel: 'core.md',
   agentPresets: 'core.md',
   agents: 'core.md',
+  acpExecution: 'core.md',
   apiProxy: 'typert.md',
   approval: 'approval.md',
   attachments: 'attachment.md',
@@ -130,7 +131,6 @@ export const SERVICE_PAGE: Record<string, string> = {
  * `cordis_runtime_inspect what:"client"` 读取）。
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
-  acpExecution: 'Host 的可选接口型 ACP 执行提供方；packages/core/agent/README.md 持有契约',
   agent: 'not a service: the DX accessor field on Agent.ctx (root accessor defaulting to undefined) — docs/subsystems/core.md owns the Agent handle',
   appExit: 'not a service: launcher-provided bounded process-exit callback — packages/boot/cmdline/README.md owns the launcher contract',
   cmdlineArgs: 'not a service: launcher-provided immutable app argument accessor — packages/boot/cmdline/README.md owns the launcher contract',
@@ -159,6 +159,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   sessionLogDownload: 'client-side browser download controller — packages/session-query/session-log-export/README.md owns the API',
   sidebarRight: 'client-side right workbench tab actions — packages/client/ui-open-in-app/README.md owns the API',
   sidebarRightTabs: 'client-side right workbench tab registry — packages/client/ui-open-in-app/README.md owns the API',
+  workspaceFiles: 'client-side Session-bound workspace file protocol (list/read/save/rename/move/remove/locate) — packages/client/ui-open-in-app/README.md owns the API',
   inputTriggers: 'client-side interface-typed browser service — packages/client/ui-input-trigger/README.md owns the API',
   timer: 'client-side dynamic-package timer service — packages/extensions/cordis-client-runner/README.md owns the API',
   slots: 'client-side interface-typed browser service — packages/client/runtime/README.md owns the API',
@@ -217,7 +218,6 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
   'slash/input-insert-text': 'client-face slash-input protocol — packages/client/ui-input-trigger/README.md owns the API',
   'slots/changed': 'client-face slot invalidation signal — packages/client/runtime/README.md owns the API',
   'theme/change': 'client-face theme switch signal — packages/client/ui-theme/README.md owns the API',
-  'theme/appearance-change': 'client-face appearance settings signal — packages/client/ui-theme/README.md owns the API',
 }
 
 /**
@@ -607,6 +607,7 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
   'AsyncIterable',
   'Context',
   'Error',
+  'Extract',
   'Map',
   'Partial',
   'Pick',
@@ -694,6 +695,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   RpcReceipt: 'carrier-layer receipt is owned by packages/host/apiproxy/src/api/rpc.ts',
   Sandbox: 'external E2B SDK handle is owned by packages/e2b/e2b/README.md',
   SessionForkSource: 'service-local fork input is owned by packages/core/session/src/index.ts',
+  AcpPromptInput: 'ACP prompt input is owned by packages/core/agent/src/acp-execution.ts',
+  FlowchartSnapshot: 'flowchart document snapshot is owned by packages/attachment/file-library/README.md',
   SubagentRunEndInfo: 'event payload contract is owned by packages/subagent/subagent/src/types.ts',
   SubagentRunInfo: 'event payload contract is owned by packages/subagent/subagent/src/types.ts',
   WorkflowAgentEndInfo: 'event-local snapshot is owned by packages/workflow/workflow/src/index.ts',

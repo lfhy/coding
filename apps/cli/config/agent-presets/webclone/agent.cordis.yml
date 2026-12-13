@@ -243,6 +243,10 @@
     - id: tool-subagent-control
       name: 'coding-tool-subagent-control'
 
+    # 跨会话协调与标准模式一致：复刻多页时常在一个会话里分工，消息投递走宿主网关。
+    - id: tool-session-control
+      name: 'coding-tool-session-control'
+
     - id: tool-subagent-list-agents
       name: 'coding-tool-subagent-control/list-agents'
 
