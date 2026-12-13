@@ -15,6 +15,7 @@ export interface ExtractArchiveOptions {
   maxUnpackedBytes: number
   maxEntries: number
   signal?: AbortSignal
+  onProgress?: (progress: { readonly unpackedBytes: number }) => void
 }
 
 /** 成功解包后，调用方持有暂存目录并负责释放或发布。 */
@@ -83,6 +84,7 @@ export async function extractVerifiedArchive(archive: VerifiedArchive, options: 
           done(new Error('解压内容超过字节上限'))
           return
         }
+        options.onProgress?.({ unpackedBytes })
         pending = tarReader.feed(chunk)
         pending.then(
           () => { done() },

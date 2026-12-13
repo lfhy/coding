@@ -13,6 +13,7 @@ const status = (program: 'codex' | 'opencode'): AcpProgramStatus => ({
   canInstall: true,
   canUpgrade: true,
   operation: 'idle',
+  progress: null,
   connection: {
     state: 'blocked',
     reason: program === 'codex' ? 'codex-adapter-unverified' : 'opencode-runtime-unverified',
@@ -38,6 +39,19 @@ describe('ACP status protocol', () => {
     ])
   })
 
+  it('accepts bounded installation progress', () => {
+    const codex = status('codex')
+    const opencode = status('opencode')
+    const parsed = parseAcpStatusResponse(response([
+      { ...codex, operation: 'installing', progress: { phase: 'downloading', percent: 42, downloadedBytes: 42, totalBytes: 100 } },
+      opencode,
+    ]))
+    expect(parsed?.[0]).toMatchObject({
+      operation: 'installing',
+      progress: { phase: 'downloading', percent: 42, downloadedBytes: 42, totalBytes: 100 },
+    })
+  })
+
   it.each([
     null,
     {},
@@ -51,6 +65,8 @@ describe('ACP status protocol', () => {
     response([{ ...status('codex'), connection: { state: 'blocked', reason: 'other' } }, status('opencode')]),
     response([{ ...status('codex'), connection: { state: 'blocked', reason: 'opencode-runtime-unverified' } }, status('opencode')]),
     response([{ ...status('codex'), system: { state: 'installed', version: '1\n2' } }, status('opencode')]),
+    response([{ ...status('codex'), progress: { phase: 'downloading', percent: 101 } }, status('opencode')]),
+    response([{ ...status('codex'), progress: { phase: 'downloading', percent: 10, downloadedBytes: 101, totalBytes: 100 } }, status('opencode')]),
     { ok: true, value: { programs: [status('codex'), status('opencode')], secret: 'unexpected' } },
     { ok: true, value: { programs: new Array(2) } },
   ])('rejects malformed status response %#', (value) => {

@@ -25,6 +25,16 @@ import { RELEASES } from './releases.ts'
 /** 当前可由 Host 选择的受管程序。 */
 export type ManagedProgram = 'opencode' | 'codex' | 'codex-acp'
 
+/** 受管安装向设置页报告的阶段与可选字节进度。 */
+export type ManagedInstallProgress = {
+  readonly phase: 'preparing' | 'downloading' | 'extracting' | 'checking' | 'finalizing'
+  readonly percent: number
+  readonly downloadedBytes?: number
+  readonly totalBytes?: number
+}
+
+export type ManagedInstallProgressListener = (progress: ManagedInstallProgress) => void
+
 /** 状态只在磁盘记录、文件摘要和隔离版本探测均通过时报告 ready。 */
 export type ManagedInstallStatus =
   | { program: 'opencode'; state: 'ready'; version: string; executable: string }
@@ -41,7 +51,7 @@ export interface ManagedInstallerOptions {
 
 /** Host 对受管安装生命周期的访问接口。 */
 export interface ManagedInstaller {
-  install(program: ManagedProgram, signal?: AbortSignal): Promise<ManagedInstallStatus>
+  install(program: ManagedProgram, signal?: AbortSignal, onProgress?: ManagedInstallProgressListener): Promise<ManagedInstallStatus>
   status(program: ManagedProgram, signal?: AbortSignal): Promise<ManagedInstallStatus>
 }
 
@@ -104,9 +114,11 @@ async function installOpenCode(
   nodePath: string,
   network: typeof globalThis.fetch | undefined,
   signal?: AbortSignal,
+  onProgress?: ManagedInstallProgressListener,
 ): Promise<ManagedInstallStatus> {
   return withInstallLock(root, 'opencode', async () => {
     signal?.throwIfAborted()
+    onProgress?.({ phase: 'preparing', percent: 5 })
     const app = await appDirectories(root, 'opencode')
     const release = randomBytes(16).toString('hex')
     const directory = join(app, 'releases', release)
@@ -125,17 +137,30 @@ async function installOpenCode(
     try {
       await mkdir(directory, { mode: 0o700 })
       created = true
+      onProgress?.({ phase: 'downloading', percent: 10 })
       archive = await downloadVerifiedArchive(RELEASES.opencode, {
         directory,
         maxBytes: 512 * 1024 * 1024,
         ...(network ? { fetch: network } : {}),
         ...(signal ? { signal } : {}),
+        onProgress: (progress) => {
+          const percent = progress.totalBytes === undefined || progress.totalBytes === 0
+            ? 10 : 10 + Math.round(progress.downloadedBytes / progress.totalBytes * 45)
+          onProgress?.({ phase: 'downloading', percent, ...progress })
+        },
       })
+      onProgress?.({ phase: 'extracting', percent: 55 })
       extracted = await extractVerifiedArchive(archive, {
         directory,
         maxUnpackedBytes: 1024 * 1024 * 1024,
         maxEntries: 20_000,
         ...(signal ? { signal } : {}),
+        onProgress: (progress) => {
+          onProgress?.({
+            phase: 'extracting',
+            percent: Math.min(80, 55 + Math.floor(progress.unpackedBytes / (1024 * 1024 * 1024) * 25)),
+          })
+        },
       })
       const payload = join(directory, 'payload')
       await rename(extracted.directory, payload)
@@ -144,6 +169,7 @@ async function installOpenCode(
       await archive.dispose()
       archive = undefined
       const executable = join(payload, OPENCODE_EXECUTABLE)
+      onProgress?.({ phase: 'checking', percent: 85 })
       const executableHash = await executableDigest(executable, signal)
       await probeManagedExecutable(executable, RELEASES.opencode.version, directory, nodePath, signal)
       if (await executableDigest(executable, signal) !== executableHash) throw new Error('受管程序探测时发生更改')
@@ -156,6 +182,7 @@ async function installOpenCode(
       })
       await writeRecord(pointer, { format: 1, release })
       signal?.throwIfAborted()
+      onProgress?.({ phase: 'finalizing', percent: 95 })
       // 检查与同步重命名之间不让出事件循环，提交一经开始即不可取消。
       renameSync(pointer, join(app, 'current.json'))
       committed = true
@@ -177,9 +204,11 @@ async function installCodexCli(
   nodePath: string,
   network: typeof globalThis.fetch | undefined,
   signal?: AbortSignal,
+  onProgress?: ManagedInstallProgressListener,
 ): Promise<ManagedInstallStatus> {
   return withInstallLock(root, 'codex-cli', async () => {
     signal?.throwIfAborted()
+    onProgress?.({ phase: 'preparing', percent: 5 })
     const app = await appDirectories(root, 'codex-cli')
     const release = randomBytes(16).toString('hex')
     const directory = join(app, 'releases', release)
@@ -198,17 +227,30 @@ async function installCodexCli(
     try {
       await mkdir(directory, { mode: 0o700 })
       created = true
+      onProgress?.({ phase: 'downloading', percent: 10 })
       archive = await downloadVerifiedArchive(RELEASES.codexDarwinArm64, {
         directory,
         maxBytes: 512 * 1024 * 1024,
         ...(network ? { fetch: network } : {}),
         ...(signal ? { signal } : {}),
+        onProgress: (progress) => {
+          const percent = progress.totalBytes === undefined || progress.totalBytes === 0
+            ? 10 : 10 + Math.round(progress.downloadedBytes / progress.totalBytes * 45)
+          onProgress?.({ phase: 'downloading', percent, ...progress })
+        },
       })
+      onProgress?.({ phase: 'extracting', percent: 55 })
       extracted = await extractVerifiedArchive(archive, {
         directory,
         maxUnpackedBytes: 1024 * 1024 * 1024,
         maxEntries: 20_000,
         ...(signal ? { signal } : {}),
+        onProgress: (progress) => {
+          onProgress?.({
+            phase: 'extracting',
+            percent: Math.min(80, 55 + Math.floor(progress.unpackedBytes / (1024 * 1024 * 1024) * 25)),
+          })
+        },
       })
       const payload = join(directory, 'payload')
       await rename(extracted.directory, payload)
@@ -217,6 +259,7 @@ async function installCodexCli(
       await archive.dispose()
       archive = undefined
       const executable = join(payload, CODEX_EXECUTABLE)
+      onProgress?.({ phase: 'checking', percent: 85 })
       const executableHash = await executableDigest(executable, signal)
       await probeManagedExecutable(executable, `codex-cli ${RELEASES.codex.version}`, directory, nodePath, signal)
       if (await executableDigest(executable, signal) !== executableHash) throw new Error('受管程序探测时发生更改')
@@ -229,6 +272,7 @@ async function installCodexCli(
       })
       await writeRecord(pointer, { format: 1, release })
       signal?.throwIfAborted()
+      onProgress?.({ phase: 'finalizing', percent: 95 })
       renameSync(pointer, join(app, 'current.json'))
       committed = true
       return { program: 'codex', state: 'ready', version: RELEASES.codex.version, executable }
@@ -252,14 +296,14 @@ export function createManagedInstaller(options: ManagedInstallerOptions): Manage
   const { root, nodePath, fetch: network } = options
   if (!isAbsolute(root) || !isAbsolute(nodePath)) throw new Error('受管根与 Node 路径必须是绝对路径')
   return {
-    async install(program, signal) {
+    async install(program, signal, onProgress) {
       assertProgram(program)
       await assertPrivateDirectory(root)
       signal?.throwIfAborted()
       if (!isSupportedPlatform()) throw new Error('当前平台不支持受管程序安装')
       if (program === 'codex-acp') throw new Error('Codex ACP 运行依赖闭包尚未验证，无法安全安装')
-      if (program === 'codex') return installCodexCli(root, nodePath, network, signal)
-      return installOpenCode(root, nodePath, network, signal)
+      if (program === 'codex') return installCodexCli(root, nodePath, network, signal, onProgress)
+      return installOpenCode(root, nodePath, network, signal, onProgress)
     },
     status: (program, signal) => currentStatus(root, nodePath, program, signal),
   }

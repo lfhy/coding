@@ -14,6 +14,14 @@ export type AcpManagedStatus =
   | { readonly state: 'not-installed' | 'invalid' | 'unsupported' }
   | { readonly state: 'blocked'; readonly reason: 'unverified-runtime-closure' }
 
+/** 受管安装的阶段进度。 */
+export interface AcpInstallProgress {
+  readonly phase: 'preparing' | 'downloading' | 'extracting' | 'checking' | 'finalizing'
+  readonly percent: number
+  readonly downloadedBytes?: number
+  readonly totalBytes?: number
+}
+
 /** 一个程序在系统、受管安装和连接能力上的脱敏快照。 */
 export interface AcpProgramStatus {
   readonly program: AcpProgram
@@ -23,6 +31,7 @@ export interface AcpProgramStatus {
   readonly canInstall: boolean
   readonly canUpgrade: boolean
   readonly operation: 'idle' | 'installing'
+  readonly progress: AcpInstallProgress | null
   readonly connection: { readonly state: 'blocked'; readonly reason: 'codex-adapter-unverified' | 'opencode-runtime-unverified' }
 }
 
@@ -42,6 +51,7 @@ const INSTALL_ERRORS = new Set([
 ])
 const SYSTEM_STATES = new Set(['not-found', 'unsupported', 'probe-failed'])
 const MANAGED_STATES = new Set(['not-installed', 'invalid', 'unsupported'])
+const PROGRESS_PHASES = new Set(['preparing', 'downloading', 'extracting', 'checking', 'finalizing'])
 const CONNECTION_REASONS = new Set(['codex-adapter-unverified', 'opencode-runtime-unverified'])
 const MAX_VERSION_BYTES = 128
 const MAX_VERSIONS = 64
@@ -95,14 +105,37 @@ function parseManaged(value: unknown): AcpManagedStatus | undefined {
   return { state: record.state as 'not-installed' | 'invalid' | 'unsupported' }
 }
 
+function parseProgress(value: unknown): AcpInstallProgress | null | undefined {
+  if (value === null) return null
+  const record = objectOf(value)
+  if (record === undefined || !exactKeys(record, ['phase', 'percent'], ['downloadedBytes', 'totalBytes'])
+    || typeof record.phase !== 'string' || !PROGRESS_PHASES.has(record.phase)
+    || typeof record.percent !== 'number' || !Number.isSafeInteger(record.percent)
+    || record.percent < 0 || record.percent > 100) return undefined
+  const downloadedBytes = record.downloadedBytes
+  const totalBytes = record.totalBytes
+  if (downloadedBytes !== undefined && (typeof downloadedBytes !== 'number'
+    || !Number.isSafeInteger(downloadedBytes) || downloadedBytes < 0)) return undefined
+  if (totalBytes !== undefined && (typeof totalBytes !== 'number'
+    || !Number.isSafeInteger(totalBytes) || totalBytes <= 0)) return undefined
+  if (downloadedBytes !== undefined && totalBytes !== undefined && downloadedBytes > totalBytes) return undefined
+  return {
+    phase: record.phase as AcpInstallProgress['phase'],
+    percent: record.percent,
+    ...(downloadedBytes === undefined ? {} : { downloadedBytes }),
+    ...(totalBytes === undefined ? {} : { totalBytes }),
+  }
+}
+
 function parseProgramStatus(value: unknown): AcpProgramStatus | undefined {
   const record = objectOf(value)
-  if (record === undefined || !exactKeys(record, ['program', 'system', 'managed', 'availableVersions', 'canInstall', 'canUpgrade', 'operation', 'connection'])) return undefined
+  if (record === undefined || !exactKeys(record, ['program', 'system', 'managed', 'availableVersions', 'canInstall', 'canUpgrade', 'operation', 'progress', 'connection'])) return undefined
   const program = programOf(record.program)
   const system = parseSystem(record.system)
   const managed = parseManaged(record.managed)
+  const progress = parseProgress(record.progress)
   const connection = objectOf(record.connection)
-  if (program === undefined || system === undefined || managed === undefined || connection === undefined
+  if (program === undefined || system === undefined || managed === undefined || progress === undefined || connection === undefined
     || !exactKeys(connection, ['state', 'reason']) || connection.state !== 'blocked'
     || typeof connection.reason !== 'string' || !CONNECTION_REASONS.has(connection.reason)
     || (program === 'codex' && connection.reason !== 'codex-adapter-unverified')
@@ -124,6 +157,7 @@ function parseProgramStatus(value: unknown): AcpProgramStatus | undefined {
     canInstall: record.canInstall,
     canUpgrade: record.canUpgrade,
     operation: record.operation,
+    progress,
     connection: { state: 'blocked', reason: connection.reason as 'codex-adapter-unverified' | 'opencode-runtime-unverified' },
   }
 }

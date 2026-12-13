@@ -10,9 +10,9 @@
 
 `createManagedInstaller({ root, nodePath, fetch? })` 要求 `root` 是已存在、权限不宽于 `0700` 且归当前用户所有的规范绝对真实目录，路径及祖先不得通过符号链接；`nodePath` 是调用方提供的受管 Node 绝对路径。`fetch` 可在下载前注入网络或代理。安装器不查找系统 PATH，不使用 npm、npx 或安装脚本，也不读取或转发宿主凭据。
 
-`install('opencode', signal?)` 仅支持 macOS arm64：校验固定 SHA-512 后安全解包官方 `package/bin/opencode`，使用调用方指定的受管 `nodePath` 启动监督进程，以私有临时 HOME、空 PATH 和不继承凭据的环境运行原生程序的 `--version`，确认版本为 `1.19.6` 且同组进程停稳后发布。探测限制运行时间和输出大小，不把进程输出、密钥或原始异常写入日志。`status('opencode', signal?)` 重新读取活动记录，复核固定发行摘要、可执行文件摘要与版本探测，返回 `ready` 和绝对可执行路径，或返回 `not-installed`、`invalid`、`unsupported`；不从系统程序推断状态。
+`install('opencode', signal?, onProgress?)` 仅支持 macOS arm64：校验固定 SHA-512 后安全解包官方 `package/bin/opencode`，使用调用方指定的受管 `nodePath` 启动监督进程，以私有临时 HOME、空 PATH 和不继承凭据的环境运行原生程序的 `--version`，确认版本为 `1.19.6` 且同组进程停稳后发布。第三个参数按 `preparing`、`downloading`、`extracting`、`checking`、`finalizing` 阶段报告整数百分比和可选字节数；它只用于观察，不改变安装事务。探测限制运行时间和输出大小，不把进程输出、密钥或原始异常写入日志。`status('opencode', signal?)` 重新读取活动记录，复核固定发行摘要、可执行文件摘要与版本探测，返回 `ready` 和绝对可执行路径，或返回 `not-installed`、`invalid`、`unsupported`；不从系统程序推断状态。
 
-`install('codex', signal?)` 仅支持 macOS arm64：校验固定 `@openai/codex` 平台包的 SHA-512，安全解包 `vendor/aarch64-apple-darwin/bin/codex` 及其配套载荷到应用私有的 `apps/codex-cli`，并在隔离 HOME、清理环境和受管 Node 下执行固定的 `--version` 探测。只有输出严格匹配 `codex-cli 0.172.0`、文件摘要复核通过且进程组停稳时才原子发布；`status('codex', signal?)` 返回的是受管 CLI 状态。该 CLI 与 `codex-acp` 适配器分开管理，CLI 就绪不代表 ACP 连接、认证或会话执行可用。
+`install('codex', signal?, onProgress?)` 仅支持 macOS arm64：校验固定 `@openai/codex` 平台包的 SHA-512，安全解包 `vendor/aarch64-apple-darwin/bin/codex` 及其配套载荷到应用私有的 `apps/codex-cli`，并在隔离 HOME、清理环境和受管 Node 下执行固定的 `--version` 探测。只有输出严格匹配 `codex-cli 0.172.0`、文件摘要复核通过且进程组停稳时才原子发布；`status('codex', signal?)` 返回的是受管 CLI 状态。该 CLI 与 `codex-acp` 适配器分开管理，CLI 就绪不代表 ACP 连接、认证或会话执行可用。
 
 Codex ACP 2.13.0 的只读包入口是 `package/dist/index.js`；Codex 0.172.0 主包入口是 `package/bin/codex.js`，macOS arm64 原生程序是 `package/vendor/aarch64-apple-darwin/bin/codex`。静态核验及 `CODEX_PATH` 的模拟分支不等于真实运行验收；平台 vendor 树必须原样保留，主包设置的 `CODEX_MANAGED_PACKAGE_ROOT` 和 `CODEX_MANAGED_BY_*` 语义尚未确认。在受支持平台上 `status('codex-acp')` 报 `blocked: unverified-runtime-closure`，安装在下载前拒绝，不回退到系统 Codex 或 ACP 程序。
 
@@ -22,11 +22,11 @@ Codex ACP 2.13.0 的只读包入口是 `package/dist/index.js`；Codex 0.172.0 �
 
 ## 暂存契约
 
-`downloadVerifiedArchive(source, options)` 只接受 HTTPS 地址，禁止自动重定向，以 `accept-encoding: identity` 请求数据，并对响应长度和实际流量执行调用方提供的压缩字节上限及 SHA-512 校验。压缩字节上限不可超过 512 MiB。`options.fetch` 可注入网络或代理，必须遵循 Fetch 和取消信号约定；测试用伪响应替代真实网络。源清单及注入实现是可信调用方的责任。
+`downloadVerifiedArchive(source, options)` 只接受 HTTPS 地址，禁止自动重定向，以 `accept-encoding: identity` 请求数据，并对响应长度和实际流量执行调用方提供的压缩字节上限及 SHA-512 校验。`options.onProgress` 可接收已写入和可用的总压缩字节数；它不改变校验、取消或清理语义。压缩字节上限不可超过 512 MiB。`options.fetch` 可注入网络或代理，必须遵循 Fetch 和取消信号约定；测试用伪响应替代真实网络。源清单及注入实现是可信调用方的责任。
 
 调用方须提供自己拥有的绝对暂存根目录，且保障该目录不被其他进程修改。下载在该目录下创建权限为 `0700` 的临时目录和权限为 `0600` 的文件；失败与取消会清理本次创建的临时目录。成功返回的归档由调用方持有，使用完毕必须调用 `dispose()`；同一归档解包期间拒绝并发解包和释放。
 
-`extractVerifiedArchive(archive, options)` 在另一个私有临时目录解包，限制解压后完整 tar 流字节数和条目数，结束前重新校验压缩文件。调用方指定的上限至多为 1 GiB 和 20,000 条。只接受 USTAR 普通文件和目录：路径必须处于 `package/` 之下，不接受绝对路径、`..`、反斜杠、链接、重复文件或扩展头；不跟随末级符号链接。文件权限归一化为 `0600` 或 `0700`，目录为 `0700`。失败或取消会清理此次暂存；成功后调用方负责释放返回的目录，或在受控的事务中发布它。该解包原语本身不会执行解包文件。
+`extractVerifiedArchive(archive, options)` 在另一个私有临时目录解包，限制解压后完整 tar 流字节数和条目数，结束前重新校验压缩文件。`options.onProgress` 可接收已经读入 tar 流的解压字节数；由于归档不承诺解压后总大小，该值不换算为百分比。调用方指定的上限至多为 1 GiB 和 20,000 条。只接受 USTAR 普通文件和目录：路径必须处于 `package/` 之下，不接受绝对路径、`..`、反斜杠、链接、重复文件或扩展头；不跟随末级符号链接。文件权限归一化为 `0600` 或 `0700`，目录为 `0700`。失败或取消会清理此次暂存；成功后调用方负责释放返回的目录，或在受控的事务中发布它。该解包原语本身不会执行解包文件。
 
 归档与解包目录的 `dispose()` 可并发调用；并发调用共享同一次清理，失败后再次调用只重试未成功的步骤。归档开始释放后即不可再用于解包，即使清理失败也不会恢复使用权。
 

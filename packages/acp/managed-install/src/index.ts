@@ -7,6 +7,13 @@ export type { ArchiveSource, DownloadArchiveOptions, VerifiedArchive } from './d
 export { extractVerifiedArchive } from './extract.ts'
 export type { ExtractArchiveOptions, ExtractedArchive } from './extract.ts'
 export { createManagedInstaller } from './installer.ts'
-export type { ManagedInstallStatus, ManagedInstaller, ManagedInstallerOptions, ManagedProgram } from './installer.ts'
+export type {
+  ManagedInstallProgress,
+  ManagedInstallProgressListener,
+  ManagedInstallStatus,
+  ManagedInstaller,
+  ManagedInstallerOptions,
+  ManagedProgram,
+} from './installer.ts'
 export { detectSystemCli } from './system-cli.ts'
 export type { SystemCliProgram, SystemCliStatus } from './system-cli.ts'

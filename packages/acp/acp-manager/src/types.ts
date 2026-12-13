@@ -14,6 +14,14 @@ export type ManagedProgramStatus =
   | { readonly state: 'not-installed' | 'invalid' | 'unsupported' }
   | { readonly state: 'blocked'; readonly reason: 'unverified-runtime-closure' }
 
+/** 受管安装向设置页报告的阶段进度。 */
+export interface AcpInstallProgress {
+  readonly phase: 'preparing' | 'downloading' | 'extracting' | 'checking' | 'finalizing'
+  readonly percent: number
+  readonly downloadedBytes?: number
+  readonly totalBytes?: number
+}
+
 /** ACP 连接能力；安装或 CLI 版本通过不代表连接可用。 */
 export type AcpConnectionStatus =
   | { readonly state: 'blocked'; readonly reason: 'codex-adapter-unverified' | 'opencode-runtime-unverified' }
@@ -27,6 +35,7 @@ export interface AcpProgramStatus {
   readonly canInstall: boolean
   readonly canUpgrade: boolean
   readonly operation: 'idle' | 'installing'
+  readonly progress: AcpInstallProgress | null
   readonly connection: AcpConnectionStatus
 }
 

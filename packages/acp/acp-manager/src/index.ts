@@ -13,6 +13,7 @@ import { detectSystemCli } from 'coding-acp-managed-install'
 import { isSupportedPlatform } from './platform.ts'
 import type {
   AcpConnectionStatus,
+  AcpInstallProgress,
   AcpManagedProgram,
   AcpManagerError,
   AcpProgramStatus,
@@ -23,6 +24,7 @@ import type {
 
 export type {
   AcpConnectionStatus,
+  AcpInstallProgress,
   AcpManagedProgram,
   AcpManagerError,
   AcpProgramStatus,
@@ -236,6 +238,7 @@ export class AcpManager extends Service {
   private readonly config: Config
   private readonly installer: ManagedInstaller
   private readonly busy = new Set<AcpManagedProgram>()
+  private readonly progress = new Map<AcpManagedProgram, AcpInstallProgress>()
   private readonly active = new Set<Promise<unknown>>()
   private readonly disposeController = new AbortController()
 
@@ -306,6 +309,7 @@ export class AcpManager extends Service {
       canUpgrade: canInstall() && managed.state === 'ready' && !this.busy.has(program)
         && versions.some(version => version !== managed.version),
       operation: operation(program, this.busy),
+      progress: this.progress.get(program) ?? null,
       connection: connection(program),
     }
   }
@@ -343,9 +347,12 @@ export class AcpManager extends Service {
     const linked = linkedSignal([request.signal, this.disposeController.signal])
     const timed = timeoutSignal(linked.signal, this.config.installTimeoutMs)
     this.busy.add(body.program)
+    this.progress.set(body.program, { phase: 'preparing', percent: 0 })
     const operation = (async (): Promise<void> => {
       await ensureInstallRoot(this.config.root)
-      const status = mapManaged(body.program, await this.installer.install(body.program, timed.signal))
+      const status = mapManaged(body.program, await this.installer.install(body.program, timed.signal, (value) => {
+        this.progress.set(body.program, value)
+      }))
       send(res, 200, { ok: true, value: { program: body.program, managed: status } })
     })()
     this.active.add(operation)
@@ -355,6 +362,7 @@ export class AcpManager extends Service {
     } finally {
       this.active.delete(operation)
       this.busy.delete(body.program)
+      this.progress.delete(body.program)
       timed.dispose()
       linked.dispose()
       request.dispose()

@@ -12,6 +12,7 @@ import type { en } from './locales.ts'
 import styles from './AcpConnectDialog.module.css'
 
 type Translate = (key: keyof typeof en) => string
+type AcpSource = 'system' | 'managed'
 type ErrorKey = 'acpStatusFailed' | 'acpInstallFailed' | 'acpInstallBusy' | 'acpInstallUnavailable'
   | 'acpInvalidRequest' | 'acpInstallCancelled' | 'acpRefreshAfterInstallFailed'
 
@@ -56,6 +57,21 @@ function connectionText(connection: AcpProgramStatus['connection'], t: Translate
   }
 }
 
+function installPhaseText(
+  progress: NonNullable<AcpProgramStatus['progress']> | null,
+  t: Translate,
+): string {
+  if (progress === null) return t('acpInstalling')
+  switch (progress.phase) {
+    case 'preparing': return t('acpInstallPhasePreparing')
+    case 'downloading': return t('acpInstallPhaseDownloading')
+    case 'extracting': return t('acpInstallPhaseExtracting')
+    case 'checking': return t('acpInstallPhaseChecking')
+    case 'finalizing': return t('acpInstallPhaseFinalizing')
+    default: return assertNever(progress.phase)
+  }
+}
+
 function installError(result: Exclude<ReturnType<typeof parseAcpInstallResponse>, 'ok' | undefined>): ErrorKey {
   switch (result) {
     case 'invalid-request': return 'acpInvalidRequest'
@@ -81,6 +97,7 @@ async function readJson(response: Response): Promise<unknown> {
  */
 export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
   const [program, setProgram] = useState<AcpProgram>('codex')
+  const [source, setSource] = useState<AcpSource>('system')
   const [programs, setPrograms] = useState<readonly AcpProgramStatus[] | undefined>()
   const [versions, setVersions] = useState<Partial<Record<AcpProgram, string>>>({})
   const [loading, setLoading] = useState(true)
@@ -90,21 +107,23 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
   const firstChoice = useRef<HTMLInputElement>(null)
   const mounted = useRef(false)
   const busyRef = useRef(false)
-  const sequence = useRef(0)
-  const request = useRef<AbortController | undefined>()
+  const statusSequence = useRef(0)
+  const installSequence = useRef(0)
+  const statusRequest = useRef<AbortController | undefined>()
+  const installRequest = useRef<AbortController | undefined>()
 
   const loadStatus = useCallback(async (afterInstall = false): Promise<void> => {
-    const token = ++sequence.current
-    request.current?.abort()
+    const token = ++statusSequence.current
+    statusRequest.current?.abort()
     const controller = new AbortController()
-    request.current = controller
+    statusRequest.current = controller
     setLoading(true)
     setFresh(false)
     setError(undefined)
     try {
       const response = await fetch('/api/acp/status', { signal: controller.signal })
       const value = response.ok ? parseAcpStatusResponse(await readJson(response)) : undefined
-      if (!mounted.current || token !== sequence.current) return
+      if (!mounted.current || token !== statusSequence.current) return
       if (value === undefined) {
         setError(afterInstall ? 'acpRefreshAfterInstallFailed' : 'acpStatusFailed')
         return
@@ -112,12 +131,12 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
       setPrograms(value)
       setFresh(true)
     } catch {
-      if (mounted.current && token === sequence.current && !controller.signal.aborted) {
+      if (mounted.current && token === statusSequence.current && !controller.signal.aborted) {
         setError(afterInstall ? 'acpRefreshAfterInstallFailed' : 'acpStatusFailed')
       }
     } finally {
-      if (mounted.current && token === sequence.current) setLoading(false)
-      if (request.current === controller) request.current = undefined
+      if (mounted.current && token === statusSequence.current) setLoading(false)
+      if (statusRequest.current === controller) statusRequest.current = undefined
     }
   }, [])
 
@@ -127,14 +146,17 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
     void loadStatus()
     return () => {
       mounted.current = false
-      sequence.current += 1
-      request.current?.abort()
-      request.current = undefined
+      statusSequence.current += 1
+      installSequence.current += 1
+      statusRequest.current?.abort()
+      installRequest.current?.abort()
+      statusRequest.current = undefined
+      installRequest.current = undefined
     }
   }, [loadStatus])
 
   useEffect(() => {
-    if (!fresh || loading || busy || programs?.every(item => item.operation !== 'installing') !== false) return
+    if (!fresh || loading || (!busy && programs?.some(item => item.operation === 'installing') !== true)) return
     const timer = setTimeout(() => { void loadStatus() }, REFRESH_INSTALLING_MS)
     return () => { clearTimeout(timer) }
   }, [busy, fresh, loadStatus, loading, programs])
@@ -145,7 +167,12 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
     ? savedVersion ?? '' : current?.availableVersions[0] ?? ''
   const alreadyInstalled = current?.managed.state === 'ready' && current.managed.version === version
   const installing = busy || current?.operation === 'installing'
-  const canInstall = fresh && !loading && !installing && version !== '' && !alreadyInstalled
+  const systemAvailable = current?.system.state === 'installed'
+  const managedSelectable = current?.managed.state !== 'unsupported' && current?.managed.state !== 'blocked'
+  const selectedSource: AcpSource = source === 'system'
+    ? systemAvailable ? 'system' : managedSelectable ? 'managed' : 'system'
+    : managedSelectable ? 'managed' : systemAvailable ? 'system' : 'managed'
+  const canInstall = selectedSource === 'managed' && fresh && !loading && !installing && version !== '' && !alreadyInstalled
     && current !== undefined && (current.managed.state === 'ready' ? current.canUpgrade : current.canInstall)
 
   const install = (): void => {
@@ -155,10 +182,10 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
     setError(undefined)
     const selectedProgram = program
     const selectedVersion = version
-    const token = ++sequence.current
-    request.current?.abort()
+    const token = ++installSequence.current
+    installRequest.current?.abort()
     const controller = new AbortController()
-    request.current = controller
+    installRequest.current = controller
     void (async () => {
       try {
         const response = await fetch('/api/acp/install', {
@@ -166,16 +193,16 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
           body: JSON.stringify({ program: selectedProgram, version: selectedVersion }), signal: controller.signal,
         })
         const result = parseAcpInstallResponse(await readJson(response), selectedProgram)
-        if (!mounted.current || token !== sequence.current) return
+        if (!mounted.current || token !== installSequence.current) return
         if (result !== 'ok' || !response.ok) {
           setError(result === undefined || result === 'ok' ? 'acpInstallFailed' : installError(result))
           return
         }
         await loadStatus(true)
       } catch {
-        if (mounted.current && token === sequence.current && !controller.signal.aborted) setError('acpInstallFailed')
+        if (mounted.current && token === installSequence.current && !controller.signal.aborted) setError('acpInstallFailed')
       } finally {
-        if (request.current === controller) request.current = undefined
+        if (installRequest.current === controller) installRequest.current = undefined
         busyRef.current = false
         if (mounted.current) setBusy(false)
       }
@@ -205,11 +232,34 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
       {error === undefined ? null : <p className={styles.error} role="alert">{t(error)}</p>}
 
       {current === undefined ? null : <>
+        <fieldset className={styles.sourceField} disabled={busy}>
+          <legend className={styles.label}>{t('acpSource')}</legend>
+          <div className={styles.sourceGrid}>
+            <label className={styles.source} data-selected={selectedSource === 'system' ? 'true' : undefined}>
+              <input type="radio" name="acp-source" value="system" checked={selectedSource === 'system'}
+                disabled={current.system.state !== 'installed'}
+                onChange={() => { setSource('system'); setError(undefined) }} />
+              <span className={styles.sourceText}>
+                <span className={styles.sourceName}>{t('acpSystemSource')}</span>
+                <span className={styles.sourceStatus}>{systemText(current.system, t)}</span>
+              </span>
+            </label>
+            <label className={styles.source} data-selected={selectedSource === 'managed' ? 'true' : undefined}>
+              <input type="radio" name="acp-source" value="managed" checked={selectedSource === 'managed'}
+                disabled={current.managed.state === 'unsupported' || current.managed.state === 'blocked'}
+                onChange={() => { setSource('managed'); setError(undefined) }} />
+              <span className={styles.sourceText}>
+                <span className={styles.sourceName}>{t('acpManagedSource')}</span>
+                <span className={styles.sourceStatus}>{managedText(current.managed, t)}</span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
         <dl className={styles.facts}>
           <div><dt>{t('acpSystemCli')}</dt><dd>{systemText(current.system, t)}</dd></div>
           <div><dt>{t('acpManagedCli')}</dt><dd>{managedText(current.managed, t)}</dd></div>
         </dl>
-        {current.availableVersions.length > 0 ? <label className={styles.versionField}>
+        {selectedSource === 'system' ? null : current.availableVersions.length > 0 ? <label className={styles.versionField}>
           <span className={styles.label}>{t('acpVersion')}</span>
           <span className={styles.selectWrap}>
             <select className={styles.selectInput} value={version} disabled={loading || installing || !fresh}
@@ -219,7 +269,18 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
             <IconChevronDownOutline14 size={14} className={styles.selectChevron} />
           </span>
         </label> : <p className={styles.hint}>{t('acpNoVersions')}</p>}
-        {current.operation === 'installing' && !busy ? <p className={styles.hint} role="status">{t('acpInstalling')}</p> : null}
+        {installing ? <div className={styles.installProgress} role="status">
+          <div className={styles.installProgressMeta}>
+            <span>{installPhaseText(current.progress, t)}</span>
+            <span>{current.progress === null ? '' : `${String(current.progress.percent)}%`}</span>
+          </div>
+          <div className={styles.installProgressTrack} role="progressbar"
+            aria-valuemin={0} aria-valuemax={100}
+            {...current.progress === null ? {} : { 'aria-valuenow': current.progress.percent }}>
+            <span className={styles.installProgressValue}
+              style={{ width: `${String(current.progress?.percent ?? 12)}%` }} />
+          </div>
+        </div> : null}
         <div className={styles.connection}>
           <span className={styles.label}>{t('acpConnection')}</span>
           <p className={styles.hint}>{connectionText(current.connection, t)}</p>
@@ -229,10 +290,12 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
       <div className={styles.actions}>
         <Button variant="outline" disabled={loading || busy} onClick={() => { void loadStatus() }}>{t('acpRefresh')}</Button>
         <div className={styles.primaryActions}>
-          <Button variant="outline" disabled={!canInstall} onClick={install}>
-            {installing ? t('acpInstalling') : alreadyInstalled ? t('acpCurrentVersion')
-              : current?.managed.state === 'ready' ? t('acpSwitchVersion') : t('acpInstall')}
-          </Button>
+          {/* 选择系统 CLI 时没有可执行动作：安装按钮只在应用托管版本来源出现。 */}
+          {selectedSource === 'system' ? null : <Button variant="outline" disabled={!canInstall} onClick={install}>
+            {installing ? installPhaseText(current?.progress ?? null, t)
+              : alreadyInstalled ? t('acpCurrentVersion')
+                : current?.managed.state === 'ready' ? t('acpSwitchVersion') : t('acpInstall')}
+          </Button>}
           <Button variant="primary" disabled>{t('acpConnect')}</Button>
         </div>
       </div>

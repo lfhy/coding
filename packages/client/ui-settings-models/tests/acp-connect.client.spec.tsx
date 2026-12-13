@@ -28,6 +28,7 @@ function programs(): AcpProgramStatus[] {
       canInstall: true,
       canUpgrade: false,
       operation: 'idle',
+      progress: null,
       connection: { state: 'blocked', reason: 'codex-adapter-unverified' },
     },
     {
@@ -38,6 +39,7 @@ function programs(): AcpProgramStatus[] {
       canInstall: true,
       canUpgrade: true,
       operation: 'idle',
+      progress: null,
       connection: { state: 'blocked', reason: 'opencode-runtime-unverified' },
     },
   ]
@@ -119,7 +121,11 @@ describe('模型管理 ACP 入口', () => {
     expect(within(dialog).getAllByText(en.acpInstalled.replace('{version}', '0.172.0')).length).toBeGreaterThan(0)
     expect(within(dialog).getAllByText(en.acpNotInstalled).length).toBeGreaterThan(0)
     expect(within(dialog).getByText(en.acpCodexBlocked)).toBeTruthy()
-    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpConnect }).disabled).toBe(true)
+    expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en.acpSystemSource) }).checked).toBe(true)
+    // 复用系统 CLI 时没有安装动作，也不显示版本选择器。
+    expect(within(dialog).queryByRole('button', { name: en.acpInstall })).toBeNull()
+    expect(within(dialog).queryByRole('combobox', { name: en.acpVersion })).toBeNull()
+    fireEvent.click(within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en.acpManagedSource) }))
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstall }).disabled).toBe(false)
 
     fireEvent.click(opencode)
@@ -181,6 +187,7 @@ describe('模型管理 ACP 入口', () => {
     await mount(fetcher)
     const { dialog } = open()
     await within(dialog).findByRole('radio', { name: /^Codex/ })
+    fireEvent.click(within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en.acpManagedSource) }))
     fireEvent.click(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstall }))
 
     current = programs().map(item => item.program === 'codex'
@@ -253,12 +260,18 @@ describe('模型管理 ACP 入口', () => {
   })
 
   it('Host 正在安装时禁止重复安装；设置只读不隐藏状态入口', async () => {
-    const busy = programs().map(item => item.program === 'opencode' ? { ...item, operation: 'installing' as const } : item)
+    const busy = programs().map(item => item.program === 'opencode'
+      ? {
+        ...item,
+        operation: 'installing' as const,
+        progress: { phase: 'downloading' as const, percent: 42, downloadedBytes: 42, totalBytes: 100 },
+      } : item)
     const fetcher = vi.fn(async () => statusResponse(busy))
     await mount(fetcher, false)
     const { dialog } = open()
     fireEvent.click(await within(dialog).findByRole('radio', { name: /^OpenCode/ }))
-    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstalling }).disabled).toBe(true)
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstallPhaseDownloading }).disabled).toBe(true)
+    expect(within(dialog).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42')
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 })

@@ -16,6 +16,7 @@ export interface DownloadArchiveOptions {
   maxBytes: number
   fetch?: typeof globalThis.fetch
   signal?: AbortSignal
+  onProgress?: (progress: { readonly downloadedBytes: number; readonly totalBytes?: number }) => void
 }
 
 /** 已校验归档由调用方持有，使用完毕后必须释放。 */
@@ -93,6 +94,10 @@ export async function downloadVerifiedArchive(source: ArchiveSource, options: Do
   if (length !== null && (!/^\d+$/.test(length) || !Number.isSafeInteger(Number(length)) || Number(length) > maxBytes)) {
     return rejectResponse(response.body, new Error('发行包下载超过字节上限或长度无效'))
   }
+  const totalBytes = length === null ? undefined : Number(length)
+  options.onProgress?.(totalBytes === undefined
+    ? { downloadedBytes: 0 }
+    : { downloadedBytes: 0, totalBytes })
 
   let directory: string | undefined
   let file: FileHandle | undefined
@@ -128,6 +133,9 @@ export async function downloadVerifiedArchive(source: ArchiveSource, options: Do
       if (size > maxBytes) throw new Error('发行包下载超过字节上限')
       hash.update(value)
       await writeAll(file, value)
+      options.onProgress?.(totalBytes === undefined
+        ? { downloadedBytes: size }
+        : { downloadedBytes: size, totalBytes })
     }
     if (length !== null && size !== Number(length)) throw new Error('发行包下载长度不匹配')
     if (!timingSafeEqual(hash.digest(), digest)) throw new Error('发行包完整性校验失败')

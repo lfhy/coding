@@ -24,7 +24,7 @@ interface Config {
 
 ## 安全与生命周期
 
-HTTP 路由复用 Host WebServer 与连接的回环、Host、Origin 和 Fetch-Metadata 检查，安装操作按程序串行并响应断开/取消；Host 负责等待下载、解包、探测和清理收敛。连接、认证、权限、模型目录和会话执行目标不属于本包，必须由未来 Host owner 通过可信进程内能力接入。
+HTTP 路由复用 Host WebServer 与连接的回环、Host、Origin 和 Fetch-Metadata 检查，安装操作按程序串行并响应断开/取消；安装期间 `/api/acp/status` 会投影当前阶段和百分比，页面可用轮询显示下载、解包、校验和完成状态。Host 负责等待下载、解包、探测和清理收敛。连接、认证、权限、模型目录和会话执行目标不属于本包，必须由未来 Host owner 通过可信进程内能力接入。
 
 ## Model Experience
 

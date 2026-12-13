@@ -67,6 +67,30 @@ function waitSignal() {
 }
 
 describe('可重试的清理', () => {
+  it('报告下载和解包阶段的字节进度', async () => {
+    const bytes = tarball([{ path: 'package/a', data: 'a' }])
+    const downloadProgress: Array<{ downloadedBytes: number; totalBytes?: number }> = []
+    const archive = await downloadVerifiedArchive(source(bytes), {
+      directory: root,
+      maxBytes: bytes.length,
+      fetch: fetchBytes(bytes),
+      onProgress: (progress) => { downloadProgress.push(progress) },
+    })
+    held.push(archive)
+    expect(downloadProgress[0]?.downloadedBytes).toBe(0)
+    expect(downloadProgress.at(-1)?.downloadedBytes).toBe(bytes.length)
+    const unpackProgress: number[] = []
+    const extracted = await extractVerifiedArchive(archive, {
+      directory: root,
+      maxEntries: 5,
+      maxUnpackedBytes: 10_000,
+      onProgress: (progress) => { unpackProgress.push(progress.unpackedBytes) },
+    })
+    expect(unpackProgress.length).toBeGreaterThan(0)
+    expect(unpackProgress.at(-1)).toBeGreaterThan(0)
+    await extracted.dispose()
+  })
+
   it('并发释放共享 close 失败，重试只关闭未完成的句柄', async () => {
     const close = injectClose(true)
     const archive = await download(tarball([{ path: 'package/a', data: 'a' }]))

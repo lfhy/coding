@@ -117,14 +117,14 @@ describe('ACP manager routes', () => {
       system: { state: 'installed', version: '0.172.0' },
       managed: { state: 'not-installed' },
       availableVersions: ['0.172.0'], canInstall: true, canUpgrade: false,
-      operation: 'idle', connection: { state: 'blocked', reason: 'codex-adapter-unverified' },
+      operation: 'idle', progress: null, connection: { state: 'blocked', reason: 'codex-adapter-unverified' },
     })
     expect(statusFor('opencode')).toEqual({
       program: 'opencode',
       system: { state: 'not-found' },
       managed: { state: 'not-installed' },
       availableVersions: ['1.19.6'], canInstall: true, canUpgrade: false,
-      operation: 'idle', connection: { state: 'blocked', reason: 'opencode-runtime-unverified' },
+      operation: 'idle', progress: null, connection: { state: 'blocked', reason: 'opencode-runtime-unverified' },
     })
     expect(JSON.stringify(response.body)).not.toContain('/private/bin/opencode')
   })
@@ -174,7 +174,7 @@ describe('ACP manager routes', () => {
       ok: true,
       value: { program: 'opencode', managed: { state: 'ready', version: '1.19.6' } },
     })
-    expect(mocks.install).toHaveBeenCalledWith('opencode', expect.any(AbortSignal))
+    expect(mocks.install).toHaveBeenCalledWith('opencode', expect.any(AbortSignal), expect.any(Function))
   })
 
   it('installs the managed Codex CLI while keeping its ACP connection state separate', async () => {
@@ -186,7 +186,7 @@ describe('ACP manager routes', () => {
       ok: true,
       value: { program: 'codex', managed: { state: 'ready', version: '0.172.0' } },
     })
-    expect(mocks.install).toHaveBeenCalledWith('codex', expect.any(AbortSignal))
+    expect(mocks.install).toHaveBeenCalledWith('codex', expect.any(AbortSignal), expect.any(Function))
     mocks.status.mockImplementation(async (program: string) => program === 'codex'
       ? { program, state: 'ready', version: '0.172.0', executable: '/private/bin/codex' }
       : { program: 'opencode', state: 'not-installed' })
@@ -208,7 +208,7 @@ describe('ACP manager routes', () => {
       ok: true,
       value: { program: 'codex', managed: { state: 'ready', version: '0.172.0' } },
     })
-    expect(mocks.install).toHaveBeenCalledWith('codex', expect.any(AbortSignal))
+    expect(mocks.install).toHaveBeenCalledWith('codex', expect.any(AbortSignal), expect.any(Function))
   })
 
   it('projects a ready managed Codex CLI separately from the blocked ACP connection', async () => {
@@ -245,5 +245,33 @@ describe('ACP manager routes', () => {
     expect(second.body.error).toBe('busy')
     release()
     expect((await first).status).toBe(200)
+  })
+
+  it('在安装请求完成前投影阶段进度', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    mocks.install.mockImplementationOnce(async (
+      _program: string,
+      _signal: AbortSignal,
+      onProgress: (progress: { phase: string; percent: number }) => void,
+    ) => {
+      onProgress({ phase: 'downloading', percent: 42 })
+      await gate
+      return { program: 'opencode', state: 'ready', version: '1.19.6', executable: '/private/bin/opencode' }
+    })
+    await boot()
+    const first = post({ program: 'opencode', version: '1.19.6' })
+    await vi.waitFor(() => { expect(mocks.install).toHaveBeenCalledTimes(1) })
+    const status = await request('/api/acp/status')
+    const opencode = (status.body.value as {
+      programs: readonly { program: string; operation: string; progress: unknown }[]
+    }).programs.find(item => item.program === 'opencode')
+    expect(opencode).toMatchObject({
+      program: 'opencode',
+      operation: 'installing',
+      progress: { phase: 'downloading', percent: 42 },
+    })
+    release()
+    await expect(first).resolves.toMatchObject({ status: 200 })
   })
 })
