@@ -13,6 +13,8 @@ import {
 import {
   OPEN_IN_APP_ROUTES,
   type OpenInAppRoutes,
+  type WorkspaceEntryAction,
+  type WorkspaceEntryActionResult,
   type WorkspaceFileContent,
   type WorkspaceFileEntry,
   type WorkspaceFilePayload,
@@ -148,6 +150,9 @@ function readPayload(value: Record<string, unknown>): WorkspaceFilePayload {
   } else if (value.kind === 'image' && typeof value.mime === 'string'
     && value.mime.startsWith('image/') && typeof value.dataBase64 === 'string') {
     content = { kind: 'image', mimeType: value.mime, data: value.dataBase64 }
+  } else if (value.kind === 'video' && typeof value.mime === 'string'
+    && value.mime.startsWith('video/')) {
+    content = { kind: 'video', mimeType: value.mime }
   } else if (value.kind === 'unsupported'
     && (value.reason === 'binary' || value.reason === 'too-large')) {
     content = { kind: 'unsupported', reason: value.reason }
@@ -297,6 +302,65 @@ export class OpenInAppController {
     })
     if (!response.ok) throw new Error(`workspace file failed: HTTP ${String(response.status)}`)
     return readPayload(await responseRecord(response))
+  }
+
+  /**
+   * 读取一个工作区视频文件的原始字节，供 `<video>` 播放。
+   * @param sessionId - 当前工作台 Session。
+   * @param pathSegments - provider 返回的文件 segment 链。
+   * @param signal - 取消当前读取。
+   * @returns 带类型信息的二进制媒体。
+   */
+  async readMedia(
+    sessionId: SessionId,
+    pathSegments: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const response = await this.fetcher(new URL(requiredRoute(this.routes.media, 'media route'), hostBase()), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId, segments: pathSegments }),
+      ...signal === undefined ? {} : { signal },
+    })
+    if (!response.ok) throw new Error(`workspace media failed: HTTP ${String(response.status)}`)
+    return await response.blob()
+  }
+
+  /**
+   * 让 Host 用系统默认应用打开一个工作区条目，或在系统文件管理器中定位它。
+   * @param sessionId - 当前工作台 Session。
+   * @param pathSegments - provider 返回的条目 segment 链。
+   * @param action - `open` 或 `reveal`。
+   * @param signal - 取消当前请求。
+   * @returns 系统是否已接管，或可恢复的 Host 拒绝。
+   */
+  async entryAction(
+    sessionId: SessionId,
+    pathSegments: readonly string[],
+    action: WorkspaceEntryAction,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceEntryActionResult> {
+    const response = await this.fetcher(new URL(requiredRoute(this.routes.entryAction, 'entry action route'), hostBase()), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId, segments: pathSegments, action }),
+      ...signal === undefined ? {} : { signal },
+    })
+    if (!response.ok) {
+      const rejected = await responseRecord(response).catch((): Record<string, unknown> => ({}))
+      return {
+        ok: false,
+        error: {
+          status: response.status,
+          code: typeof rejected.code === 'string' ? rejected.code : 'workspace-entry-action-failed',
+        },
+      }
+    }
+    const value = await responseRecord(response)
+    if (value.ok !== true || value.action !== 'launched') {
+      throw new Error('open-in-app host returned an invalid entry action response')
+    }
+    return { ok: true }
   }
 
   /**

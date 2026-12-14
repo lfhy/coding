@@ -9,12 +9,14 @@ import type {} from 'coding-sandbox-policy'
 import type {
   OpenInAppDeletePayload,
   OpenInAppDeleteRequest,
+  OpenInAppEntryActionRequest,
   OpenInAppFileEntry,
   OpenInAppFilesPayload,
   OpenInAppFilesRequest,
   OpenInAppLocatePayload,
   OpenInAppLocateRequest,
   OpenInAppMoveRequest,
+  OpenInAppMediaRequest,
   OpenInAppMutatePayload,
   OpenInAppReadPayload,
   OpenInAppReadRequest,
@@ -43,6 +45,21 @@ const IMAGE_MIME_TYPES: Readonly<Record<string, string>> = {
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdx'])
 const HTML_EXTENSIONS = new Set(['htm', 'html'])
 const SVG_EXTENSIONS = new Set(['svg'])
+
+/**
+ * 可在右侧工作台内直接播放的视频类型。视频不随预览响应内联，由独立字节路由
+ * 带 Range 支持发送，避免把整段素材塞进 JSON。
+ */
+const VIDEO_MIME_TYPES: Readonly<Record<string, string>> = {
+  m4v: 'video/mp4',
+  mkv: 'video/x-matroska',
+  mov: 'video/quicktime',
+  mp4: 'video/mp4',
+  mpeg: 'video/mpeg',
+  mpg: 'video/mpeg',
+  ogv: 'video/ogg',
+  webm: 'video/webm',
+}
 const CODE_EXTENSIONS = new Set([
   'bat', 'bash', 'c', 'cc', 'cjs', 'cmd', 'cpp', 'cs', 'css', 'fish', 'go',
   'graphql', 'h', 'hpp', 'java', 'js', 'json', 'jsonc', 'jsx',
@@ -234,6 +251,19 @@ export function parseDeleteRequest(value: unknown): OpenInAppDeleteRequest | und
   if (path === undefined || body === undefined) return undefined
   if (body.recursive !== undefined && typeof body.recursive !== 'boolean') return undefined
   return { ...path, ...body.recursive === undefined ? {} : { recursive: body.recursive } }
+}
+
+/**
+ * 解析封闭的系统动作请求：`open` 用默认应用打开，`reveal` 在系统文件管理器中定位。
+ * @param value - JSON 请求体。
+ * @returns 通过校验的 Session、路径段与动作；畸形或含多余字段时返回 undefined。
+ */
+export function parseEntryActionRequest(value: unknown): OpenInAppEntryActionRequest | undefined {
+  const path = parseRequest(value, false, ['action'])
+  const body = recordOf(value)
+  if (path === undefined || body === undefined) return undefined
+  if (body.action !== 'open' && body.action !== 'reveal') return undefined
+  return { ...path, action: body.action }
 }
 
 function workspaceUnavailable(message: string): WorkspaceProtocolError {
@@ -458,11 +488,12 @@ function tooLarge(error: unknown): boolean {
 }
 
 /**
- * 读取一个有界文件预览。图片返回完整 base64；文本要求严格 UTF-8 且不含 NUL。
+ * 读取一个有界文件预览。图片返回完整 base64；视频只声明类型，字节走媒体路由；
+ * 文本要求严格 UTF-8 且不含 NUL。
  * @param ctx - 携带 Session store 与组合文件系统的 Host 上下文。
  * @param request - 已验证且至少含一个路径段的请求。
  * @param maxBytes - 单个预览允许读取的最大字节数。
- * @returns 文本、图片或不携带原始内容的 unsupported 响应。
+ * @returns 文本、图片、视频或不携带原始内容的 unsupported 响应。
  */
 export async function readWorkspaceFile(
   ctx: Context,
@@ -470,6 +501,10 @@ export async function readWorkspaceFile(
   maxBytes: number,
 ): Promise<OpenInAppReadPayload> {
   const { entry, target, version } = await fileEntry(ctx, request)
+  const base = { displayPath: target.displayPath, name: entry.name, truncated: false, version } as const
+  // 视频按类型直接分类，不读取内容：素材常常远超预览字节上限，内容由媒体路由按 Range 发送。
+  const videoMime = VIDEO_MIME_TYPES[extensionOf(entry.name)]
+  if (videoMime !== undefined) return { ...base, kind: 'video', mime: videoMime }
   if (entry.size !== undefined && entry.size > maxBytes) return unsupported(entry, target, version, 'too-large')
   let bytes: Uint8Array
   try {
@@ -479,7 +514,6 @@ export async function readWorkspaceFile(
     throw error
   }
   if (bytes.byteLength > maxBytes) return unsupported(entry, target, version, 'too-large')
-  const base = { displayPath: target.displayPath, name: entry.name, truncated: false, version } as const
   const mime = IMAGE_MIME_TYPES[extensionOf(entry.name)]
   if (mime !== undefined) {
     return { ...base, kind: 'image', mime, dataBase64: Buffer.from(bytes).toString('base64') }
@@ -492,6 +526,36 @@ export async function readWorkspaceFile(
   }
   if (text.includes(NUL)) return unsupported(entry, target, version, 'binary')
   return { ...base, kind: 'text', format: textFormat(entry.name), text }
+}
+
+/**
+ * 读取一个工作区视频文件的完整字节，供媒体路由以 Range 切片发送。
+ * @param ctx - 携带 Session store 与组合文件系统的 Host 上下文。
+ * @param request - 已验证且至少含一个路径段的请求。
+ * @param maxBytes - 单个媒体文件允许读取的最大字节数。
+ * @returns 文件类型与完整字节。
+ */
+export async function readWorkspaceMedia(
+  ctx: Context,
+  request: OpenInAppMediaRequest,
+  maxBytes: number,
+): Promise<{ readonly mime: string; readonly bytes: Uint8Array }> {
+  const { entry, target } = await fileEntry(ctx, request)
+  const mime = VIDEO_MIME_TYPES[extensionOf(entry.name)]
+  if (mime === undefined) {
+    throw new WorkspaceProtocolError(400, 'bad-request', 'workspace media target must be a supported video file')
+  }
+  if (entry.size !== undefined && entry.size > maxBytes) {
+    throw new WorkspaceProtocolError(413, 'file-too-large', 'workspace media file is too large to stream')
+  }
+  try {
+    return { mime, bytes: await ctx.fs.readBytes(target, undefined, maxBytes) }
+  } catch (error) {
+    if (tooLarge(error)) {
+      throw new WorkspaceProtocolError(413, 'file-too-large', 'workspace media file is too large to stream')
+    }
+    throw error
+  }
 }
 
 /** 将文件系统保存失败映射为浏览器可恢复的稳定协议错误。 */
@@ -669,6 +733,23 @@ export async function moveWorkspaceEntry(
     if (failure !== undefined) throw failure
     throw error
   }
+}
+
+/**
+ * 把一个工作区条目解析成 Host 进程世界里的绝对路径，供系统打开器与文件管理器使用。
+ *
+ * 远端工作区的条目只存在于远端执行世界，本机打开器无法触达；调用方必须先确认
+ * 工作区属于本机，这里只负责按同一套 provider 子项边界解析路径。
+ * @param ctx - 携带 Session store 与组合文件系统的 Host 上下文。
+ * @param request - 已验证的 Session 与路径段。
+ * @returns 进程世界绝对路径与条目类型。
+ */
+export async function workspaceEntryTarget(
+  ctx: Context,
+  request: { readonly sessionId: string; readonly segments: readonly string[] },
+): Promise<{ readonly path: string; readonly type: 'file' | 'directory' | 'other' }> {
+  const { target, entry } = await entryOf(ctx, request)
+  return { path: ctx.fs.processPath(target), type: entry.type }
 }
 
 /**

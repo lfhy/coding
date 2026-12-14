@@ -41,6 +41,7 @@ kind: "package-reference"
 | `iconTimeoutMs` | macOS 与 Windows 图标提取命令的逐命令期限。 |
 | `launchWatchMs` | 早期失败窗口；关闭时仍存活的启动器视为已启动，且不会被终止。 |
 | `previewMaxBytes` | 单个预览与编辑保存允许的完整文件字节数；默认 2 MiB，最大 32 MiB。 |
+| `mediaMaxBytes` | 单个视频文件允许读入浏览器播放的完整字节数；默认 512 MiB。 |
 
 <a id="子系统类型参考"></a>
 ## 子系统类型参考
@@ -60,7 +61,9 @@ kind: "package-reference"
 | `POST /open-in-app/open` | 启动已验证的本地应用；目标已变成远端时返回 `action: files`。 |
 | `POST /open-in-app/files` | 用 `{ sessionId, segments }` 在 Session 工作区内列出一层目录。 |
 | `POST /open-in-app/locate` | 用 `{ sessionId, path }` 在 Session 的执行世界里把一条原始路径定位成工作区内的 `{ segments }`。 |
-| `POST /open-in-app/read` | 用 `{ sessionId, segments }` 返回有界文本、图片或 unsupported 预览，并附带不透明 `version`。 |
+| `POST /open-in-app/read` | 用 `{ sessionId, segments }` 返回有界文本、图片、视频声明或 unsupported 预览，并附带不透明 `version`。 |
+| `POST /open-in-app/media` | 用 `{ sessionId, segments }` 返回视频文件原始字节，响应体的 `content-type` 是视频 MIME。 |
+| `POST /open-in-app/entry-action` | 用 `{ sessionId, segments, action }` 在本机执行 `open`（系统默认应用）或 `reveal`（系统文件管理器）。 |
 | `POST /open-in-app/save` | 用 `{ sessionId, segments, baseVersion, content }` 条件保存已有文本文件，返回新 `version`。 |
 | `POST /open-in-app/rename` | 用 `{ sessionId, segments, name }` 在同一目录内改名，返回新 `segments` 与条目类型；同名冲突返回 409。 |
 | `POST /open-in-app/move` | 用 `{ sessionId, segments, directory, name? }` 移动到另一目录（`name` 省略保留原名），返回新 `segments`。 |
@@ -88,7 +91,7 @@ target 与 open 路由会在读取应用可用性前检查 Remote-SSH marker。�
 
 `locate` 是这条路径链唯一的入口翻译：模型给出的工具路径可能是工作区相对路径、本地占位目录下的绝对路径，也可能是 Remote-SSH 执行世界里的远端绝对路径，浏览器无法自己换算。它用 `ctx.fs.resolve(path, { cwd })` 在 Session 自己的执行世界解析一次，要求结果仍被 `ctx.fs.contains` 判定在工作区根内，再逐层用 `ctx.fs.listDir` 子项名称拼出段链；末段必须是普通文件，越级、工作区外、无法解析和目录一律 404，不返回 provider 诊断或解析后路径。调用方拿到的段可以继续交给 `files`／`read`，因此远端文件与本地文件走同一份预览。
 
-只有目录 target 可以推进名称链，预览的最后一段必须仍是普通文件。列表响应包含 `displayPath`、普通 entry 元数据和 `truncated`，单层最多 2,000 项。预览在 `previewMaxBytes` 内完整读取：Markdown、HTML、SVG、代码和其他严格 UTF-8 文本返回 `kind: text` 与对应 format；支持的图片返回 `kind: image`、MIME 与 base64；含 NUL、无效 UTF-8 或超限文件返回 `kind: unsupported`，不返回原始内容。超限响应以 `truncated: true` 明确区分。所有预览响应都带读取时 `ctx.fs.stat` 得到的不透明 `version`。
+只有目录 target 可以推进名称链，预览的最后一段必须仍是普通文件。列表响应包含 `displayPath`、普通 entry 元数据和 `truncated`，单层最多 2,000 项。预览在 `previewMaxBytes` 内完整读取：Markdown、HTML、SVG、代码和其他严格 UTF-8 文本返回 `kind: text` 与对应 format；支持的图片返回 `kind: image`、MIME 与 base64；视频按扩展名返回 `kind: video` 与 MIME，不内联内容，字节由 `media` 路由在 `mediaMaxBytes` 内发送；含 NUL、无效 UTF-8 或超限文件返回 `kind: unsupported`，不返回原始内容。超限响应以 `truncated: true` 明确区分。所有预览响应都带读取时 `ctx.fs.stat` 得到的不透明 `version`。
 
 保存只接受已存在的普通文本文件，完整内容受同一个 `previewMaxBytes` 限制。Host 重新校验会话 cwd、路径段与 containment 后，以 `replaceIfVersion` 调用 `ctx.fs.writeText`；策略存在时传入按该 Session 解析的 `SandboxExecutionPolicy`（会话是冷的时按部署默认策略解析，工作区根仍取该会话 cwd）。基础版本过期或文件消失返回 409 `file-conflict`，只读或沙箱拒绝返回 403 `file-readonly`，超限返回 413，非文本目标返回 400。成功返回新 `version` 与 `operation`，不返回 provider target key。客户端不会用新内容盲目覆盖外部改动。
 
@@ -122,7 +125,8 @@ server-to-client 帧封闭为 `ready`、`output`、`exit`、`error`，client-to-
 - **应用 catalog 在构建期固定。** 自定义 handler 需要独立的设置与命令校验契约。
 - **macOS 发现只检查已知应用根。** 改名或移出这些根的 bundle 不会被找到。
 - **图标保真度取决于平台标准 API。** Windows 提取为 32 px；Linux 跟随 hicolor/pixmaps 而非当前主题。
-- **工作区文件列表不分页，保存只覆盖已有文本文件。** 最多列出 2,000 个直接子项；超限预览不提供局部内容。新建、重命名、删除与目录写入尚未开放。
+- **工作区文件列表不分页，保存只覆盖已有文本文件。** 最多列出 2,000 个直接子项；超限预览不提供局部内容。
+- **远端条目不能交给本机应用。** `entry-action` 在 Remote-SSH marker 或经 SSH 启动的 Host 上按 `workspace-unavailable` 拒绝：条目只存在于远端执行世界。
 - **终端不跨连接保留。** 收起底栏或视觉关闭工作台会保留当前连接，但 Session scope 卸载、浏览器网络断开或插件释放会终止进程；跨连接恢复、共享和后台保留需要独立的 Session 终端控制器。
 
 **运行时 invariant：** companion 只保留包归属，不增加关系。真实 Loader/WebServer 测试覆盖认证路由、upgrade 注册及释放；聚焦测试固定 Session containment、预览上限、封闭帧、Shell 参数和 PTY 清理。

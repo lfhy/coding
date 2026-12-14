@@ -1,7 +1,7 @@
 # dsh-native-command
 
 
-一个**零依赖、免 Shell 的原生命令与路径打开库**。`runNativeCommand(command, args, signal)` 直接 spawn 可执行文件，捕获 UTF-8 stdout/stderr，把 abort 传播到子进程终止，并隐藏 Windows 瞬时控制台窗口。`openNativePath` 与 `openNativeTextFile` 在不接受 Shell 字符串的前提下把路径交给宿主桌面：macOS 使用 `open`，Windows 使用 PowerShell literal-path 调用，桌面 Linux 使用 `xdg-open`，WSL 则先经 `wslpath` 转换再调用 Windows 桌面。
+一个**零依赖、免 Shell 的原生命令与路径打开库**。`runNativeCommand(command, args, signal)` 直接 spawn 可执行文件，捕获 UTF-8 stdout/stderr，把 abort 传播到子进程终止，并隐藏 Windows 瞬时控制台窗口。`openNativePath` 与 `openNativeTextFile` 在不接受 Shell 字符串的前提下把路径交给宿主桌面：macOS 使用 `open`，Windows 使用 PowerShell literal-path 调用，桌面 Linux 使用 `xdg-open`，WSL 则先经 `wslpath` 转换再调用 Windows 桌面。`revealNativePath` 在系统文件管理器里**选中**一个条目：macOS 走 Finder 的 `open -R`，Windows 与 WSL 走 `explorer.exe /select,`，桌面 Linux 打开其父目录。
 
 消费方包括原生目录选择器、`dsh-host-apiproxy` 文件交接，以及 `dsh-host-open-in-app` 的应用发现和文件管理器启动。`NativeCommandRunner` 与 `PathOpenerRunner` 是可注入测试边界。
 
@@ -14,6 +14,7 @@ import {
   canOpenNativePath,
   openNativePath,
   openNativeTextFile,
+  revealNativePath,
   runNativeCommand,
   type NativeCommandRunner,
 } from 'coding-native-command'

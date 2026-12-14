@@ -229,6 +229,13 @@ export function apply(ctx: ClientContext): void {
           hooks: { sidebarRightTabs: sidebarRightSource },
           listFiles: (sessionId, segments, signal) => controller.listFiles(sessionId, segments, signal),
           readFile: (sessionId, segments, signal) => controller.readFile(sessionId, segments, signal),
+          readMedia: (sessionId, segments, signal) => controller.readMedia(sessionId, segments, signal),
+          entryAction: (sessionId, segments, action, signal) =>
+            controller.entryAction(sessionId, segments, action, signal),
+          renameEntry: (sessionId, segments, name, signal) =>
+            controller.renameEntry(sessionId, segments, name, signal),
+          removeEntry: (sessionId, segments, recursive, signal) =>
+            controller.deleteEntry(sessionId, segments, recursive, signal),
           gitHistory: async (sessionId, query, signal) => {
             const response = await connection.api.workspace.gitHistory({ sessionId, ...query }, signal)
             if (!response.result.ok) throw new Error(response.result.error.message)

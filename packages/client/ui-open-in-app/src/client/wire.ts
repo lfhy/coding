@@ -2,8 +2,10 @@
 
 import {
   OPEN_IN_APP_DELETE_ROUTE,
+  OPEN_IN_APP_ENTRY_ACTION_ROUTE,
   OPEN_IN_APP_FILES_ROUTE,
   OPEN_IN_APP_LOCATE_ROUTE,
+  OPEN_IN_APP_MEDIA_ROUTE,
   OPEN_IN_APP_MOVE_ROUTE,
   OPEN_IN_APP_RENAME_ROUTE,
   OPEN_IN_APP_READ_ROUTE,
@@ -11,6 +13,8 @@ import {
   OPEN_IN_APP_TERMINAL_ROUTE,
 } from 'coding-host-open-in-app/shared'
 import type {
+  OpenInAppEntryAction,
+  OpenInAppEntryActionPayload,
   OpenInAppTerminalClientFrame,
   OpenInAppTerminalServerFrame,
 } from 'coding-host-open-in-app/shared'
@@ -20,6 +24,8 @@ export interface OpenInAppRoutes {
   readonly files: string
   readonly locate: string
   readonly readFile: string
+  readonly media: string
+  readonly entryAction: string
   readonly saveFile: string
   readonly rename: string
   readonly move: string
@@ -32,6 +38,8 @@ export const OPEN_IN_APP_ROUTES: OpenInAppRoutes = {
   files: OPEN_IN_APP_FILES_ROUTE,
   locate: OPEN_IN_APP_LOCATE_ROUTE,
   readFile: OPEN_IN_APP_READ_ROUTE,
+  media: OPEN_IN_APP_MEDIA_ROUTE,
+  entryAction: OPEN_IN_APP_ENTRY_ACTION_ROUTE,
   saveFile: OPEN_IN_APP_SAVE_ROUTE,
   rename: OPEN_IN_APP_RENAME_ROUTE,
   move: OPEN_IN_APP_MOVE_ROUTE,
@@ -67,6 +75,7 @@ export type WorkspaceFileContent =
   | { readonly kind: 'svg'; readonly text: string }
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'image'; readonly mimeType: string; readonly data: string }
+  | { readonly kind: 'video'; readonly mimeType: string }
   | { readonly kind: 'unsupported'; readonly mimeType?: string; readonly reason?: 'binary' | 'too-large' }
 
 /** 单文件读取响应。 */
@@ -111,8 +120,19 @@ export type WorkspaceEntryRemovalResult =
   | { readonly ok: true; readonly value: { readonly type: 'file' | 'directory' | 'other' } }
   | { readonly ok: false; readonly error: WorkspaceFileFailure }
 
+/** 条目系统动作：用默认应用打开，或在系统文件管理器中定位。 */
+export type WorkspaceEntryAction = OpenInAppEntryAction
+
+/** 条目系统动作的封闭结果；关闭成功后的载荷只声明系统已接管。 */
+export type WorkspaceEntryActionResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: WorkspaceFileFailure }
+
 /** 浏览器发往 Host 的终端帧。 */
 export type TerminalClientFrame = OpenInAppTerminalClientFrame
 
 /** Host 发往浏览器的终端帧。 */
 export type TerminalServerFrame = OpenInAppTerminalServerFrame
+
+/** 条目系统动作成功响应的 wire 形状。 */
+export type WorkspaceEntryActionPayload = OpenInAppEntryActionPayload

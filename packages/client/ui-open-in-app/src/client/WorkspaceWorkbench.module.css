@@ -464,6 +464,34 @@
   object-fit: contain;
 }
 
+/* 视频与图片共用居中舞台；播放器按容器收敛，避免素材原始尺寸撑开工作台。 */
+.mediaStage {
+  display: grid;
+  min-width: 100%;
+  min-height: 100%;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 24px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.video {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+}
+
+/* 重命名对话框里的单行字段：标签在上，输入框占满可用宽度。 */
+.entryField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .htmlFrame {
   display: block;
   width: 100%;

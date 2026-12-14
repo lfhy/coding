@@ -290,6 +290,44 @@ describe('统一工作台标签', () => {
 
 })
 
+describe('文件树改名与删除的标签同步', () => {
+  it('改写在旧段链下的标签、展开键与目录缓存', () => {
+    const instance = createRetainedWorkbenchStore().create()
+    const SESSION = 'rename-session' as SessionId
+    instance.actions.initSession(SESSION)
+    instance.actions.openFile(SESSION, { name: 'main.ts', segments: ['src', 'main.ts'] })
+    instance.actions.setFilesListing(SESSION, ['src'], {
+      path: '/w/src', entries: [], truncated: false,
+    })
+    instance.actions.toggleFilesExpanded(SESSION, tabIdForSegments(['src', 'nested']))
+
+    instance.actions.renameFile(SESSION, ['src'], ['lib'], 'lib')
+    const state = instance.getSnapshot().sessions[SESSION]!
+    expect(state.tabs).toEqual([{ type: 'file', id: tabIdForSegments(['lib', 'main.ts']),
+      name: 'main.ts', segments: ['lib', 'main.ts'] }])
+    expect(state.activeId).toBe(tabIdForSegments(['lib', 'main.ts']))
+    expect(state.filesExpanded).toEqual([tabIdForSegments(['lib', 'nested'])])
+    expect(Object.keys(state.filesLevels)).toEqual([tabIdForSegments(['lib'])])
+    expect(state.filesLevels[tabIdForSegments(['lib'])]?.segments).toEqual(['lib'])
+  })
+
+  it('关闭被删条目及其后代的标签并丢弃对应缓存', () => {
+    const instance = createRetainedWorkbenchStore().create()
+    const SESSION = 'delete-session' as SessionId
+    instance.actions.initSession(SESSION)
+    instance.actions.openFile(SESSION, { name: 'main.ts', segments: ['src', 'main.ts'] })
+    instance.actions.openFile(SESSION, { name: 'keep.ts', segments: ['keep.ts'] })
+    instance.actions.setFilesListing(SESSION, ['src'], { path: '/w/src', entries: [], truncated: false })
+    instance.actions.toggleFilesExpanded(SESSION, tabIdForSegments(['src']))
+
+    instance.actions.dropFile(SESSION, ['src'])
+    const state = instance.getSnapshot().sessions[SESSION]!
+    expect(state.tabs.map(tab => tab.id)).toEqual([tabIdForSegments(['keep.ts'])])
+    expect(state.filesExpanded).toEqual([])
+    expect(Object.keys(state.filesLevels)).toEqual([])
+  })
+})
+
 describe('根级保留工作台状态', () => {
   const firstId = 'first-session' as SessionId
   const secondId = 'second-session' as SessionId

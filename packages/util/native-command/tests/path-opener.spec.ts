@@ -16,7 +16,7 @@ vi.mock('node:child_process', () => ({ execFile: execFileMock }))
 
 import { release as osRelease } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
-import { canOpenNativePath, openNativePath, openNativeTextFile, type PathOpenerRunner } from 'coding-native-command'
+import { canOpenNativePath, openNativePath, openNativeTextFile, revealNativePath, type PathOpenerRunner } from 'coding-native-command'
 
 const signal = () => new AbortController().signal
 
@@ -289,6 +289,33 @@ describe('canOpenNativePath', () => {
   it('always answers yes where the desktop is part of the platform', () => {
     expect(canOpenNativePath({ platform: 'darwin', env: {} })).toBe(true)
     expect(canOpenNativePath({ platform: 'win32', env: {} })).toBe(true)
+  })
+
+  it('reveals a path in the platform file manager', async () => {
+    const darwin = vi.fn<PathOpenerRunner>(async () => ({ stdout: '', stderr: '' }))
+    await revealNativePath('/Users/test/clip.mp4', signal(), { platform: 'darwin', run: darwin })
+    expect(darwin.mock.calls[0]).toEqual(['open', ['-R', '/Users/test/clip.mp4'], expect.any(AbortSignal)])
+
+    const windows = vi.fn<PathOpenerRunner>(async () => ({ stdout: '', stderr: '' }))
+    await revealNativePath('C:\\work\\a.mp4', signal(), { platform: 'win32', run: windows })
+    expect(windows.mock.calls[0]?.[0]).toBe('explorer.exe')
+    expect(windows.mock.calls[0]?.[1]).toEqual(['/select,C:\\work\\a.mp4'])
+
+    const linux = vi.fn<PathOpenerRunner>(async () => ({ stdout: '', stderr: '' }))
+    await revealNativePath('/srv/clip.mp4', signal(), { platform: 'linux', osRelease: '6.8.0-generic', run: linux })
+    expect(linux.mock.calls[0]).toEqual(['xdg-open', ['/srv'], expect.any(AbortSignal)])
+
+    const wsl = vi.fn<PathOpenerRunner>(async (command: string) => ({
+      stdout: command === 'wslpath' ? '/mnt/c/work/a.mp4\r\n' : '', stderr: '',
+    }))
+    await revealNativePath('/mnt/c/work/a.mp4', signal(), {
+      platform: 'linux', osRelease: '5.15.153.1-microsoft-standard-WSL2', run: wsl,
+    })
+    expect(wsl.mock.calls.map(call => call[0])).toEqual(['wslpath', 'explorer.exe'])
+    expect(wsl.mock.calls[1]?.[1]).toEqual(['/select,/mnt/c/work/a.mp4'])
+
+    await expect(revealNativePath('/x', signal(), { platform: 'freebsd', run: linux }))
+      .rejects.toThrow('native path revealer is unsupported on freebsd')
   })
 
   it('requires a display server or WSL interop on linux', () => {

@@ -5,5 +5,5 @@
 
 export { runNativeCommand } from './runner.ts'
 export type { NativeCommandRunner } from './runner.ts'
-export { canOpenNativePath, openNativePath, openNativeTextFile } from './path-opener.ts'
+export { canOpenNativePath, openNativePath, openNativeTextFile, revealNativePath } from './path-opener.ts'
 export type { PathOpenerInternals, PathOpenerRunner } from './path-opener.ts'

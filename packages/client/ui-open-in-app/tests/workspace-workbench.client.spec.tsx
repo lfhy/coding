@@ -26,7 +26,9 @@ vi.mock('../src/client/TerminalPanel.tsx', () => ({
   </section>,
 }))
 
-import type { WorkspaceFileEntry, WorkspaceFilePayload, WorkspaceFilesPayload } from '../src/client/wire.ts'
+import type { WorkspaceFileEntry, WorkspaceEntryAction, WorkspaceEntryActionResult,
+  WorkspaceEntryMutationResult, WorkspaceEntryRemovalResult,
+  WorkspaceFilePayload, WorkspaceFilesPayload } from '../src/client/wire.ts'
 
 const browserScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
 beforeEach(() => {
@@ -65,6 +67,13 @@ function bench(over: {
   bottomOpen?: boolean
   listFiles?: (segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilesPayload>
   readFile?: (segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilePayload>
+  readMedia?: (segments: readonly string[], signal?: AbortSignal) => Promise<Blob>
+  entryAction?: (segments: readonly string[], action: WorkspaceEntryAction,
+    signal?: AbortSignal) => Promise<WorkspaceEntryActionResult>
+  renameEntry?: (segments: readonly string[], name: string,
+    signal?: AbortSignal) => Promise<WorkspaceEntryMutationResult>
+  removeEntry?: (segments: readonly string[], recursive: boolean,
+    signal?: AbortSignal) => Promise<WorkspaceEntryRemovalResult>
   initialView?: 'menu' | 'files' | 'history'
   gitHistory?: (query: { count: number }, signal: AbortSignal) => Promise<GitHistory | null>
   externalDefinitions?: readonly SidebarRightTabDefinition[]
@@ -101,6 +110,16 @@ function bench(over: {
   const readFile = vi.fn(over.readFile ?? (async (): Promise<WorkspaceFilePayload> => ({
     path: '/workspace/file', version: 'v1', content: { kind: 'text', text: '' },
   })))
+  const readMedia = vi.fn(over.readMedia ?? (async () => new Blob(['video-bytes'], { type: 'video/mp4' })))
+  const entryAction = vi.fn(over.entryAction ?? (async (): Promise<WorkspaceEntryActionResult> => ({ ok: true })))
+  const renameEntry = vi.fn(over.renameEntry ?? (async (
+    segments: readonly string[], name: string,
+  ): Promise<WorkspaceEntryMutationResult> => ({
+    ok: true, value: { segments: [...segments.slice(0, -1), name], name, type: 'file' },
+  })))
+  const removeEntry = vi.fn(over.removeEntry ?? (async (): Promise<WorkspaceEntryRemovalResult> => ({
+    ok: true, value: { type: 'file' },
+  })))
   const gitHistory = vi.fn(over.gitHistory ?? (async () => null))
   const props = {
     sessionId: SESSION,
@@ -121,12 +140,20 @@ function bench(over: {
     renderSlot,
     listFiles: (_sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => listFiles(segments, signal),
     readFile: (_sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => readFile(segments, signal),
+    readMedia: (_sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => readMedia(segments, signal),
+    entryAction: (_sessionId: SessionId, segments: readonly string[], action: WorkspaceEntryAction,
+      signal?: AbortSignal) => entryAction(segments, action, signal),
+    renameEntry: (_sessionId: SessionId, segments: readonly string[], name: string, signal?: AbortSignal) =>
+      renameEntry(segments, name, signal),
+    removeEntry: (_sessionId: SessionId, segments: readonly string[], recursive: boolean, signal?: AbortSignal) =>
+      removeEntry(segments, recursive, signal),
     gitHistory: (_sessionId: SessionId, query: { count: number }, signal: AbortSignal) => gitHistory(query, signal),
     terminalUrl: (id: SessionId) => `ws://test/terminal?sessionId=${id}`,
     t,
   } as unknown as WorkspaceWorkbenchProps
   return { instance, rootInstance, props, closeWorkbench, openSidebarTab, openCreatedSidebarTab, renderSlot,
-    toggleWorkbenchFullscreen, toggleBottom, listFiles, readFile, gitHistory }
+    toggleWorkbenchFullscreen, toggleBottom, listFiles, readFile, readMedia, entryAction, renameEntry,
+    removeEntry, gitHistory }
 }
 
 describe('workspace workbench helpers', () => {
@@ -997,5 +1024,136 @@ describe('WorkspaceWorkbench shell', () => {
       { name: 'fresh.txt', type: 'file', segments: ['fresh.txt'] },
     ]))
     expect(await screen.findByRole('button', { name: /fresh\.txt/ })).toBeDefined()
+  })
+
+  it('plays a video preview through the media route and drops the object URL on close', async () => {
+    const createObjectURL = vi.fn(() => 'blob:video')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }))
+    const b = bench({ initialView: 'files',
+      readFile: async segments => ({
+        path: `/w/${segments.at(-1) ?? ''}`,
+        version: 'v1',
+        content: { kind: 'video' as const, mimeType: 'video/mp4' },
+      }),
+    })
+    const mounted = render(<WorkspaceWorkbench {...b.props} />)
+    b.instance.actions.openFile({ name: 'clip.mp4', segments: ['clip.mp4'] })
+    mounted.rerender(<WorkspaceWorkbench {...b.props} />)
+    const video = await waitFor(() => {
+      const found = mounted.container.querySelector('video')
+      if (found === null) throw new Error('video element not mounted')
+      return found
+    })
+    expect(video.tagName).toBe('VIDEO')
+    expect(video.getAttribute('src')).toBe('blob:video')
+    expect(video.hasAttribute('controls')).toBe(true)
+    expect(b.readMedia).toHaveBeenCalledExactlyOnceWith(['clip.mp4'], expect.any(AbortSignal))
+    // 视频没有渲染/原文两种形态，头部不应出现切换胶囊。
+    expect(screen.queryByRole('group', { name: zh['preview.view.mode'] })).toBeNull()
+
+    mounted.unmount()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:video')
+  })
+
+  it('right-click menu opens, reveals and hands entries to system apps', async () => {
+    const b = bench({ initialView: 'files',
+      listFiles: async segments => segments.length === 0
+        ? listing('/w', [
+          { name: 'clip.mp4', type: 'file', segments: ['clip.mp4'] },
+          { name: 'src', type: 'directory', segments: ['src'] },
+        ])
+        : listing('/w/src', []),
+      entryAction: async (_segments, action) => action === 'reveal'
+        ? { ok: false, error: { status: 409, code: 'workspace-unavailable' } }
+        : { ok: true },
+    })
+    render(<WorkspaceWorkbench {...b.props} />)
+    const tree = await screen.findByRole('tree', { name: zh['files.label'] })
+    const row = await within(tree).findByRole('button', { name: /clip\.mp4/ })
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.openExternal'] }))
+    await waitFor(() => { expect(b.entryAction.mock.calls[0]?.slice(0, 2)).toEqual([['clip.mp4'], 'open']) })
+
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.reveal'] }))
+    // 远端工作区拒绝时给出可读提示，而不是系统打开器失败。
+    expect(await screen.findByText(zh['files.action.remote'])).toBeDefined()
+
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.open'] }))
+    await waitFor(() => { expect(b.readFile).toHaveBeenCalledWith(['clip.mp4'], expect.any(AbortSignal)) })
+
+    const folder = screen.getByRole('button', { name: 'src' })
+    fireEvent.contextMenu(folder)
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.open'] }))
+    await waitFor(() => {
+      expect(b.instance.getSnapshot().filesExpanded).toContain(JSON.stringify(['src']))
+    })
+  })
+
+  it('renames an entry, reloads the parent level and rewrites an open tab', async () => {
+    const b = bench({ initialView: 'files',
+      listFiles: async () => listing('/w', [
+        { name: 'old.txt', type: 'file', segments: ['old.txt'] },
+      ]),
+    })
+    render(<WorkspaceWorkbench {...b.props} />)
+    fireEvent.click(await within(screen.getByRole('tree', { name: zh['files.label'] }))
+      .findByRole('button', { name: /old\.txt/ }))
+    await screen.findByRole('tab', { name: 'old.txt' })
+
+    fireEvent.contextMenu(within(screen.getByRole('tree', { name: zh['files.label'] }))
+      .getByRole('button', { name: /old\.txt/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.rename'] }))
+    const field = await screen.findByRole('textbox', { name: zh['files.rename.label'] })
+    fireEvent.change(field, { target: { value: 'new.txt' } })
+    fireEvent.click(screen.getByRole('button', { name: zh['files.rename.confirm'] }))
+
+    await waitFor(() => { expect(b.renameEntry.mock.calls[0]?.slice(0, 2)).toEqual([['old.txt'], 'new.txt']) })
+    expect(await screen.findByText(zh['files.action.renamed'].replace('{name}', 'new.txt'))).toBeDefined()
+    // 父目录重读一次，标签 identity 跟着新段链走。
+    await waitFor(() => { expect(b.listFiles).toHaveBeenCalledTimes(2) })
+    await waitFor(() => { expect(screen.getByRole('tab', { name: 'new.txt' })).toBeDefined() })
+  })
+
+  it('reports a rename conflict inline and keeps the dialog open', async () => {
+    const b = bench({ initialView: 'files',
+      listFiles: async () => listing('/w', [{ name: 'a.txt', type: 'file', segments: ['a.txt'] }]),
+      renameEntry: async () => ({ ok: false, error: { status: 409, code: 'file-conflict' } }),
+    })
+    render(<WorkspaceWorkbench {...b.props} />)
+    fireEvent.contextMenu(await within(screen.getByRole('tree', { name: zh['files.label'] }))
+      .findByRole('button', { name: /a\.txt/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.rename'] }))
+    fireEvent.change(await screen.findByRole('textbox', { name: zh['files.rename.label'] }),
+      { target: { value: 'taken.txt' } })
+    fireEvent.click(screen.getByRole('button', { name: zh['files.rename.confirm'] }))
+    expect(await screen.findByText(zh['files.action.conflict'])).toBeDefined()
+    expect(screen.getByRole('textbox', { name: zh['files.rename.label'] })).toBeDefined()
+  })
+
+  it('deletes a folder recursively after confirmation and closes its tabs', async () => {
+    const b = bench({ initialView: 'files',
+      listFiles: async segments => segments.length === 0
+        ? listing('/w', [{ name: 'src', type: 'directory', segments: ['src'] }])
+        : listing('/w/src', [{ name: 'main.ts', type: 'file', segments: ['src', 'main.ts'] }]),
+      removeEntry: async () => ({ ok: true, value: { type: 'directory' } }),
+    })
+    render(<WorkspaceWorkbench {...b.props} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'src' }))
+    fireEvent.click(await screen.findByRole('button', { name: /main\.ts/ }))
+    await screen.findByRole('tab', { name: /main\.ts/ })
+
+    const tree = screen.getByRole('tree', { name: zh['files.label'] })
+    fireEvent.contextMenu(within(tree).getByRole('button', { name: 'src' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.delete'] }))
+    expect(await screen.findByText(zh['files.delete.directory'].replace('{name}', 'src'))).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: zh['files.delete.confirm'] }))
+
+    await waitFor(() => { expect(b.removeEntry.mock.calls[0]?.slice(0, 2)).toEqual([['src'], true]) })
+    expect(await screen.findByText(zh['files.action.deleted'].replace('{name}', 'src'))).toBeDefined()
+    // 删除目录会带走后代标签，避免留下指向已消失路径的预览。
+    await waitFor(() => { expect(screen.queryByRole('tab', { name: /main\.ts/ })).toBeNull() })
   })
 })

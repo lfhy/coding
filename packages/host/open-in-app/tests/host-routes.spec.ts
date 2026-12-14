@@ -226,6 +226,8 @@ describe('open-in-app host routes (real Loader composition)', () => {
     expect((await fetch(`${base}/open-in-app/files`, { method: 'POST' })).status).toBe(403)
     expect((await fetch(`${base}/open-in-app/locate`, { method: 'POST' })).status).toBe(403)
     expect((await fetch(`${base}/open-in-app/read`, { method: 'POST' })).status).toBe(403)
+    expect((await fetch(`${base}/open-in-app/media`, { method: 'POST' })).status).toBe(403)
+    expect((await fetch(`${base}/open-in-app/entry-action`, { method: 'POST' })).status).toBe(403)
     expect((await attach(base, 'denied.pptx', 'payload')).status).toBe(403)
     expect(run).not.toHaveBeenCalled()
     trust.rejection = 401
@@ -457,6 +459,58 @@ describe('open-in-app host routes (real Loader composition)', () => {
       expect(await deletedTree.json()).toEqual({ type: 'directory' })
       expect(await readdir(workspace)).toEqual([])
       expect((await post('/open-in-app/delete', { sessionId: 'session', segments: ['src'], recursive: true })).status).toBe(404)
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('streams video bytes and runs entry system actions on local workspaces', async () => {
+    const run = vi.fn<NativeCommandRunner>(async () => ({ stdout: '', stderr: '' }))
+    internals.catalog = { platform: 'darwin', run, resolveExecutable: pathTable() }
+    const base = await boot()
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-open-in-app-media-'))
+    try {
+      await writeFile(join(workspace, 'intro.mp4'), Buffer.from([0, 1, 2, 3]))
+      await writeFile(join(workspace, 'notes.txt'), 'plain')
+      await mkdir(join(workspace, 'clips'))
+      setSession(workspace)
+      const json = { 'content-type': 'application/json' }
+      const post = async (route: string, body: unknown): Promise<Response> =>
+        await fetch(`${base}${route}`, { method: 'POST', headers: json, body: JSON.stringify(body) })
+
+      const preview = await post('/open-in-app/read', { sessionId: 'session', segments: ['intro.mp4'] })
+      expect(preview.status).toBe(200)
+      expect(await preview.json()).toMatchObject({ kind: 'video', mime: 'video/mp4', truncated: false })
+
+      const media = await post('/open-in-app/media', { sessionId: 'session', segments: ['intro.mp4'] })
+      expect(media.status).toBe(200)
+      expect(media.headers.get('content-type')).toBe('video/mp4')
+      expect(media.headers.get('cache-control')).toBe('no-store')
+      expect([...new Uint8Array(await media.arrayBuffer())]).toEqual([0, 1, 2, 3])
+      // 非视频条目与越界请求都按协议错误回答，绝不回传文本内容。
+      expect((await post('/open-in-app/media', { sessionId: 'session', segments: ['notes.txt'] })).status).toBe(400)
+      expect((await post('/open-in-app/media', { sessionId: 'session', segments: ['clips'] })).status).toBe(400)
+
+      // 系统动作交给本机打开器：reveal 走 Finder 定位，open 走默认应用。
+      const revealed = await post('/open-in-app/entry-action', {
+        sessionId: 'session', segments: ['intro.mp4'], action: 'reveal',
+      })
+      expect(revealed.status).toBe(200)
+      expect(await revealed.json()).toEqual({ ok: true, action: 'launched' })
+      expect(run.mock.calls.some(call => call[0] === 'open' && (call[1] as string[]).includes('-R'))).toBe(true)
+
+      const opened = await post('/open-in-app/entry-action', {
+        sessionId: 'session', segments: ['clips'], action: 'open',
+      })
+      expect(opened.status).toBe(200)
+      expect(run.mock.calls.some(call => call[0] === 'open' && (call[1] as string[]).length === 1)).toBe(true)
+
+      expect((await post('/open-in-app/entry-action', {
+        sessionId: 'session', segments: ['intro.mp4'], action: 'delete',
+      })).status).toBe(400)
+      expect((await post('/open-in-app/entry-action', {
+        sessionId: 'session', segments: ['missing.mp4'], action: 'open',
+      })).status).toBe(404)
     } finally {
       await rm(workspace, { recursive: true, force: true })
     }

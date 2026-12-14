@@ -11,9 +11,12 @@ import {
 } from 'react'
 import clsx from 'clsx'
 import {
+  Button,
+  IconBrowseOutline16,
   IconChevronRightOutline14,
   IconChevronLeftOutline14,
   IconCloseOutline16,
+  IconEditOutline16,
   IconFolderClose16,
   IconFolderOpen16,
   IconFolderOpenOutline16,
@@ -24,11 +27,18 @@ import {
   Icon,
   IconRefreshOutline16,
   IconPlusOutline16,
+  IconRightUpOutline16,
   IconSearchOutline16,
+  IconTrashOutline16,
   CodeBlock,
+  Input,
   MarkdownText,
+  Menu,
+  Modal,
+  Toast,
   Tooltip,
 } from 'coding-client-ui-primitives'
+import type { MenuEntry } from 'coding-client-ui-primitives'
 import type {
   InjectFace,
   HostObservable,
@@ -50,6 +60,10 @@ import { GitHistoryPanel } from './GitHistoryPanel.tsx'
 import { tabIdForSegments } from './store.ts'
 import { NS } from './locales.ts'
 import type {
+  WorkspaceEntryAction,
+  WorkspaceEntryActionResult,
+  WorkspaceEntryMutationResult,
+  WorkspaceEntryRemovalResult,
   WorkspaceFileEntry,
   WorkspaceFilePayload,
   WorkspaceFilesPayload,
@@ -61,6 +75,15 @@ export interface WorkspaceWorkbenchInjected {
   hooks: { sidebarRightTabs: HostObservable<readonly SidebarRightTabDefinition[]> }
   listFiles: (sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilesPayload>
   readFile: (sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilePayload>
+  /** 读取视频原始字节；`<video>` 用它的对象 URL 播放。 */
+  readMedia: (sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => Promise<Blob>
+  /** 用系统默认应用打开条目，或在系统文件管理器中定位它。 */
+  entryAction: (sessionId: SessionId, segments: readonly string[], action: WorkspaceEntryAction,
+    signal?: AbortSignal) => Promise<WorkspaceEntryActionResult>
+  renameEntry: (sessionId: SessionId, segments: readonly string[], name: string,
+    signal?: AbortSignal) => Promise<WorkspaceEntryMutationResult>
+  removeEntry: (sessionId: SessionId, segments: readonly string[], recursive: boolean,
+    signal?: AbortSignal) => Promise<WorkspaceEntryRemovalResult>
   gitHistory: (sessionId: SessionId, query: { count: number }, signal: AbortSignal) => Promise<GitHistory | null>
   terminalUrl: (sessionId: SessionId, cols: number, rows: number) => string
   closeWorkbench: (sessionId: SessionId) => void
@@ -100,6 +123,12 @@ type WorkbenchViewProps = Pick<WorkspaceWorkbenchProps, 'shown' | 'fullscreen' |
     params?: WorkbenchExternalTab['params']) => void
   listFiles: (segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilesPayload>
   readFile: (segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilePayload>
+  readMedia: (segments: readonly string[], signal?: AbortSignal) => Promise<Blob>
+  entryAction: (segments: readonly string[], action: WorkspaceEntryAction,
+    signal?: AbortSignal) => Promise<WorkspaceEntryActionResult>
+  renameEntry: (segments: readonly string[], name: string, signal?: AbortSignal) => Promise<WorkspaceEntryMutationResult>
+  removeEntry: (segments: readonly string[], recursive: boolean,
+    signal?: AbortSignal) => Promise<WorkspaceEntryRemovalResult>
   gitHistory: (query: { count: number }, signal: AbortSignal) => Promise<GitHistory | null>
 }
 
@@ -189,6 +218,17 @@ function FileGlyph(): React.JSX.Element {
   return <span className={css.fileGlyph} aria-hidden />
 }
 
+/** 右键菜单的定位信息；矩形在打开时固定，避免每次渲染都重建定位回调。 */
+interface TreeMenuState {
+  readonly entry: WorkspaceFileEntry
+  readonly rect: DOMRect
+}
+
+/** 目录树条目上的对话框目标；重命名与删除共用同一份选中信息。 */
+interface EntryDialogState {
+  readonly entry: WorkspaceFileEntry
+}
+
 function TreeLevel({
   pathSegments,
   levels,
@@ -197,6 +237,7 @@ function TreeLevel({
   onToggle,
   onOpen,
   onRetry,
+  onContextMenu,
   t,
 }: {
   pathSegments: readonly string[]
@@ -206,6 +247,7 @@ function TreeLevel({
   onToggle: (entry: WorkspaceFileEntry) => void
   onOpen: (entry: WorkspaceFileEntry) => void
   onRetry: (segments: readonly string[]) => void
+  onContextMenu: (entry: WorkspaceFileEntry, event: MouseEvent) => void
   t: WorkspaceWorkbenchProps['t']
 }): React.JSX.Element {
   const key = tabIdForSegments(pathSegments)
@@ -237,7 +279,8 @@ function TreeLevel({
         return (
           <li className={css.treeItem} role="treeitem" key={entryKey} aria-expanded={directory ? open : undefined}>
             {entry.type === 'other' ? (
-              <div className={css.treeRow} title={t('files.type.other')}>
+              <div className={css.treeRow} title={t('files.type.other')}
+                onContextMenu={(event) => { onContextMenu(entry, event.nativeEvent) }}>
                 <span className={css.chevronSpace} />
                 <FileGlyph />
                 <span className={css.treeName}>{entry.name}</span>
@@ -251,6 +294,7 @@ function TreeLevel({
                   if (directory) onToggle(entry)
                   else onOpen(entry)
                 }}
+                onContextMenu={(event) => { onContextMenu(entry, event.nativeEvent) }}
               >
                 {directory ? (
                   <IconChevronRightOutline14 className={clsx(css.chevron, open && css.chevronOpen)} />
@@ -272,6 +316,7 @@ function TreeLevel({
                   onToggle={onToggle}
                   onOpen={onOpen}
                   onRetry={onRetry}
+                  onContextMenu={onContextMenu}
                   t={t}
                 />
               </ul>
@@ -290,7 +335,10 @@ function TreeLevel({
   )
 }
 
-function FileTree({ shown, onOpen, query, expanded, levels, setQuery, toggle, load, t }: {
+function FileTree({
+  shown, onOpen, query, expanded, levels, setQuery, toggle, load,
+  entryAction, renameEntry, removeEntry, t,
+}: {
   shown: boolean
   onOpen: (entry: WorkspaceFileEntry) => void
   query: string
@@ -299,10 +347,98 @@ function FileTree({ shown, onOpen, query, expanded, levels, setQuery, toggle, lo
   setQuery: (query: string) => void
   toggle: (entry: WorkspaceFileEntry) => void
   load: (segments: readonly string[]) => void
+  entryAction: WorkbenchViewProps['entryAction']
+  renameEntry: WorkbenchViewProps['renameEntry']
+  removeEntry: WorkbenchViewProps['removeEntry']
   t: WorkspaceWorkbenchProps['t']
 }): React.JSX.Element {
   const root = levels[tabIdForSegments([])]?.listing
   const normalizedQuery = query.trim().toLocaleLowerCase()
+  const [menu, setMenu] = useState<TreeMenuState | null>(null)
+  const [renameTarget, setRenameTarget] = useState<EntryDialogState | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<EntryDialogState | null>(null)
+  const [entryName, setEntryName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null)
+  const notify = (text: string): void => {
+    setToast(previous => ({ id: (previous?.id ?? 0) + 1, text }))
+  }
+
+  const openMenu = useCallback((entry: WorkspaceFileEntry, event: MouseEvent): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    setMenu({ entry, rect: new DOMRect(event.clientX, event.clientY, 1, 1) })
+  }, [])
+
+  // Menu 的定位副作用以该回调为依赖；每次渲染新建会不断重排，因此按当前菜单缓存。
+  const anchorRect = useCallback(() => menu?.rect ?? null, [menu])
+
+  /** 系统动作没有本地状态可改，成功只关闭菜单；拒绝按错误码提示。 */
+  const runEntryAction = async (entry: WorkspaceFileEntry, action: WorkspaceEntryAction): Promise<void> => {
+    try {
+      const result = await entryAction(entry.segments, action)
+      if (!result.ok) {
+        notify(result.error.code === 'workspace-unavailable' ? t('files.action.remote') : t('files.action.failed'))
+      }
+    } catch {
+      notify(t('files.action.failed'))
+    }
+  }
+
+  const submitRename = async (): Promise<void> => {
+    const target = renameTarget
+    const name = entryName.trim()
+    if (target === null || busy) return
+    if (name === '' || name === target.entry.name) {
+      setRenameTarget(null)
+      return
+    }
+    setBusy(true)
+    try {
+      const result = await renameEntry(target.entry.segments, name)
+      if (!result.ok) {
+        notify(result.error.code === 'file-conflict' ? t('files.action.conflict') : t('files.action.failed'))
+        return
+      }
+      notify(t('files.action.renamed', { name: result.value.name }))
+      setRenameTarget(null)
+      // 目录缓存按段链作键，改名后父目录必须重读才能看到新名称。
+      load(target.entry.segments.slice(0, -1))
+    } catch {
+      notify(t('files.action.failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submitDelete = async (): Promise<void> => {
+    const target = deleteTarget
+    if (target === null || busy) return
+    setBusy(true)
+    try {
+      const result = await removeEntry(target.entry.segments, target.entry.type === 'directory')
+      if (!result.ok) {
+        notify(t('files.action.failed'))
+        return
+      }
+      notify(t('files.action.deleted', { name: target.entry.name }))
+      setDeleteTarget(null)
+      load(target.entry.segments.slice(0, -1))
+    } catch {
+      notify(t('files.action.failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const menuEntries: MenuEntry[] = menu === null ? [] : [
+    { id: 'open', label: t('files.menu.open'), icon: <IconFolderOpenOutline16 size={16} /> },
+    { id: 'reveal', label: t('files.menu.reveal'), icon: <IconBrowseOutline16 size={16} /> },
+    { id: 'openExternal', label: t('files.menu.openExternal'), icon: <IconRightUpOutline16 size={16} /> },
+    { type: 'separator', id: 'edit-divider' },
+    { id: 'rename', label: t('files.menu.rename'), icon: <IconEditOutline16 size={16} /> },
+    { id: 'delete', label: t('files.menu.delete'), icon: <IconTrashOutline16 size={16} />, danger: true },
+  ]
 
   return (
     <aside className={css.filesPanel} hidden={!shown} aria-label={t('files.label')}>
@@ -329,9 +465,62 @@ function FileTree({ shown, onOpen, query, expanded, levels, setQuery, toggle, lo
           onToggle={toggle}
           onOpen={onOpen}
           onRetry={load}
+          onContextMenu={openMenu}
           t={t}
         />
       </ul>
+      {menu !== null && <Menu open portal keyboardNavigation compact anchor={null} items={menuEntries}
+        onSelect={(id) => {
+          const { entry } = menu
+          setMenu(null)
+          if (id === 'open') {
+            if (entry.type === 'directory') toggle(entry)
+            else onOpen(entry)
+            return
+          }
+          if (id === 'reveal' || id === 'openExternal') {
+            void runEntryAction(entry, id === 'reveal' ? 'reveal' : 'open')
+            return
+          }
+          if (id === 'rename') {
+            setEntryName(entry.name)
+            setRenameTarget({ entry })
+            return
+          }
+          setDeleteTarget({ entry })
+        }}
+        onClose={() => { setMenu(null) }}
+        getAnchorRect={anchorRect} />}
+      {renameTarget !== null && <Modal open title={t('files.rename.title')} closeLabel={t('files.close')} trapFocus
+        description={t('files.rename.description', { name: renameTarget.entry.name })}
+        onClose={() => { if (!busy) setRenameTarget(null) }}
+        footer={<>
+          <Button variant="outline" disabled={busy}
+            onClick={() => { setRenameTarget(null) }}>{t('files.cancel')}</Button>
+          <Button disabled={busy || entryName.trim() === ''}
+            onClick={() => { void submitRename() }}>
+            {busy ? t('files.action.busy') : t('files.rename.confirm')}
+          </Button>
+        </>}>
+        <label className={css.entryField}>
+          <span>{t('files.rename.label')}</span>
+          <Input value={entryName} autoFocus aria-label={t('files.rename.label')}
+            onChange={(event) => { setEntryName(event.target.value) }} />
+        </label>
+      </Modal>}
+      {deleteTarget !== null && <Modal open title={t('files.delete.title')} closeLabel={t('files.close')} trapFocus
+        description={deleteTarget.entry.type === 'directory'
+          ? t('files.delete.directory', { name: deleteTarget.entry.name })
+          : t('files.delete.file', { name: deleteTarget.entry.name })}
+        onClose={() => { if (!busy) setDeleteTarget(null) }}
+        footer={<>
+          <Button variant="outline" disabled={busy}
+            onClick={() => { setDeleteTarget(null) }}>{t('files.cancel')}</Button>
+          <Button disabled={busy} onClick={() => { void submitDelete() }}>
+            {busy ? t('files.action.busy') : t('files.delete.confirm')}
+          </Button>
+        </>} />}
+      {toast !== null && <Toast key={toast.id} text={toast.text} onDone={() => { setToast(null) }} />}
     </aside>
   )
 }
@@ -425,10 +614,54 @@ function PreviewContent({ payload, name, t, view }: {
   )
 }
 
-function FilePreview({ tab, visible, readFile, t }: {
+/**
+ * 视频预览：字节由独立媒体路由发送，这里转成对象 URL 交给原生播放器；
+ * 卸载或重新读取时释放该 URL，避免把已解码的媒体留在页面里。
+ */
+function VideoPreview({ name, mimeType, segments, revision, readMedia, t }: {
+  name: string
+  mimeType: string
+  segments: readonly string[]
+  revision: number
+  readMedia: WorkbenchViewProps['readMedia']
+  t: WorkspaceWorkbenchProps['t']
+}): React.JSX.Element {
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    const request = new AbortController()
+    let objectUrl: string | null = null
+    setUrl(null)
+    setFailed(false)
+    void readMedia(segments, request.signal).then(
+      (blob) => {
+        if (request.signal.aborted) return
+        objectUrl = URL.createObjectURL(blob)
+        setUrl(objectUrl)
+      },
+      () => { if (!request.signal.aborted) setFailed(true) },
+    )
+    return () => {
+      request.abort()
+      if (objectUrl !== null) URL.revokeObjectURL(objectUrl)
+    }
+  }, [readMedia, revision, segments])
+
+  if (failed) return <div className={css.previewMessage} role="status">{t('preview.unsupported.mime', { mime: mimeType })}</div>
+  if (url === null) return <div className={css.previewMessage} role="status">{t('preview.loading')}</div>
+  return (
+    <div className={css.mediaStage}>
+      <video className={css.video} src={url} controls preload="metadata" aria-label={name} />
+    </div>
+  )
+}
+
+function FilePreview({ tab, visible, readFile, readMedia, t }: {
   tab: WorkbenchFileTab
   visible: boolean
   readFile: WorkbenchViewProps['readFile']
+  readMedia: WorkbenchViewProps['readMedia']
   t: WorkspaceWorkbenchProps['t']
 }): React.JSX.Element {
   const [revision, setRevision] = useState(0)
@@ -451,6 +684,7 @@ function FilePreview({ tab, visible, readFile, t }: {
       <header className={css.previewHeader}>
         <span className={css.previewPath} title={state.payload?.path}>{state.payload?.path ?? tab.name}</span>
         {state.phase === 'ready' && state.payload !== undefined && state.payload.content.kind !== 'image'
+          && state.payload.content.kind !== 'video'
           && state.payload.content.kind !== 'unsupported' && (
           <PreviewSegmented value={view} onChange={setView} t={t} />
         )}
@@ -471,7 +705,10 @@ function FilePreview({ tab, visible, readFile, t }: {
           </div>
         )}
         {state.phase === 'ready' && state.payload !== undefined && (
-          <PreviewContent payload={state.payload} name={tab.name} t={t} view={view} />
+          state.payload.content.kind === 'video'
+            ? <VideoPreview name={tab.name} mimeType={state.payload.content.mimeType}
+              segments={tab.segments} revision={revision} readMedia={readMedia} t={t} />
+            : <PreviewContent payload={state.payload} name={tab.name} t={t} view={view} />
         )}
       </div>
     </article>
@@ -532,6 +769,8 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
       toggleFilesExpanded: (key) => { props.actions.toggleFilesExpanded(sessionId, key) },
       setFilesLevel: (segments, phase) => { props.actions.setFilesLevel(sessionId, segments, phase) },
       setFilesListing: (segments, listing) => { props.actions.setFilesListing(sessionId, segments, listing) },
+      renameFile: (from, to, name) => { props.actions.renameFile(sessionId, from, to, name) },
+      dropFile: (segments) => { props.actions.dropFile(sessionId, segments) },
     }
     return {
       actions,
@@ -541,6 +780,13 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
       },
       listFiles: (segments: readonly string[], signal?: AbortSignal) => props.listFiles(sessionId, segments, signal),
       readFile: (segments: readonly string[], signal?: AbortSignal) => props.readFile(sessionId, segments, signal),
+      readMedia: (segments: readonly string[], signal?: AbortSignal) => props.readMedia(sessionId, segments, signal),
+      entryAction: (segments: readonly string[], action: WorkspaceEntryAction, signal?: AbortSignal) =>
+        props.entryAction(sessionId, segments, action, signal),
+      renameEntry: (segments: readonly string[], name: string, signal?: AbortSignal) =>
+        props.renameEntry(sessionId, segments, name, signal),
+      removeEntry: (segments: readonly string[], recursive: boolean, signal?: AbortSignal) =>
+        props.removeEntry(sessionId, segments, recursive, signal),
       gitHistory: (query: { count: number }, signal: AbortSignal) => props.gitHistory(sessionId, query, signal),
       closeWorkbench: () => { props.closeWorkbench(sessionId) },
       toggleWorkbenchFullscreen: () => { props.toggleWorkbenchFullscreen(sessionId) },
@@ -551,8 +797,9 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
         props.openCreatedSidebarTab(sessionId, kind, address, launcherId, params)
       },
     }
-  }, [props.actions, props.listFiles, props.readFile, props.gitHistory, props.closeWorkbench,
-    props.toggleWorkbenchFullscreen, props.toggleBottom, props.openSidebarTab, props.openCreatedSidebarTab, sessionId])
+  }, [props.actions, props.listFiles, props.readFile, props.readMedia, props.entryAction, props.renameEntry,
+    props.removeEntry, props.gitHistory, props.closeWorkbench, props.toggleWorkbenchFullscreen, props.toggleBottom,
+    props.openSidebarTab, props.openCreatedSidebarTab, sessionId])
   const terminalShown = props.shown && state?.view === 'terminal'
   const tabDefinitions = props.useSidebarRightTabs(definitions => definitions)
   return <section ref={rootRef} className={css.root} hidden={!props.shown || state === undefined}
@@ -581,9 +828,9 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
 
 function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
   const {
-    shown, fullscreen, bottomOpen, narrow, actions, readFile, listFiles, gitHistory, completedFocusTabId,
+    shown, fullscreen, bottomOpen, narrow, actions, readFile, readMedia, listFiles, gitHistory, completedFocusTabId,
     closeWorkbench, toggleWorkbenchFullscreen, toggleBottom, openSidebarTab, openCreatedSidebarTab, t, renderSlot,
-    panelPrefix, selectTab, tabDefinitions,
+    panelPrefix, selectTab, tabDefinitions, entryAction, renameEntry, removeEntry,
   } = props
   const { view, tabs, activeId, filesQuery, filesExpanded, filesLevels } = props.state
   const guideEntries = tabDefinitions.flatMap(definition => (definition.guide ?? []).map(entry => ({
@@ -728,6 +975,24 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
     actions.toggleFilesExpanded(key)
     if (opening && filesLevels[key]?.phase !== 'ready') load(entry.segments)
   }, [actions, expanded, filesLevels, load])
+
+  // 改名与删除在 Host 成功后同步改写本地标签与目录缓存键，否则再点标签会读到旧路径。
+  const applyRename = useCallback(async (
+    segments: readonly string[],
+    name: string,
+  ): Promise<WorkspaceEntryMutationResult> => {
+    const result = await renameEntry(segments, name)
+    if (result.ok) actions.renameFile(segments, result.value.segments, result.value.name)
+    return result
+  }, [actions, renameEntry])
+  const applyRemove = useCallback(async (
+    segments: readonly string[],
+    recursive: boolean,
+  ): Promise<WorkspaceEntryRemovalResult> => {
+    const result = await removeEntry(segments, recursive)
+    if (result.ok) actions.dropFile(segments)
+    return result
+  }, [actions, removeEntry])
 
   /** 关闭顶栏标签；标签清空后是否收起右侧边栏由标签数量变化统一判断。 */
   const closeTab = useCallback((id: string, close: (id: string) => void): void => {
@@ -958,7 +1223,8 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
               <div id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
                 role="tabpanel" aria-labelledby={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')}
                 hidden={tab.id !== activeId || view !== 'files'} className={css.previewSlot} key={tab.id}>
-                <FilePreview tab={tab} visible={tab.id === activeId && view === 'files'} readFile={readFile} t={t} />
+                <FilePreview tab={tab} visible={tab.id === activeId && view === 'files'}
+                  readFile={readFile} readMedia={readMedia} t={t} />
               </div>
             ))}
             {active === undefined && (
@@ -1013,6 +1279,9 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
             levels={filesLevels}
             toggle={toggle}
             load={load}
+            entryAction={entryAction}
+            renameEntry={applyRename}
+            removeEntry={applyRemove}
             t={t}
           />
         </div>

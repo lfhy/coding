@@ -1116,10 +1116,12 @@ export interface Config {
   readonly launchWatchMs: number
   /** 单个文件预览与编辑保存允许的完整字节数。 */
   readonly previewMaxBytes: number
+  /** 单个视频文件允许读入浏览器播放的完整字节数。 */
+  readonly mediaMaxBytes: number
 }
 ```
 
-Source: [`packages/host/open-in-app/src/index.ts:90`](../packages/host/open-in-app/src/index.ts)
+Source: [`packages/host/open-in-app/src/index.ts:98`](../packages/host/open-in-app/src/index.ts)
 
 <a id="coding-host-webserver"></a>
 

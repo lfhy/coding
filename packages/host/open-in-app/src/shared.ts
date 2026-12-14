@@ -24,6 +24,12 @@ export const OPEN_IN_APP_LOCATE_ROUTE = '/open-in-app/locate'
 /** 读取一个 Session 工作区文件预览的 POST 路由。 */
 export const OPEN_IN_APP_READ_ROUTE = '/open-in-app/read'
 
+/** 读取一个工作区媒体文件原始字节的 POST 路由；响应体是文件内容，不是 JSON。 */
+export const OPEN_IN_APP_MEDIA_ROUTE = '/open-in-app/media'
+
+/** 在工作区条目上执行系统动作（用默认应用打开、在系统文件管理器中显示）的 POST 路由。 */
+export const OPEN_IN_APP_ENTRY_ACTION_ROUTE = '/open-in-app/entry-action'
+
 /** 按读取版本保存一个 Session 工作区文本文件的 POST 路由。 */
 export const OPEN_IN_APP_SAVE_ROUTE = '/open-in-app/save'
 
@@ -131,10 +137,37 @@ export type OpenInAppReadPayload = OpenInAppReadBase & (
     readonly dataBase64: string
   }
   | {
+    /** 视频由独立字节路由提供，预览响应只声明类型与大小，不内联内容。 */
+    readonly kind: 'video'
+    readonly mime: string
+  }
+  | {
     readonly kind: 'unsupported'
     readonly reason: 'binary' | 'too-large'
   }
 )
+
+/** 媒体字节请求；最后一段必须是普通视频文件。 */
+export interface OpenInAppMediaRequest {
+  readonly sessionId: string
+  readonly segments: readonly string[]
+}
+
+/** 在一个工作区条目上执行的系统动作。 */
+export type OpenInAppEntryAction = 'open' | 'reveal'
+
+/** 系统动作请求；目录与文件都可执行。 */
+export interface OpenInAppEntryActionRequest {
+  readonly sessionId: string
+  readonly segments: readonly string[]
+  readonly action: OpenInAppEntryAction
+}
+
+/** 系统动作结果；`launched` 表示系统已接管。 */
+export interface OpenInAppEntryActionPayload {
+  readonly ok: true
+  readonly action: 'launched'
+}
 
 /** 按读取版本保存已有文本文件；内容上限由 Host 配置强制执行。 */
 export interface OpenInAppSaveRequest {

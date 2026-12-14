@@ -133,6 +133,10 @@ type WorkbenchActions = {
   closeTab: (draft: WorkbenchState, id: string) => void
   activateFile: (draft: WorkbenchState, id: string) => void
   closeFile: (draft: WorkbenchState, id: string) => void
+  /** 改名后重写已打开标签的 identity、名称与目录缓存键。 */
+  renameFile: (draft: WorkbenchState, from: readonly string[], to: readonly string[], name: string) => void
+  /** 删除后关闭该条目及其后代对应的已打开标签，并丢弃它们的目录缓存。 */
+  dropFile: (draft: WorkbenchState, segments: readonly string[]) => void
   setFilesQuery: (draft: WorkbenchState, query: string) => void
   toggleFilesExpanded: (draft: WorkbenchState, key: string) => void
   setFilesLevel: (draft: WorkbenchState, segments: readonly string[], phase: 'loading' | 'error') => void
@@ -161,6 +165,18 @@ type RetainedWorkbenchActions = {
  */
 export function tabIdForSegments(segments: readonly string[]): string {
   return JSON.stringify(segments)
+}
+
+/** 把标签 identity 还原成段链；不是段链 JSON 时返回 undefined。 */
+function parseSegmentsKey(key: string): string[] | undefined {
+  try {
+    const parsed = JSON.parse(key) as unknown
+    return Array.isArray(parsed) && parsed.every(segment => typeof segment === 'string')
+      ? parsed
+      : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function initialWorkbenchState(): WorkbenchState {
@@ -388,6 +404,51 @@ const workbenchActions: WorkbenchActions = {
   closeFile: (draft, id) => {
     if (draft.tabs.some(tab => tab.id === id && tab.type === 'file')) workbenchActions.closeTab(draft, id)
   },
+  /**
+   * 一个条目改名后，所有位于它或其后代之下的文件标签与目录缓存都要跟上新段链，
+   * 否则再次点击标签会读到旧路径。
+   */
+  renameFile: (draft, from, to, name) => {
+    const matches = (segments: readonly string[]): boolean =>
+      from.every((segment, index) => segments[index] === segment)
+    const rewrite = (segments: readonly string[]): string[] => [...to, ...segments.slice(from.length)]
+    const renameKey = (key: string): string => {
+      const segments = parseSegmentsKey(key)
+      return segments !== undefined && matches(segments) ? tabIdForSegments(rewrite(segments)) : key
+    }
+    for (const tab of draft.tabs) {
+      if (tab.type !== 'file' || !matches(tab.segments)) continue
+      tab.segments = rewrite(tab.segments)
+      tab.id = tabIdForSegments(tab.segments)
+      if (tab.segments.length === to.length) tab.name = name
+    }
+    if (draft.activeId !== null) draft.activeId = renameKey(draft.activeId)
+    draft.filesExpanded = [...new Set(draft.filesExpanded.map(renameKey))]
+    const levels: Record<string, WorkbenchFileLevel | undefined> = {}
+    for (const [key, level] of Object.entries(draft.filesLevels)) {
+      const nextKey = renameKey(key)
+      levels[nextKey] = level === undefined ? undefined : { ...level, segments: rewrite(level.segments) }
+    }
+    draft.filesLevels = levels
+  },
+  /** 删除会带走整棵子树，标签与缓存按同一前缀一起丢弃。 */
+  dropFile: (draft, segments) => {
+    const matches = (candidate: readonly string[]): boolean =>
+      segments.every((segment, index) => candidate[index] === segment)
+    const removed = new Set(draft.tabs.filter(tab => tab.type === 'file' && matches(tab.segments)).map(tab => tab.id))
+    for (const id of removed) workbenchActions.closeTab(draft, id)
+    draft.filesExpanded = draft.filesExpanded.filter((key) => {
+      const parsed = parseSegmentsKey(key)
+      return parsed === undefined || !matches(parsed)
+    })
+    const levels: Record<string, WorkbenchFileLevel | undefined> = {}
+    for (const [key, level] of Object.entries(draft.filesLevels)) {
+      const parsed = level?.segments ?? parseSegmentsKey(key)
+      if (parsed !== undefined && matches(parsed)) continue
+      levels[key] = level
+    }
+    draft.filesLevels = levels
+  },
   setFilesQuery: (draft, query) => { draft.filesQuery = query },
   toggleFilesExpanded: (draft, key) => {
     const next = new Set(draft.filesExpanded)
@@ -475,6 +536,12 @@ export function createRetainedWorkbenchStore(): EngineStoreHandle<RetainedWorkbe
         workbenchActions.activateFile(sessionState(draft, id), tabId)
       },
       closeFile: (draft, id: SessionId, tabId: string) => { workbenchActions.closeFile(sessionState(draft, id), tabId) },
+      renameFile: (draft, id: SessionId, from: readonly string[], to: readonly string[], name: string) => {
+        workbenchActions.renameFile(sessionState(draft, id), from, to, name)
+      },
+      dropFile: (draft, id: SessionId, segments: readonly string[]) => {
+        workbenchActions.dropFile(sessionState(draft, id), segments)
+      },
       setFilesQuery: (draft, id: SessionId, query: string) => {
         workbenchActions.setFilesQuery(sessionState(draft, id), query)
       },

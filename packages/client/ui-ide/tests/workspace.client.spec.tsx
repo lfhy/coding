@@ -271,6 +271,15 @@ describe('IDE 工作区三栏', () => {
     await screen.findByText(zh.tooLarge)
   })
 
+  it('视频条目同样按不可编辑处理，不进入文本编辑器', async () => {
+    setup({
+      read: async () => ({ path: '/repo/clip.mp4', version: 'v1', content: { kind: 'video', mimeType: 'video/mp4' } }),
+    })
+    fireEvent.click(await screen.findByText('README.md'))
+    await screen.findByText(zh.unsupported)
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
   it('文件读取失败后可重试，成功后进入编辑', async () => {
     const read = vi.fn<WorkspaceFilesService['read']>()
       .mockRejectedValueOnce(new Error('offline'))

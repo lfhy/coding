@@ -7,7 +7,7 @@
  */
 
 import { release as osRelease } from 'node:os'
-import { extname } from 'node:path'
+import { dirname, extname } from 'node:path'
 import { runNativeCommand, type NativeCommandRunner } from './runner.ts'
 
 /** 可测试的命令边界；原生实现绝不调用 Shell。 */
@@ -112,11 +112,7 @@ async function openWindowsPath(path: string, signal: AbortSignal, run: PathOpene
 
 /** 把 WSL 路径转换成 Windows 路径后交给 Windows 桌面。 */
 async function openWslPath(path: string, signal: AbortSignal, run: PathOpenerRunner): Promise<void> {
-  const translated = await run('wslpath', ['-w', path], signal)
-  signal.throwIfAborted()
-  const windowsPath = translated.stdout.replace(/[\r\n]+$/, '')
-  if (windowsPath === '') throw new Error('wslpath returned no Windows path')
-  await openWindowsPath(windowsPath, signal, run)
+  await openWindowsPath(await translateToWindowsPath(path, signal, run), signal, run)
 }
 
 /** 按打开意图分派一个不经 Shell 的平台命令。 */
@@ -170,6 +166,55 @@ export function canOpenNativePath(internals: PathOpenerInternals = {}): boolean 
   if (platform !== 'linux') return false
   const env = internals.env ?? process.env
   return isWsl(internals) || present(env.DISPLAY) || present(env.WAYLAND_DISPLAY)
+}
+
+/**
+ * 在系统文件管理器中选中一个路径：macOS 走 Finder 的 `-R`，Windows 走
+ * Explorer 的 `/select,`，桌面 Linux 打开其所在目录。WSL 先换算成 Windows 路径。
+ * @param path - 要被选中的绝对路径。
+ * @param signal - 调用方生命周期；取消时终止原生命令。
+ * @param internals - 用于确定性测试的平台、环境与运行器钩子。
+ * @returns 命令完成后的 Promise。
+ */
+export async function revealNativePath(
+  path: string,
+  signal: AbortSignal,
+  internals: PathOpenerInternals = {},
+): Promise<void> {
+  const platform = internals.platform ?? process.platform
+  const run = internals.run ?? runNativeCommand
+  const wsl = platform === 'linux' && isWsl(internals)
+
+  if (platform === 'darwin') {
+    await run('open', ['-R', path], signal)
+    return
+  }
+
+  if (platform === 'win32' || wsl) {
+    const target = wsl ? await translateToWindowsPath(path, signal, run) : path
+    await run('explorer.exe', [`/select,${target}`], signal)
+    return
+  }
+
+  if (platform === 'linux') {
+    await run('xdg-open', [dirname(path)], signal)
+    return
+  }
+
+  throw new Error(`native path revealer is unsupported on ${platform}`)
+}
+
+/** 把 WSL 路径换算成 Windows 路径，供 Explorer 定位。 */
+async function translateToWindowsPath(
+  path: string,
+  signal: AbortSignal,
+  run: PathOpenerRunner,
+): Promise<string> {
+  const translated = await run('wslpath', ['-w', path], signal)
+  signal.throwIfAborted()
+  const windowsPath = translated.stdout.replace(/[\r\n]+$/, '')
+  if (windowsPath === '') throw new Error('wslpath returned no Windows path')
+  return windowsPath
 }
 
 /**

@@ -168,7 +168,9 @@ export function IdeWorkspace({
     try {
       const payload = await workspaceFiles.read(fileSessionId, ref.segments, controller.signal)
       if (controller.signal.aborted) return
-      if (payload.content.kind === 'image' || payload.content.kind === 'unsupported') {
+      // 编辑器只接受文本：图片、视频与超限／二进制条目都按不可编辑处理。
+      if (payload.content.kind === 'image' || payload.content.kind === 'video'
+        || payload.content.kind === 'unsupported') {
         const tooLarge = payload.content.kind === 'unsupported' && payload.content.reason === 'too-large'
         actions.failTab(workspaceId, ref.path, tooLarge ? 'too-large' : 'unsupported', 'unsupported')
         return

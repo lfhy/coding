@@ -29,6 +29,7 @@ import {
 } from 'coding-subprocess'
 import type {} from 'coding-subprocess'
 import { launchedThroughSsh, launchEnvironmentOf } from 'coding-launch-environment'
+import { openNativePath, revealNativePath } from 'coding-native-command'
 import z from '@deepseek-ai/schemastery'
 import { OPEN_IN_APP_CATALOG, type OpenInAppApp } from './catalog.ts'
 import {
@@ -45,9 +46,11 @@ import { OpenInAppTerminalGateway } from './terminal.ts'
 import {
   OPEN_IN_APP_APPS_ROUTE,
   OPEN_IN_APP_ATTACH_ROUTE,
+  OPEN_IN_APP_ENTRY_ACTION_ROUTE,
   OPEN_IN_APP_FILES_ROUTE,
   OPEN_IN_APP_ICON_PREFIX,
   OPEN_IN_APP_LOCATE_ROUTE,
+  OPEN_IN_APP_MEDIA_ROUTE,
   OPEN_IN_APP_OPEN_ROUTE,
   OPEN_IN_APP_DELETE_ROUTE,
   OPEN_IN_APP_MOVE_ROUTE,
@@ -56,6 +59,8 @@ import {
   OPEN_IN_APP_SAVE_ROUTE,
   OPEN_IN_APP_TARGET_ROUTE,
   OPEN_IN_APP_TERMINAL_ROUTE,
+  type OpenInAppEntryAction,
+  type OpenInAppEntryActionPayload,
   type OpenInAppOpenPayload,
   type OpenInAppOpenResult,
   type OpenInAppTargetPayload,
@@ -67,6 +72,7 @@ import {
   locateWorkspaceFile,
   moveWorkspaceEntry,
   parseDeleteRequest,
+  parseEntryActionRequest,
   parseFilesRequest,
   parseLocateRequest,
   parseMoveRequest,
@@ -74,8 +80,10 @@ import {
   parseRenameRequest,
   parseSaveRequest,
   readWorkspaceFile,
+  readWorkspaceMedia,
   renameWorkspaceEntry,
   saveWorkspaceFile,
+  workspaceEntryTarget,
   WorkspaceProtocolError,
 } from './workspace.ts'
 
@@ -96,6 +104,8 @@ export interface Config {
   readonly launchWatchMs: number
   /** 单个文件预览与编辑保存允许的完整字节数。 */
   readonly previewMaxBytes: number
+  /** 单个视频文件允许读入浏览器播放的完整字节数。 */
+  readonly mediaMaxBytes: number
 }
 
 const boundedMs = (): z<number> => z.number().step(1).min(1).max(600_000).required()
@@ -105,6 +115,7 @@ export const Config: z<Config> = z.object({
   iconTimeoutMs: boundedMs(),
   launchWatchMs: boundedMs(),
   previewMaxBytes: z.number().step(1).min(1).max(32 * 1024 * 1024).default(2 * 1024 * 1024),
+  mediaMaxBytes: z.number().step(1).min(1).max(2048 * 1024 * 1024).default(512 * 1024 * 1024),
 })
 
 /** 本模块消费的最小 connection 信任接口。 */
@@ -207,6 +218,26 @@ async function localDirectory(path: string): Promise<boolean> {
 }
 
 type WorkspaceTargetKind = 'local' | 'files' | 'missing'
+
+/**
+ * 执行一个工作区条目的系统动作：用默认应用打开，或在系统文件管理器中定位。
+ * @param action - 要执行的动作。
+ * @param path - 工作区条目的 Host 进程世界绝对路径。
+ * @param internals - 平台与命令运行器；生产环境为真实值，测试可注入。
+ * @returns IO 完成后结束；命令失败时抛出。
+ */
+async function runEntryAction(
+  action: OpenInAppEntryAction,
+  path: string,
+  internals: OpenInAppInternals,
+): Promise<void> {
+  const signal = new AbortController().signal
+  if (action === 'reveal') {
+    await revealNativePath(path, signal, internals)
+    return
+  }
+  await openNativePath(path, signal, internals)
+}
 
 /**
  * 对一次工作区打开进行 fail-closed 分类。Remote-SSH marker、损坏 marker 和
@@ -489,6 +520,68 @@ export function apply(ctx: Context, config: Config): void {
       }
     },
   }), `open-in-app: POST ${OPEN_IN_APP_READ_ROUTE}`)
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: OPEN_IN_APP_MEDIA_ROUTE,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const raw = await acceptedJson(req, res)
+      if (raw === undefined) return
+      const body = parseReadRequest(raw)
+      if (body === undefined) {
+        sendJson(res, 400, { code: 'bad-request', message: 'invalid session workspace media file' })
+        return
+      }
+      try {
+        const media = await readWorkspaceMedia(ctx, body, config.mediaMaxBytes)
+        res.statusCode = 200
+        res.setHeader('content-type', media.mime)
+        res.setHeader('content-length', String(media.bytes.byteLength))
+        res.setHeader('cache-control', 'no-store')
+        res.setHeader('accept-ranges', 'none')
+        res.end(media.bytes)
+      } catch (error) {
+        sendWorkspaceError(res, error)
+      }
+    },
+  }), `open-in-app: POST ${OPEN_IN_APP_MEDIA_ROUTE}`)
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: OPEN_IN_APP_ENTRY_ACTION_ROUTE,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const raw = await acceptedJson(req, res)
+      if (raw === undefined) return
+      const body = parseEntryActionRequest(raw)
+      if (body === undefined) {
+        sendJson(res, 400, { code: 'bad-request', message: 'invalid session workspace entry action' })
+        return
+      }
+      try {
+        const entry = await workspaceEntryTarget(ctx, body)
+        // 远端工作区的条目只存在于远端执行世界，本机打开器与文件管理器都触达不了。
+        if (await remoteWorkspacePath(entry.path, entry.path) !== undefined || ssh) {
+          sendJson(res, 409, { code: 'workspace-unavailable', message: 'workspace entry is not on this machine' })
+          return
+        }
+        await runEntryAction(body.action, entry.path, internals.catalog)
+        const payload: OpenInAppEntryActionPayload = { ok: true, action: 'launched' }
+        sendJson(res, 200, payload)
+      } catch (error) {
+        sendWorkspaceError(res, error)
+      }
+    },
+  }), `open-in-app: POST ${OPEN_IN_APP_ENTRY_ACTION_ROUTE}`)
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',

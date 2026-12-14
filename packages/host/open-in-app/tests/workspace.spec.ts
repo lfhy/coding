@@ -9,6 +9,7 @@ import {
   parseReadRequest,
   parseSaveRequest,
   readWorkspaceFile,
+  readWorkspaceMedia,
   saveWorkspaceFile,
   WorkspaceProtocolError,
 } from '../src/workspace.ts'
@@ -259,6 +260,36 @@ describe('bounded file previews', () => {
       .resolves.toMatchObject({ kind: 'text', format: 'html', text: '<!doctype html><h1>hello</h1>' })
     await expect(readWorkspaceFile(state.ctx, { sessionId: 'session', segments: ['icon.svg'] }, 100))
       .resolves.toMatchObject({ kind: 'text', format: 'svg', text: '<svg xmlns="http://www.w3.org/2000/svg"/>' })
+  })
+
+  it('declares video previews without inlining them and streams them through the media reader', async () => {
+    const state = harness()
+    const files = [file('intro.mp4', 'video', 4096), file('notes.txt', 'notes')]
+    state.entries.set('root', files)
+    for (const entry of files) state.info.set(String(entry.target.targetKey), {
+      version: 'v1' as never,
+      type: 'file',
+      ...entry.size === undefined ? {} : { size: entry.size },
+    })
+    state.contents.set('video', Uint8Array.from([0, 1, 2, 3]))
+    state.contents.set('notes', Buffer.from('plain'))
+
+    // 预览只声明类型：素材通常超过预览上限，绝不能因为体积被降级成 unsupported。
+    await expect(readWorkspaceFile(state.ctx, { sessionId: 'session', segments: ['intro.mp4'] }, 100))
+      .resolves.toEqual({
+        kind: 'video',
+        mime: 'video/mp4',
+        displayPath: '/workspace/video',
+        name: 'intro.mp4',
+        truncated: false,
+        version: 'v1',
+      })
+    await expect(readWorkspaceMedia(state.ctx, { sessionId: 'session', segments: ['intro.mp4'] }, 4096))
+      .resolves.toMatchObject({ mime: 'video/mp4' })
+    await expect(readWorkspaceMedia(state.ctx, { sessionId: 'session', segments: ['notes.txt'] }, 4096))
+      .rejects.toMatchObject({ status: 400, code: 'bad-request' })
+    await expect(readWorkspaceMedia(state.ctx, { sessionId: 'session', segments: ['intro.mp4'] }, 10))
+      .rejects.toMatchObject({ status: 413, code: 'file-too-large' })
   })
 
   it('classifies invalid UTF-8, NUL content, and every oversize path without returning bytes', async () => {

@@ -15,7 +15,7 @@ kind: "package-reference"
 
 把本 Client 插件与 [`dsh-host-open-in-app`](../../host/open-in-app/README.md) 及提供 `workspace.gitHistory` 的 [`dsh-host-apiproxy`](../../host/apiproxy/README.md) 并排挂载。布局 owner 必须声明 root scope 的 `workbench` 与 `workbench.bottom` slot；工作台通过 `useSessions` 读取当前 Session，底栏接收 owner 的当前 Session id。[`ctx.layout`](../ui-layout/README.md#use-this-package) 按会话提供右栏动作与状态源、按工作区提供底栏动作；会话壳须声明 `conversation.session.header.utilities` 与欢迎页的 `conversation.hero.actions`。Host shared 必须提供本地应用目标／启动路由、`sessionId + segments` 文件列表、读取与版本化保存路由、`sessionId + path` 路径定位路由，以及 Session 终端 WebSocket 路由和封闭帧类型。
 
-本包通过 `ctx.workspaceFiles` 向其他 Client 插件提供同一组 Session 绑定文件操作：`list`、`read`、`save`、`rename`、`move`、`remove` 与 `locate`。`read` 返回不透明的 `version`，`save` 必须原样回传该版本；`rename`／`move` 返回新的 provider 段链，调用方据此改写已打开标签；`remove` 对目录要求显式递归。HTTP 拒绝以 `{ ok: false, error: { status, code } }` 返回，传输或协议错误仍抛出。右侧工作台继续只读，IDE 等编辑消费方使用这四个变更动作，不直接访问 Host 路由。
+本包通过 `ctx.workspaceFiles` 向其他 Client 插件提供同一组 Session 绑定文件操作：`list`、`read`、`save`、`rename`、`move`、`remove` 与 `locate`。`read` 返回不透明的 `version`，`save` 必须原样回传该版本；`rename`／`move` 返回新的 provider 段链，调用方据此改写已打开标签；`remove` 对目录要求显式递归。HTTP 拒绝以 `{ ok: false, error: { status, code } }` 返回，传输或协议错误仍抛出。右侧工作台的文件树右键菜单也使用 `rename` 与 `remove`：改名成功后重写已打开标签的段链与名称并重读父目录，删除目录会关闭其后代标签；其余编辑消费方（如 IDE）直接使用这四个变更动作，不自行访问 Host 路由。
 
 ## 行为
 
@@ -23,7 +23,7 @@ kind: "package-reference"
 
 Remote-SSH、SSH Host 及本包的标签和文件预览入口均用 `ctx.layout.openWorkbench(sessionId)` 展开目标会话的工作台。后台完成的资源打开仅在目标会话记录标签与展开状态，不改变当前会话的工作台。本包不注册 `conversation.view`，也不增加文件 conversation tab；入口始终进入固定工作台。
 
-每个 Session 首次打开工作台时显示三项内置功能菜单：变更记录、终端、文件；外部插件可按需贡献 Agent 浏览器等入口。选择变更记录会创建或激活唯一的 Git 历史标签，用提交父边和分支引用展示类似 GitLens 的只读提交树。选择终端每次新建右侧终端标签，选择文件则创建或激活当前 Session 唯一的文件管理器标签。文件管理器和文件预览是不同标签，目录树中点击文件仍会打开独立预览标签。顶栏同一行显示已打开的 Git 历史、文件管理器、文件预览、终端会话和外部标签，选中标签决定内容类型。
+每个 Session 首次打开工作台时显示三项内置功能菜单：变更记录、终端、文件；外部插件可按需贡献 Agent 浏览器等入口。选择变更记录会创建或激活唯一的 Git 历史标签，用提交父边和分支引用展示类似 GitLens 的只读提交树。选择终端每次新建右侧终端标签，选择文件则创建或激活当前 Session 唯一的文件管理器标签。文件管理器和文件预览是不同标签，目录树中点击文件仍会打开独立预览标签。文件树行支持右键菜单：**打开**（目录展开／收起、文件进入预览）、**用系统应用打开**、**在系统文件管理器中显示**、**重命名**和**删除**；系统动作由 Host 的条目动作路由执行，远端工作区以 `workspace-unavailable` 拒绝并提示条目不在本机。重命名与删除都在模态框内完成校验，成功后用 Toast 报告结果，失败提示留在框内。顶栏同一行显示已打开的 Git 历史、文件管理器、文件预览、终端会话和外部标签，选中标签决定内容类型。
 
 点击顶栏 `+` 只新增并选中当前会话的“新标签页”，不创建 Host 页面或终端。成功选择功能后在该位置加入新标签，或激活已有的单实例标签；外部插件可提供异步资源新建动作，仅在创建成功且发起时的入口仍被选中时替换该入口，失败保留入口并可重试。Agent 浏览器从该入口选择时新建独立空白页面，其它入口选择仍查看已有页面；直接关闭入口只移除本地标签。
 
@@ -77,10 +77,11 @@ Git 历史、文件管理器、文件预览、终端和外部插件标签共用�
 
 ## 已知限制与延后工作
 
-- 右侧工作台的文件视图只读，不提供保存、重命名或删除；`ctx.workspaceFiles.save`／`rename`／`move`／`remove` 供 IDE 等编辑消费方使用，工作台本身不调用它们。
+- 右侧工作台不提供文本保存与拖拽移动；只通过右键菜单承担重命名与删除，`save`／`move` 仍供 IDE 等编辑消费方使用。
+- 视频预览把整段素材读入内存后交给 `<video>`，`mediaMaxBytes` 之外的文件按不支持处理，不提供 Range 分段或转码。
 - 文件内容由 Host 完整返回；大文件截断、大小上限和二进制分类由 Host 契约负责。
 - 文件树不监听实时文件系统变更，用户可显式刷新根目录或文件预览。
-- 文件预览支持 Markdown、代码、普通文本、HTML、SVG 以及常见图片（PNG、JPEG、GIF、WebP 等）。文本文件可在“预览”和“原文”之间切换；HTML 预览使用无权限沙箱 iframe，SVG 通过图片资源展示，不把工作区内容直接插入应用 DOM。PDF、Office 尚未接入。
+- 文件预览支持 Markdown、代码、普通文本、HTML、SVG、常见图片（PNG、JPEG、GIF、WebP 等）与常见视频（MP4、WebM、MOV、M4V、OGV、MKV、MPEG）。文本文件可在“预览”和“原文”之间切换；HTML 预览使用无权限沙箱 iframe，SVG 通过图片资源展示，不把工作区内容直接插入应用 DOM。视频由独立媒体路由读取字节并转成对象 URL 播放，关闭预览或重新读取时释放。PDF、Office 尚未接入。
 - 已激活终端只在当前页面与 WebSocket 生命周期内保留；Session 从列表移除、网络断开或插件释放会终止对应 PTY，重新连接会创建新终端而不是接回旧进程。
 
 **运行时 invariant：** companion 只保留包归属，不安装额外关系。真实 SlotRegistry 测试验证页头开关、欢迎页、工作台和底栏 entry 会随插件 fiber 一起释放。

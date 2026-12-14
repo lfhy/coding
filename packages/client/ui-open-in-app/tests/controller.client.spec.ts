@@ -18,6 +18,8 @@ const ROUTES: OpenInAppRoutes = {
   files: '/open-in-app/files',
   locate: '/open-in-app/locate',
   readFile: '/open-in-app/files/read',
+  media: '/open-in-app/media',
+  entryAction: '/open-in-app/entry-action',
   saveFile: '/open-in-app/files/save',
   rename: '/open-in-app/rename',
   move: '/open-in-app/move',
@@ -184,6 +186,7 @@ describe('OpenInAppController workspace files', () => {
       [{ kind: 'text', format: 'html', text: '<h1>hello</h1>' }, { kind: 'html', text: '<h1>hello</h1>' }],
       [{ kind: 'text', format: 'svg', text: '<svg/>' }, { kind: 'svg', text: '<svg/>' }],
       [{ kind: 'image', mime: 'image/png', dataBase64: 'AAAA' }, { kind: 'image', mimeType: 'image/png', data: 'AAAA' }],
+      [{ kind: 'video', mime: 'video/mp4' }, { kind: 'video', mimeType: 'video/mp4' }],
       [{ kind: 'unsupported', reason: 'binary' }, { kind: 'unsupported', reason: 'binary' }],
       [{ kind: 'unsupported', reason: 'too-large' }, { kind: 'unsupported', reason: 'too-large' }],
     ] as const
@@ -324,6 +327,36 @@ describe('OpenInAppController workspace files', () => {
       .deleteEntry(SESSION, ['a.ts'], false)).rejects.toThrow('invalid delete response')
   })
 
+  it('reads video bytes through the media route and runs entry system actions', async () => {
+    const media = new Blob(['bytes'], { type: 'video/mp4' })
+    const fetcher = vi.fn(async (_input: string | URL, _init?: RequestInit) => new Response(media, {
+      status: 200, headers: { 'content-type': 'video/mp4' },
+    }))
+    const controller = new OpenInAppController(fetcher, ROUTES)
+    const abort = new AbortController()
+    const blob = await controller.readMedia(SESSION, ['clips', 'intro.mp4'], abort.signal)
+    expect(await blob.text()).toBe('bytes')
+    expect(blob.type).toBe('video/mp4')
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe('http://dsh.internal/open-in-app/media')
+    expect(fetcher.mock.calls[0]?.[1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ sessionId: SESSION, segments: ['clips', 'intro.mp4'] }),
+      signal: abort.signal,
+    })
+    await expect(new OpenInAppController(async () => jsonResponse({}, 413), ROUTES)
+      .readMedia(SESSION, ['intro.mp4'])).rejects.toThrow('workspace media failed: HTTP 413')
+
+    const action = new OpenInAppController(async () => jsonResponse({ ok: true, action: 'launched' }), ROUTES)
+    await expect(action.entryAction(SESSION, ['intro.mp4'], 'reveal')).resolves.toEqual({ ok: true })
+    await expect(new OpenInAppController(async () => jsonResponse({
+      code: 'workspace-unavailable',
+    }, 409), ROUTES).entryAction(SESSION, ['intro.mp4'], 'open')).resolves.toEqual({
+      ok: false, error: { status: 409, code: 'workspace-unavailable' },
+    })
+    await expect(new OpenInAppController(async () => jsonResponse({ ok: true }), ROUTES)
+      .entryAction(SESSION, ['intro.mp4'], 'open')).rejects.toThrow('invalid entry action response')
+  })
+
   it('locates a raw path through the Host and rejects empty or malformed segment chains', async () => {
     const fetcher = vi.fn(async (_input: string | URL, _init?: RequestInit) => jsonResponse({
       segments: ['src', 'index.ts'],
@@ -358,7 +391,10 @@ describe('OpenInAppController terminal URL and shared routes', () => {
   })
 
   it('fails loudly when Host shared omits a required route', async () => {
-    const missing: OpenInAppRoutes = { files: '', locate: '', readFile: '', saveFile: '', rename: '', move: '', remove: '', terminal: '' }
+    const missing: OpenInAppRoutes = {
+      files: '', locate: '', readFile: '', saveFile: '', rename: '', move: '', remove: '', terminal: '',
+      media: '', entryAction: '',
+    }
     const controller = new OpenInAppController(async () => jsonResponse({}), missing)
     await expect(controller.listFiles(SESSION, [])).rejects.toThrow('files route')
     await expect(controller.locateFile(SESSION, '/w/a.ts')).rejects.toThrow('locate route')
