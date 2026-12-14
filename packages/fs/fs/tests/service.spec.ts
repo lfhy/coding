@@ -90,7 +90,7 @@ class FakeFileSystem extends FileSystem {
   Promise<{ from: FsTarget; to: FsTarget; type: 'file' | 'directory' | 'other' }> {
     const content = this.files.get(target.targetKey)
     if (content === undefined) throw new FsError(`not found: ${target.displayPath}`, 'FS_NOT_FOUND')
-    const name = request.name ?? String(target.targetKey).split('/').at(-1) as string
+    const name = request.name ?? String(target.targetKey).split('/').at(-1)
     const to = { targetKey: FsTargetKey(`${request.directory.targetKey}/${name}`), displayPath: `${request.directory.displayPath}/${name}` }
     this.files.delete(target.targetKey)
     this.files.set(to.targetKey, content)

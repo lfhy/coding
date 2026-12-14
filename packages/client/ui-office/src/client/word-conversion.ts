@@ -32,7 +32,7 @@ export function toUniverDocument(document: WordDocument, id: string, title: stri
     marginLeft: PAGE_MARGIN,
     marginRight: PAGE_MARGIN,
   }
-  return { ...snapshot, id, ...(title === '' ? {} : { title }), documentStyle } as IDocumentData
+  return { ...snapshot, id, ...(title === '' ? {} : { title }), documentStyle }
 }
 
 /**

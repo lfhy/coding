@@ -101,7 +101,7 @@ export function apply(ctx: ClientContext): void {
         await new Promise<void>((resolve) => {
           const frame = (globalThis as { requestAnimationFrame?: (callback: FrameRequestCallback) => number })
             .requestAnimationFrame
-          if (typeof frame === 'function') frame.call(globalThis, () => resolve())
+          if (typeof frame === 'function') frame.call(globalThis, () => { resolve() })
           else setTimeout(resolve, 0)
         })
         const navigation = await fetch('/api/ego/navigation', { method: 'POST',

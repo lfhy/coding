@@ -34,14 +34,14 @@ interface PaperColorService {
 function bindPaperColors(univer: Univer): void {
   const renderManager: IRenderManagerService = univer.__getInjector().get(IRenderManagerService)
   const service = (): PaperColorService | undefined =>
-    renderManager.getRenderUnitById(UNIT_ID)?.engine?.canvasColorService as PaperColorService | undefined
+    renderManager.getRenderUnitById(UNIT_ID)?.engine.canvasColorService
   /** 桌面底色与侧边栏共用同一个 token，主题切换后每次取色都读到当前值。 */
   const deskColor = (fallback: string): string =>
     document.defaultView?.getComputedStyle(document.body).getPropertyValue('--dsw-specific-sidebar-fill').trim() || fallback
   const bind = (attempts: number) => {
     const target = service()
     if (target === undefined) {
-      if (attempts < 20) setTimeout(() => bind(attempts + 1), 50)
+      if (attempts < 20) setTimeout(() => { bind(attempts + 1) }, 50)
       return
     }
     const resolved = target._resolvedThemeColors
