@@ -288,8 +288,6 @@
       "coding-client-ui-ide/client": ["./packages/client/ui-ide/src/client"],
       "coding-client-ui-terminal": ["./packages/client/ui-terminal/src"],
       "coding-client-ui-terminal/client": ["./packages/client/ui-terminal/src/client"],
-      "coding-client-ui-video-editor": ["./packages/client/ui-video-editor/src"],
-      "coding-client-ui-video-editor/client": ["./packages/client/ui-video-editor/src/client"],
       "coding-client-ui-theme": ["./packages/client/ui-theme/src"],
       "coding-client-ui-settings": ["./packages/client/ui-settings/src"],
       "coding-client-ui-settings-computer-use": ["./packages/client/ui-settings-computer-use/src"],

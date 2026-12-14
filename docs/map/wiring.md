@@ -704,7 +704,6 @@
 - `ui-files` → `coding-client-ui-files`
 - `ui-ide` → `coding-client-ui-ide`
 - `ui-terminal` → `coding-client-ui-terminal`
-- `ui-video-editor` → `coding-client-ui-video-editor`
 - `ui-notes` → `coding-client-ui-notes`
 - `ui-mindmap` → `coding-client-ui-mindmap`
 - `ui-flowchart` → `coding-client-ui-flowchart`
