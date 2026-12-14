@@ -31,7 +31,8 @@ describe('video preset discovery', () => {
     expect(video?.broken).toBeUndefined()
     const metadata = await readPresetMetadata(VIDEO_DIR)
     expect(metadata.name).toBe('视频模式')
-    expect(metadata.description).toContain('Remotion')
+    expect(metadata.description).toContain('素材')
+    expect(metadata.description).toContain('Git 提交')
     expect(metadata.order).toBe(13)
   })
 })
@@ -73,5 +74,18 @@ describe('video persona', () => {
     expect(text).toContain('实际 render')
     expect(text).toContain('read_image')
     expect(text).toContain('不要把视频项目依赖安装到 Coding 本身')
+  })
+
+  it('binds inputs to workspace or managed files and keeps generated output out of commits', async () => {
+    const persona = (await entries(COMPOSITION)).find(row => row.id === 'persona')
+    const text = String(configOf(persona!).text)
+    expect(text).toContain('~/.coding/files')
+    expect(text).toContain('当前工作区')
+    expect(text).toContain('不参与当前工作区 Git 仓库的 commit')
+    expect(text).toContain('~/.coding/files/videos/')
+
+    const skill = await readFile(join(SKILL_DIR, 'SKILL.md'), 'utf8')
+    expect(skill).toContain('~/.coding/files/videos/<name>/')
+    expect(skill).toContain('Generated project files,\ncaches, rendered frames and the final video never enter workspace commits')
   })
 })

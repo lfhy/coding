@@ -40,6 +40,15 @@ If editing an existing project: read `src/` fully first, find the theme (or crea
 and refactor violations of the rules above before adding features.
 
 ### Step 2 — Setup
+Choose the project and output locations before creating files. The default project
+root is `~/.coding/files/videos/<name>/`, outside any workspace Git repository;
+use a workspace path only when the user asks for it. Generated project files,
+caches, rendered frames and the final video never enter workspace commits —
+ignore `node_modules/`, `.cache/`, `out/` and video formats in `.gitignore` when
+the project is inside a repository. The final video goes where the user
+specifies under `~/.coding/files`; otherwise ask for a workspace destination
+and confirm it before rendering.
+
 New project:
 ```bash
 npm install remotion @remotion/cli react react-dom
@@ -48,7 +57,8 @@ npm install remotion @remotion/cli react react-dom
 Copy `assets/theme.ts` from this skill into `src/theme.ts` and adjust the palette to
 the user's brand. Structure: `src/index.ts` (registerRoot) → `src/Root.tsx`
 (Composition, duration/fps/size) → `src/scenes/*.tsx` → `src/components/*.tsx`.
-User assets go in `public/`, loaded via `staticFile()`.
+Copy referenced assets from the user's workspace or `~/.coding/files` into `public/`,
+keep their relative references in the project, and load them via `staticFile()`.
 
 ### Step 3 — Build
 Read `references/motion-patterns.md` for the reusable component implementations
