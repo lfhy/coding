@@ -82,6 +82,32 @@ export interface TypeApiEntry {
 /** Every harness `ctx.<key>` service, sorted by key. */
 export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
+    key: 'acpExecution',
+    summary: '外部执行方负责真实 ACP 请求、回复事件及进程清理，不产生虚构的本地模型或工具事件。',
+    description: '外部执行方负责真实 ACP 请求、回复事件及进程清理，不产生虚构的本地模型或工具事件。',
+    methods: [
+      {
+        signature: 'runPrompt(input: AcpPromptInput): Promise<Extract<TurnEndReason, { kind: \'completed\' | \'max-tokens\' }>>',
+        description: '在已打开的会话轮次中发送提示词；实际发出的完整内容和外部会话身份须先记录并刷新。 仅在匹配的远端响应校验成功后记录 `acp/prompt-completed` 并返回相同结果； 轮次驱动会验证这两条事件并刷新响应记录。取消后须等待本次工作和所拥有资源收敛。',
+        parameters: [{ name: 'input', description: '已记录并请求持久化的消息及当前轮次坐标。' }],
+        returns: '远端执行后的轮次结束原因。',
+      },
+    ],
+  },
+  {
+    key: 'acpManager',
+    summary: 'ACP 管理 Host 服务；只拥有本机状态和受管安装，不启动外部 ACP 会话。',
+    description: 'ACP 管理 Host 服务；只拥有本机状态和受管安装，不启动外部 ACP 会话。',
+    methods: [
+      {
+        signature: 'async status(signal?: AbortSignal): Promise<AcpStatusResponse>',
+        description: '读取两个程序的系统 CLI、受管安装和连接能力。',
+        parameters: [{ name: 'signal', description: '可选的取消信号；取消会终止探测并拒绝调用。' }],
+        returns: '脱敏的程序状态与受信发行版本。',
+      },
+    ],
+  },
+  {
     key: 'agentDefaultModel',
     summary: 'Owns the default model selection independently of any Host or transport.',
     description: 'Owns the default model selection independently of any Host or transport. The composition entry remains usable without a settings provider; when one is mounted, its user layer is read live.',
@@ -820,9 +846,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: '浏览器进程正常退出（退出码 0）时为 true。',
       },
       {
-        signature: 'async createSessionPage(sessionId: SessionId, url: string): Promise<boolean>',
-        description: '仅为空会话创建自己的任务空间页面；CLI 在该空间创建或使用空白锚页，不选全局标签。 空间自带的空白锚页就是本会话的首张页面：直接导航它，与 `pages` 入口和模型侧 `ego_navigate` 的复用规则一致，不在标签栏里留下一张多余的「新标签页」。',
-        parameters: [{ name: 'sessionId', description: '已在 sessions 服务中确认存在的会话。' }, { name: 'url', description: 'Host 已验证的绝对导航地址。' }],
+        signature: 'async createSessionPage(sessionId: SessionId, url: string, options: { readonly pagesGone?: boolean; readonly reuse?: boolean } = {}): Promise<boolean>',
+        description: '仅为空会话创建自己的任务空间页面；CLI 在该空间创建或使用空白锚页，不选全局标签。 空间自带的空白锚页就是本会话的首张页面：直接导航它，与 `pages` 入口和模型侧 `ego_navigate` 的复用规则一致，不在标签栏里留下一张多余的「新标签页」。 状态文件里可能留着上一个浏览器进程的 target，调用方已确认会话此刻没有活页面时 用 `pagesGone` 跳过这条限制，否则一次重启就会让该会话再也打不开页面。',
+        parameters: [{ name: 'sessionId', description: '已在 sessions 服务中确认存在的会话。' }, { name: 'url', description: 'Host 已验证的绝对导航地址。' }, { name: 'options', description: '.reuse - 空间里已有页面时导航第一张而不是再开一张。' }],
         returns: '页面归属写入会话空间并确认仍存在时为 true。',
       },
       {
@@ -837,6 +863,36 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'options', description: '调用会话与模型给出的原始视口参数。' }],
         returns: '实测视口，或可操作的失败原因（会话已结束、没有页面、脚本失败）。',
         throws: ['Error - 参数缺失、越界或互相矛盾时抛出面向模型的说明。'],
+      },
+      {
+        signature: 'async previewViewport(options: { readonly sessionId: SessionId readonly targetId: string readonly width: number readonly height: number readonly mobile?: boolean }): Promise<ViewportOutcome | null>',
+        description: '人工尺寸预览：只作用于已核验归属的页面，支持随后复位到面板原尺寸。',
+        parameters: [{ name: 'options', description: '会话、目标页面、目标尺寸与可选移动端语义。' }],
+        returns: '页面实际生效的视口，失败时为 null。',
+      },
+      {
+        signature: 'async restoreViewport(options: { readonly sessionId: SessionId readonly targetId: string readonly width: number readonly height: number }): Promise<ViewportOutcome | null>',
+        description: '退出人工预览：清除移动端与尺寸覆盖，再恢复工作台原先使用的面板尺寸。',
+        parameters: [{ name: 'options', description: '会话、目标页面与进入预览前的面板尺寸。' }],
+        returns: '已恢复的实际面板视口，失败时为 null。',
+      },
+      {
+        signature: 'async setPointerVisible(sessionId: SessionId, visible: boolean): Promise<boolean>',
+        description: '隐藏或显示页面上的 Agent 指针。\n\n用户在工作台里嫌指针挡画面时使用。指针会在每次动作与每次导航后重画，重画它的 进程（默认是常驻 `--serve`）与本进程无关，因此开关写成运行时状态文件而不是 进程内标志或环境变量——后者只在子进程启动时读一次，对已经在跑的常驻进程无效。 写完立刻让当前页重画一次，把界面上已经画出来的指针也收掉；没有页面可重画时 状态已经生效，下一个打开的页面同样不会显示指针。重画失败则把状态回滚， 免得开关显示的和页面实际行为不一致。',
+        parameters: [{ name: 'sessionId', description: '请求来自哪个会话；会话已关闭时不做任何事。' }, { name: 'visible', description: '期望的可见性；false 表示隐藏。' }],
+        returns: '状态与当前页面都已按请求处理时为 true。',
+      },
+      {
+        signature: 'async evaluateSessionPage(sessionId: SessionId, expression: string, maxBytes: number = 65_536): Promise<unknown>',
+        description: '在指定身份的活动页里求值一段 Host 提供的表达式，并取回 JSON 结果。\n\n只接受本进程拼装的表达式，不接受模型或客户端传来的 JS：设置页的渠道登录用它 在已登录的控制台页面里读取登录态、创建 key 与拉取目录，表达式内容由 Host 常量 与已校验的字段拼成。',
+        parameters: [{ name: 'sessionId', description: '页面所属身份；可以是会话，也可以是设置页专用身份。' }, { name: 'expression', description: '在页面上下文求值的表达式字符串。' }, { name: 'maxBytes', description: 'stdout/stderr 各自的字节上限。' }],
+        returns: '页面返回的可序列化值；没有页面、进程失败或结果不可解析时为 undefined。',
+      },
+      {
+        signature: 'async readSessionCookies( sessionId: SessionId, urls: readonly string[], ): Promise<readonly { name: string; value: string; domain: string; path: string }[] | undefined>',
+        description: '读取指定身份活动页所在浏览器上下文的 cookie。\n\n登录渠道需要把控制台留在 HttpOnly cookie 里的续期凭据带到后台续期，页面内的 `document.cookie` 读不到它，只有 CDP 能取到。读取范围由调用方给出的地址限定， 不会把整个 Profile 的 cookie 带出来。',
+        parameters: [{ name: 'sessionId', description: '页面所属身份；可以是会话，也可以是设置页专用身份。' }, { name: 'urls', description: '只读取这些地址下的 cookie；必须是非空的无凭据 HTTP(S) 地址。' }],
+        returns: '属于这些地址的 cookie 列表；没有页面、进程失败或结果不可解析时为 undefined。',
       },
       {
         signature: 'async createBlankPage(sessionId: SessionId): Promise<string | null>',
@@ -941,6 +997,30 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: '提交后的快照；文件或父目录已消失时抛出 `NoteNotFoundError`。',
       },
       {
+        signature: 'async createNoteFlowchart(name: string, directory?: string): Promise<{ path: string }>',
+        description: '独占创建还没有节点的原生流程图；画布内容由编辑器或助手写入。',
+        parameters: [{ name: 'name', description: '期望的文件名，缺省补 `.codingflowchart`。' }, { name: 'directory', description: '可选的真实相对父目录。' }],
+        returns: '相对笔记根目录的新文件路径。',
+      },
+      {
+        signature: 'async readNoteFlowchart(path: string): Promise<FlowchartSnapshot>',
+        description: '读取流程图结构与实际磁盘字节对应的版本。',
+        parameters: [{ name: 'path', description: '相对笔记根目录的真实流程图文件路径。' }],
+        returns: '规范路径、内容版本和结构化文档。',
+      },
+      {
+        signature: 'async saveNoteFlowchart(path: string, revision: string, document: unknown): Promise<FlowchartSnapshot>',
+        description: '在版本一致时用整份文档替换流程图；无效文档不会落盘。',
+        parameters: [{ name: 'path', description: '相对笔记根目录的真实流程图文件路径。' }, { name: 'revision', description: '读取时取得的不透明版本；过期时抛出 `NoteConflictError`。' }, { name: 'document', description: '待校验的完整原生文档。' }],
+        returns: '提交后的快照。',
+      },
+      {
+        signature: 'async editNoteFlowchart(path: string, revision: string, edits: unknown): Promise<FlowchartSnapshot>',
+        description: '串行校验基准版本并原子提交整批流程编辑；任何无效编辑都不会落盘。',
+        parameters: [{ name: 'path', description: '相对笔记根目录的真实流程图文件路径。' }, { name: 'revision', description: '读取时取得的不透明版本；过期时抛出 `NoteConflictError`。' }, { name: 'edits', description: '非空且不超过 64 项的编辑操作。' }],
+        returns: '提交后的快照。',
+      },
+      {
         signature: 'async createNoteOffice(kind: OfficeKind, name: string, directory?: string): Promise<{ path: string }>',
         description: '独占创建完整的空白原生笔记。',
         parameters: [{ name: 'kind', description: '文档类型。' }, { name: 'name', description: '笔记名称。' }, { name: 'directory', description: '可选的真实相对父目录。' }],
@@ -1011,6 +1091,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: '在同一父目录内改名，拒绝覆盖并保留文件与幻灯片工程的格式。',
         parameters: [{ name: 'relativePath', description: '文件或目录的相对路径。' }, { name: 'name', description: '新的单段名称。' }],
         returns: '改名后的相对路径。',
+      },
+      {
+        signature: 'async moveNote(relativePath: string, directory: string, before?: string | null): Promise<{ path: string }>',
+        description: '移动笔记条目；同目录时只调整持久化顺序，跨目录时保留名称并拒绝覆盖。',
+        parameters: [{ name: 'relativePath', description: '文件或真实目录的相对路径。' }, { name: 'directory', description: '目标目录的相对路径，空字符串表示笔记根目录。' }, { name: 'before', description: '目标目录中的直属插入位置，缺省或 null 表示末尾。' }],
+        returns: '移动后的相对路径。',
       },
       {
         signature: 'async deleteNote(relativePath: string): Promise<void>',
@@ -1152,6 +1238,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: '删除一个已解析目标：普通文件删除自身，目录只有在 `recursive` 为 true 时连同后代 一起删除，否则以 `FS_IS_DIRECTORY` 拒绝。目标缺失报 `FS_NOT_FOUND`。\n\n删除落在解析后的目标上，与写入/编辑一致：经符号链接到达的文件删除的是链接目标。 因此面向模型的工具在调用前用 `lstat` 拒绝链接本身，避免一次删除连带抹掉链接目标。',
         parameters: [{ name: 'target', description: '已解析的待删除目标。' }, { name: 'options', description: '`recursive` 控制目录子树；省略时只接受文件与其它条目。' }, { name: 'signal', description: '在进入删除临界区前中止。' }, { name: 'sandboxPolicy', description: '本次调用的模式与工作区根；施加沙箱的后端按它围栏，裸后端忽略。' }],
         returns: '被删除目标的类型。',
+      },
+      {
+        signature: 'abstract move( target: FsTarget, request: FsMoveRequest, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsMoveOutcome>',
+        description: '把一个已解析条目移动或改名到目标目录下的另一个名称。文件与目录（连同整棵子树） 都按同一语义移动；`name` 省略时保留原名，因此跨目录移动与同目录改名是同一个操作。\n\n目标已存在时以 `FS_IO_ERROR` 拒绝：本原语绝不静默覆盖已有条目，需要覆盖的调用方 先删除或改名旧条目。目标目录必须属于同一执行世界，且必须在移动前就存在。',
+        parameters: [{ name: 'target', description: '已解析的待移动目标。' }, { name: 'request', description: '目标目录与可选的新名称。' }, { name: 'signal', description: '在进入移动临界区前中止。' }, { name: 'sandboxPolicy', description: '本次调用的模式与工作区根；施加沙箱的后端按它围栏两端，裸后端忽略。' }],
+        returns: '移动前后的目标身份与被移动条目的类型。',
       },
     ],
   },
@@ -3679,6 +3771,18 @@ export const EVENT_API: readonly EventApiEntry[] = [
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
+    name: 'AcpConnectionId',
+    declaration: 'export type AcpConnectionId = Branded<\'AcpConnectionId\'>;',
+  },
+  {
+    name: 'AcpPromptInput',
+    declaration: 'export interface AcpPromptInput {\n    readonly agent: Agent;\n    readonly target: Extract<AgentExecutionTarget, {\n        kind: \'acp\';\n    }>;\n    readonly messages: readonly UserMessage[];\n    readonly messageEventSeqs: readonly number[];\n    readonly turn: number;\n    readonly promptIndex: number;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'AcpStatusResponse',
+    declaration: 'export interface AcpStatusResponse {\n    readonly programs: readonly AcpProgramStatus[];\n}',
+  },
+  {
     name: 'AdapterRegistrationHandle',
     declaration: 'export interface AdapterRegistrationHandle {\n    (): void;\n    replace(providers: string[]): void;\n}',
   },
@@ -3689,6 +3793,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AgentCancelCause',
     declaration: 'export type AgentCancelCause = {\n    readonly kind: \'user\';\n} | {\n    readonly kind: \'parent\';\n} | {\n    readonly kind: \'hook\';\n    readonly reason: string;\n} | {\n    readonly kind: \'disposed\';\n};',
+  },
+  {
+    name: 'AgentExecutionTarget',
+    declaration: 'export type AgentExecutionTarget = {\n    readonly kind: \'native\';\n} | {\n    readonly kind: \'acp\';\n    readonly connectionId: AcpConnectionId;\n    readonly modelId: string;\n    readonly reasoningEffort?: string;\n};',
   },
   {
     name: 'AgentFactory',
@@ -3852,7 +3960,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CancelOptions',
-    declaration: 'export interface CancelOptions {\n    keepInbox?: boolean | undefined;\n}',
+    declaration: 'export interface CancelOptions {\n    keepInbox?: boolean | undefined;\n    drainInbox?: boolean | undefined;\n}',
   },
   {
     name: 'CanvasImage',
@@ -4367,6 +4475,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface FsInfo {\n    version: FsVersion;\n    type: \'file\' | \'directory\' | \'other\';\n    size?: number;\n}',
   },
   {
+    name: 'FsMoveOutcome',
+    declaration: 'export interface FsMoveOutcome {\n    readonly from: FsTarget;\n    readonly to: FsTarget;\n    readonly type: \'file\' | \'directory\' | \'other\';\n}',
+  },
+  {
+    name: 'FsMoveRequest',
+    declaration: 'export interface FsMoveRequest {\n    readonly directory: FsTarget;\n    readonly name?: string;\n}',
+  },
+  {
     name: 'FsObservation',
     declaration: 'export type FsObservation = {\n    readonly kind: \'present\';\n    readonly version: FsVersion;\n} | {\n    readonly kind: \'absent\';\n};',
   },
@@ -4852,7 +4968,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'NotesTreeNode',
-    declaration: 'export interface NotesTreeNode {\n    name: string;\n    kind: \'dir\' | \'file\' | \'deck\' | \'mindmap\' | OfficeKind;\n    path: string;\n    mtimeMs: number;\n    children?: NotesTreeNode[] | undefined;\n}',
+    declaration: 'export interface NotesTreeNode {\n    name: string;\n    kind: \'dir\' | \'file\' | \'deck\' | \'mindmap\' | \'flowchart\' | OfficeKind;\n    path: string;\n    mtimeMs: number;\n    children?: NotesTreeNode[] | undefined;\n}',
   },
   {
     name: 'ObjectJsonSchema',
@@ -6177,10 +6293,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'UserQuestionProvider',
     declaration: 'export interface UserQuestionProvider {\n    ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer>;\n}',
-  },
-  {
-    name: 'ViewportMeasurement',
-    declaration: 'export interface ViewportMeasurement {\n    readonly width: number;\n    readonly height: number;\n    readonly devicePixelRatio: number;\n}',
   },
   {
     name: 'ViewportOutcome',

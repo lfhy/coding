@@ -192,6 +192,8 @@ flowchart LR
   cfg --> plugin_dsh_base_web_search_tavily
   plugin_dsh_base_browser_ego_host["browser-ego-host<br/>coding-browser-ego-host"]
   cfg --> plugin_dsh_base_browser_ego_host
+  plugin_dsh_base_channel_login["channel-login<br/>coding-channel-login"]
+  cfg --> plugin_dsh_base_channel_login
   plugin_dsh_base_tool_web["tool-web<br/>coding-tool-web"]
   cfg --> plugin_dsh_base_tool_web
   plugin_dsh_base_computer_use["computer-use<br/>coding-computer-use"]
@@ -302,6 +304,7 @@ flowchart LR
 | `web-search-deepseek` | `coding-web-search-deepseek` |
 | `web-search-tavily` | `coding-web-search-tavily` |
 | `browser-ego-host` | `coding-browser-ego-host` |
+| `channel-login` | `coding-channel-login` |
 | `tool-web` | `coding-tool-web` |
 | `computer-use` | `coding-computer-use` |
 | `tools` | `coding-tools` |

@@ -383,6 +383,39 @@ async readNoteMindmap(path: string): Promise<MindMapSnapshot>
  */
 async editNoteMindmap(path: string, revision: string, edits: unknown): Promise<MindMapSnapshot>
 
+/**
+ * 独占创建还没有节点的原生流程图；画布内容由编辑器或助手写入。
+ * @param name - 期望的文件名，缺省补 `.codingflowchart`。
+ * @param directory - 可选的真实相对父目录。
+ * @returns 相对笔记根目录的新文件路径。
+ */
+async createNoteFlowchart(name: string, directory?: string): Promise<{ path: string }>
+
+/**
+ * 读取流程图结构与实际磁盘字节对应的版本。
+ * @param path - 相对笔记根目录的真实流程图文件路径。
+ * @returns 规范路径、内容版本和结构化文档。
+ */
+async readNoteFlowchart(path: string): Promise<FlowchartSnapshot>
+
+/**
+ * 在版本一致时用整份文档替换流程图；无效文档不会落盘。
+ * @param path - 相对笔记根目录的真实流程图文件路径。
+ * @param revision - 读取时取得的不透明版本；过期时抛出 `NoteConflictError`。
+ * @param document - 待校验的完整原生文档。
+ * @returns 提交后的快照。
+ */
+async saveNoteFlowchart(path: string, revision: string, document: unknown): Promise<FlowchartSnapshot>
+
+/**
+ * 串行校验基准版本并原子提交整批流程编辑；任何无效编辑都不会落盘。
+ * @param path - 相对笔记根目录的真实流程图文件路径。
+ * @param revision - 读取时取得的不透明版本；过期时抛出 `NoteConflictError`。
+ * @param edits - 非空且不超过 64 项的编辑操作。
+ * @returns 提交后的快照。
+ */
+async editNoteFlowchart(path: string, revision: string, edits: unknown): Promise<FlowchartSnapshot>
+
 /** 独占创建完整的空白原生笔记。
  * @param kind - 文档类型。
  * @param name - 笔记名称。
@@ -472,6 +505,15 @@ async createNoteDirectory(name: string, parent?: string): Promise<{ path: string
  */
 async renameNote(relativePath: string, name: string): Promise<{ path: string }>
 
+/**
+ * 移动笔记条目；同目录时只调整持久化顺序，跨目录时保留名称并拒绝覆盖。
+ * @param relativePath - 文件或真实目录的相对路径。
+ * @param directory - 目标目录的相对路径，空字符串表示笔记根目录。
+ * @param before - 目标目录中的直属插入位置，缺省或 null 表示末尾。
+ * @returns 移动后的相对路径。
+ */
+async moveNote(relativePath: string, directory: string, before?: string | null): Promise<{ path: string }>
+
 /** 删除单个笔记文件或递归删除真实目录，不跟随符号链接。
  * @param relativePath - 要删除的文件或目录路径。
  * @returns 删除完成。
@@ -500,7 +542,7 @@ async getUpload(path: string): Promise<ManagedFileRecord | undefined>
 async isManagedUploadPath(path: string): Promise<boolean>
 ```
 
-Source: [`packages/attachment/file-library/src/index.ts:61`](../../packages/attachment/file-library/src/index.ts)
+Source: [`packages/attachment/file-library/src/index.ts:63`](../../packages/attachment/file-library/src/index.ts)
 
 <a id="ctximagegeneration--imagegeneration"></a>
 

@@ -501,11 +501,25 @@ abstract editText( target: FsTarget, edit: FsEditRequest, expected?: { version: 
  * @returns 被删除目标的类型。
  */
 abstract remove( target: FsTarget, options?: FsRemoveOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsRemoveOutcome>
+
+/**
+ * 把一个已解析条目移动或改名到目标目录下的另一个名称。文件与目录（连同整棵子树）
+ * 都按同一语义移动；`name` 省略时保留原名，因此跨目录移动与同目录改名是同一个操作。
+ *
+ * 目标已存在时以 `FS_IO_ERROR` 拒绝：本原语绝不静默覆盖已有条目，需要覆盖的调用方
+ * 先删除或改名旧条目。目标目录必须属于同一执行世界，且必须在移动前就存在。
+ * @param target - 已解析的待移动目标。
+ * @param request - 目标目录与可选的新名称。
+ * @param signal - 在进入移动临界区前中止。
+ * @param sandboxPolicy - 本次调用的模式与工作区根；施加沙箱的后端按它围栏两端，裸后端忽略。
+ * @returns 移动前后的目标身份与被移动条目的类型。
+ */
+abstract move( target: FsTarget, request: FsMoveRequest, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsMoveOutcome>
 ```
 
 Types: [SandboxExecutionPolicy](sandbox.md)
 
-Source: [`packages/fs/fs/src/index.ts:95`](../../packages/fs/fs/src/index.ts)
+Source: [`packages/fs/fs/src/index.ts:99`](../../packages/fs/fs/src/index.ts)
 
 <a id="fs-events"></a>
 
@@ -528,7 +542,7 @@ Single-slot decision for the next FileSystem.editText. Calling `next()` yields a
 'fs/edit-intent'(target: FsTarget, actor: object | undefined, next: () => { version: FsVersion } | undefined | Promise<{ version: FsVersion } | undefined>): Promise<{ version: FsVersion } | undefined>
 ```
 
-Source: [`packages/fs/fs/src/index.ts:75`](../../packages/fs/fs/src/index.ts)
+Source: [`packages/fs/fs/src/index.ts:79`](../../packages/fs/fs/src/index.ts)
 
 <a id="fsobserved--emit"></a>
 
@@ -549,7 +563,7 @@ Record an authoritative positive or negative observation. Listeners must be sync
 'fs/observed'(target: FsTarget, observation: FsObservation, actor: object | undefined): void
 ```
 
-Source: [`packages/fs/fs/src/index.ts:85`](../../packages/fs/fs/src/index.ts)
+Source: [`packages/fs/fs/src/index.ts:89`](../../packages/fs/fs/src/index.ts)
 
 <a id="fswrite-intent--waterfall"></a>
 
@@ -569,5 +583,5 @@ Single-slot decision for the next FileSystem.writeText. Calling `next()` yields 
 'fs/write-intent'(target: FsTarget, actor: object | undefined, next: () => FsWriteIntent | undefined | Promise<FsWriteIntent | undefined>): Promise<FsWriteIntent | undefined>
 ```
 
-Source: [`packages/fs/fs/src/index.ts:67`](../../packages/fs/fs/src/index.ts)
+Source: [`packages/fs/fs/src/index.ts:71`](../../packages/fs/fs/src/index.ts)
 <!-- END GENERATED cordis-surface -->

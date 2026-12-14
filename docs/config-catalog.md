@@ -185,7 +185,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/acp/acp-manager/src/index.ts:42`](../packages/acp/acp-manager/src/index.ts)
+Source: [`packages/acp/acp-manager/src/index.ts:44`](../packages/acp/acp-manager/src/index.ts)
 
 <a id="coding-agent-default-model"></a>
 
@@ -3960,6 +3960,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `coding-client-ui-tool` ([`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts))
 - `coding-client-ui-trajectory` ([`packages/client/ui-trajectory/src/index.ts`](../packages/client/ui-trajectory/src/index.ts))
 - `coding-client-ui-user-questions` ([`packages/client/ui-user-questions/src/index.ts`](../packages/client/ui-user-questions/src/index.ts))
+- `coding-client-ui-video-editor` ([`packages/client/ui-video-editor/src/index.ts`](../packages/client/ui-video-editor/src/index.ts))
 - `coding-client-ui-workflow-run` ([`packages/client/ui-workflow-run/src/index.ts`](../packages/client/ui-workflow-run/src/index.ts))
 - `coding-client-ui-workspace` ([`packages/client/ui-workspace/src/index.ts`](../packages/client/ui-workspace/src/index.ts))
 - `coding-command-compact` — requires `commands` · `compaction` ([`packages/compaction/command-compact/src/index.ts`](../packages/compaction/command-compact/src/index.ts))

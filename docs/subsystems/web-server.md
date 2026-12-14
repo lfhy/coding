@@ -69,7 +69,7 @@ async status(signal?: AbortSignal): Promise<AcpStatusResponse>
 
 Types: [AcpStatusResponse](../../packages/acp/acp-manager/README.md)
 
-Source: [`packages/acp/acp-manager/src/index.ts:232`](../../packages/acp/acp-manager/src/index.ts)
+Source: [`packages/acp/acp-manager/src/index.ts:234`](../../packages/acp/acp-manager/src/index.ts)
 
 <a id="ctxwebserver--webserver"></a>
 

@@ -249,11 +249,15 @@ async raiseWindow(): Promise<boolean>
  * 仅为空会话创建自己的任务空间页面；CLI 在该空间创建或使用空白锚页，不选全局标签。
  * 空间自带的空白锚页就是本会话的首张页面：直接导航它，与 `pages` 入口和模型侧
  * `ego_navigate` 的复用规则一致，不在标签栏里留下一张多余的「新标签页」。
+ * 状态文件里可能留着上一个浏览器进程的 target，调用方已确认会话此刻没有活页面时
+ * 用 `pagesGone` 跳过这条限制，否则一次重启就会让该会话再也打不开页面。
  * @param sessionId - 已在 sessions 服务中确认存在的会话。
  * @param url - Host 已验证的绝对导航地址。
+ * @param options.pagesGone - 调用方已确认该会话没有活页面，旧 id 不阻止重新开页。
+ * @param options.reuse - 空间里已有页面时导航第一张而不是再开一张。
  * @returns 页面归属写入会话空间并确认仍存在时为 true。
  */
-async createSessionPage(sessionId: SessionId, url: string): Promise<boolean>
+async createSessionPage(sessionId: SessionId, url: string, options: { readonly pagesGone?: boolean; readonly reuse?: boolean } = {}): Promise<boolean>
 
 /**
  * 在会话自己的 Agent 浏览器空间里打开一页本地 HTML 并截图。
@@ -281,6 +285,60 @@ async captureSessionPage(options: { /** 会话身份；页面进入它的浏览�
 async emulateViewport(options: { readonly sessionId: SessionId readonly input: Record<string, unknown> }): Promise<ViewportOutcome>
 
 /**
+ * 人工尺寸预览：只作用于已核验归属的页面，支持随后复位到面板原尺寸。
+ * @param options - 会话、目标页面、目标尺寸与可选移动端语义。
+ * @returns 页面实际生效的视口，失败时为 null。
+ */
+async previewViewport(options: { readonly sessionId: SessionId readonly targetId: string readonly width: number readonly height: number readonly mobile?: boolean }): Promise<ViewportOutcome | null>
+
+/**
+ * 退出人工预览：清除移动端与尺寸覆盖，再恢复工作台原先使用的面板尺寸。
+ * @param options - 会话、目标页面与进入预览前的面板尺寸。
+ * @returns 已恢复的实际面板视口，失败时为 null。
+ */
+async restoreViewport(options: { readonly sessionId: SessionId readonly targetId: string readonly width: number readonly height: number }): Promise<ViewportOutcome | null>
+
+/**
+ * 隐藏或显示页面上的 Agent 指针。
+ *
+ * 用户在工作台里嫌指针挡画面时使用。指针会在每次动作与每次导航后重画，重画它的
+ * 进程（默认是常驻 `--serve`）与本进程无关，因此开关写成运行时状态文件而不是
+ * 进程内标志或环境变量——后者只在子进程启动时读一次，对已经在跑的常驻进程无效。
+ * 写完立刻让当前页重画一次，把界面上已经画出来的指针也收掉；没有页面可重画时
+ * 状态已经生效，下一个打开的页面同样不会显示指针。重画失败则把状态回滚，
+ * 免得开关显示的和页面实际行为不一致。
+ * @param sessionId - 请求来自哪个会话；会话已关闭时不做任何事。
+ * @param visible - 期望的可见性；false 表示隐藏。
+ * @returns 状态与当前页面都已按请求处理时为 true。
+ */
+async setPointerVisible(sessionId: SessionId, visible: boolean): Promise<boolean>
+
+/**
+ * 在指定身份的活动页里求值一段 Host 提供的表达式，并取回 JSON 结果。
+ *
+ * 只接受本进程拼装的表达式，不接受模型或客户端传来的 JS：设置页的渠道登录用它
+ * 在已登录的控制台页面里读取登录态、创建 key 与拉取目录，表达式内容由 Host 常量
+ * 与已校验的字段拼成。
+ * @param sessionId - 页面所属身份；可以是会话，也可以是设置页专用身份。
+ * @param expression - 在页面上下文求值的表达式字符串。
+ * @param maxBytes - stdout/stderr 各自的字节上限。
+ * @returns 页面返回的可序列化值；没有页面、进程失败或结果不可解析时为 undefined。
+ */
+async evaluateSessionPage(sessionId: SessionId, expression: string, maxBytes: number = 65_536): Promise<unknown>
+
+/**
+ * 读取指定身份活动页所在浏览器上下文的 cookie。
+ *
+ * 登录渠道需要把控制台留在 HttpOnly cookie 里的续期凭据带到后台续期，页面内的
+ * `document.cookie` 读不到它，只有 CDP 能取到。读取范围由调用方给出的地址限定，
+ * 不会把整个 Profile 的 cookie 带出来。
+ * @param sessionId - 页面所属身份；可以是会话，也可以是设置页专用身份。
+ * @param urls - 只读取这些地址下的 cookie；必须是非空的无凭据 HTTP(S) 地址。
+ * @returns 属于这些地址的 cookie 列表；没有页面、进程失败或结果不可解析时为 undefined。
+ */
+async readSessionCookies( sessionId: SessionId, urls: readonly string[], ): Promise<readonly { name: string; value: string; domain: string; path: string }[] | undefined>
+
+/**
  * 为人工工作台在指定会话空间新建一张空白页；同会话的请求串行执行，首张页面复用空间锚页。
  * @param sessionId - 页面所属的会话。
  * @returns 复核归属后的目标 id；会话不存在、页面已满或创建失败时为 null。
@@ -300,5 +358,5 @@ async restoreSessionPages(sessionId: SessionId): Promise<boolean>
 
 Types: [SessionId](core.md) · [ToolDefinition](tools.md)
 
-Source: [`packages/browser/browser-ego-host/src/index.ts:64`](../../packages/browser/browser-ego-host/src/index.ts)
+Source: [`packages/browser/browser-ego-host/src/index.ts:71`](../../packages/browser/browser-ego-host/src/index.ts)
 <!-- END GENERATED cordis-surface -->

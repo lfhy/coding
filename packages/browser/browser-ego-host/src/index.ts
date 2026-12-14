@@ -411,7 +411,7 @@ export default class EgoBrowserHost extends Service {
    * @param maxBytes - stdout/stderr 各自的字节上限。
    * @returns 页面返回的可序列化值；没有页面、进程失败或结果不可解析时为 undefined。
    */
-  async evaluateSessionPage(sessionId: SessionId, expression: string, maxBytes = 65_536): Promise<unknown> {
+  async evaluateSessionPage(sessionId: SessionId, expression: string, maxBytes: number = 65_536): Promise<unknown> {
     const space = spaceNameForSession(sessionId)
     const script = `await taskSpaces.useOrCreate(${JSON.stringify(space)})\n`
       + 'const __tabs = await browser.listTabs()\n'

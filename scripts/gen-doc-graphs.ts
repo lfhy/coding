@@ -382,6 +382,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns live Agent handles, the create/resume factory seam, and process-local initiator propagation.',
   },
   {
+    key: 'acpExecution',
+    pkg: 'agent',
+    title: 'ACP external execution seam',
+    mode: 'seam',
+    implementations: ['acp-execution'],
+    consumers: ['agent-loop'],
+    note: 'The optional provider adapts the core ACP execution contract to an external ACP session and records durable prompt/output events; the agent loop verifies persistence and completion boundaries, while the injected connector owns process, authentication, and permission details.',
+  },
+  {
     key: 'agentDefaultModel',
     pkg: 'agent-default-model',
     title: 'Default Agent model selection',
