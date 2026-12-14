@@ -83,6 +83,50 @@
       }
     },
     {
+      "name": "delete_file",
+      "description": "Delete one file or several files by path. A directory is deleted only with recursive: true.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "Path to delete, resolved by the filesystem backend."
+              },
+              {
+                "type": "array",
+                "description": "Paths to delete, each resolved by the filesystem backend. Every path is attempted and each failure is reported.",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "Delete a directory together with everything inside it. Required for directories; a file ignores it."
+          },
+          "sandbox_permissions": {
+            "type": "string",
+            "description": "The wider sandbox mode this file operation needs. Only valid as a one-shot retry of an operation the sandbox just denied; requires justification and user approval. `use_default` asks for no change and equals omitting the field.",
+            "enum": [
+              "workspace-write",
+              "danger-full-access",
+              "use_default"
+            ]
+          },
+          "justification": {
+            "type": "string",
+            "description": "Required with sandbox_permissions: one sentence for the user explaining why this exact file operation needs the wider access."
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      }
+    },
+    {
       "name": "edit",
       "description": "Edit an existing UTF-8 text file by replacing literal text.",
       "parameters": {
@@ -461,6 +505,49 @@
         },
         "required": [
           "todos"
+        ]
+      }
+    },
+    {
+      "name": "update_file",
+      "description": "Update an existing UTF-8 text file by replacing literal text. Equivalent to edit.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "Path to edit, resolved by the filesystem backend."
+          },
+          "old_string": {
+            "type": "string",
+            "description": "Literal text to replace. Must match exactly."
+          },
+          "new_string": {
+            "type": "string",
+            "description": "Literal replacement text. Use an empty string to delete the match."
+          },
+          "replace_all": {
+            "type": "boolean",
+            "description": "Replace all matches. Defaults to false; when false, old_string must appear exactly once."
+          },
+          "sandbox_permissions": {
+            "type": "string",
+            "description": "The wider sandbox mode this file operation needs. Only valid as a one-shot retry of an operation the sandbox just denied; requires justification and user approval. `use_default` asks for no change and equals omitting the field.",
+            "enum": [
+              "workspace-write",
+              "danger-full-access",
+              "use_default"
+            ]
+          },
+          "justification": {
+            "type": "string",
+            "description": "Required with sandbox_permissions: one sentence for the user explaining why this exact file operation needs the wider access."
+          }
+        },
+        "required": [
+          "file_path",
+          "old_string",
+          "new_string"
         ]
       }
     },

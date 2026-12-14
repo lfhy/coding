@@ -1,3 +1,7 @@
+# headless 不加载 Web 运行时，base 中依赖 webServer/connection 的登录渠道在这里没有服务可依赖。
+- id: channel-login
+  disabled: true
+
 - id: agent-default-model
   config:
     provider: cli-mock

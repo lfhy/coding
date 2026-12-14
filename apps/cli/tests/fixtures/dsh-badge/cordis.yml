@@ -1,3 +1,10 @@
+# 本快照只装配 badge 技能，不启动设置页的渠道控制台与 ACP 管理；它们依赖被本夹具省略的 webServer/connection。
+- id: channel-login
+  disabled: true
+
+- id: acp-manager
+  disabled: true
+
 - id: skill-badge
   disabled: false
 

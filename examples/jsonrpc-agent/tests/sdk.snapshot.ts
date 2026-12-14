@@ -109,7 +109,7 @@ const SCENARIOS: SdkScenario[] = [
     environment: { DSH_SYSTEM_PROMPT: MINIMAL_SYSTEM_PROMPT },
     expectedFiles: { 'note.txt': 'target:\n\tnew\n' },
     expectedTools: { bash: ['command'], str_replace_editor: ['command', 'path'] },
-    expectedSystem: MINIMAL_SYSTEM_PROMPT,
+    expectedSystem: `${MINIMAL_SYSTEM_PROMPT}\n\n工作区：{{cwd}}。shell 命令、文件读写与搜索默认以它为根，改动也只应落在其中。对话附件是复制到应用数据目录的临时副本：它们在工作区之外，只作为输入读取，不是项目文件。不要为了找代码或配置去遍历工作区之外的目录。`,
     expectedToolDescriptions: { bash: MINIMAL_BASH_DESCRIPTION },
     runtimeContext: false,
   },
@@ -170,13 +170,18 @@ function assembledToolDescriptions(log: PersistedLog): Record<string, string> {
   }))
 }
 
-function assembledSystem(log: PersistedLog): string {
+function assembledSystem(log: PersistedLog, ctx: NormalizeContext): string {
   const event = log.content.trimEnd().split('\n')
     .map(line => JSON.parse(line) as LoggedRequestHeader)
     .find(candidate => candidate.type === 'request/header')
   const system = event?.data?.header?.system
   if (typeof system !== 'string') throw new Error('session log has no request/header system')
-  return system
+  const normalized = JSON.parse(normalizeSessionLog(JSON.stringify({
+    type: 'request/header',
+    data: { header: { system } },
+  }), ctx)) as LoggedRequestHeader
+  const normalizedSystem = normalized.data?.header?.system
+  return typeof normalizedSystem === 'string' ? normalizedSystem : system
 }
 
 function assembledRuntimeContexts(log: PersistedLog): string[] {
@@ -435,7 +440,7 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
       if (scenario.expectedSystem !== undefined) {
         const parent = ordered[0]
         if (parent === undefined) throw new Error(`${scenario.name} has no parent session log`)
-        expect(assembledSystem(parent)).toBe(scenario.expectedSystem)
+        expect(assembledSystem(parent, actualContext)).toBe(scenario.expectedSystem)
       }
       if (scenario.expectedToolDescriptions !== undefined) {
         const parent = ordered[0]
@@ -453,7 +458,7 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
           const context = contexts[0] as string
           for (const clause of scenario.runtimeContext.includes) expect(context).toContain(clause)
           for (const clause of scenario.runtimeContext.excludes) expect(context).not.toContain(clause)
-          const system = assembledSystem(parent)
+          const system = assembledSystem(parent, actualContext)
           for (const clause of scenario.runtimeContext.includes) expect(system).not.toContain(clause)
         }
       }

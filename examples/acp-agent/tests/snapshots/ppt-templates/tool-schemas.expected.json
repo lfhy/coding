@@ -83,6 +83,50 @@
       }
     },
     {
+      "name": "delete_file",
+      "description": "Delete one file or several files by path. A directory is deleted only with recursive: true.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "Path to delete, resolved by the filesystem backend."
+              },
+              {
+                "type": "array",
+                "description": "Paths to delete, each resolved by the filesystem backend. Every path is attempted and each failure is reported.",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "Delete a directory together with everything inside it. Required for directories; a file ignores it."
+          },
+          "sandbox_permissions": {
+            "type": "string",
+            "description": "The wider sandbox mode this file operation needs. Only valid as a one-shot retry of an operation the sandbox just denied; requires justification and user approval. `use_default` asks for no change and equals omitting the field.",
+            "enum": [
+              "workspace-write",
+              "danger-full-access",
+              "use_default"
+            ]
+          },
+          "justification": {
+            "type": "string",
+            "description": "Required with sandbox_permissions: one sentence for the user explaining why this exact file operation needs the wider access."
+          }
+        },
+        "required": [
+          "file_path"
+        ]
+      }
+    },
+    {
       "name": "edit",
       "description": "Edit an existing UTF-8 text file by replacing literal text.",
       "parameters": {
@@ -382,7 +426,7 @@
     },
     {
       "name": "ppt_edit",
-      "description": "Apply atomic edit operations to a project. Pass ops as a non-empty array of operation objects; for compatibility, a single JSON-encoded array string is accepted. Pass base_revision from your last read or edit to reject concurrent changes instead of overwriting them.\nArray of edit operations, applied atomically in order. Each item is an object with \"op\":\n- {\"op\":\"add_page\",\"at\":<index>,\"name\":<string>,\"background\":\"#rrggbb\"|null,\"template\":\"title\"|\"section\"|\"bullets\"|\"two-column\"|\"data\"|\"chart\"|\"quote\",\"title\":<string>,\"bullets\":[<string>]} — insert a page; with \"template\" it comes pre-filled with that layout (bullets ≤ 6);\n- {\"op\":\"remove_page\",\"page\":<pageId>} — delete a page (never the last one);\n- {\"op\":\"move_page\",\"page\":<pageId>,\"to\":<index>} — reorder;\n- {\"op\":\"update_page\",\"page\":<pageId>,\"name\":<string>,\"background\":\"#rrggbb\"|null,\"transition\":\"none\"|\"fade\"|\"push\"};\n- {\"op\":\"add_element\",\"page\":<pageId>,\"element\":{...}} — element kinds: text {id?,kind:\"text\",x,y,w,h,text:{content,size,color,bold,align:\"left\"|\"center\"|\"right\",valign:\"top\"|\"middle\"|\"bottom\"}}, rect|ellipse {id?,kind,x,y,w,h,fill}, line {id?,kind:\"line\",x,y,w,h,color,width}, image {id?,kind:\"image\",x,y,w,h,source:\"media/<file>\",fit:\"cover\"|\"contain\"}, table {id?,kind:\"table\",x,y,w,h,rows,columns,cells:[[{content}]],header?,headerFill?,borderColor?,text?:{size,color,bold,align}}, chart {id?,kind:\"chart\",x,y,w,h,chart:\"bar\"|\"line\"|\"pie\",categories:[<string>],series:[{name,values:[<number>],color,axis?:\"primary\"|\"secondary\",as?:\"bar\"|\"line\"}],stacked?,showValues?,textColor?} — axis 与 as 用于次坐标轴与组合图;\n- {\"op\":\"update_element\",\"page\":<pageId>,\"element\":<elementId>,\"frame\":{x?,y?,w?,h?},\"text\":{...},\"fill\":..,\"color\":..,\"width\":..,\"source\":\"media/<file>\",\"fit\":..,\"cells\":[[{content}]]};\n- {\"op\":\"replace_image\",\"page\":<pageId>,\"element\":<imageOrRectId>,\"source\":\"media/<file>\",\"fit\":\"cover\"|\"contain\",\"label\":<overlaidTextId>?} — preserve size and position; label must be the adjacent, overlapping text;\n- {\"op\":\"remove_element\",\"page\":<pageId>,\"element\":<elementId>};\n- {\"op\":\"reorder_element\",\"page\":<pageId>,\"element\":<elementId>,\"to\":\"front\"|\"back\"|\"forward\"|\"backward\"} — z-order;\n- {\"op\":\"duplicate_element\",\"page\":<pageId>,\"element\":<elementId>} — copy offset by 24px;\n- {\"op\":\"update_deck\",\"title\":<string>,\"size\":\"16:9\"|\"4:3\",\"theme\":\"ink\"|\"paper\"|\"ocean\"|\"forest\"|\"inference\"}.\nCanvas coordinates are base pixels: 1280x720 for 16:9 and 960x720 for 4:3, origin at the top-left. One page holds at most 200 elements; a deck holds at most 200 pages.",
+      "description": "Apply atomic edit operations to a project. Pass ops as a non-empty array of operation objects; for compatibility, a single JSON-encoded array string is accepted. Pass base_revision from your last read or edit to reject concurrent changes instead of overwriting them.\nArray of edit operations, applied atomically in order. Each item is an object with \"op\":\n- {\"op\":\"add_page\",\"at\":<index>,\"name\":<string>,\"background\":\"#rrggbb\"|null,\"template\":\"title\"|\"section\"|\"bullets\"|\"two-column\"|\"data\"|\"chart\"|\"quote\",\"title\":<string>,\"bullets\":[<string>]} — insert a page; with \"template\" it comes pre-filled with that layout (bullets ≤ 6);\n- {\"op\":\"remove_page\",\"page\":<pageId>} — delete a page (never the last one);\n- {\"op\":\"move_page\",\"page\":<pageId>,\"to\":<index>} — reorder;\n- {\"op\":\"update_page\",\"page\":<pageId>,\"name\":<string>,\"background\":\"#rrggbb\"|null,\"transition\":\"none\"|\"fade\"|\"push\",\"notes\":<string>} — an empty notes string clears the saved speaker notes;\n- {\"op\":\"add_element\",\"page\":<pageId>,\"element\":{...}} — element kinds: text {id?,kind:\"text\",x,y,w,h,text:{content,size,color,bold,align:\"left\"|\"center\"|\"right\",valign:\"top\"|\"middle\"|\"bottom\"}}, rect|ellipse {id?,kind,x,y,w,h,fill}, line {id?,kind:\"line\",x,y,w,h,color,width}, image {id?,kind:\"image\",x,y,w,h,source:\"media/<file>\",fit:\"cover\"|\"contain\"}, table {id?,kind:\"table\",x,y,w,h,rows,columns,cells:[[{content}]],header?,headerFill?,borderColor?,text?:{size,color,bold,align}}, chart {id?,kind:\"chart\",x,y,w,h,chart:\"bar\"|\"line\"|\"pie\",categories:[<string>],series:[{name,values:[<number>],color,axis?:\"primary\"|\"secondary\",as?:\"bar\"|\"line\"}],stacked?,showValues?,textColor?} — axis 与 as 用于次坐标轴与组合图;\n- {\"op\":\"update_element\",\"page\":<pageId>,\"element\":<elementId>,\"frame\":{x?,y?,w?,h?},\"text\":{...},\"fill\":..,\"color\":..,\"width\":..,\"source\":\"media/<file>\",\"fit\":..,\"cells\":[[{content}]]};\n- {\"op\":\"replace_image\",\"page\":<pageId>,\"element\":<imageOrRectId>,\"source\":\"media/<file>\",\"fit\":\"cover\"|\"contain\",\"label\":<overlaidTextId>?} — preserve size and position; label must be the adjacent, overlapping text;\n- {\"op\":\"remove_element\",\"page\":<pageId>,\"element\":<elementId>};\n- {\"op\":\"reorder_element\",\"page\":<pageId>,\"element\":<elementId>,\"to\":\"front\"|\"back\"|\"forward\"|\"backward\"} — z-order;\n- {\"op\":\"duplicate_element\",\"page\":<pageId>,\"element\":<elementId>} — copy offset by 24px;\n- {\"op\":\"update_deck\",\"title\":<string>,\"size\":\"16:9\"|\"4:3\",\"theme\":\"ink\"|\"paper\"|\"ocean\"|\"forest\"|\"inference\"}.\nCanvas coordinates are base pixels: 1280x720 for 16:9 and 960x720 for 4:3, origin at the top-left. One page holds at most 200 elements; a deck holds at most 200 pages.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -952,6 +996,49 @@
         },
         "required": [
           "todos"
+        ]
+      }
+    },
+    {
+      "name": "update_file",
+      "description": "Update an existing UTF-8 text file by replacing literal text. Equivalent to edit.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "description": "Path to edit, resolved by the filesystem backend."
+          },
+          "old_string": {
+            "type": "string",
+            "description": "Literal text to replace. Must match exactly."
+          },
+          "new_string": {
+            "type": "string",
+            "description": "Literal replacement text. Use an empty string to delete the match."
+          },
+          "replace_all": {
+            "type": "boolean",
+            "description": "Replace all matches. Defaults to false; when false, old_string must appear exactly once."
+          },
+          "sandbox_permissions": {
+            "type": "string",
+            "description": "The wider sandbox mode this file operation needs. Only valid as a one-shot retry of an operation the sandbox just denied; requires justification and user approval. `use_default` asks for no change and equals omitting the field.",
+            "enum": [
+              "workspace-write",
+              "danger-full-access",
+              "use_default"
+            ]
+          },
+          "justification": {
+            "type": "string",
+            "description": "Required with sandbox_permissions: one sentence for the user explaining why this exact file operation needs the wider access."
+          }
+        },
+        "required": [
+          "file_path",
+          "old_string",
+          "new_string"
         ]
       }
     },
