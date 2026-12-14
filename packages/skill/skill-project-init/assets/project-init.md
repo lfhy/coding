@@ -36,6 +36,7 @@
 
 - 前端进 Go 工程的 `web/`：Go 项目的前端工程一律放在 Go 模块的 `web/` 下，构建产物进 `web/dist`，由 `go:embed` 嵌进二进制并由 Go 服务端提供访问。必须真的构建得出来——先跑通 `npm --prefix web install && npm --prefix web run build` 产出 `web/dist`，再 `go build ./...`，两者都过才算能交付；干净检出就要能编译时补一个 `web/dist/index.html` 占位。纯前端项目仍按 `frontend-development` 的模板与脚手架规范落地。
 - 后端按已加载的分层技能搭：Go 服务端用 `go-backend` 的根 `main.go` 装配加 `cmd/<name>/`、`conf/`、`core/<domain>/` 分层，新项目不建 `internal/`；HTTP、context、错误包装、数据访问与测试按该技能的默认约定。
+- 初始化 Go 项目时同时建立常量边界：跨包复用或表达业务含义的状态、限制、超时、大小、重试次数与默认值等数值，统一放在 `core/consts/`，按领域拆文件并使用带语义的类型化常量；业务代码不散落裸数字。同一语义只保留一种表示，布尔属性使用 `bool`，不要在不同层把同一含义写成 `0`／`1` 与 `true`／`false`；数据库或外部协议只能使用数值编码时，仅在适配边界转换，领域模型和内部接口仍保持 `bool`，并测试双向映射。
 
 ## 配置与启动
 

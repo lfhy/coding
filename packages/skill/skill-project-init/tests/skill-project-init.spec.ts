@@ -15,7 +15,7 @@ import * as SkillProjectInit from 'coding-skill-project-init'
 
 const bodyUrl = new URL('../assets/project-init.md', import.meta.url)
 const resourcePrefix = '${INTERNAL_SKILL_DIR}/coding-skill-project-init'
-const description = '在新建项目（含 AI 对话／Agent 页面）、空目录或需要让改动可回滚时使用：已在 Git 工作区就不重复初始化；新项目且有联网时先在 GitHub 按优先级找 template 或同类开源仓库（如 vben、shadcn-admin、assistant-ui、Cherry Studio）当地基，对话页面直接接成熟实现不重写；前端进 Go 工程的 web 目录并由 go:embed 提供、后端按分层技能自己搭；未初始化就 git init、写 .gitignore、逐条确认后建基线提交，并给出新项目最小的 README／AGENTS；之后每一步改动都小步验证并本地提交。'
+const description = '在新建项目（含 AI 对话／Agent 页面）、空目录或需要让改动可回滚时使用：已在 Git 工作区就不重复初始化；新项目且有联网时先在 GitHub 按优先级找 template 或同类开源仓库（如 vben、shadcn-admin、assistant-ui、Cherry Studio）当地基，对话页面直接接成熟实现不重写；前端进 Go 工程的 web 目录并由 go:embed 提供、后端按分层技能自己搭，Go 项目的业务常量集中到 core/consts 并统一布尔表示；未初始化就 git init、写 .gitignore、逐条确认后建基线提交，并给出新项目最小的 README／AGENTS；之后每一步改动都小步验证并本地提交。'
 
 describe('bundled project-init skill', () => {
   it('registers, loads, and unregisters its published instructions', async () => {
@@ -96,6 +96,9 @@ describe('bundled project-init skill', () => {
       expect(loaded.content).toContain('`web/dist`')
       expect(loaded.content).toContain('go:embed')
       expect(loaded.content).toContain('npm --prefix web run build')
+      expect(loaded.content).toContain('core/consts/')
+      expect(loaded.content).toContain('0`／`1` 与 `true`／`false`')
+      expect(loaded.content).toContain('领域模型和内部接口仍保持 `bool`')
       // 回滚的目的与代价必须写在正文里，否则模型只会把它当成一次性的项目初始化清单。
       expect(loaded.content).toContain('回退的锚点')
       expect(loaded.content).toContain('不在工作目录之外初始化仓库')

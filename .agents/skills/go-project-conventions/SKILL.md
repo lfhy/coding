@@ -1,6 +1,6 @@
 ---
 name: go-project-conventions
-description: Use when creating, initializing, structuring, reviewing, or refactoring a Go module in this repository; covers go mod init, the root main.go, cmd/, conf/, core/, layered design without speculative abstractions, CGO-free defaults, pure-Go dependencies, and Go toolchain/go.mod maintenance.
+description: Use when creating, initializing, structuring, reviewing, or refactoring a Go module in this repository; covers go mod init, the root main.go, cmd/, conf/, core/, core/consts value boundaries, consistent boolean representations, layered design without speculative abstractions, CGO-free defaults, pure-Go dependencies, and Go toolchain/go.mod maintenance.
 ---
 
 # Go 项目约定
@@ -46,6 +46,12 @@ go mod init <module-path>
 - 典型依赖方向是 `main.go -> cmd -> conf/core`；`core` 不依赖 `cmd`，`conf` 不依赖 `cmd`，外部适配器只在真正的边界被引入。出现循环依赖时重新检查职责归属，不用再加一层透传包。
 
 本项目新建 Go 应用默认采用上述根入口、`cmd`、`conf` 和 `core` 结构；已有模块先保持其可理解的布局，除非用户明确要求迁移。项目代码默认不新建 `internal/`，但现有 `internal/` 目录、第三方模块自身的 `internal` 目录和确有编译可见性理由的特殊边界不应为遵守本技能而强行迁移。
+
+## 常量与值表示
+
+- 少用魔法数字：跨包复用或表达业务含义的状态、限制、超时、大小、重试次数与默认值等数值，统一放在 `core/consts/`，按领域拆文件并使用带语义的类型化常量；配置默认值引用它，业务代码不散落裸数字。
+- 同一语义只保留一种规范表示。布尔属性使用 `bool`，不要在领域模型或内部接口中混用 `0`／`1` 与 `true`／`false`；数据库或外部协议只能使用数值编码时，仅在适配边界转换，其他层保持 `bool`，并测试双向映射。
+- 枚举、状态和单位值使用带类型的常量；`core/consts` 不收纳只有单处且没有业务含义的循环索引、位移量或算法局部值。
 
 ## 分层但不堆抽象
 

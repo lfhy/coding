@@ -15,7 +15,7 @@ import * as SkillGoBackend from 'coding-skill-go-backend'
 
 const bodyUrl = new URL('../assets/go-backend.md', import.meta.url)
 const resourcePrefix = '${INTERNAL_SKILL_DIR}/coding-skill-go-backend'
-const description = '在写或改 Go 后端代码时使用：按项目已有布局与依赖实现 HTTP、后台任务、数据库访问与测试，涵盖根 main.go 加 cmd／conf／core 分层、web 目录经 go:embed 提供前端、context 与并发生命周期、错误包装、参数化查询与迁移，以及 go vet、go test -race 的交付验证。'
+const description = '在写或改 Go 后端代码时使用：按项目已有布局与依赖实现 HTTP、后台任务、数据库访问与测试，涵盖根 main.go 加 cmd／conf／core 分层、core/consts 维护业务常量并统一布尔表示、web 目录经 go:embed 提供前端、context 与并发生命周期、错误包装、参数化查询与迁移，以及 go vet、go test -race 的交付验证。'
 
 describe('bundled go-backend skill', () => {
   it('registers, loads, and unregisters its published instructions', async () => {
@@ -46,6 +46,10 @@ describe('bundled go-backend skill', () => {
       expect(loaded.content).toContain('根 `main.go` 只做装配')
       expect(loaded.content).toContain('`core/<domain>/`')
       expect(loaded.content).toContain('新项目不建 `internal/`')
+      expect(loaded.content).toContain('少用魔法数字')
+      expect(loaded.content).toContain('`core/consts/`')
+      expect(loaded.content).toContain('0`／`1` 与 `true`／`false`')
+      expect(loaded.content).toContain('适配层转换')
       expect(loaded.content).toContain('//go:embed all:dist')
       expect(loaded.content).toContain('web/dist')
       expect(loaded.content).toContain('回退到 `index.html`')
