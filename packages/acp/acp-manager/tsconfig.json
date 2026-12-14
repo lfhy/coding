@@ -5,9 +5,11 @@
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
+    { "path": "../acp-client" },
     { "path": "../managed-install" },
     { "path": "../../browser/browser-ego-host" },
     { "path": "../../host/webserver" },
+    { "path": "../../subprocess/subprocess" },
     { "path": "../../runtime-diagnostics/invariants" }
   ]
 }

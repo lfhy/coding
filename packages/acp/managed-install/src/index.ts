@@ -15,5 +15,5 @@ export type {
   ManagedInstallerOptions,
   ManagedProgram,
 } from './installer.ts'
-export { detectSystemCli } from './system-cli.ts'
+export { detectSystemCli, resolveSystemCliExecutable } from './system-cli.ts'
 export type { SystemCliProgram, SystemCliStatus } from './system-cli.ts'

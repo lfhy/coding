@@ -107,6 +107,7 @@
     "coding-cordis-client-runner": "workspace:^",
     "coding-cordis-host-runner": "workspace:^",
     "coding-acp-manager": "workspace:^",
+    "coding-acp-client": "workspace:^",
     "coding-browser-ego-host": "workspace:^",
     "coding-file-library": "workspace:^",
     "coding-file-reference": "workspace:^",

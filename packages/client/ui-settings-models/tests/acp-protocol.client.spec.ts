@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  parseAcpConnectResponse,
   parseAcpInstallResponse,
   parseAcpStatusResponse,
   type AcpProgramStatus,
@@ -92,5 +93,41 @@ describe('ACP install protocol', () => {
     [null, 'codex'],
   ] as const)('rejects malformed install response %#', (value, program) => {
     expect(parseAcpInstallResponse(value, program)).toBeUndefined()
+  })
+})
+
+describe('ACP connection protocol', () => {
+  it('accepts a bounded Codex handshake and model directory', () => {
+    expect(parseAcpConnectResponse({
+      ok: true,
+      value: {
+        connectionId: 'connection-1',
+        program: 'codex',
+        source: 'system',
+        version: '0.177.3',
+        models: [{ id: 'gpt-5', name: 'GPT-5', description: 'coding' }],
+        currentModel: 'gpt-5',
+      },
+    })).toEqual({
+      connectionId: 'connection-1',
+      program: 'codex',
+      source: 'system',
+      version: '0.177.3',
+      models: [{ id: 'gpt-5', name: 'GPT-5', description: 'coding' }],
+      currentModel: 'gpt-5',
+    })
+  })
+
+  it('rejects an untrusted connection payload', () => {
+    expect(parseAcpConnectResponse({
+      ok: true,
+      value: {
+        connectionId: 'connection-1',
+        program: 'codex',
+        source: 'system',
+        version: '0.177.3',
+        models: [{ id: 'gpt-5', name: 'GPT-5', path: '/private/secret' }],
+      },
+    })).toBeUndefined()
   })
 })

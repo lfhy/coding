@@ -352,3 +352,22 @@ export function detectSystemCli(
     },
   })(program, signal)
 }
+
+/**
+ * 返回已在当前 Host PATH 中找到的固定 CLI 绝对路径；路径只供 Host 启动
+ * 受信适配器使用，不进入浏览器状态或会话日志。
+ * @param program - `codex` 或 `opencode`。
+ * @param signal - 可选取消信号。
+ * @returns 可执行文件绝对路径；未找到或平台不支持时返回 undefined。
+ */
+export async function resolveSystemCliExecutable(
+  program: SystemCliProgram,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  assertProgram(program)
+  checkAborted(signal)
+  if (process.platform !== 'darwin' && process.platform !== 'linux') return undefined
+  const directories = pathDirectories(process.env.PATH)
+  if (directories === undefined) return undefined
+  return resolveExecutable(program, directories, signal)
+}

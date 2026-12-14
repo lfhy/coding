@@ -117,7 +117,7 @@ describe('ACP manager routes', () => {
       system: { state: 'installed', version: '0.172.0' },
       managed: { state: 'not-installed' },
       availableVersions: ['0.172.0'], canInstall: true, canUpgrade: false,
-      operation: 'idle', progress: null, connection: { state: 'blocked', reason: 'codex-adapter-unverified' },
+      operation: 'idle', progress: null, connection: { state: 'available', source: 'system', version: '0.172.0' },
     })
     expect(statusFor('opencode')).toEqual({
       program: 'opencode',
@@ -194,7 +194,7 @@ describe('ACP manager routes', () => {
     const codex = (status.body.value as { programs: readonly { program: string; managed: unknown; connection: unknown }[] }).programs
       .find(item => item.program === 'codex')
     expect(codex?.managed).toEqual({ state: 'ready', version: '0.172.0' })
-    expect(codex?.connection).toEqual({ state: 'blocked', reason: 'codex-adapter-unverified' })
+    expect(codex?.connection).toEqual({ state: 'available', source: 'system', version: '0.172.0' })
   })
 
   it('uses the user-facing Codex version when installing the managed CLI', async () => {
@@ -223,7 +223,7 @@ describe('ACP manager routes', () => {
       expect.objectContaining({
         program: 'codex',
         managed: { state: 'ready', version: '0.172.0' },
-        connection: { state: 'blocked', reason: 'codex-adapter-unverified' },
+        connection: { state: 'available', source: 'system', version: '0.172.0' },
       }),
     ]))
     expect(JSON.stringify(response.body)).not.toContain('/private/bin/codex')

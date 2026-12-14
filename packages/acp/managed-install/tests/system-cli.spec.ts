@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createSystemCliDetector } from '../src/system-cli.ts'
+import { createSystemCliDetector, resolveSystemCliExecutable } from '../src/system-cli.ts'
 
 type Dependencies = Parameters<typeof createSystemCliDetector>[0]
 type ProbeResult = Awaited<ReturnType<Dependencies['probeVersion']>>
@@ -21,6 +21,12 @@ function setup(overrides: Partial<Dependencies> = {}) {
 }
 
 describe('本机 ACP CLI 检测', () => {
+  it('PATH 为空时不返回可执行文件路径', async () => {
+    vi.stubEnv('PATH', '')
+    await expect(resolveSystemCliExecutable('codex')).resolves.toBeUndefined()
+    vi.unstubAllEnvs()
+  })
+
   it('识别固定程序的版本，只返回状态和版本', async () => {
     const { detect, resolveExecutable, probeVersion } = setup()
 

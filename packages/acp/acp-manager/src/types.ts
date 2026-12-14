@@ -24,7 +24,26 @@ export interface AcpInstallProgress {
 
 /** ACP 连接能力；安装或 CLI 版本通过不代表连接可用。 */
 export type AcpConnectionStatus =
+  | { readonly state: 'available'; readonly source: 'system' | 'managed'; readonly version: string }
+  | { readonly state: 'connected'; readonly source: 'system' | 'managed'; readonly version: string }
   | { readonly state: 'blocked'; readonly reason: 'codex-adapter-unverified' | 'opencode-runtime-unverified' }
+
+/** 已完成握手的 ACP 模型目录项；只保留远端声明的公开配置。 */
+export interface AcpConnectionModel {
+  readonly id: string
+  readonly name: string
+  readonly description?: string
+}
+
+/** `/api/acp/connect` 返回的握手结果；连接 ID 只用于 Host 内存中的本次运行。 */
+export interface AcpConnectionInfo {
+  readonly connectionId: string
+  readonly program: AcpManagedProgram
+  readonly source: 'system' | 'managed'
+  readonly version: string
+  readonly models: readonly AcpConnectionModel[]
+  readonly currentModel?: string
+}
 
 /** 一个程序在设置页的完整脱敏投影。 */
 export interface AcpProgramStatus {

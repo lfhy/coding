@@ -274,4 +274,60 @@ describe('模型管理 ACP 入口', () => {
     expect(within(dialog).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42')
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
+
+  it('系统 Codex 可用时执行真实握手并显示模型数量', async () => {
+    let connected = false
+    const status = (): AcpProgramStatus[] => programs().map(item => item.program === 'codex'
+      ? {
+        ...item,
+        connection: connected
+          ? { state: 'connected' as const, source: 'system' as const, version: '0.177.3' }
+          : { state: 'available' as const, source: 'system' as const, version: '0.177.3' },
+      } : item)
+    const calls: { path: string; init?: RequestInit }[] = []
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestPath(input)
+      calls.push({ path, ...init === undefined ? {} : { init } })
+      if (path === '/api/acp/status') return statusResponse(status())
+      if (path === '/api/acp/connect') {
+        connected = true
+        return json({
+          ok: true,
+          value: {
+            connectionId: 'connection-1',
+            program: 'codex',
+            source: 'system',
+            version: '0.177.3',
+            models: [{ id: 'gpt-5', name: 'GPT-5' }],
+            currentModel: 'gpt-5',
+          },
+        })
+      }
+      if (path === '/api/acp/disconnect') {
+        connected = false
+        return json({ ok: true, value: { disconnected: true } })
+      }
+      throw new Error(`unexpected request: ${path}`)
+    })
+    await mount(fetcher)
+    const { dialog } = open()
+    await within(dialog).findByRole('radio', { name: /^Codex/ })
+    const connect = within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpConnect })
+    expect(connect.disabled).toBe(false)
+    fireEvent.click(connect)
+    await waitFor(() => {
+      expect(within(dialog).getByText(en.acpModelCount.replace('{count}', '1'))).toBeTruthy()
+    })
+    const request = calls.find(call => call.path === '/api/acp/connect')?.init
+    expect(JSON.parse(typeof request?.body === 'string' ? request.body : '')).toEqual({ program: 'codex', source: 'system' })
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', {
+      name: en.acpConnected.replace('{version}', '0.177.3'),
+    }).disabled).toBe(true)
+    fireEvent.click(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpDisconnect }))
+    await waitFor(() => {
+      expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpConnect }).disabled).toBe(false)
+    })
+    const disconnect = calls.find(call => call.path === '/api/acp/disconnect')?.init
+    expect(JSON.parse(typeof disconnect?.body === 'string' ? disconnect.body : '')).toEqual({ program: 'codex' })
+  })
 })

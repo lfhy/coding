@@ -32,7 +32,19 @@ export interface AcpProgramStatus {
   readonly canUpgrade: boolean
   readonly operation: 'idle' | 'installing'
   readonly progress: AcpInstallProgress | null
-  readonly connection: { readonly state: 'blocked'; readonly reason: 'codex-adapter-unverified' | 'opencode-runtime-unverified' }
+  readonly connection:
+    | { readonly state: 'available' | 'connected'; readonly source: 'system' | 'managed'; readonly version: string }
+    | { readonly state: 'blocked'; readonly reason: 'codex-adapter-unverified' | 'opencode-runtime-unverified' }
+}
+
+/** ACP 握手返回的模型目录；只保留远端声明的公开字段。 */
+export interface AcpConnectionInfo {
+  readonly connectionId: string
+  readonly program: 'codex'
+  readonly source: 'system' | 'managed'
+  readonly version: string
+  readonly models: readonly { readonly id: string; readonly name: string; readonly description?: string }[]
+  readonly currentModel?: string
 }
 
 type RecordValue = Record<string, unknown>
@@ -53,6 +65,7 @@ const SYSTEM_STATES = new Set(['not-found', 'unsupported', 'probe-failed'])
 const MANAGED_STATES = new Set(['not-installed', 'invalid', 'unsupported'])
 const PROGRESS_PHASES = new Set(['preparing', 'downloading', 'extracting', 'checking', 'finalizing'])
 const CONNECTION_REASONS = new Set(['codex-adapter-unverified', 'opencode-runtime-unverified'])
+const CONNECTION_SOURCES = new Set(['system', 'managed'])
 const MAX_VERSION_BYTES = 128
 const MAX_VERSIONS = 64
 const UTF8 = new TextEncoder()
@@ -135,14 +148,12 @@ function parseProgramStatus(value: unknown): AcpProgramStatus | undefined {
   const managed = parseManaged(record.managed)
   const progress = parseProgress(record.progress)
   const connection = objectOf(record.connection)
-  if (program === undefined || system === undefined || managed === undefined || progress === undefined || connection === undefined
-    || !exactKeys(connection, ['state', 'reason']) || connection.state !== 'blocked'
-    || typeof connection.reason !== 'string' || !CONNECTION_REASONS.has(connection.reason)
-    || (program === 'codex' && connection.reason !== 'codex-adapter-unverified')
-    || (program === 'opencode' && connection.reason !== 'opencode-runtime-unverified')
+  if (program === undefined || system === undefined || managed === undefined || progress === undefined
     || (record.operation !== 'idle' && record.operation !== 'installing')
     || typeof record.canInstall !== 'boolean' || typeof record.canUpgrade !== 'boolean' || !Array.isArray(record.availableVersions)
     || record.availableVersions.length > MAX_VERSIONS) return undefined
+  const parsedConnection = parseConnection(connection, program)
+  if (parsedConnection === undefined) return undefined
   const availableVersions: string[] = []
   for (const value of record.availableVersions) {
     const version = versionOf(value)
@@ -158,8 +169,29 @@ function parseProgramStatus(value: unknown): AcpProgramStatus | undefined {
     canUpgrade: record.canUpgrade,
     operation: record.operation,
     progress,
-    connection: { state: 'blocked', reason: connection.reason as 'codex-adapter-unverified' | 'opencode-runtime-unverified' },
+    connection: parsedConnection,
   }
+}
+
+function parseConnection(
+  value: RecordValue | undefined,
+  program: AcpProgram,
+): AcpProgramStatus['connection'] | undefined {
+  if (value === undefined || typeof value.state !== 'string') return undefined
+  if (value.state === 'blocked') {
+    if (!exactKeys(value, ['state', 'reason']) || typeof value.reason !== 'string' || !CONNECTION_REASONS.has(value.reason)
+      || (program === 'codex' && value.reason !== 'codex-adapter-unverified')
+      || (program === 'opencode' && value.reason !== 'opencode-runtime-unverified')) return undefined
+    return { state: 'blocked', reason: value.reason as 'codex-adapter-unverified' | 'opencode-runtime-unverified' }
+  }
+  if ((value.state !== 'available' && value.state !== 'connected')
+    || program !== 'codex'
+    || !exactKeys(value, ['state', 'source', 'version'])
+    || typeof value.source !== 'string' || !CONNECTION_SOURCES.has(value.source)) return undefined
+  const version = versionOf(value.version)
+  return version === undefined
+    ? undefined
+    : { state: value.state, source: value.source as 'system' | 'managed', version }
 }
 
 /**
@@ -208,4 +240,45 @@ export function parseAcpInstallResponse(
   if (!exactKeys(envelope, ['ok', 'value']) || payload === undefined || !exactKeys(payload, ['program', 'managed'])
     || payload.program !== program || parseManaged(payload.managed) === undefined) return undefined
   return 'ok'
+}
+
+/**
+ * 解析 `/api/acp/connect` 的握手回执。
+ * @param value - Host 返回的未知 JSON。
+ * @returns 脱敏的连接与模型目录；格式不合法时为 undefined。
+ */
+export function parseAcpConnectResponse(value: unknown): AcpConnectionInfo | undefined {
+  const envelope = objectOf(value)
+  const payload = objectOf(envelope?.ok === true ? envelope.value : undefined)
+  if (envelope === undefined || payload === undefined || !exactKeys(envelope, ['ok', 'value'])
+    || !exactKeys(payload, ['connectionId', 'program', 'source', 'version', 'models'], ['currentModel'])
+    || payload.program !== 'codex' || typeof payload.connectionId !== 'string'
+    || payload.connectionId.length === 0 || payload.connectionId.length > 128
+    || typeof payload.source !== 'string' || !CONNECTION_SOURCES.has(payload.source)) return undefined
+  const version = versionOf(payload.version)
+  if (version === undefined || !Array.isArray(payload.models) || payload.models.length > MAX_VERSIONS) return undefined
+  const models: AcpConnectionInfo['models'][number][] = []
+  for (const item of payload.models) {
+    const model = objectOf(item)
+    if (model === undefined || !exactKeys(model, ['id', 'name'], ['description'])
+      || typeof model.id !== 'string' || model.id.length === 0 || model.id.length > MAX_VERSION_BYTES
+      || typeof model.name !== 'string' || model.name.length === 0 || model.name.length > MAX_VERSION_BYTES
+      || (model.description !== undefined && (typeof model.description !== 'string' || model.description.length > MAX_VERSION_BYTES))) {
+      return undefined
+    }
+    models.push({
+      id: model.id,
+      name: model.name,
+      ...(model.description === undefined ? {} : { description: model.description }),
+    })
+  }
+  if (payload.currentModel !== undefined && versionOf(payload.currentModel) === undefined) return undefined
+  return {
+    connectionId: payload.connectionId,
+    program: 'codex',
+    source: payload.source as 'system' | 'managed',
+    version,
+    models,
+    ...(payload.currentModel === undefined ? {} : { currentModel: payload.currentModel as string }),
+  }
 }
