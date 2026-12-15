@@ -23,6 +23,8 @@ export type ProfileAuth =
 /** 必须针对单一程序和由应用拥有的私有根目录生成配置。 */
 export interface ProfileInput {
   agent: 'codex' | 'opencode'
+  /** 由受管发行解析器在运行时提供的实际 Codex 版本。 */
+  version: string
   root: ProfileRoot
   auth: ProfileAuth
 }
@@ -37,7 +39,7 @@ export interface SecretBinding {
 export interface PreparedProfile {
   status: 'prepared'
   agent: 'codex'
-  version: '0.172.0'
+  version: string
   file: { path: string; content: string }
   environment: Readonly<Record<string, string>>
   secrets: readonly SecretBinding[]

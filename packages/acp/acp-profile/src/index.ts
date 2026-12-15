@@ -29,6 +29,7 @@ export type {
 export const GATEWAY_DISCLOSURE = '使用此网关会将 ChatGPT 访问令牌和对话内容转发给网关运营方。'
 
 const REF = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
+const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u
 const EMPTY_INHERITED = [
   'CODEX_CONFIG', 'DEFAULT_AUTH_REQUEST', 'APP_SERVER_LOGS', 'CODEX_PATH',
   'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
@@ -80,6 +81,11 @@ function endpoint(value: unknown): string {
   return url.toString().replace(/\/$/u, '')
 }
 
+function profileVersion(value: unknown): string {
+  if (typeof value !== 'string' || !VERSION.test(value)) throw new TypeError('受管程序版本无效')
+  return value
+}
+
 /** 校验所有分支，即使调用者绕过了 TypeScript 类型。 */
 function validateAuth(value: unknown): ProfileAuth {
   exact(value, ['kind', 'baseUrl', 'apiKeyRef', 'confirmedTokenAndContentForwarding', 'gatewayKeyRef'])
@@ -120,8 +126,9 @@ function validateAgent(value: unknown): 'codex' | 'opencode' {
  * @throws 输入不合法或网关风险未确认。
  */
 export function prepareProfile(input: ProfileInput): ProfileResult {
-  exact(input, ['agent', 'root', 'auth'])
+  exact(input, ['agent', 'version', 'root', 'auth'])
   const root = profileRoot(input.root)
+  const version = profileVersion(input.version)
   const auth = validateAuth(input.auth)
   if (validateAgent(input.agent) === 'opencode') return { status: 'blocked', reason: 'opencode-auto-install' }
   if (auth.kind === 'chatgpt-gateway') {
@@ -150,7 +157,7 @@ export function prepareProfile(input: ProfileInput): ProfileResult {
   return {
     status: 'prepared',
     agent: 'codex',
-    version: '0.172.0',
+    version,
     file: { path: join(codexHome, 'config.toml'), content },
     environment: {
       HOME: home,

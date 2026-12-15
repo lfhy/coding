@@ -8,8 +8,8 @@ import {
 
 const status = (program: 'codex' | 'opencode'): AcpProgramStatus => ({
   program,
-  system: { state: 'installed', version: program === 'codex' ? '0.172.0' : '1.19.6' },
-  managed: { state: 'ready', version: program === 'codex' ? '2.13.0' : '1.19.6' },
+  system: { state: 'installed', version: program === 'codex' ? '0.177.4' : '1.19.6' },
+  managed: { state: 'ready', version: program === 'codex' ? '0.177.4' : '1.19.6' },
   availableVersions: ['1.0.0', '2.0.0'],
   canInstall: true,
   canUpgrade: true,
@@ -77,7 +77,7 @@ describe('ACP status protocol', () => {
 
 describe('ACP install protocol', () => {
   it('accepts matching success and stable errors', () => {
-    expect(parseAcpInstallResponse({ ok: true, value: { program: 'codex', managed: { state: 'ready', version: '2.13.0' } } }, 'codex')).toBe('ok')
+    expect(parseAcpInstallResponse({ ok: true, value: { program: 'codex', managed: { state: 'ready', version: '0.177.4' } } }, 'codex')).toBe('ok')
     for (const error of [
       'invalid-request', 'method-not-allowed', 'unavailable', 'unsupported', 'blocked', 'busy', 'cancelled', 'failed',
     ] as const) {
@@ -104,7 +104,7 @@ describe('ACP connection protocol', () => {
         connectionId: 'connection-1',
         program: 'codex',
         source: 'system',
-        version: '0.177.3',
+        version: '0.177.4',
         models: [{ id: 'gpt-5', name: 'GPT-5', description: 'coding' }],
         currentModel: 'gpt-5',
       },
@@ -112,7 +112,7 @@ describe('ACP connection protocol', () => {
       connectionId: 'connection-1',
       program: 'codex',
       source: 'system',
-      version: '0.177.3',
+      version: '0.177.4',
       models: [{ id: 'gpt-5', name: 'GPT-5', description: 'coding' }],
       currentModel: 'gpt-5',
     })
@@ -125,7 +125,7 @@ describe('ACP connection protocol', () => {
         connectionId: 'connection-1',
         program: 'codex',
         source: 'system',
-        version: '0.177.3',
+        version: '0.177.4',
         models: [{ id: 'gpt-5', name: 'GPT-5', path: '/private/secret' }],
       },
     })).toBeUndefined()

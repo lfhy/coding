@@ -14,7 +14,7 @@
 
 可信调用者可在 `clientCapabilities._meta` 与 `clientCapabilities.auth._meta` 提供布尔扩展声明，不得放入凭据；其他字段及非布尔值会在启动进程前拒绝。本包不声明或实现 ACP 文件、终端、elicitation 等客户端方法。调用者若声明额外的终端认证扩展，必须自行承担其实际交互，本包不会运行方法描述中的命令。
 
-[固定版本](../managed-install/README.md)中，codex-acp 2.13.0 需要 `clientCapabilities.auth._meta.gateway: true` 才声明网关认证；OpenCode 1.19.6 需要 `clientCapabilities._meta['terminal-auth']: true` 才提供终端认证提示。两者的 ACP `authenticate` 成功均返回空对象；OpenCode 接受方法 ID 不等于已完成外部登录。
+应用当前随附的 `codex-acp` 适配器需要 `clientCapabilities.auth._meta.gateway: true` 才声明网关认证；OpenCode 1.19.6 需要 `clientCapabilities._meta['terminal-auth']: true` 才提供终端认证提示。两者的 ACP `authenticate` 成功均返回空对象；OpenCode 接受方法 ID 不等于已完成外部登录。
 
 选择器或认证请求等待期间，`spawnSpec.signal` 中止、远端 EOF 或传输失败会中止选择器信号并执行进程树清理；即使选择器不响应中止，连接也只等待进程树清理，不等待该回调。调用者负责停止回调自身的外部操作。本包不设置认证超时，调用者可通过该信号取消。
 

@@ -22,9 +22,9 @@ function programs(): AcpProgramStatus[] {
   return [
     {
       program: 'codex',
-      system: { state: 'installed', version: '0.172.0' },
+      system: { state: 'installed', version: '0.177.4' },
       managed: { state: 'not-installed' },
-      availableVersions: ['0.172.0'],
+      availableVersions: ['0.177.4'],
       canInstall: true,
       canUpgrade: false,
       operation: 'idle',
@@ -118,7 +118,7 @@ describe('模型管理 ACP 入口', () => {
     const opencode = within(dialog).getByRole<HTMLInputElement>('radio', { name: /^OpenCode/ })
     expect(codex.checked).toBe(true)
     expect(opencode.checked).toBe(false)
-    expect(within(dialog).getAllByText(en.acpInstalled.replace('{version}', '0.172.0')).length).toBeGreaterThan(0)
+    expect(within(dialog).getAllByText(en.acpInstalled.replace('{version}', '0.177.4')).length).toBeGreaterThan(0)
     expect(within(dialog).getAllByText(en.acpNotInstalled).length).toBeGreaterThan(0)
     expect(within(dialog).getByText(en.acpCodexBlocked)).toBeTruthy()
     expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en.acpSystemSource) }).checked).toBe(true)
@@ -172,6 +172,33 @@ describe('模型管理 ACP 入口', () => {
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpSwitchVersion }).disabled).toBe(false)
   })
 
+  it('状态刷新时保留已加载内容，不重新显示初始加载态', async () => {
+    let statusCalls = 0
+    const refreshed = Promise.withResolvers<Response>()
+    let current = programs()
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const path = requestPath(input)
+      if (path === '/api/acp/status') {
+        statusCalls += 1
+        return statusCalls === 1 ? statusResponse(current) : refreshed.promise
+      }
+      if (path === '/api/acp/install') return json({ ok: true, value: { program: 'opencode', managed: { state: 'ready', version: '1.19.6' } } })
+      throw new Error(`unexpected request: ${path}`)
+    })
+    await mount(fetcher)
+    const { dialog } = open()
+    fireEvent.click(await within(dialog).findByRole('radio', { name: /^OpenCode/ }))
+    fireEvent.click(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstall }))
+    await waitFor(() => { expect(statusCalls).toBe(2) })
+    expect(within(dialog).queryByText(en.acpStatusLoading)).toBeNull()
+    expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: /^OpenCode/ })).toBeTruthy()
+
+    current = programs().map(item => item.program === 'opencode'
+      ? { ...item, managed: { state: 'ready' as const, version: '1.19.6' } } : item)
+    await act(async () => { refreshed.resolve(statusResponse(current)) })
+    expect(within(dialog).getAllByText(en.acpInstalled.replace('{version}', '1.19.6')).length).toBeGreaterThan(0)
+  })
+
   it('可以为 Codex 安装所选的受管 CLI 版本', async () => {
     let current = programs()
     const installing = Promise.withResolvers<Response>()
@@ -179,7 +206,7 @@ describe('模型管理 ACP 入口', () => {
       const path = requestPath(input)
       if (path === '/api/acp/status') return statusResponse(current)
       if (path === '/api/acp/install') {
-        expect(JSON.parse(typeof init?.body === 'string' ? init.body : '')).toEqual({ program: 'codex', version: '0.172.0' })
+        expect(JSON.parse(typeof init?.body === 'string' ? init.body : '')).toEqual({ program: 'codex', version: '0.177.4' })
         return installing.promise
       }
       throw new Error(`unexpected request: ${path}`)
@@ -191,9 +218,9 @@ describe('模型管理 ACP 入口', () => {
     fireEvent.click(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstall }))
 
     current = programs().map(item => item.program === 'codex'
-      ? { ...item, managed: { state: 'ready' as const, version: '0.172.0' } } : item)
+      ? { ...item, managed: { state: 'ready' as const, version: '0.177.4' } } : item)
     await act(async () => {
-      installing.resolve(json({ ok: true, value: { program: 'codex', managed: { state: 'ready', version: '0.172.0' } } }))
+      installing.resolve(json({ ok: true, value: { program: 'codex', managed: { state: 'ready', version: '0.177.4' } } }))
     })
     await waitFor(() => {
       expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpCurrentVersion }).disabled).toBe(true)
@@ -250,13 +277,13 @@ describe('模型管理 ACP 入口', () => {
     fireEvent.click(trigger)
     const reopened = screen.getByRole('dialog', { name: en.acpConnect })
     await waitFor(() => {
-      expect(within(reopened).queryAllByText(en.acpInstalled.replace('{version}', '0.172.0')).length).toBeGreaterThan(0)
+      expect(within(reopened).queryAllByText(en.acpInstalled.replace('{version}', '0.177.4')).length).toBeGreaterThan(0)
     })
     const stale: AcpProgramStatus[] = programs().map(item => item.program === 'codex'
       ? { ...item, system: { state: 'installed' as const, version: '0.1.0' } } : item)
     await act(async () => { first.resolve(statusResponse(stale)) })
     expect(within(reopened).queryAllByText(en.acpInstalled.replace('{version}', '0.1.0'))).toHaveLength(0)
-    expect(within(reopened).getAllByText(en.acpInstalled.replace('{version}', '0.172.0')).length).toBeGreaterThan(0)
+    expect(within(reopened).getAllByText(en.acpInstalled.replace('{version}', '0.177.4')).length).toBeGreaterThan(0)
   })
 
   it('Host 正在安装时禁止重复安装；设置只读不隐藏状态入口', async () => {
@@ -275,14 +302,54 @@ describe('模型管理 ACP 入口', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
+  it('系统 CLI 存在时仍能连接已安装的应用托管 Codex', async () => {
+    let connected = false
+    const status = (): AcpProgramStatus[] => programs().map(item => item.program === 'codex'
+      ? {
+        ...item,
+        managed: { state: 'ready' as const, version: '0.177.4' },
+        connection: connected
+          ? { state: 'connected' as const, source: 'managed' as const, version: '0.177.4' }
+          : { state: 'available' as const, source: 'system' as const, version: '0.177.4' },
+      } : item)
+    const calls: { path: string; init?: RequestInit }[] = []
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestPath(input)
+      calls.push({ path, ...init === undefined ? {} : { init } })
+      if (path === '/api/acp/status') return statusResponse(status())
+      if (path === '/api/acp/connect') {
+        connected = true
+        return json({
+          ok: true,
+          value: { connectionId: 'managed-connection', program: 'codex', source: 'managed', version: '0.177.4', models: [] },
+        })
+      }
+      throw new Error(`unexpected request: ${path}`)
+    })
+    await mount(fetcher)
+    const { dialog } = open()
+    await within(dialog).findByRole('radio', { name: /^Codex/ })
+    fireEvent.click(within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en.acpManagedSource) }))
+    const connect = within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpConnect })
+    expect(connect.disabled).toBe(false)
+    fireEvent.click(connect)
+    await waitFor(() => {
+      expect(within(dialog).getByRole<HTMLButtonElement>('button', {
+        name: en.acpConnected.replace('{version}', '0.177.4'),
+      }).disabled).toBe(true)
+    })
+    const request = calls.find(call => call.path === '/api/acp/connect')?.init
+    expect(JSON.parse(typeof request?.body === 'string' ? request.body : '')).toEqual({ program: 'codex', source: 'managed' })
+  })
+
   it('系统 Codex 可用时执行真实握手并显示模型数量', async () => {
     let connected = false
     const status = (): AcpProgramStatus[] => programs().map(item => item.program === 'codex'
       ? {
         ...item,
         connection: connected
-          ? { state: 'connected' as const, source: 'system' as const, version: '0.177.3' }
-          : { state: 'available' as const, source: 'system' as const, version: '0.177.3' },
+          ? { state: 'connected' as const, source: 'system' as const, version: '0.177.4' }
+          : { state: 'available' as const, source: 'system' as const, version: '0.177.4' },
       } : item)
     const calls: { path: string; init?: RequestInit }[] = []
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -297,7 +364,7 @@ describe('模型管理 ACP 入口', () => {
             connectionId: 'connection-1',
             program: 'codex',
             source: 'system',
-            version: '0.177.3',
+            version: '0.177.4',
             models: [{ id: 'gpt-5', name: 'GPT-5' }],
             currentModel: 'gpt-5',
           },
@@ -321,7 +388,7 @@ describe('模型管理 ACP 入口', () => {
     const request = calls.find(call => call.path === '/api/acp/connect')?.init
     expect(JSON.parse(typeof request?.body === 'string' ? request.body : '')).toEqual({ program: 'codex', source: 'system' })
     expect(within(dialog).getByRole<HTMLButtonElement>('button', {
-      name: en.acpConnected.replace('{version}', '0.177.3'),
+      name: en.acpConnected.replace('{version}', '0.177.4'),
     }).disabled).toBe(true)
     fireEvent.click(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpDisconnect }))
     await waitFor(() => {

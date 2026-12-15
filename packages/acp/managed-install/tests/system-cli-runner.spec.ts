@@ -59,11 +59,11 @@ describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('
       '  home: process.env.HOME, cwd: process.cwd(),',
       '  mode: fs.statSync(process.cwd()).mode & 0o777, secret: process.env.CODING_TEST_SECRET,',
       '}))',
-      "process.stdout.write('codex-cli 0.172.0\\n')",
+      "process.stdout.write('codex-cli 0.177.4\\n')",
     ].join('\n'))
 
     await expect(detectSystemCli('codex')).resolves.toEqual({
-      program: 'codex', state: 'installed', version: '0.172.0',
+      program: 'codex', state: 'installed', version: '0.177.4',
     })
     const observed = await readMarker(marker)
     expect(isAbsolute(observed.home)).toBe(true)
@@ -143,7 +143,7 @@ describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('
     const marker = join(root, 'cleanup.json')
     await fakeCli('codex', [
       `require('node:fs').writeFileSync(${JSON.stringify(marker)}, JSON.stringify({ home: process.env.HOME }))`,
-      "process.stdout.write('codex-cli 0.172.0\\n')",
+      "process.stdout.write('codex-cli 0.177.4\\n')",
     ].join('\n'))
     fixture.failProbeCleanup = true
 

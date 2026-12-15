@@ -8,7 +8,7 @@ function setup(overrides: Partial<Dependencies> = {}) {
   const resolveExecutable = vi.fn<Dependencies['resolveExecutable']>(async program => `/private/bin/${program}`)
   const probeVersion = vi.fn<Dependencies['probeVersion']>(async executable => ({
     kind: 'ok',
-    stdout: executable.endsWith('/codex') ? 'codex-cli 0.172.0\n' : '1.19.6\n',
+    stdout: executable.endsWith('/codex') ? 'codex-cli 0.177.4\n' : '1.19.6\n',
   }))
   const detect = createSystemCliDetector({
     platform: 'darwin',
@@ -33,7 +33,7 @@ describe('本机 ACP CLI 检测', () => {
     const codex = await detect('codex')
     const opencode = await detect('opencode')
 
-    expect(codex).toEqual({ program: 'codex', state: 'installed', version: '0.172.0' })
+    expect(codex).toEqual({ program: 'codex', state: 'installed', version: '0.177.4' })
     expect(opencode).toEqual({ program: 'opencode', state: 'installed', version: '1.19.6' })
     expect(resolveExecutable).toHaveBeenNthCalledWith(1, 'codex', ['/private/bin', '/opt/bin'], expect.any(AbortSignal))
     expect(resolveExecutable).toHaveBeenNthCalledWith(2, 'opencode', ['/private/bin', '/opt/bin'], expect.any(AbortSignal))
@@ -80,7 +80,7 @@ describe('本机 ACP CLI 检测', () => {
   })
 
   it.each([
-    ['codex', 'codex-cli 0.172.0-alpha.1+build.5', '0.172.0-alpha.1+build.5'],
+    ['codex', 'codex-cli 0.177.4-alpha.1+build.5', '0.177.4-alpha.1+build.5'],
     ['opencode', '1.19.6-dev.1\r\n', '1.19.6-dev.1'],
   ] as const)('接受 %s 的合法预发布版本', async (program, stdout, version) => {
     const { detect } = setup({ probeVersion: async () => ({ kind: 'ok', stdout }) })
@@ -89,11 +89,11 @@ describe('本机 ACP CLI 检测', () => {
   })
 
   it.each([
-    ['codex', '0.172.0'],
-    ['codex', 'codex-cli 00.172.0'],
-    ['codex', 'codex-cli 0.172.0-01'],
-    ['codex', 'codex-cli 0.172.0\nsecret'],
-    ['codex', '\u001b[32mcodex-cli 0.172.0\u001b[0m'],
+    ['codex', '0.177.4'],
+    ['codex', 'codex-cli 00.177.4'],
+    ['codex', 'codex-cli 0.177.4-01'],
+    ['codex', 'codex-cli 0.177.4\nsecret'],
+    ['codex', '\u001b[32mcodex-cli 0.177.4\u001b[0m'],
     ['opencode', 'opencode 1.19.6'],
     ['opencode', '1.19.6 extra'],
     ['opencode', '1.19.6\n1.19.7'],
@@ -156,7 +156,7 @@ describe('本机 ACP CLI 检测', () => {
     const operation = detect('codex', controller.signal)
     await entered.promise
     controller.abort(new Error('secret'))
-    gate.resolve({ kind: 'ok', stdout: 'codex-cli 0.172.0' })
+    gate.resolve({ kind: 'ok', stdout: 'codex-cli 0.177.4' })
 
     const failure: unknown = await operation.catch((error: unknown) => error)
     expect(failure).toMatchObject({ name: 'AbortError' })

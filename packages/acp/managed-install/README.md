@@ -4,17 +4,17 @@
 
 ## 发行包
 
-`RELEASES` 固定 OpenCode 1.19.6 的 macOS arm64 发行包、`@agentclientprotocol/codex-acp` 2.13.0，以及 `@openai/codex` 0.172.0 的主包和 macOS arm64 包的官方 npm 地址与 SHA-512 摘要。调用方只能从可信清单选择发行包，不得信任网络响应或外部输入提供的摘要。平台包不经 npm 的 `optionalDependencies` 和安装脚本发现。
+`RELEASES` 固定 OpenCode 1.19.6 的 macOS arm64 官方 npm 地址与 SHA-512 摘要。Codex CLI 不再使用源码内的版本清单：`resolveLatestCodexRelease` 在 Host 运行时读取 `@openai/codex` 的 npm `latest` 标签和同版本 `darwin-arm64` 平台包，并校验包名、版本、官方 HTTPS 地址及 SHA-512 摘要；`createReleaseResolver` 为同一 Host 生命周期缓存解析结果并合并并发请求。调用方不得把浏览器输入或未经校验的 registry 响应当作摘要信任根；平台包不经 npm 的 `optionalDependencies` 和安装脚本发现。
 
 ## Host 安装接口
 
-`createManagedInstaller({ root, nodePath, fetch? })` 要求 `root` 是已存在、权限不宽于 `0700` 且归当前用户所有的规范绝对真实目录，路径及祖先不得通过符号链接；`nodePath` 是调用方提供的受管 Node 绝对路径。`fetch` 可在下载前注入网络或代理。安装器不查找系统 PATH，不使用 npm、npx 或安装脚本，也不读取或转发宿主凭据。
+`createManagedInstaller({ root, nodePath, fetch?, releaseResolver? })` 要求 `root` 是已存在、权限不宽于 `0700` 且归当前用户所有的规范绝对真实目录，路径及祖先不得通过符号链接；`nodePath` 是调用方提供的受管 Node 绝对路径。`fetch` 可在 registry 元数据和下载前注入网络或代理；`releaseResolver` 可由 Host 注入共享的动态 Codex 解析器。安装器不查找系统 PATH，不使用 npm、npx 或安装脚本，也不读取或转发宿主凭据。
 
 `install('opencode', signal?, onProgress?)` 仅支持 macOS arm64：校验固定 SHA-512 后安全解包官方 `package/bin/opencode`，使用调用方指定的受管 `nodePath` 启动监督进程，以私有临时 HOME、空 PATH 和不继承凭据的环境运行原生程序的 `--version`，确认版本为 `1.19.6` 且同组进程停稳后发布。第三个参数按 `preparing`、`downloading`、`extracting`、`checking`、`finalizing` 阶段报告整数百分比和可选字节数；它只用于观察，不改变安装事务。探测限制运行时间和输出大小，不把进程输出、密钥或原始异常写入日志。`status('opencode', signal?)` 重新读取活动记录，复核固定发行摘要、可执行文件摘要与版本探测，返回 `ready` 和绝对可执行路径，或返回 `not-installed`、`invalid`、`unsupported`；不从系统程序推断状态。
 
-`install('codex', signal?, onProgress?)` 仅支持 macOS arm64：校验固定 `@openai/codex` 平台包的 SHA-512，安全解包 `vendor/aarch64-apple-darwin/bin/codex` 及其配套载荷到应用私有的 `apps/codex-cli`，并在隔离 HOME、清理环境和受管 Node 下执行固定的 `--version` 探测。只有输出严格匹配 `codex-cli 0.172.0`、文件摘要复核通过且进程组停稳时才原子发布；`status('codex', signal?)` 返回的是受管 CLI 状态。该 CLI 与 `codex-acp` 适配器分开管理，CLI 就绪不代表 ACP 连接、认证或会话执行可用。
+`install('codex', signal?, onProgress?)` 仅支持 macOS arm64：先从 Host 生命周期内的 registry 解析器取得当前 Codex 版本，再校验 `@openai/codex` 平台包的 SHA-512，安全解包 `vendor/aarch64-apple-darwin/bin/codex` 及其配套载荷到应用私有的 `apps/codex-cli`，并在隔离 HOME、清理环境和受管 Node 下执行对应版本的 `--version` 探测。只有输出严格匹配解析出的 CLI 版本、文件摘要复核通过且进程组停稳时才原子发布；`status('codex', signal?)` 从已发布回执读取并复核当前受管 CLI 版本，因此 registry 暂时不可用时仍可复核既有安装。`availableVersions('codex', signal?)` 返回当前 registry `latest` 版本，失败时拒绝新的安装或升级。该 CLI 与 `codex-acp` 适配器分开管理，CLI 就绪不代表 ACP 连接、认证或会话执行可用。
 
-Codex ACP 2.13.0 的只读包入口是 `package/dist/index.js`；Codex 0.172.0 主包入口是 `package/bin/codex.js`，macOS arm64 原生程序是 `package/vendor/aarch64-apple-darwin/bin/codex`。静态核验及 `CODEX_PATH` 的模拟分支不等于真实运行验收；平台 vendor 树必须原样保留，主包设置的 `CODEX_MANAGED_PACKAGE_ROOT` 和 `CODEX_MANAGED_BY_*` 语义尚未确认。在受支持平台上 `status('codex-acp')` 报 `blocked: unverified-runtime-closure`，安装在下载前拒绝，不回退到系统 Codex 或 ACP 程序。
+Codex ACP 适配器是 `coding-acp-manager` 的应用依赖，不由本包动态下载；它的运行闭包仍需单独验证。Codex 平台包的主包入口和 macOS arm64 原生程序路径由运行时发行元数据绑定，静态核验及 `CODEX_PATH` 的模拟分支不等于真实运行验收；主包设置的 `CODEX_MANAGED_PACKAGE_ROOT` 和 `CODEX_MANAGED_BY_*` 语义尚未确认。在受支持平台上 `status('codex-acp')` 报 `blocked: unverified-runtime-closure`，安装在下载前拒绝，不回退到系统 Codex 或 ACP 程序。
 
 每次安装先取得对应程序的独占目录锁（`<root>/locks/opencode` 或 `<root>/locks/codex-cli`），将候选版本及记录写入相应的 `apps/<program>/releases/`，然后以同一文件系统内的同步重命名替换 `current.json`。同步提交开始前的失败或取消会清理本次候选并保留旧指针；提交一经开始即不可取消，替换后新版本已提交，即使释放锁失败也须通过 `status()` 复核。旧版本保留，以免破坏仍在使用它的进程；本包不清理调用方的认证和配置。
 
@@ -52,9 +52,9 @@ Codex ACP 2.13.0 的只读包入口是 `package/dist/index.js`；Codex 0.172.0 �
 
 ## Known Limitations and Deferred Work
 
-- **发行包与启动验收范围**：固定的 Codex macOS arm64 归档已用本解包器完整解包，并在隔离环境通过 `codex --version` 与 `codex app-server --help`；OpenCode 归档仍只在测试替身和受控发行包路径上验收。解包器拒绝 PAX/GNU 扩展头。
+- **发行包与启动验收范围**：Codex macOS arm64 的验收样本已用本解包器完整解包，并在隔离环境通过 `codex --version` 与 `codex app-server --help`；运行时 registry 解析到的其他版本仍需各自通过同一摘要、解包和启动探测流程，OpenCode 归档仍只在测试替身和受控发行包路径上验收。解包器拒绝 PAX/GNU 扩展头。
 - **Codex CLI 与 ACP 适配器分离**：`codex` 的受管版本探测和文件完整性只能证明 CLI 载荷可执行，不解除 `codex-acp` 的运行闭包阻止，也不会替代 ACP 握手、认证或权限验证。
 - **Codex ACP 运行闭包未验证**：在固定依赖闭包和受管 Node／Codex 协同执行得到验证前，该渠道始终不可安装或报告可运行。
-- **版本清单固定**：安装和升级只能选择代码内固定的已校验发行包；本包不查询 registry 的动态 `latest`，也不修改用户全局 CLI。
+- **动态版本来源**：Codex 安装和升级从 npm `latest` 解析版本，并在同一 Host 生命周期内短期缓存；registry 不可用时不伪造版本、不开始新的下载，已发布安装仍按本地回执和可执行文件摘要复核。
 - **未实现卸载与自动回收**：保留旧版本和崩溃留下的孤儿候选；调用方不得把认证或配置放入版本目录并期待卸载保护。
 - **信任边界**：受管根与注入的网络实现由调用方保护；不防御能同时修改本进程私有目录的同用户进程。

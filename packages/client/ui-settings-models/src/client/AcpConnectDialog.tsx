@@ -113,6 +113,7 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
   const busyRef = useRef(false)
   const statusSequence = useRef(0)
   const installSequence = useRef(0)
+  const statusLoaded = useRef(false)
   const statusRequest = useRef<AbortController | undefined>()
   const installRequest = useRef<AbortController | undefined>()
   const connectRequest = useRef<AbortController | undefined>()
@@ -122,8 +123,11 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
     statusRequest.current?.abort()
     const controller = new AbortController()
     statusRequest.current = controller
-    setLoading(true)
-    setFresh(false)
+    const initialLoad = !statusLoaded.current
+    if (initialLoad) {
+      setLoading(true)
+      setFresh(false)
+    }
     setError(undefined)
     try {
       const response = await fetch('/api/acp/status', { signal: controller.signal })
@@ -135,6 +139,7 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
       }
       setPrograms(value)
       setFresh(true)
+      statusLoaded.current = true
     } catch {
       if (mounted.current && token === statusSequence.current && !controller.signal.aborted) {
         setError(afterInstall ? 'acpRefreshAfterInstallFailed' : 'acpStatusFailed')
@@ -180,11 +185,15 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
   const selectedSource: AcpSource = source === 'system'
     ? systemAvailable ? 'system' : managedSelectable ? 'managed' : 'system'
     : managedSelectable ? 'managed' : systemAvailable ? 'system' : 'managed'
+  // Host 状态在系统 CLI 存在时优先报告 system；用户选 managed 时仍需按所选来源判断按钮可用性。
+  const selectedSourceReady = selectedSource === 'system'
+    ? systemAvailable
+    : current?.managed.state === 'ready'
   const canInstall = selectedSource === 'managed' && fresh && !loading && !installing && version !== '' && !alreadyInstalled
     && current !== undefined && (current.managed.state === 'ready' ? current.canUpgrade : current.canInstall)
 
-  const canConnect = program === 'codex' && fresh && !loading && !installing && !connecting
-    && current?.connection.state === 'available' && current.connection.source === selectedSource
+  const canConnect = program === 'codex' && fresh && !loading && !installing && !connecting && selectedSourceReady
+    && current?.connection.state === 'available'
 
   const connect = (): void => {
     if (!canConnect) return

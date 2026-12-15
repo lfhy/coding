@@ -1,12 +1,12 @@
 # coding-acp-profile
 
-为固定的 Codex 0.172.0 和 OpenCode 1.19.6 生成受管配置计划；本包不写文件、不启动进程、不连接认证服务，也不接管调用方的设置、日志或模型选择。
+为运行时传入的 Codex 版本和 OpenCode 1.19.6 生成受管配置计划；本包不写文件、不启动进程、不连接认证服务，也不接管调用方的设置、日志或模型选择。
 
 ## 输入与结果
 
 `profileRoot` 只检查绝对路径的词法形式。调用方必须先保证根目录由应用独占、权限私有、未指向符号链接，并在每个互不信任的身份或配置之间隔离；本包的纯函数无法验证所有权、现存文件、并发替换或真实路径。文件写入方必须自行防止符号链接、竞态及非私有权限，不得把其他应用的 HOME 用作根目录。
 
-`prepareProfile` 接收程序、根目录和认证方式，拒绝未知字段。服务地址、路径和凭据引用均为**非敏感输入**：调用方不得把密码或密钥放进地址路径、主机名、引用或目录名。地址只允许 HTTPS 或数值回环 HTTP，拒绝用户信息、查询、片段和百分号编码。该检查无法判断某个合法路径是否被错误地用来承载密钥。
+`prepareProfile` 接收程序、由发行解析器提供的 Codex `version`、根目录和认证方式，拒绝未知字段。服务地址、路径和凭据引用均为**非敏感输入**：调用方不得把密码或密钥放进地址路径、主机名、引用或目录名。地址只允许 HTTPS 或数值回环 HTTP，拒绝用户信息、查询、片段和百分号编码。该检查无法判断某个合法路径是否被错误地用来承载密钥。
 
 - `openai-api`：Codex 使用独立的 OpenAI Responses 兼容提供方，写入 `base_url`、`wire_api = "responses"` 和固定的 `env_key` 名称；`apiKeyRef` 是凭据服务引用。连接目标可由用户指定，调用方须告知用户目标能收到 API Key 和内容。
 - `chatgpt`：Codex 使用内置 OpenAI 提供方，要求 ChatGPT 登录并将上游凭据存储模式设为 `file`。本包不完成登录，也不会把凭据写入配置；上游 Codex 自己可能在隔离的 `CODEX_HOME/auth.json` 保存登录令牌，该文件是敏感凭据而非可公开配置，调用方须保护、隔离并按自身策略删除。
@@ -19,7 +19,7 @@
 
 ## 上游依据
 
-Codex [提供方源码](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/model-provider-info/src/lib.rs)定义 `base_url`、`env_key`、`wire_api` 与 `requires_openai_auth`；其[配置源码](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/config/src/config_toml.rs)定义登录与凭据存储字段。其[配置加载器](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/config/src/loader/mod.rs)会过滤项目配置层中的 `openai_base_url`、`model_provider` 和 `model_providers` 等字段；系统及受管配置层仍参与合并，隔离 HOME 无法屏蔽它们。
+Codex 配置语义以已验收的上游配置源码为依据；其[提供方源码](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/model-provider-info/src/lib.rs)定义 `base_url`、`env_key`、`wire_api` 与 `requires_openai_auth`；其[配置源码](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/config/src/config_toml.rs)定义登录与凭据存储字段。其[配置加载器](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/config/src/loader/mod.rs)会过滤项目配置层中的 `openai_base_url`、`model_provider` 和 `model_providers` 等字段；系统及受管配置层仍参与合并，隔离 HOME 无法屏蔽它们。
 
 系统或受管配置可设置 `openai_base_url`：使用 ChatGPT 内置 OpenAI 路由时，这可能将访问令牌和对话内容发送到未经用户明确确认的网关。
 
@@ -47,7 +47,7 @@ OpenCode [配置路径](https://github.com/anomalyco/opencode/blob/v1.19.6/packa
 
 ## Known Limitations and Deferred Work
 
-- **OpenCode 关闭**：固定版本缺少已验证的禁止后台依赖安装能力，也没有经端到端验证的只回环启动方案；不得绕过阻止结果启动。需要上游明确的关闭开关及可证明的回环约束后再实现。
-- **ChatGPT 网关关闭**：虽可在固定版本中配置 `requires_openai_auth` 和独立的 `env_http_headers`，本包无法约束 ACP 后续模型切换或验证网关实际使用 OpenAI 模型，故不生成可启动配置。后续必须在运行时强制官方模型、保证网关凭据只用独立非 `Authorization` 头和环境引用，并完成端到端安全验证；不得把这当作完整 OAuth 支持。
+- **OpenCode 关闭**：已验证的固定版本缺少禁止后台依赖安装能力，也没有经端到端验证的只回环启动方案；不得绕过阻止结果启动。需要上游明确的关闭开关及可证明的回环约束后再实现。
+- **ChatGPT 网关关闭**：虽可在已验收的配置结构中设置 `requires_openai_auth` 和独立的 `env_http_headers`，本包无法约束 ACP 后续模型切换或验证网关实际使用 OpenAI 模型，故不生成可启动配置。后续必须在运行时强制官方模型、保证网关凭据只用独立非 `Authorization` 头和环境引用，并完成端到端安全验证；不得把这当作完整 OAuth 支持。
 - **运行闭包与其他配置层**：受管 Codex ACP 的安装闭包尚未验证，本包不注册到共享装配。上游还可读取系统、设备管理配置和经字段过滤的项目配置；启动方必须先核验生效配置和其优先级，不能只凭本包的文件声称完全隔离。无此验证时不得启动。
 - **无真实登录测试**：未验证真实网络、上游服务、登录、认证令牌流、进程日志或外部程序的数据落盘行为。

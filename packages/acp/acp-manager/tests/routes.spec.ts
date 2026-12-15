@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   detect: vi.fn(),
   create: vi.fn(),
   status: vi.fn(),
+  availableVersions: vi.fn(),
   install: vi.fn(),
   supported: vi.fn(() => true),
 }))
@@ -19,8 +20,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('coding-acp-managed-install', () => ({
   RELEASES: {
     opencode: { version: '1.19.6' },
-    codex: { version: '0.172.0' },
-    codexDarwinArm64: { version: '0.172.0-darwin-arm64' },
   },
   detectSystemCli: mocks.detect,
   createManagedInstaller: mocks.create,
@@ -82,13 +81,14 @@ async function rawHost(host: string): Promise<string> {
 
 beforeEach(() => {
   mocks.detect.mockImplementation(async (program: string) => program === 'codex'
-    ? { program, state: 'installed', version: '0.172.0' }
+    ? { program, state: 'installed', version: '0.177.4' }
     : { program, state: 'not-found' })
   mocks.status.mockImplementation(async (program: string) => program === 'codex'
     ? { program, state: 'not-installed' }
     : { program: 'opencode', state: 'not-installed' })
   mocks.install.mockResolvedValue({ program: 'opencode', state: 'ready', version: '1.19.6', executable: '/private/bin/opencode' })
-  mocks.create.mockReturnValue({ status: mocks.status, install: mocks.install })
+  mocks.availableVersions.mockImplementation(async (program: string) => program === 'codex' ? ['0.177.4'] : ['1.19.6'])
+  mocks.create.mockReturnValue({ status: mocks.status, availableVersions: mocks.availableVersions, install: mocks.install })
   mocks.supported.mockReturnValue(true)
 })
 
@@ -114,10 +114,10 @@ describe('ACP manager routes', () => {
         item !== null && typeof item === 'object' && (item as Record<string, unknown>).program === program)
     expect(statusFor('codex')).toEqual({
       program: 'codex',
-      system: { state: 'installed', version: '0.172.0' },
+      system: { state: 'installed', version: '0.177.4' },
       managed: { state: 'not-installed' },
-      availableVersions: ['0.172.0'], canInstall: true, canUpgrade: false,
-      operation: 'idle', progress: null, connection: { state: 'available', source: 'system', version: '0.172.0' },
+      availableVersions: ['0.177.4'], canInstall: true, canUpgrade: false,
+      operation: 'idle', progress: null, connection: { state: 'available', source: 'system', version: '0.177.4' },
     })
     expect(statusFor('opencode')).toEqual({
       program: 'opencode',
@@ -178,42 +178,42 @@ describe('ACP manager routes', () => {
   })
 
   it('installs the managed Codex CLI while keeping its ACP connection state separate', async () => {
-    mocks.install.mockResolvedValueOnce({ program: 'codex', state: 'ready', version: '0.172.0', executable: '/private/bin/codex' })
+    mocks.install.mockResolvedValueOnce({ program: 'codex', state: 'ready', version: '0.177.4', executable: '/private/bin/codex' })
     await boot()
-    const response = await post({ program: 'codex', version: '0.172.0' })
+    const response = await post({ program: 'codex', version: '0.177.4' })
     expect(response.status).toBe(200)
     expect(response.body).toEqual({
       ok: true,
-      value: { program: 'codex', managed: { state: 'ready', version: '0.172.0' } },
+      value: { program: 'codex', managed: { state: 'ready', version: '0.177.4' } },
     })
     expect(mocks.install).toHaveBeenCalledWith('codex', expect.any(AbortSignal), expect.any(Function))
     mocks.status.mockImplementation(async (program: string) => program === 'codex'
-      ? { program, state: 'ready', version: '0.172.0', executable: '/private/bin/codex' }
+      ? { program, state: 'ready', version: '0.177.4', executable: '/private/bin/codex' }
       : { program: 'opencode', state: 'not-installed' })
     const status = await request('/api/acp/status')
     const codex = (status.body.value as { programs: readonly { program: string; managed: unknown; connection: unknown }[] }).programs
       .find(item => item.program === 'codex')
-    expect(codex?.managed).toEqual({ state: 'ready', version: '0.172.0' })
-    expect(codex?.connection).toEqual({ state: 'available', source: 'system', version: '0.172.0' })
+    expect(codex?.managed).toEqual({ state: 'ready', version: '0.177.4' })
+    expect(codex?.connection).toEqual({ state: 'available', source: 'system', version: '0.177.4' })
   })
 
   it('uses the user-facing Codex version when installing the managed CLI', async () => {
     mocks.install.mockResolvedValueOnce({
-      program: 'codex', state: 'ready', version: '0.172.0', executable: '/private/bin/codex',
+      program: 'codex', state: 'ready', version: '0.177.4', executable: '/private/bin/codex',
     })
     await boot()
-    const response = await post({ program: 'codex', version: '0.172.0' })
+    const response = await post({ program: 'codex', version: '0.177.4' })
     expect(response.status).toBe(200)
     expect(response.body).toEqual({
       ok: true,
-      value: { program: 'codex', managed: { state: 'ready', version: '0.172.0' } },
+      value: { program: 'codex', managed: { state: 'ready', version: '0.177.4' } },
     })
     expect(mocks.install).toHaveBeenCalledWith('codex', expect.any(AbortSignal), expect.any(Function))
   })
 
-  it('projects a ready managed Codex CLI separately from the blocked ACP connection', async () => {
+  it('projects a ready managed Codex CLI separately from its ACP connection state', async () => {
     mocks.status.mockImplementation(async (program: string) => program === 'codex'
-      ? { program, state: 'ready', version: '0.172.0', executable: '/private/bin/codex' }
+      ? { program, state: 'ready', version: '0.177.4', executable: '/private/bin/codex' }
       : { program: 'opencode', state: 'not-installed' })
     await boot()
     const response = await request('/api/acp/status')
@@ -222,8 +222,8 @@ describe('ACP manager routes', () => {
     expect(value.programs).toEqual(expect.arrayContaining([
       expect.objectContaining({
         program: 'codex',
-        managed: { state: 'ready', version: '0.172.0' },
-        connection: { state: 'available', source: 'system', version: '0.172.0' },
+        managed: { state: 'ready', version: '0.177.4' },
+        connection: { state: 'available', source: 'system', version: '0.177.4' },
       }),
     ]))
     expect(JSON.stringify(response.body)).not.toContain('/private/bin/codex')

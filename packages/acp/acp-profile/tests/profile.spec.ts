@@ -7,6 +7,7 @@ import type { PreparedProfile, ProfileInput } from '../src/index.ts'
 const root = profileRoot(join(process.cwd(), 'packages/acp/acp-profile/.isolated-test-home'))
 const apiInput: ProfileInput = {
   agent: 'codex',
+  version: '0.177.4',
   root,
   auth: { kind: 'openai-api', baseUrl: 'https://api.example.invalid/v1', apiKeyRef: 'OPENAI_TEST_KEY' },
 }
@@ -21,7 +22,7 @@ describe('受管配置', () => {
   it('生成固定版本 Codex Responses API 配置，仅携带凭据引用', () => {
     const profile = prepared()
     expect(profile.agent).toBe('codex')
-    expect(profile.version).toBe('0.172.0')
+    expect(profile.version).toBe('0.177.4')
     expect(profile.file.path).toBe(join(root, 'codex/config.toml'))
     expect(profile.file.content).toContain('model_provider = "coding_openai"')
     expect(profile.file.content).toContain('base_url = "https://api.example.invalid/v1"')
@@ -52,7 +53,7 @@ describe('受管配置', () => {
   })
 
   it('ChatGPT 使用上游登录，不继承 API Key 或改写服务地址', () => {
-    const profile = prepared({ agent: 'codex', root, auth: { kind: 'chatgpt' } })
+    const profile = prepared({ agent: 'codex', version: '0.177.4', root, auth: { kind: 'chatgpt' } })
     expect(profile.file.content).toContain('model_provider = "openai"')
     expect(profile.file.content).toContain('forced_login_method = "chatgpt"')
     expect(profile.file.content).toContain('cli_auth_credentials_store = "file"')
@@ -71,9 +72,9 @@ describe('受管配置', () => {
 
   it('未确认网关转发风险时拒绝，确认后仍禁止缺少模型约束的网关', () => {
     const auth = { kind: 'chatgpt-gateway', baseUrl: 'https://gateway.example.invalid', confirmedTokenAndContentForwarding: false } as const
-    expect(() => prepareProfile({ agent: 'codex', root, auth })).toThrow(GATEWAY_DISCLOSURE)
+    expect(() => prepareProfile({ agent: 'codex', version: '0.177.4', root, auth })).toThrow(GATEWAY_DISCLOSURE)
     expect(prepareProfile({
-      agent: 'codex', root,
+      agent: 'codex', version: '0.177.4', root,
       auth: { ...auth, confirmedTokenAndContentForwarding: true, gatewayKeyRef: 'GATEWAY_KEY' },
     })).toEqual({ status: 'blocked', reason: 'gateway-model-control', disclosure: GATEWAY_DISCLOSURE })
   })
@@ -84,7 +85,7 @@ describe('受管配置', () => {
       confirmedTokenAndContentForwarding: true,
     } as const
     for (const extra of [{ model: 'third-party-model' }, { header: 'Authorization' }]) {
-      expect(() => prepareProfile({ agent: 'codex', root, auth: { ...auth, ...extra } })).toThrow('无效字段')
+      expect(() => prepareProfile({ agent: 'codex', version: '0.177.4', root, auth: { ...auth, ...extra } })).toThrow('无效字段')
     }
   })
 
@@ -165,7 +166,7 @@ describe('进程环境覆盖', () => {
     expect(() => spawnEnvironment(profile, [], [''])).toThrow('凭据不可用')
     expect(() => spawnEnvironment(profile, [], ['secret\nleak'])).toThrow('凭据不可用')
     expect(() => spawnEnvironment(profile, ['bad=name'], ['valid'])).toThrow('变量名称无效')
-    const chatgpt = prepared({ agent: 'codex', root, auth: { kind: 'chatgpt' } })
+    const chatgpt = prepared({ agent: 'codex', version: '0.177.4', root, auth: { kind: 'chatgpt' } })
     expect(() => spawnEnvironment(chatgpt, [], ['not-allowed'])).toThrow('环境输入无效')
     expect(spawnEnvironment(chatgpt, [], []).OPENAI_API_KEY).toBeUndefined()
   })

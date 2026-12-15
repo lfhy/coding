@@ -35,7 +35,7 @@ vi.mock('../src/releases.ts', async (importOriginal) => {
   const { createHash } = await import('node:crypto')
   const { tarball } = await import('./fixtures.ts')
   const opencodeExecutable = `#!${process.execPath}\nif (process.env.CODING_TEST_SECRET || process.env.PATH || process.argv[2] !== '--version') process.exit(2)\nprocess.stdout.write('1.19.6\\n')\n`
-  const codexExecutable = `#!${process.execPath}\nif (process.env.CODING_TEST_SECRET || process.argv[2] !== '--version') process.exit(2)\nprocess.stdout.write('codex-cli 0.172.0\\n')\n`
+  const codexExecutable = `#!${process.execPath}\nif (process.env.CODING_TEST_SECRET || process.argv[2] !== '--version') process.exit(2)\nprocess.stdout.write('codex-cli 0.177.4\\n')\n`
   fixture.bytes = tarball([
     { path: 'package/bin/opencode', data: opencodeExecutable, mode: 0o755 },
     { path: 'package/package.json', data: '{"name":"fake-opencode"}' },
@@ -46,12 +46,20 @@ vi.mock('../src/releases.ts', async (importOriginal) => {
   ])
   const integrity = `sha512-${createHash('sha512').update(fixture.bytes).digest('base64')}`
   const codexIntegrity = `sha512-${createHash('sha512').update(fixture.codexBytes).digest('base64')}`
-  return {
-    RELEASES: {
-      ...original.RELEASES,
-      opencode: { ...original.RELEASES.opencode, integrity },
-      codexDarwinArm64: { ...original.RELEASES.codexDarwinArm64, integrity: codexIntegrity },
+  const codexRelease = {
+    cli: { name: '@openai/codex', version: '0.177.4', url: 'https://registry.npmjs.org/@openai/codex/-/codex-0.177.4.tgz', integrity },
+    platform: {
+      name: '@openai/codex', version: '0.177.4-darwin-arm64',
+      url: 'https://registry.npmjs.org/@openai/codex/-/codex-0.177.4-darwin-arm64.tgz', integrity: codexIntegrity,
     },
+  }
+  return {
+    ...original,
+    RELEASES: { ...original.RELEASES, opencode: { ...original.RELEASES.opencode, integrity } },
+    createReleaseResolver: vi.fn(() => ({
+      latest: vi.fn(async () => codexRelease),
+      version: vi.fn(async () => codexRelease),
+    })),
   }
 })
 
@@ -84,7 +92,7 @@ function fakeFetch(): typeof fetch {
   const opencodeBytes = fixture.bytes
   const codexBytes = fixture.codexBytes
   return vi.fn(async (input) => {
-    const bytes = String(input).includes('codex-0.172.0-darwin-arm64') ? codexBytes : opencodeBytes
+    const bytes = String(input).includes('codex-0.177.4-darwin-arm64') ? codexBytes : opencodeBytes
     return new Response(Uint8Array.from(bytes))
   }) as typeof fetch
 }
@@ -116,7 +124,7 @@ describe('受管安装事务', () => {
     const executable = await readyCodexPath()
     expect(executable.endsWith('/vendor/aarch64-apple-darwin/bin/codex')).toBe(true)
     expect(await installer().status('codex')).toEqual({
-      program: 'codex', state: 'ready', version: '0.172.0', executable,
+      program: 'codex', state: 'ready', version: '0.177.4', executable,
     })
     expect(await installer().status('codex-acp')).toEqual({
       program: 'codex-acp', state: 'blocked', reason: 'unverified-runtime-closure',

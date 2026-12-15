@@ -67,6 +67,7 @@ minimumReleaseAgeExclude:
   - node-addon-require-builtin-win32-x64-msvc@0.1.4
   - node-addon-require-builtin@0.1.4
   - isomorphic-git@1.44.14
+  - '@agentclientprotocol/codex-acp@2.15.0'
 
 patchedDependencies:
   '@earendil-works/pi-ai@0.82.1': patches/@earendil-works__pi-ai@0.82.1.patch

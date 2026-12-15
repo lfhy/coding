@@ -20,7 +20,8 @@ import {
 import { probeManagedExecutable } from './managed-probe.ts'
 import { isSupportedPlatform } from './platform.ts'
 import { ProbeStillRunningError } from './probe-error.ts'
-import { RELEASES } from './releases.ts'
+import { RELEASES, createReleaseResolver } from './releases.ts'
+import type { CodexRelease, ReleaseResolver } from './releases.ts'
 
 /** 当前可由 Host 选择的受管程序。 */
 export type ManagedProgram = 'opencode' | 'codex' | 'codex-acp'
@@ -47,16 +48,26 @@ export interface ManagedInstallerOptions {
   root: string
   nodePath: string
   fetch?: typeof globalThis.fetch
+  /** Host 生命周期内共享的动态 Codex 发行解析器；省略时按 fetch 创建。 */
+  releaseResolver?: ReleaseResolver
 }
+
+/** 当前可下载发行包的程序标识。 */
+export type ManagedInstallableProgram = 'opencode' | 'codex'
 
 /** Host 对受管安装生命周期的访问接口。 */
 export interface ManagedInstaller {
+  availableVersions(program: ManagedInstallableProgram, signal?: AbortSignal): Promise<readonly string[]>
   install(program: ManagedProgram, signal?: AbortSignal, onProgress?: ManagedInstallProgressListener): Promise<ManagedInstallStatus>
   status(program: ManagedProgram, signal?: AbortSignal): Promise<ManagedInstallStatus>
 }
 
 function assertProgram(program: unknown): asserts program is ManagedProgram {
   if (program !== 'opencode' && program !== 'codex' && program !== 'codex-acp') throw new Error('受管程序标识无效')
+}
+
+function assertInstallableProgram(program: unknown): asserts program is ManagedInstallableProgram {
+  if (program !== 'opencode' && program !== 'codex') throw new Error('受管程序标识无效')
 }
 
 async function appDirectories(root: string, program: 'opencode' | 'codex-cli'): Promise<string> {
@@ -93,10 +104,10 @@ async function currentStatus(root: string, nodePath: string, program: ManagedPro
   if (!pointer) return { program, state: 'not-installed' }
   try {
     if (program === 'codex') {
-      const executable = await inspectCodexRelease(app, pointer, signal)
-      await probeManagedExecutable(executable, `codex-cli ${RELEASES.codex.version}`, app, nodePath, signal)
+      const inspected = await inspectCodexRelease(app, pointer, signal)
+      await probeManagedExecutable(inspected.executable, `codex-cli ${inspected.version}`, app, nodePath, signal)
       await inspectCodexRelease(app, pointer, signal)
-      return { program, state: 'ready', version: RELEASES.codex.version, executable }
+      return { program: 'codex', state: 'ready', version: inspected.version, executable: inspected.executable }
     }
     const executable = await inspectRelease(app, pointer, signal)
     await probeManagedExecutable(executable, RELEASES.opencode.version, app, nodePath, signal)
@@ -198,11 +209,12 @@ async function installOpenCode(
   })
 }
 
-/** 安装固定的 Codex CLI；该事务不改变 codex-acp 的安全阻止状态。 */
+/** 安装运行时解析的 Codex CLI；该事务不改变 codex-acp 的安全阻止状态。 */
 async function installCodexCli(
   root: string,
   nodePath: string,
   network: typeof globalThis.fetch | undefined,
+  codexRelease: CodexRelease,
   signal?: AbortSignal,
   onProgress?: ManagedInstallProgressListener,
 ): Promise<ManagedInstallStatus> {
@@ -228,7 +240,7 @@ async function installCodexCli(
       await mkdir(directory, { mode: 0o700 })
       created = true
       onProgress?.({ phase: 'downloading', percent: 10 })
-      archive = await downloadVerifiedArchive(RELEASES.codexDarwinArm64, {
+      archive = await downloadVerifiedArchive(codexRelease.platform, {
         directory,
         maxBytes: 512 * 1024 * 1024,
         ...(network ? { fetch: network } : {}),
@@ -261,13 +273,13 @@ async function installCodexCli(
       const executable = join(payload, CODEX_EXECUTABLE)
       onProgress?.({ phase: 'checking', percent: 85 })
       const executableHash = await executableDigest(executable, signal)
-      await probeManagedExecutable(executable, `codex-cli ${RELEASES.codex.version}`, directory, nodePath, signal)
+      await probeManagedExecutable(executable, `codex-cli ${codexRelease.cli.version}`, directory, nodePath, signal)
       if (await executableDigest(executable, signal) !== executableHash) throw new Error('受管程序探测时发生更改')
       await writeRecord(join(directory, 'receipt.json'), {
         format: 1,
         name: 'codex',
-        version: RELEASES.codex.version,
-        integrity: RELEASES.codexDarwinArm64.integrity,
+        version: codexRelease.cli.version,
+        integrity: codexRelease.platform.integrity,
         executableHash,
       })
       await writeRecord(pointer, { format: 1, release })
@@ -275,7 +287,7 @@ async function installCodexCli(
       onProgress?.({ phase: 'finalizing', percent: 95 })
       renameSync(pointer, join(app, 'current.json'))
       committed = true
-      return { program: 'codex', state: 'ready', version: RELEASES.codex.version, executable }
+      return { program: 'codex', state: 'ready', version: codexRelease.cli.version, executable }
     } catch (error) {
       if (error instanceof ProbeStillRunningError) throw error
       const errors: unknown[] = []
@@ -290,19 +302,28 @@ async function installCodexCli(
 /**
  * 创建 Host 持有的受管安装器；不搜索 PATH，也不运行安装脚本。
  * @param options - 已存在的私有根、受管 Node 路径及可选的网络出站。
- * @returns 固定发行包的安装与状态接口。
+ * @returns 动态发行解析、安装与状态接口。
  */
 export function createManagedInstaller(options: ManagedInstallerOptions): ManagedInstaller {
   const { root, nodePath, fetch: network } = options
   if (!isAbsolute(root) || !isAbsolute(nodePath)) throw new Error('受管根与 Node 路径必须是绝对路径')
+  const releaseResolver = options.releaseResolver ?? createReleaseResolver(network ?? globalThis.fetch)
   return {
+    async availableVersions(program, signal) {
+      assertInstallableProgram(program)
+      if (program === 'opencode') return [RELEASES.opencode.version]
+      return [(await releaseResolver.latest(signal)).cli.version]
+    },
     async install(program, signal, onProgress) {
       assertProgram(program)
       await assertPrivateDirectory(root)
       signal?.throwIfAborted()
       if (!isSupportedPlatform()) throw new Error('当前平台不支持受管程序安装')
       if (program === 'codex-acp') throw new Error('Codex ACP 运行依赖闭包尚未验证，无法安全安装')
-      if (program === 'codex') return installCodexCli(root, nodePath, network, signal, onProgress)
+      if (program === 'codex') {
+        const codexRelease = await releaseResolver.latest(signal)
+        return installCodexCli(root, nodePath, network, codexRelease, signal, onProgress)
+      }
       return installOpenCode(root, nodePath, network, signal, onProgress)
     },
     status: (program, signal) => currentStatus(root, nodePath, program, signal),

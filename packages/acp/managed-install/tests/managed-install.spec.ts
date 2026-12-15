@@ -3,7 +3,13 @@ import { lstat, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { downloadVerifiedArchive, extractVerifiedArchive, RELEASES } from '../src/index.ts'
+import {
+  createReleaseResolver,
+  downloadVerifiedArchive,
+  extractVerifiedArchive,
+  RELEASES,
+  resolveLatestCodexRelease,
+} from '../src/index.ts'
 import type { VerifiedArchive } from '../src/index.ts'
 import { TarReader } from '../src/tar-reader.ts'
 import { tarball } from './fixtures.ts'
@@ -21,6 +27,10 @@ function source(bytes: Buffer) {
   return { url: 'https://example.invalid/package.tgz', integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}` }
 }
 
+function requestUrl(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+}
+
 function fakeFetch(bytes: Buffer): typeof fetch {
   return vi.fn(async () => new Response(Uint8Array.from(bytes)))
 }
@@ -36,19 +46,84 @@ function extract(archive: VerifiedArchive, overrides: { maxUnpackedBytes?: numbe
 }
 
 describe('受管发行包下载', () => {
-  it('固定官方版本、平台包 URL 和完整性摘要', () => {
-    expect(RELEASES.opencode).toMatchObject({ name: 'opencode-darwin-arm64', version: '1.19.6', url: 'https://registry.npmjs.org/opencode-darwin-arm64/-/opencode-darwin-arm64-1.19.6.tgz' })
-    expect(RELEASES.codexAcp).toMatchObject({ name: '@agentclientprotocol/codex-acp', version: '2.13.0' })
-    expect(RELEASES.codex.version).toBe('0.172.0')
-    expect(RELEASES.codexDarwinArm64.version).toBe('0.172.0-darwin-arm64')
-    expect(RELEASES.codexAcp.url).toBe('https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.13.0.tgz')
-    expect(RELEASES.codex.url).toBe('https://registry.npmjs.org/@openai/codex/-/codex-0.172.0.tgz')
-    expect(RELEASES.codexDarwinArm64.url).toBe('https://registry.npmjs.org/@openai/codex/-/codex-0.172.0-darwin-arm64.tgz')
-    for (const release of Object.values(RELEASES)) expect(release.integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/)
-    expect(RELEASES.opencode.integrity).toBe('sha512-GZjEsOTlr/e8fUF+lsFtTJGNIyHfUZcN9+iN6uXAbsH6t1PJABZrWE+5Lu2raX7g/EUXXCCB9NJ9L0AyMcWkKA==')
-    expect(RELEASES.codexAcp.integrity).toBe('sha512-qOQd2/H2o7vILcjkSome6njdXgBym5wg8csZCucDuPzgyuy4zkLpuGjrgM+XvpkLEt7zEizXg8bMKOhXhsV4ZQ==')
-    expect(RELEASES.codex.integrity).toBe('sha512-yHf/6wbw4Zvha2M2ylDhDrU9FgfKLYgV6xSzSjlz3gxQNsiVLkXo+fPGwBqvP0A5geLtZs9wAbq+1v7+ZVWJ0g==')
-    expect(RELEASES.codexDarwinArm64.integrity).toBe('sha512-B239wE7pGeOmjylfqLymDIwuL4QgQR7pQZc5phHpZ3t8UVkno9AS3dNPEprm7AzZHw3kf2I6Uf+uOFfjGegELQ==')
+  it('从 npm latest 元数据解析 Codex，并缓存同一 Host 生命周期的结果', async () => {
+    const cliIntegrity = source(Buffer.from('cli')).integrity
+    const platformIntegrity = source(Buffer.from('platform')).integrity
+    const calls: string[] = []
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = requestUrl(input)
+      calls.push(url)
+      if (url.endsWith('/latest')) return new Response(JSON.stringify({
+        name: '@openai/codex', version: '0.177.4',
+        dist: { tarball: 'https://registry.npmjs.org/@openai/codex/-/codex-0.177.4.tgz', integrity: cliIntegrity },
+      }))
+      return new Response(JSON.stringify({
+        name: '@openai/codex', version: '0.177.4-darwin-arm64',
+        dist: {
+          tarball: 'https://registry.npmjs.org/@openai/codex/-/codex-0.177.4-darwin-arm64.tgz',
+          integrity: platformIntegrity,
+        },
+      }))
+    }) as typeof globalThis.fetch
+    const first = await resolveLatestCodexRelease(fetch)
+    const resolver = createReleaseResolver(fetch)
+    const second = await resolver.latest()
+    const third = await resolver.latest()
+    expect(first.cli.version).toBe('0.177.4')
+    expect(first.platform.version).toBe('0.177.4-darwin-arm64')
+    expect(second).toEqual(third)
+    expect(calls.filter(url => url.endsWith('/latest'))).toHaveLength(2)
+    expect(calls.filter(url => url.endsWith('0.177.4-darwin-arm64'))).toHaveLength(2)
+  })
+
+  it('拒绝 registry 返回的非官方地址、错误包名或错误摘要', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({
+      name: '@openai/other', version: '0.177.4',
+      dist: { tarball: 'https://registry.npmjs.org/@openai/codex/-/codex-0.177.4.tgz', integrity: source(Buffer.from('x')).integrity },
+    }))) as typeof globalThis.fetch
+    await expect(resolveLatestCodexRelease(fetch)).rejects.toThrow('不匹配')
+
+    const badPath = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify({
+      name: '@openai/codex', version: requestUrl(input).endsWith('/latest') ? '0.177.4' : '0.177.4-darwin-arm64',
+      dist: {
+        tarball: 'https://registry.npmjs.org/elsewhere/codex-0.177.4.tgz',
+        integrity: source(Buffer.from('x')).integrity,
+      },
+    }))) as typeof globalThis.fetch
+    await expect(resolveLatestCodexRelease(badPath)).rejects.toThrow('地址')
+
+    const badIntegrity = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify({
+      name: '@openai/codex', version: requestUrl(input).endsWith('/latest') ? '0.177.4' : '0.177.4-darwin-arm64',
+      dist: {
+        tarball: `https://registry.npmjs.org/@openai/codex/-/${requestUrl(input).endsWith('/latest') ? 'codex-0.177.4.tgz' : 'codex-0.177.4-darwin-arm64.tgz'}`,
+        integrity: 'sha512-invalid',
+      },
+    }))) as typeof globalThis.fetch
+    await expect(resolveLatestCodexRelease(badIntegrity)).rejects.toThrow('不匹配')
+  })
+
+  it('在解析前限制 registry 元数据的声明和实际字节数', async () => {
+    const oversizedHeader = vi.fn(async () => new Response('{}', {
+      headers: { 'content-length': String(512 * 1024 + 1) },
+    })) as typeof globalThis.fetch
+    await expect(resolveLatestCodexRelease(oversizedHeader)).rejects.toThrow('大小上限')
+
+    const oversizedBody = vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(512 * 1024))
+        controller.enqueue(new Uint8Array(1))
+        controller.close()
+      },
+    }))) as typeof globalThis.fetch
+    await expect(resolveLatestCodexRelease(oversizedBody)).rejects.toThrow('大小上限')
+  })
+
+  it('保留 OpenCode 的固定受管归档摘要', () => {
+    expect(RELEASES.opencode).toMatchObject({
+      name: 'opencode-darwin-arm64', version: '1.19.6',
+      url: 'https://registry.npmjs.org/opencode-darwin-arm64/-/opencode-darwin-arm64-1.19.6.tgz',
+    })
+    expect(RELEASES.opencode.integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/)
     expect(Object.isFrozen(RELEASES)).toBe(true)
     expect(Object.isFrozen(RELEASES.opencode)).toBe(true)
   })

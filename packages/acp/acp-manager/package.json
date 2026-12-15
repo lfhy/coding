@@ -20,7 +20,7 @@
   "files": ["lib/index.js", "lib/invariant.js", "lib/types/**/*.d.ts"],
   "license": "MIT",
   "dependencies": {
-    "@agentclientprotocol/codex-acp": "2.13.0",
+    "@agentclientprotocol/codex-acp": "2.15.0",
     "@deepseek-ai/schemastery": "workspace:^"
   },
   "peerDependencies": {

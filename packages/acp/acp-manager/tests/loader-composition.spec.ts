@@ -21,15 +21,12 @@ const mocks = vi.hoisted(() => ({
   detect: vi.fn(),
   create: vi.fn(),
   status: vi.fn(),
+  availableVersions: vi.fn(),
   install: vi.fn(),
 }))
 
 vi.mock('coding-acp-managed-install', () => ({
-  RELEASES: {
-    opencode: { version: '1.19.6' },
-    codex: { version: '0.172.0' },
-    codexDarwinArm64: { version: '0.172.0-darwin-arm64' },
-  },
+  RELEASES: { opencode: { version: '1.19.6' } },
   detectSystemCli: mocks.detect,
   createManagedInstaller: mocks.create,
 }))
@@ -48,7 +45,8 @@ beforeEach(() => {
   mocks.detect.mockResolvedValue({ state: 'not-found' })
   mocks.status.mockResolvedValue({ program: 'opencode', state: 'not-installed' })
   mocks.install.mockResolvedValue({ program: 'opencode', state: 'ready', version: '1.19.6' })
-  mocks.create.mockReturnValue({ status: mocks.status, install: mocks.install })
+  mocks.availableVersions.mockResolvedValue(['1.19.6'])
+  mocks.create.mockReturnValue({ status: mocks.status, availableVersions: mocks.availableVersions, install: mocks.install })
 })
 
 afterEach(async () => {

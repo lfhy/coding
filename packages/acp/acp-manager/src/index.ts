@@ -10,7 +10,7 @@ import z from '@deepseek-ai/schemastery'
 import { connectAcpSession } from 'coding-acp-client'
 import type { AcpSession } from 'coding-acp-client'
 import { trusted } from 'coding-browser-ego-host'
-import { createManagedInstaller, RELEASES } from 'coding-acp-managed-install'
+import { createManagedInstaller } from 'coding-acp-managed-install'
 import type { ManagedInstallStatus, ManagedInstaller } from 'coding-acp-managed-install'
 import { detectSystemCli, resolveSystemCliExecutable } from 'coding-acp-managed-install'
 import type {} from 'coding-host-webserver'
@@ -67,7 +67,6 @@ export const Config: z<Config> = z.object({
 
 const PROGRAMS: readonly AcpManagedProgram[] = ['codex', 'opencode']
 const MAX_BODY_BYTES = 16 * 1024
-const SUPPORTED_OPENCODE_VERSION = RELEASES.opencode.version
 const require = createRequire(import.meta.url)
 type ConnectionSource = 'system' | 'managed'
 
@@ -218,12 +217,6 @@ function mapManaged(program: AcpManagedProgram, status: ManagedInstallStatus): M
   return { state: status.state }
 }
 
-function availableVersions(program: AcpManagedProgram): readonly string[] {
-  if (!isSupportedPlatform()) return []
-  // 对外展示 CLI 的版本；darwin-arm64 后缀只是内部归档包标识。
-  return program === 'codex' ? [RELEASES.codex.version] : [SUPPORTED_OPENCODE_VERSION]
-}
-
 function canInstall(): boolean {
   return isSupportedPlatform()
 }
@@ -364,7 +357,11 @@ export class AcpManager extends Service {
       try { managed = mapManaged(program, await this.installer.status(program, signal)) }
       catch { signal?.throwIfAborted(); managed = { state: 'invalid' } }
     }
-    const versions = availableVersions(program)
+    let versions: readonly string[] = []
+    if (isSupportedPlatform()) {
+      try { versions = await this.installer.availableVersions(program, signal) }
+      catch { signal?.throwIfAborted() }
+    }
     return {
       program,
       system,
@@ -372,8 +369,8 @@ export class AcpManager extends Service {
       availableVersions: versions,
       // 损坏或被替换的安装根必须先由 Host 修复；继续显示安装按钮只会让每次请求
       // 在写盘前失败，而且无法从浏览器区分路径权限问题。
-      canInstall: canInstall() && rootState !== 'invalid' && !this.busy.has(program),
-      canUpgrade: canInstall() && managed.state === 'ready' && !this.busy.has(program)
+      canInstall: canInstall() && versions.length > 0 && rootState !== 'invalid' && !this.busy.has(program),
+      canUpgrade: canInstall() && versions.length > 0 && managed.state === 'ready' && !this.busy.has(program)
         && versions.some(version => version !== managed.version),
       operation: operation(program, this.busy),
       progress: this.progress.get(program) ?? null,
@@ -426,8 +423,10 @@ export class AcpManager extends Service {
     if (body === undefined) { request.dispose(); if (!request.signal.aborted) send(res, 400, errorResponse('invalid-request')); return }
     if (this.busy.has(body.program)) { request.dispose(); send(res, 409, errorResponse('busy')); return }
     if (!canInstall()) { request.dispose(); send(res, 409, errorResponse('blocked')); return }
-    const expectedVersion = body.program === 'codex' ? RELEASES.codex.version : SUPPORTED_OPENCODE_VERSION
-    if (body.version !== expectedVersion) { request.dispose(); send(res, 409, errorResponse('unsupported')); return }
+    let versions: readonly string[]
+    try { versions = await this.installer.availableVersions(body.program, request.signal) }
+    catch { request.dispose(); if (!request.signal.aborted) send(res, 503, errorResponse('unavailable')); return }
+    if (!versions.includes(body.version)) { request.dispose(); send(res, 409, errorResponse('unsupported')); return }
     const linked = linkedSignal([request.signal, this.disposeController.signal])
     const timed = timeoutSignal(linked.signal, this.config.installTimeoutMs)
     this.busy.add(body.program)
