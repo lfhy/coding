@@ -10,6 +10,23 @@ const TOOL = 'notes_flowchart'
 const READ = CallId('flowchart-read')
 const EDIT = CallId('flowchart-edit')
 const REPLY = 'I added a review decision to the current flowchart.'
+const DRAWIO_ORIGIN = 'https://embed.diagrams.net'
+const DRAWIO_PAGE = `<!doctype html><html><body><script>
+  let loaded = false
+  const init = () => parent.postMessage(JSON.stringify({ event: 'init' }), '*')
+  window.addEventListener('message', (event) => {
+    let message
+    try { message = JSON.parse(event.data) } catch { return }
+    if (message.action !== 'load') return
+    loaded = true
+    window.__loadedXml = message.xml
+    document.body.dataset.loadCount = String(Number(document.body.dataset.loadCount ?? '0') + 1)
+    document.body.dataset.hasSeed = message.xml.includes('value="Build"') && message.xml.includes('value="Ship"') ? 'true' : 'false'
+  })
+  init()
+  const timer = setInterval(() => { if (!loaded) init() }, 200)
+  window.__sendAutosave = (xml) => parent.postMessage(JSON.stringify({ event: 'autosave', xml }), '*')
+</script></body></html>`
 
 interface FlowchartReadback {
   path: string
@@ -41,15 +58,16 @@ class FlowchartAdapter extends LlmAdapter {
       yield { type: 'finish', reason: { kind: 'stop' } }
       return
     }
-    const ship = read?.items.find(item => item.kind === 'node' && item.text === 'Ship')
-    if (read !== undefined && ship === undefined) throw new Error('活动 draw.io 流程图未包含用户指定的节点')
+    const target = read?.items.find(item => item.kind === 'node' && item.text === 'Browser save')
+      ?? read?.items.find(item => item.kind === 'node')
+    if (read !== undefined && target === undefined) throw new Error('活动 draw.io 流程图未包含可编辑节点')
     const id = read === undefined ? READ : EDIT
     const args = JSON.stringify(read === undefined ? { action: 'read' } : {
       action: 'edit',
       path: read.path,
       revision: read.revision,
       edits: [
-        { op: 'update_node', id: ship!.id, text: 'Ship release' },
+        { op: 'update_node', id: target!.id, text: 'Ship release' },
         { op: 'add_node', text: 'Review', shape: 'decision' },
       ],
     })
@@ -69,6 +87,11 @@ it('新建流程图，浏览器与笔记助手共用同一张 draw.io 画布', a
     const page = await newEnglishPage(browser)
     page.setDefaultTimeout(10_000)
     try {
+      await page.route(`${DRAWIO_ORIGIN}/**`, route => route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: DRAWIO_PAGE,
+      }))
       const log = watchConsole(page)
       await page.goto(scaffold.baseUrl, { waitUntil: 'load' })
       await page.getByRole('button', { name: 'Notes', exact: true }).click()
@@ -93,7 +116,14 @@ it('新建流程图，浏览器与笔记助手共用同一张 draw.io 画布', a
       const iframe = page.getByTitle('draw.io flowchart editor')
       await iframe.waitFor({ state: 'visible' })
       expect(await iframe.getAttribute('src')).toMatch(/https:\/\/embed\.diagrams\.net\//u)
+      await expect.poll(() => page.frames().some(frame => frame.url().startsWith(`${DRAWIO_ORIGIN}/`))).toBe(true)
+      const drawioFrame = page.frames().find(frame => frame.url().startsWith(`${DRAWIO_ORIGIN}/`))
+      if (drawioFrame === undefined) throw new Error('draw.io 测试页面未加载')
+      const loadedXml = () => drawioFrame.evaluate(() => (
+        (window as unknown as { __loadedXml?: unknown }).__loadedXml
+      ))
       const initial = await scaffold.ctx.fileLibrary.readNoteFlowchart(activeTabPath)
+      await expect.poll(loadedXml).toBe(initial.document)
       const seeded = await scaffold.ctx.fileLibrary.editNoteFlowchart(activeTabPath, initial.revision, [
         { op: 'add_node', id: 'build', text: 'Build', shape: 'process' },
         { op: 'add_node', id: 'ship', text: 'Ship', shape: 'terminator' },
@@ -101,6 +131,18 @@ it('新建流程图，浏览器与笔记助手共用同一张 draw.io 画布', a
       ])
       expect(seeded.graph.nodes.map(node => node.text)).toEqual(['Build', 'Ship'])
       await expect.poll(async () => (await scaffold.ctx.fileLibrary.readNoteFlowchart(activeTabPath)).graph.nodes).toHaveLength(2)
+      await page.getByRole('button', { name: 'Reload flowchart', exact: true }).click()
+      await expect.poll(loadedXml).toBe(seeded.document)
+
+      const browserXml = seeded.document.replace('value="Ship"', 'value="Browser save"')
+      expect(browserXml).not.toBe(seeded.document)
+      await drawioFrame.evaluate((xml) => {
+        const sendAutosave = (window as unknown as { __sendAutosave?: (value: string) => void }).__sendAutosave
+        if (sendAutosave === undefined) throw new Error('draw.io 测试页面未提供自动保存入口')
+        sendAutosave(xml)
+      }, browserXml)
+      await expect.poll(async () => (await scaffold.ctx.fileLibrary.readNoteFlowchart(activeTabPath)).graph.nodes
+        .map(node => node.text)).toContain('Browser save')
 
       const input = page.locator('[data-page-assistant-track] textarea:visible').first()
       await input.fill('Add a review decision after shipping in the current flowchart.')
