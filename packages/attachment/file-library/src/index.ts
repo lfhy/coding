@@ -28,7 +28,7 @@ export { NOTE_EXCEL_SUFFIX, NOTE_WORD_SUFFIX } from './office-notes.ts'
 export { hasRichWordContent, readWordParagraphs, readWordTables, type WordTableSnapshotEntry } from './office/word-snapshot.ts'
 export type {
   ExcelCell, ExcelMerge, ExcelSheet, ExcelStyle,
-  FlowchartDocument, FlowchartEdge, FlowchartEdit, FlowchartNode, FlowchartShape, FlowchartSnapshot,
+  FlowchartDocument, FlowchartEdge, FlowchartEdit, FlowchartGraph, FlowchartNode, FlowchartShape, FlowchartSnapshot,
   ManagedFileCategory, ManagedFileKind, ManagedFileRecord, ManagedFilePage,
   MindMapDocument, MindMapEdit, MindMapNode, MindMapSnapshot, NotesTreeNode,
   OfficeDocument, OfficeEdit, OfficeExport, OfficeKind, OfficeSnapshot, WordParagraph, WordParagraphAlign, WordParagraphStyle, WordRun,
@@ -464,7 +464,7 @@ export class FileLibrary extends Service {
    * 串行校验基准版本并原子提交整批流程编辑；任何无效编辑都不会落盘。
    * @param path - 相对笔记根目录的真实流程图文件路径。
    * @param revision - 读取时取得的不透明版本；过期时抛出 `NoteConflictError`。
-   * @param edits - 非空且不超过 64 项的编辑操作。
+   * @param edits - 非空且不超过 32 项的编辑操作。
    * @returns 提交后的快照。
    */
   async editNoteFlowchart(path: string, revision: string, edits: unknown): Promise<FlowchartSnapshot> {

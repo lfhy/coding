@@ -38,13 +38,13 @@
 
 ### 流程图笔记
 
-包入口导出 `NOTE_FLOWCHART_SUFFIX`（`.codingflowchart`）以及 `FlowchartDocument`、`FlowchartNode`、`FlowchartEdge`、`FlowchartShape`、`FlowchartEdit`、`FlowchartSnapshot`。`createNoteFlowchart(name, directory?)` 独占创建一份还没有节点的原生文件，返回 `{path}`；目录参数必须为真实相对目录，不接受符号链接、幻灯片工程目录或越界路径，同名不覆盖。
+包入口导出 `NOTE_FLOWCHART_SUFFIX`（`.codingflowchart`）以及 `FlowchartDocument`、`FlowchartNode`、`FlowchartEdge`、`FlowchartShape`、`FlowchartGraph`、`FlowchartEdit`、`FlowchartSnapshot`。`createNoteFlowchart(name, directory?)` 独占创建一份单页空白 draw.io XML，返回 `{path}`；目录参数必须为真实相对目录，不接受符号链接、幻灯片工程目录或越界路径，同名不覆盖。
 
-原生文档的 `version` 为 `1`，只包含 `nodes` 与 `edges`。节点含 `id`、`text`、封闭枚举 `shape`（`process` 步骤、`decision` 判断、`terminator` 开始结束、`io` 输入输出）和可选的 `x`／`y` 手动位置：两个坐标同时存在才有效，省略表示由编辑器按连线自动排版。连线含 `id`、`from`、`to`、`text`（分支标签，空串表示无标签）；端点必须指向已有节点，不能自连，同一方向只允许一条连线。文件最多 1 MiB、200 个节点、400 条连线；标识最多 64 字节，节点与连线文字最多 200 个 Unicode 码点且不超过 1024 个 UTF-8 字节，坐标是不超过 100000 的非负整数。
+流程图文件保存为单页 draw.io XML，Host 拒绝 DTD、处理指令、外部实体、命名空间、多页文档、重复标识、悬空或自连边以及不完整图层结构；支持常见的 `mxCell` 和 `object`／`UserObject` 节点包装。文件最多 1 MiB、200 个节点、400 条连线；节点与连线文字最多 200 个字符，坐标绝对值不超过 100000。压缩页面在有界解压后规范化为 XML，助手创建的文字使用纯文本标签，避免把模型输入当作 HTML。
 
-`readNoteFlowchart(path)` 返回 `{path,revision,document}`，`revision` 是原始字节的 SHA-256 摘要，调用方按不透明字符串原样回传。`saveNoteFlowchart(path, revision, document)` 供编辑器整份替换：先校验完整文档，再在写入队列内核对基版并原子替换。`editNoteFlowchart(path, revision, edits)` 供助手按操作提交，每批 1–64 个 `add_node`、`update_node`、`delete_node`、`add_edge`、`update_edge`、`delete_edge` 或 `auto_layout`；`delete_node` 同时移除该节点的所有连线，`auto_layout` 清除所有手动位置。任一无效操作使整批不落盘。旧版本或重名抛出 `NoteConflictError`，文件或父目录已消失抛出 `NoteNotFoundError`，非法路径、结构或操作抛出 `TypeError`。
+`readNoteFlowchart(path)` 返回 `{path,revision,document,graph}`，`document` 是可交给嵌入式 draw.io 编辑器的 XML，`graph` 是供助手分页读取的节点和连线投影，`revision` 是原始字节的 SHA-256 摘要，调用方按不透明字符串原样回传。`saveNoteFlowchart(path, revision, document)` 供编辑器整份替换：先校验完整 XML 和结构，再在写入队列内核对基版并原子替换。`editNoteFlowchart(path, revision, edits)` 供助手按操作提交，每批 1–32 个 `add_node`、`update_node`、`delete_node`、`add_edge`、`update_edge`、`delete_edge` 或 `auto_layout`；`delete_node` 同时移除该节点的所有连线，`auto_layout` 按连线层级重新写入节点位置。任一无效操作使整批不落盘。旧版本或重名抛出 `NoteConflictError`，文件或父目录已消失抛出 `NoteNotFoundError`，非法路径、结构或操作抛出 `TypeError`。
 
-目录和 Markdown 由 [`src/notes.ts`](src/notes.ts) 持有写入队列；流程图在 [`src/flowchart-notes.ts`](src/flowchart-notes.ts) 检查文件身份及提交，在 [`src/flowchart.ts`](src/flowchart.ts) 校验结构、预算与编辑。
+目录和 Markdown 由 [`src/notes.ts`](src/notes.ts) 持有写入队列；流程图在 [`src/flowchart-notes.ts`](src/flowchart-notes.ts) 检查文件身份及提交，在 [`src/flowchart.ts`](src/flowchart.ts) 和 [`src/drawio.ts`](src/drawio.ts) 校验 draw.io XML、结构、预算与编辑。
 
 ### Word 与 Excel 笔记
 

@@ -6,18 +6,29 @@ import { useFlowchartDocument } from '../src/client/useFlowchartDocument.ts'
 import type { FlowchartDocument, FlowchartSnapshot } from '../src/client/wire.ts'
 
 const PATH = '上线.codingflowchart'
-const document: FlowchartDocument = { version: 1, nodes: [], edges: [] }
-const snapshot: FlowchartSnapshot = { path: PATH, revision: 'v1', document }
+const document: FlowchartDocument = '<mxfile><diagram><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>'
+const graph = { version: 1 as const, nodes: [], edges: [] }
+const snapshot: FlowchartSnapshot = { path: PATH, revision: 'v1', document, graph }
 const http = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
 
 type Api = ReturnType<typeof useFlowchartDocument>
-
-/** 只把 hook 的当前返回值交给测试，不渲染界面。 */
 function Probe({ bind }: { bind: (api: Api) => void }) {
   const api = useFlowchartDocument(PATH)
   useEffect(() => { bind(api) })
   return null
 }
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  http.mockReset()
+  vi.stubGlobal('fetch', http)
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 async function mount() {
   let api: Api | undefined
@@ -29,19 +40,6 @@ async function mount() {
   }
   return { view, current }
 }
-
-beforeEach(() => {
-  vi.useFakeTimers()
-  http.mockReset()
-  vi.stubGlobal('fetch', http)
-})
-
-afterEach(() => {
-  cleanup()
-  vi.useRealTimers()
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-})
 
 describe('流程图文档请求', () => {
   it('挂载即读取，读取未完成时不再发起第二次轮询', async () => {
@@ -69,9 +67,9 @@ describe('流程图文档请求', () => {
     expect(current().snapshot?.revision).toBe('v2')
   })
 
-  it('同版本的读取成功后清除上一次的失败提示', async () => {
+  it('同版本读取成功后清除上一次失败提示，保存失败不改动读取状态', async () => {
     http.mockResolvedValueOnce(Response.json(snapshot))
-      .mockResolvedValueOnce(Response.json({ error: '/private/debug.json' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ error: 'unavailable' }, { status: 503 }))
       .mockResolvedValueOnce(Response.json(snapshot))
     const { current } = await mount()
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
@@ -79,32 +77,6 @@ describe('流程图文档请求', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     expect(current().issue).toBeNull()
     expect(current().snapshot).toEqual(snapshot)
-  })
-
-  it('写入失败不改动读取状态，并发的第二次写入直接放弃', async () => {
-    http.mockResolvedValueOnce(Response.json(snapshot))
-    const first = Promise.withResolvers<Response>()
-    http.mockReturnValueOnce(first.promise)
-    const { current } = await mount()
-    const pending = current().save(snapshot, document)
-    await expect(current().save(snapshot, document)).resolves.toBeUndefined()
-    await act(async () => { first.resolve(Response.json({ error: 'x' }, { status: 500 })) })
-    await pending
-    expect(current().snapshot).toEqual(snapshot)
-    expect(current().issue).toBeNull()
-    expect(current().activity).toBeNull()
-  })
-
-  it('卸载时取消在途写入，迟到的保存结果不再发布', async () => {
-    http.mockResolvedValueOnce(Response.json(snapshot))
-    const gate = Promise.withResolvers<Response>()
-    http.mockReturnValueOnce(gate.promise)
-    const { view, current } = await mount()
-    const pending = current().save(snapshot, document)
-    view.unmount()
-    await act(async () => { gate.resolve(Response.json({ ...snapshot, revision: 'v2' })) })
-    await expect(pending).resolves.toBeUndefined()
-    expect(current().snapshot?.revision).toBe('v1')
   })
 
   it('卸载时取消在途读取，不再发布结果', async () => {

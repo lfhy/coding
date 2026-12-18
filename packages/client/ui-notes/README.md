@@ -6,7 +6,7 @@
 
 笔记占用 `shell.page` 的 `notes` 键。页内目录复用 `SidebarRoot`，与对话侧栏共用宽度和折叠状态；目录行独立滚动，加号与「全部笔记」标题同行，收起时仍留在图标轨顶部。中央顶栏展示已打开文档的横向可滚动标签，目录项负责打开或选中标签，标签可切换或关闭。下方 `NotesDocument` 承载活动文档，头部提供标题和助手入口；共享页头的保存状态与导出菜单只用于 Markdown。Markdown 正文在「编辑／并排／预览」之间切换，中央实际宽度至少 640px 时默认并排；不足时隐藏「并排」，默认编辑，仍可切换到预览。视图切换不丢弃草稿。并排时源码与预览互相带动滚动：按两侧可滚动余量等比换算，滚到底两侧同时到底；单栏视图不联动。
 
-幻灯片（`.codingppt` 工程目录）通过 `notes.document.ppt` 复用 PPT 工作台；思维导图（`.codingmindmap` 文件）通过会话范围内的 `notes.document.mindmap` 挂载[导图编辑器](../ui-mindmap/README.md)，流程图（`.codingflowchart` 文件）通过会话范围内的 `notes.document.flowchart` 挂载[流程图编辑器](../ui-flowchart/README.md)。Word（`.codingword`）与 Excel（`.codingexcel`）通过会话范围内的 `notes.document.office` 挂载 [ui-office](../ui-office/src/client/index.ts) 的开源 Univer 编辑器。笔记页传入相对笔记根目录的 `path` 和显隐状态 `shown`，Word 与 Excel 还传入 `kind`。结构化文档共用目录和标签操作，不进入 Markdown 草稿流程。
+幻灯片（`.codingppt` 工程目录）通过 `notes.document.ppt` 复用 PPT 工作台；思维导图（`.codingmindmap` 文件）通过会话范围内的 `notes.document.mindmap` 挂载[导图编辑器](../ui-mindmap/README.md)，流程图（`.codingflowchart` 文件）通过会话范围内的 `notes.document.flowchart` 挂载[流程图编辑器](../ui-flowchart/README.md)，编辑器内嵌真实 draw.io 页面并与 Host 共享单页 XML 文档；助手通过结构化操作修改同一文档。Word（`.codingword`）与 Excel（`.codingexcel`）通过会话范围内的 `notes.document.office` 挂载 [ui-office](../ui-office/src/client/index.ts) 的开源 Univer 编辑器。笔记页传入相对笔记根目录的 `path` 和显隐状态 `shown`，Word 与 Excel 还传入 `kind`。结构化文档共用目录和标签操作，不进入 Markdown 草稿流程。
 
 未选中笔记时，正文显示插画、随本地时间变化的问候和一句说明，不重复显示新建入口。宽窗口默认并排打开右侧 AI 助手；窄窗口默认收起，可从页头打开抽屉。助手复用相同会话的对话，收起或改用抽屉不另建会话。并排呈现时助手与正文之间有一条可拖拽的分隔条，宽度偏好保存在根布局 store（默认 400px，范围 400–760px），正文至少保留 648px；空间不够时不动偏好，改用抽屉。助手页头的「新对话」按钮在同一笔记目录上新建会话，仍切到「笔记专用模式」，页面与助手保持在原位；新会话完成前重复点击被忽略，失败时保留当前对话与草稿。
 
@@ -20,7 +20,7 @@ Markdown 正文里按 `Cmd/Ctrl+F` 或点格式栏右侧的查找按钮，会在
 
 ## 目录操作
 
-「全部笔记」标题旁的加号菜单有「新建」和「导入」两项。「新建」项带箭头，可悬停、点击或聚焦后按右方向键展开，依次显示「目录」「笔记」「幻灯片」「思维导图」「流程图」「Word 文档」「Excel 表格」。子菜单优先向右展开，右侧空间不足时改向另一侧。选择「新建」的子项会打开对应的创建弹窗，默认保存到「全部笔记」。新建幻灯片生成 `{名称}.codingppt` 工程目录和默认整稿；新建思维导图复用名称和「保存到」表单，由文件库生成只有中心主题的 `{名称}.codingmindmap`；新建流程图用同一表单生成还没有节点的 `{名称}.codingflowchart`，画布内容由用户或助手随后写入。新建 Word 或 Excel 也使用该表单，由 Host 创建空白原生文档。
+「全部笔记」标题旁的加号菜单有「新建」和「导入」两项。「新建」项带箭头，可悬停、点击或聚焦后按右方向键展开，依次显示「目录」「笔记」「幻灯片」「思维导图」「流程图」「Word 文档」「Excel 表格」。子菜单优先向右展开，右侧空间不足时改向另一侧。选择「新建」的子项会打开对应的创建弹窗，默认保存到「全部笔记」。新建幻灯片生成 `{名称}.codingppt` 工程目录和默认整稿；新建思维导图复用名称和「保存到」表单，由文件库生成只有中心主题的 `{名称}.codingmindmap`；新建流程图用同一表单生成空白的单页 draw.io XML `{名称}.codingflowchart`，编辑器随后载入该文档；助手通过结构化操作写入同一文件。新建 Word 或 Excel 也使用该表单，由 Host 创建空白原生文档。
 
 「导入」展开「文本」「幻灯片」「思维导图」「Word 文档」「Excel 表格」，各有独立的文件选择器、扩展名白名单和失败提示。**文本**接受 `.md`／`.markdown`／`.txt`（不超过 1 MiB，按 UTF-8 解码）并写成带原文的笔记。**幻灯片**只接受 `.pptx`，由 Host 解析后写进同样的工程目录（不按演示文稿大小设限，只按解包预算拦截畸形文件）。幻灯片目录树条目以展示框图标与普通目录区分，点开即挂载工作台。
 
@@ -44,7 +44,7 @@ Markdown 正文里按 `Cmd/Ctrl+F` 或点格式栏右侧的查找按钮，会在
 
 思维导图使用文件库的同源接口：笔记页调用 `POST /api/notes/mindmap/create` 和 `POST /api/notes/mindmap/import`，编辑器调用 `GET /api/notes/mindmap/read` 和 `POST /api/notes/mindmap/edit`。结构化写入与笔记目录创建、移动、改名和删除共用文件库写入队列；编辑按读取到的 `revision` 成批提交，版本冲突返回 `409`，不覆盖文件。当前导图的画布约每 4 秒读取最新已保存内容，包括助手提交的改动。
 
-流程图使用文件库的同源接口：笔记页调用 `POST /api/notes/flowchart/create`，编辑器调用 `GET /api/notes/flowchart/read` 和 `POST /api/notes/flowchart/save`（按读取版本整份提交），助手经 Host 服务的结构化编辑接口写入同一文件。编辑器约每 4 秒重新读取一次，没有未保存改动就直接接管助手写入的版本，有未保存改动时提示冲突并由用户决定是否重新加载。
+流程图使用文件库的同源接口：笔记页调用 `POST /api/notes/flowchart/create`，编辑器内嵌真实 draw.io 页面并通过 `GET /api/notes/flowchart/read`、`POST /api/notes/flowchart/save` 按读取版本整份提交单页 XML，助手经 Host 服务的结构化编辑接口写入同一文件。编辑器约每 4 秒重新读取一次，没有未保存改动就直接接管助手写入的版本，有未保存改动时提示冲突并由用户决定是否重新加载。
 
 Word 与 Excel 的创建、导入由笔记页发给[文件库的办公笔记路由](../../../docs/subsystems/attachment.md#word-与-excel-文档快照)，读取、保存和下载由编辑器调用同一组路由。编辑器空闲时刷新磁盘快照，包括助手写入的改动。编辑器用 Host 返回的 `revision` 保存或导出；保存冲突时保留草稿，不自动覆盖磁盘上的内容。编辑区有独立于 Markdown 菜单的「导出」按钮，确认下载后先保存改动，再下载 `.docx` 或 `.xlsx`。
 

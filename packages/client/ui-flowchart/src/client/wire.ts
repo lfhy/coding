@@ -1,84 +1,67 @@
-/** 流程图的同源 HTTP 适配；Host 持有保存、限额和路径校验。 */
-import type { Branded } from 'coding-brand'
+/** draw.io 编辑器的同源 HTTP 适配；Host 持有 XML 校验、保存串行化和路径安全。 */
 
-/** 在单张流程图内标识节点，不使用文字或画布位置作为身份。 */
-export type FlowchartNodeId = Branded<'FlowchartNodeId'>
+/** draw.io XML 文本；浏览器不解析或重写它，只负责交给嵌入式编辑器。 */
+export type FlowchartDocument = string
 
-/** 在单张流程图内标识连线。 */
-export type FlowchartEdgeId = Branded<'FlowchartEdgeId'>
-
-/**
- * 节点形状：步骤、判断、开始结束、输入输出。
- * 与文件库的 `FlowchartShape` 一致；新增形状要同时更新两端枚举与编辑器渲染。
- */
-export type FlowchartShape = 'process' | 'decision' | 'terminator' | 'io'
-
-/** 来自一次成功读取或保存的节点；没有坐标时由编辑器按连线自动排版。 */
+/** draw.io 画布中的可读节点投影。 */
 export interface FlowchartNode {
-  readonly id: FlowchartNodeId
-  readonly text: string
-  readonly shape: FlowchartShape
-  readonly x?: number
-  readonly y?: number
+  id: string
+  text: string
+  shape: 'process' | 'decision' | 'terminator' | 'io'
+  x?: number
+  y?: number
 }
 
-/** 一条有向连线；`text` 是分支标签，空串表示无标签。 */
+/** draw.io 画布中的可读连线投影。 */
 export interface FlowchartEdge {
-  readonly id: FlowchartEdgeId
-  readonly from: FlowchartNodeId
-  readonly to: FlowchartNodeId
-  readonly text: string
+  id: string
+  from: string
+  to: string
+  text: string
 }
 
-/** 整份流程图文档；写入时整份替换，保存条件由 `revision` 提供。 */
-export interface FlowchartDocument {
-  readonly version: 1
-  readonly nodes: readonly FlowchartNode[]
-  readonly edges: readonly FlowchartEdge[]
+/** 助手读取 draw.io 画布时使用的结构投影。 */
+export interface FlowchartGraph {
+  version: 1
+  nodes: FlowchartNode[]
+  edges: FlowchartEdge[]
 }
 
-/** Host 返回的文档和与它配套的写入条件。 */
+/** 一次 draw.io XML 读写的版本快照。 */
 export interface FlowchartSnapshot {
-  readonly path: string
-  readonly revision: string
-  readonly document: FlowchartDocument
+  path: string
+  revision: string
+  document: FlowchartDocument
+  graph: FlowchartGraph
 }
 
-/** 只传递界面能够处理的结果，不向组件返回响应正文里的诊断。 */
+/** 只传递界面能够处理的结果，不把响应正文中的诊断回显给用户。 */
 export type FlowchartResult =
   | { kind: 'ready'; snapshot: FlowchartSnapshot }
   | { kind: 'missing' | 'conflict' | 'failed' }
-
-const SHAPES: readonly FlowchartShape[] = ['process', 'decision', 'terminator', 'io']
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function isNode(value: unknown): value is FlowchartNode {
-  return isRecord(value) && typeof value.id === 'string' && value.id !== ''
-    && typeof value.text === 'string'
-    && typeof value.shape === 'string' && SHAPES.includes(value.shape as FlowchartShape)
-    && (value.x === undefined || typeof value.x === 'number')
-    && (value.y === undefined || typeof value.y === 'number')
-}
-
-function isEdge(value: unknown, ids: ReadonlySet<string>): value is FlowchartEdge {
-  return isRecord(value) && typeof value.id === 'string' && value.id !== ''
-    && typeof value.from === 'string' && typeof value.to === 'string'
-    && ids.has(value.from) && ids.has(value.to) && typeof value.text === 'string'
-}
-
-function isDocument(value: unknown): value is FlowchartDocument {
+function isGraph(value: unknown): value is FlowchartGraph {
   if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.nodes) || !Array.isArray(value.edges)) return false
-  if (!value.nodes.every(isNode)) return false
-  const ids = new Set(value.nodes.map(node => node.id))
-  return ids.size === value.nodes.length && value.edges.every(edge => isEdge(edge, ids))
+  const nodeIds = new Set<string>()
+  for (const node of value.nodes) {
+    if (!isRecord(node) || typeof node.id !== 'string' || node.id === '' || nodeIds.has(node.id)
+      || typeof node.text !== 'string' || !['process', 'decision', 'terminator', 'io'].includes(String(node.shape))) return false
+    nodeIds.add(node.id)
+  }
+  return value.edges.every(edge => isRecord(edge) && typeof edge.id === 'string' && edge.id !== ''
+    && typeof edge.from === 'string' && nodeIds.has(edge.from) && typeof edge.to === 'string' && nodeIds.has(edge.to)
+    && typeof edge.text === 'string')
 }
 
 function isSnapshot(value: unknown, path: string): value is FlowchartSnapshot {
   return isRecord(value) && value.path === path && typeof value.revision === 'string' && value.revision !== ''
-    && isDocument(value.document)
+    && typeof value.document === 'string' && value.document.startsWith('<mxfile')
+    && value.document.includes('<diagram') && value.document.includes('<mxGraphModel') && value.document.includes('<root')
+    && isGraph(value.graph)
 }
 
 async function request(path: string, url: string, init: RequestInit): Promise<FlowchartResult> {
@@ -94,23 +77,12 @@ async function request(path: string, url: string, init: RequestInit): Promise<Fl
   }
 }
 
-/**
- * 读取当前笔记的流程图；未通过结构校验的内容不进入画布。
- * @param path - 笔记页提供的相对路径。
- * @param signal - 当前读取的取消信号。
- * @returns 已校验的快照或可呈现的失败分类。
- */
+/** 读取当前笔记的 draw.io XML；未通过结构校验的响应不进入编辑器。 */
 export function readFlowchart(path: string, signal: AbortSignal): Promise<FlowchartResult> {
   return request(path, `/api/notes/flowchart/read?${new URLSearchParams({ path })}`, { signal })
 }
 
-/**
- * 按读取到的版本整份保存流程图；版本过期时不覆盖对方的改动。
- * @param snapshot - 提供目标路径与写入条件的快照。
- * @param document - 界面当前的完整文档。
- * @param signal - 当前保存的取消信号；取消响应不保证 Host 撤回已完成的写入。
- * @returns 已保存的快照、版本冲突或其他可呈现的失败分类。
- */
+/** 按读取到的版本整份保存 draw.io XML；版本过期时不覆盖对方改动。 */
 export function saveFlowchart(
   snapshot: FlowchartSnapshot, document: FlowchartDocument, signal: AbortSignal,
 ): Promise<FlowchartResult> {

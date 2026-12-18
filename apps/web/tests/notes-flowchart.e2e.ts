@@ -1,4 +1,4 @@
-/** 在真实 Web 组合中验收流程图编辑、助手写盘和活动标签发布。 */
+/** 在真实 Web 组合中验收流程图创建、draw.io iframe 加载、助手写盘和活动标签发布。 */
 import { CallId, LlmAdapter, type GenerateOptions, type StreamChunk } from 'coding-llm'
 import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
@@ -17,7 +17,7 @@ interface FlowchartReadback {
   items: { kind: 'node' | 'edge'; id: string; text: string }[]
 }
 
-/** 只替换外部模型：先从读取回执取目标和版本，再让笔记工具改写同一张流程图。 */
+/** 只替换外部模型：从读取回执取目标和版本，再让笔记工具改写同一张 draw.io 流程图。 */
 class FlowchartAdapter extends LlmAdapter {
   override listModels(provider: string) {
     return Promise.resolve([{ provider, id: 'editor', name: 'Test editor' }])
@@ -42,7 +42,7 @@ class FlowchartAdapter extends LlmAdapter {
       return
     }
     const ship = read?.items.find(item => item.kind === 'node' && item.text === 'Ship')
-    if (read !== undefined && ship === undefined) throw new Error('活动流程图未包含用户指定的节点')
+    if (read !== undefined && ship === undefined) throw new Error('活动 draw.io 流程图未包含用户指定的节点')
     const id = read === undefined ? READ : EDIT
     const args = JSON.stringify(read === undefined ? { action: 'read' } : {
       action: 'edit',
@@ -60,7 +60,7 @@ class FlowchartAdapter extends LlmAdapter {
   }
 }
 
-it('新建流程图，浏览器与笔记助手共用同一张画布', async () => {
+it('新建流程图，浏览器与笔记助手共用同一张 draw.io 画布', async () => {
   const scaffold = await launchWebScaffold({ defaultModel: { provider: PROVIDER, model: 'editor' }, toolsMode: 'native' })
   try {
     scaffold.ctx.effect(() => scaffold.ctx.llm.registerAdapter([PROVIDER], new FlowchartAdapter()), '笔记流程图测试模型')
@@ -78,7 +78,6 @@ it('新建流程图，浏览器与笔记助手共用同一张画布', async () =
       await page.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: 'Flowchart' }).click()
       const create = page.getByRole('dialog', { name: 'New flowchart' })
       await create.getByLabel('Flowchart name').fill('Release flow')
-      // 请求体由 Playwright 解析成 unknown，断言后读取以免对 any 直接取成员。
       const published = page.waitForResponse((response) => {
         if (!response.url().endsWith('/api/notes/tabs')) return false
         const body = response.request().postDataJSON() as { activeKind?: string } | null
@@ -91,45 +90,30 @@ it('新建流程图，浏览器与笔记助手共用同一张画布', async () =
       expect(activeTabPath).toBe('Release flow.codingflowchart')
       expect(scaffold.ctx.tools.get(TOOL)).toBeUndefined()
 
-      const canvas = page.getByRole('region', { name: 'Flowchart canvas' })
-      const actions = page.getByRole('group', { name: 'Flowchart actions' })
-      await page.getByText('The canvas has no nodes yet.', { exact: false }).waitFor()
-      await actions.getByRole('button', { name: 'Add node', exact: true }).click()
-      await page.getByRole('menuitem', { name: 'Step', exact: true }).click()
-      await page.getByRole('textbox', { name: 'Node text' }).fill('Build')
-      await page.getByRole('textbox', { name: 'Node text' }).blur()
-      await canvas.getByRole('button', { name: 'Build', exact: true }).waitFor()
-      await expect.poll(async () =>
-        (await scaffold.ctx.fileLibrary.readNoteFlowchart(activeTabPath)).document.nodes[0]?.text).toBe('Build')
-
-      await actions.getByRole('button', { name: 'Add node', exact: true }).click()
-      await page.getByRole('menuitem', { name: 'Step', exact: true }).click()
-      await page.getByRole('textbox', { name: 'Node text' }).fill('Ship')
-      await page.getByRole('textbox', { name: 'Node text' }).blur()
-      await canvas.getByRole('button', { name: 'Ship', exact: true }).waitFor()
-
-      await actions.getByRole('button', { name: 'Connect nodes', exact: true }).click()
-      await canvas.getByRole('button', { name: 'Build', exact: true }).click()
-      await canvas.getByRole('button', { name: 'Ship', exact: true }).click()
-      await expect.poll(async () =>
-        (await scaffold.ctx.fileLibrary.readNoteFlowchart(activeTabPath)).document.edges.length).toBe(1)
-      expect(await page.getByRole('button', { name: 'Export', exact: true }).count()).toBe(0)
+      const iframe = page.getByTitle('draw.io flowchart editor')
+      await iframe.waitFor({ state: 'visible' })
+      expect(await iframe.getAttribute('src')).toMatch(/https:\/\/embed\.diagrams\.net\//u)
+      const initial = await scaffold.ctx.fileLibrary.readNoteFlowchart(activeTabPath)
+      const seeded = await scaffold.ctx.fileLibrary.editNoteFlowchart(activeTabPath, initial.revision, [
+        { op: 'add_node', id: 'build', text: 'Build', shape: 'process' },
+        { op: 'add_node', id: 'ship', text: 'Ship', shape: 'terminator' },
+        { op: 'add_edge', id: 'build-ship', from: 'build', to: 'ship' },
+      ])
+      expect(seeded.graph.nodes.map(node => node.text)).toEqual(['Build', 'Ship'])
+      await expect.poll(async () => (await scaffold.ctx.fileLibrary.readNoteFlowchart(activeTabPath)).graph.nodes).toHaveLength(2)
 
       const input = page.locator('[data-page-assistant-track] textarea:visible').first()
       await input.fill('Add a review decision after shipping in the current flowchart.')
       await input.press('Enter')
       await page.getByText(REPLY, { exact: true }).waitFor({ timeout: 20_000 })
-      await page.getByText('编辑流程图', { exact: true }).waitFor()
-      await canvas.getByRole('button', { name: 'Ship release', exact: true }).waitFor()
-      await canvas.getByRole('button', { name: 'Review', exact: true }).waitFor()
       const saved = await scaffold.ctx.fileLibrary.readNoteFlowchart(activeTabPath)
-      expect(saved.document.nodes.map((node: { text: string }) => node.text)).toEqual(['Build', 'Ship release', 'Review'])
-      expect(saved.document.nodes[2]?.shape).toBe('decision')
-      expect(saved.document.edges).toHaveLength(1)
+      expect(saved.graph.nodes.map(node => node.text)).toEqual(['Build', 'Ship release', 'Review'])
+      expect(saved.graph.nodes[2]?.shape).toBe('decision')
+      expect(saved.graph.edges).toHaveLength(1)
 
       await page.getByRole('button', { name: 'Back to conversation', exact: true }).click()
       await page.getByRole('button', { name: 'Notes', exact: true }).click()
-      await canvas.getByRole('button', { name: 'Review', exact: true }).waitFor()
+      await page.getByTitle('draw.io flowchart editor').waitFor({ state: 'visible' })
 
       await page.setViewportSize({ width: 620, height: 800 })
       await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click()
@@ -139,16 +123,14 @@ it('新建流程图，浏览器与笔记助手共用同一张画布', async () =
       await rename.getByLabel('Flowchart name').fill('Release pipeline')
       await rename.getByRole('button', { name: 'Rename', exact: true }).click()
       await page.getByRole('tab', { name: 'Release pipeline', selected: true }).waitFor()
-      expect((await scaffold.ctx.fileLibrary.readNoteFlowchart('Release pipeline.codingflowchart')).document.nodes)
-        .toHaveLength(3)
+      expect((await scaffold.ctx.fileLibrary.readNoteFlowchart('Release pipeline.codingflowchart')).graph.nodes).toHaveLength(3)
       expect(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth)).toBe(true)
 
       await directory.getByTitle('Release pipeline', { exact: true }).click({ button: 'right' })
       await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
       await page.getByRole('dialog', { name: 'Delete', exact: true }).getByRole('button', { name: 'Delete', exact: true }).click()
       await directory.getByTitle('Release pipeline', { exact: true }).waitFor({ state: 'detached' })
-      await expect(scaffold.ctx.fileLibrary.readNoteFlowchart('Release pipeline.codingflowchart'))
-        .rejects.toThrow('笔记不存在')
+      await expect(scaffold.ctx.fileLibrary.readNoteFlowchart('Release pipeline.codingflowchart')).rejects.toThrow('笔记不存在')
       expect(log.pageErrors).toEqual([])
     } catch (error) {
       await saveFailureShot(page, 'notes-flowchart')

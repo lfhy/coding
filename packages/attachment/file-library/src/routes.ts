@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from 'coding-client-connection'
 import type {} from 'coding-host-webserver'
 import type { FileLibrary } from './index.ts'
+import { FLOWCHART_MAX_BYTES } from './flowchart.ts'
 import { mindmapImportByteLimit } from './mindmap-notes.ts'
 import { NoteConflictError, NoteNotFoundError } from './note-path.ts'
 import { officeKind } from './office/document.ts'
@@ -407,7 +408,7 @@ function installFlowchartRoutes(ctx: Context, service: FileLibrary): void {
   route('save', 'POST', 200, async (req) => {
     query(req, [], subject)
     requestType(req, 'application/json', subject)
-    const body = await readJsonBody(req)
+    const body = await readJsonBody(req, FLOWCHART_MAX_BYTES * 4)
     if (Object.keys(body).some(key => key !== 'path' && key !== 'revision' && key !== 'document')
       || typeof body.path !== 'string' || typeof body.revision !== 'string') {
       throw new TypeError('保存流程图的载荷无效')

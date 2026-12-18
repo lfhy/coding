@@ -1,41 +1,47 @@
-/** 笔记正文中的流程图编辑器；工具栏、检查器与保存队列在这里协调。 */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Button, IconBranchOutline16, IconLinkOutline16, IconPlusOutline16, IconRefreshOutline16, IconTrashOutline16,
-  Input, Menu, type MenuEntry,
-} from 'coding-client-ui-primitives'
+/** 笔记正文中的 draw.io 嵌入编辑器；Host 负责版本化保存，iframe 只负责绘图交互。 */
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button, IconRefreshOutline16 } from 'coding-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from 'coding-client-ui-slots'
 import type { NS } from './locales.ts'
-import { FlowchartCanvas, type FlowchartSelection } from './FlowchartCanvas.tsx'
-import {
-  addEdge, addNode, autoLayout, deleteEdge, deleteNode, findEdge, findNode, hasEdge, newEdgeId, newNodeId, updateEdge,
-  updateNode,
-} from './flowchart-edits.ts'
-import { layoutFlowchart } from './flowchart-graph.ts'
 import { useFlowchartDocument } from './useFlowchartDocument.ts'
-import type { FlowchartDocument, FlowchartNodeId, FlowchartShape, FlowchartSnapshot } from './wire.ts'
+import type { FlowchartDocument, FlowchartSnapshot } from './wire.ts'
 import css from './FlowchartEditor.module.css'
 
 type EditorSlotProps = PropsRuntime<'notes.document.flowchart'> & PropsLocale<typeof NS>
 type DocumentEditorProps = Pick<EditorSlotProps, 'path' | 't'>
 
-/** 停止输入后多久写入磁盘；拖动节点时也不会每个指针事件都发请求。 */
-const SAVE_DELAY_MS = 600
-const SHAPES: readonly FlowchartShape[] = ['process', 'decision', 'terminator', 'io']
-const SHAPE_KEYS = {
-  process: 'shapeProcess', decision: 'shapeDecision', terminator: 'shapeTerminator', io: 'shapeIo',
-} as const
-const ADD_KEYS = {
-  process: 'addProcess', decision: 'addDecision', terminator: 'addTerminator', io: 'addIo',
-} as const
-const EMPTY: FlowchartDocument = { version: 1, nodes: [], edges: [] }
+type DrawioMessage = {
+  event?: unknown
+  action?: unknown
+  xml?: unknown
+  modified?: unknown
+}
+
+const DRAWIO_URL = 'https://embed.diagrams.net/?embed=1&proto=json&ui=atlas&spin=1&modified=unsavedChanges&libraries=1&noExitBtn=1'
+const DRAWIO_ORIGIN = 'https://embed.diagrams.net'
 
 type SaveStatus = 'idle' | 'saving' | 'failed'
 
+function readMessage(data: unknown): DrawioMessage | undefined {
+  if (typeof data !== 'string') return undefined
+  try {
+    const value: unknown = JSON.parse(data)
+    return typeof value === 'object' && value !== null ? value : undefined
+  } catch { return undefined }
+}
+
+function post(frame: HTMLIFrameElement, message: Record<string, unknown>): void {
+  frame.contentWindow?.postMessage(JSON.stringify(message), DRAWIO_ORIGIN)
+}
+
+function hasPendingXml(ref: { current: FlowchartDocument | null }): boolean {
+  return ref.current !== null
+}
+
 /**
- * 为笔记页的可见流程图挂接编辑器。换路径或隐藏均结束旧实例的读写。
+ * 为笔记页的可见流程图挂接真实 draw.io 编辑器。换路径或隐藏时卸载旧 iframe，避免迟到消息写入新文档。
  * @param props - 笔记内容插槽提供的路径、显隐和文案。
- * @returns 当前路径的可视化编辑器，或隐藏时的空内容。
+ * @returns 当前路径的 draw.io 编辑器，或隐藏时的空内容。
  */
 export function FlowchartEditor({ path, shown, t }: EditorSlotProps) {
   return shown ? <DocumentEditor key={path} path={path} t={t} /> : null
@@ -43,269 +49,163 @@ export function FlowchartEditor({ path, shown, t }: EditorSlotProps) {
 
 function DocumentEditor({ path, t }: DocumentEditorProps) {
   const { snapshot, issue, activity, refresh, save } = useFlowchartDocument(path)
-  const [document, setDocument] = useState<FlowchartDocument | null>(null)
-  const [base, setBase] = useState<FlowchartSnapshot | null>(null)
-  const [dirty, setDirty] = useState(false)
-  const [savedOnce, setSavedOnce] = useState(false)
-  const [status, setStatus] = useState<SaveStatus>('idle')
-  const [tick, setTick] = useState(0)
+  const [frameReady, setFrameReady] = useState(false)
+  const [, setDirty] = useState(false)
   const [external, setExternal] = useState(false)
-  const [selection, setSelection] = useState<FlowchartSelection>(null)
-  const [connecting, setConnecting] = useState<FlowchartNodeId | null>(null)
-  const [connectMode, setConnectMode] = useState(false)
-  const [notice, setNotice] = useState<'duplicateEdge' | null>(null)
-  const [addOpen, setAddOpen] = useState(false)
-  const [shapeOpen, setShapeOpen] = useState(false)
-  const documentRef = useRef<FlowchartDocument | null>(null)
-  const baseRef = useRef<FlowchartSnapshot | null>(null)
+  const [status, setStatus] = useState<SaveStatus>('idle')
+  const [queued, setQueued] = useState(false)
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const snapshotRef = useRef<FlowchartSnapshot | null>(null)
   const dirtyRef = useRef(false)
+  const loadedRevisionRef = useRef<string | null>(null)
+  const loadedXmlRef = useRef<FlowchartDocument | null>(null)
+  const pendingXmlRef = useRef<FlowchartDocument | null>(null)
+  const failedXmlRef = useRef<FlowchartDocument | null>(null)
   const savingRef = useRef(false)
   const saveRef = useRef(save)
-  const textInput = useRef<HTMLInputElement>(null)
-  const focusText = useRef(false)
+  const refreshRef = useRef(refresh)
 
+  useEffect(() => { snapshotRef.current = snapshot }, [snapshot])
   useEffect(() => { saveRef.current = save }, [save])
+  useEffect(() => { refreshRef.current = refresh }, [refresh])
 
-  const adopt = useCallback((next: FlowchartSnapshot) => {
-    documentRef.current = next.document
-    baseRef.current = next
-    dirtyRef.current = false
-    setDocument(next.document)
-    setBase(next)
-    setDirty(false)
-    setStatus('idle')
-    setExternal(false)
+  const markDirty = useCallback((value: boolean) => {
+    dirtyRef.current = value
+    setDirty(value)
   }, [])
 
-  // 轮询拿到外部改动：没有未保存内容就直接接管，否则提示重新加载。
-  useEffect(() => {
-    if (snapshot === null) return
-    if (base === null || document === null) {
-      adopt(snapshot)
-      return
-    }
-    if (snapshot.revision === base.revision) return
-    if (!dirtyRef.current && !savingRef.current) adopt(snapshot)
-    else setExternal(true)
-  }, [adopt, base, document, snapshot])
+  const load = useCallback((next: FlowchartSnapshot) => {
+    const frame = frameRef.current
+    if (frame === null || !frameReady) return
+    post(frame, { action: 'load', xml: next.document, autosave: 1, modified: 'unsavedChanges' })
+    loadedRevisionRef.current = next.revision
+    loadedXmlRef.current = next.document
+    setExternal(false)
+    markDirty(false)
+  }, [frameReady, markDirty])
 
-  // 文件被移走或删除后不再展示旧画布，也不允许把旧内容写回新路径。
-  useEffect(() => {
-    if (issue !== 'missing') return
-    documentRef.current = null
-    baseRef.current = null
-    dirtyRef.current = false
-    setDocument(null)
-    setBase(null)
-    setDirty(false)
-    setStatus('idle')
-    setSelection(null)
-  }, [issue])
-
-  const persist = useCallback(async (source: FlowchartSnapshot, next: FlowchartDocument) => {
+  const drainSaves = useCallback(async () => {
     if (savingRef.current) return
     savingRef.current = true
     setStatus('saving')
     try {
-      const result = await save(source, next)
-      /* v8 ignore next -- 只有组件卸载取消了这次写入时没有结果，此时界面已经不在。 */
-      if (result === undefined) return
-      if (result.kind === 'conflict') {
-        setExternal(true)
-        setStatus('idle')
-        return
-      }
-      if (result.kind !== 'ready') {
-        setStatus('failed')
-        return
-      }
-      baseRef.current = result.snapshot
-      setBase(result.snapshot)
-      setSavedOnce(true)
-      if (documentRef.current === next) {
-        documentRef.current = result.snapshot.document
-        dirtyRef.current = false
-        setDocument(result.snapshot.document)
-        setDirty(false)
-        setStatus('idle')
+      while (pendingXmlRef.current !== null) {
+        const next = pendingXmlRef.current
+        pendingXmlRef.current = null
+        const base = snapshotRef.current
+        if (base === null) continue
+        const result = await saveRef.current(base, next)
+        if (result?.kind === 'ready') {
+          snapshotRef.current = result.snapshot
+          loadedRevisionRef.current = result.snapshot.revision
+          loadedXmlRef.current = result.snapshot.document
+          setExternal(false)
+          markDirty(hasPendingXml(pendingXmlRef))
+          const frame = frameRef.current
+          if (frame !== null && !hasPendingXml(pendingXmlRef)) {
+            post(frame, { action: 'load', xml: result.snapshot.document, autosave: 1, modified: 'unsavedChanges' })
+            post(frame, { action: 'status', modified: false })
+          }
+        } else if (result?.kind === 'conflict') {
+          pendingXmlRef.current = null
+          setExternal(true)
+          markDirty(true)
+        } else if (result !== undefined) {
+          failedXmlRef.current = next
+          pendingXmlRef.current = null
+          markDirty(true)
+          setStatus('failed')
+        }
       }
     } finally {
       savingRef.current = false
-      if (dirtyRef.current) setTick(value => value + 1)
+      setStatus(current => current === 'failed' ? current : 'idle')
+      setQueued(false)
     }
-  }, [save])
+  }, [markDirty])
 
-  // 将本地改动合并成一次写入：期间继续编辑会重排计时器。
-  useEffect(() => {
-    if (!dirty || document === null || base === null) return
-    const timer = window.setTimeout(() => { void persist(base, document) }, SAVE_DELAY_MS)
-    return () => { window.clearTimeout(timer) }
-  }, [base, dirty, document, persist, tick])
-
-  // 切标签或隐藏时补一次立即保存，避免丢掉最后几秒的拖动。
-  useEffect(() => () => {
-    const pending = documentRef.current
-    const source = baseRef.current
-    if (dirtyRef.current && pending !== null && source !== null) void saveRef.current(source, pending)
-  }, [])
+  const persist = useCallback((xml: FlowchartDocument) => {
+    pendingXmlRef.current = xml
+    markDirty(true)
+    setQueued(true)
+    void drainSaves()
+  }, [drainSaves, markDirty])
 
   useEffect(() => {
-    if (!focusText.current) return
-    focusText.current = false
-    textInput.current?.focus()
-  })
-
-  const commit = (next: FlowchartDocument) => {
-    documentRef.current = next
-    dirtyRef.current = true
-    setDocument(next)
-    setDirty(true)
-    setStatus('saving')
-    setNotice(null)
-  }
-
-  const layout = useMemo(() => layoutFlowchart(document ?? EMPTY), [document])
-  const selectedNode = document === null || selection?.type !== 'node' ? undefined : findNode(document, selection.id)
-  const selectedEdge = document === null || selection?.type !== 'edge' ? undefined : findEdge(document, selection.id)
-  const busy = activity !== null
-  const ready = document !== null && base !== null
-
-  const add = (shape: FlowchartShape) => {
-    /* v8 ignore next -- 添加菜单在没有文档时禁用，点击只会在文档就绪后发生。 */
-    if (document === null) return
-    const id = newNodeId()
-    commit(addNode(document, id, shape))
-    setSelection({ type: 'node', id })
-    setConnecting(null)
-    focusText.current = true
-  }
-
-  const remove = () => {
-    /* v8 ignore next -- 删除按钮只在有选中对象时渲染。 */
-    if (document === null || selection === null) return
-    commit(selection.type === 'node' ? deleteNode(document, selection.id) : deleteEdge(document, selection.id))
-    setSelection(null)
-  }
-
-  const activate = (id: FlowchartNodeId) => {
-    setSelection({ type: 'node', id })
-    setNotice(null)
-    if (document === null || !connectMode) return
-    if (connecting === null) {
-      setConnecting(id)
+    if (snapshot === null || !frameReady) return
+    if (loadedRevisionRef.current === null) {
+      load(snapshot)
       return
     }
-    if (connecting === id) {
-      setConnecting(null)
+    if (snapshot.revision === loadedRevisionRef.current) return
+    if (dirtyRef.current || pendingXmlRef.current !== null) {
+      setExternal(true)
       return
     }
-    if (hasEdge(document, connecting, id)) {
-      setNotice('duplicateEdge')
-      setConnecting(null)
-      return
+    load(snapshot)
+  }, [frameReady, load, snapshot])
+
+  useEffect(() => {
+    const frame = frameRef.current
+    const onMessage = (event: MessageEvent) => {
+      if (frame === null || event.source !== frame.contentWindow || event.origin !== DRAWIO_ORIGIN) return
+      const message = readMessage(event.data)
+      if (message?.event === 'init') {
+        setFrameReady(true)
+        const current = snapshotRef.current
+        if (current !== null) load(current)
+      } else if (message?.event === 'autosave' || message?.event === 'save') {
+        if (typeof message.xml === 'string' && message.xml.startsWith('<mxfile')) persist(message.xml)
+      } else if (message?.event === 'exit') {
+        // noExitBtn=1 隐藏了编辑器自己的退出按钮；外部退出事件不关闭笔记标签。
+        setFrameReady(false)
+      }
     }
-    const edge = newEdgeId()
-    commit(addEdge(document, edge, connecting, id))
-    setSelection({ type: 'edge', id: edge })
-    setConnecting(null)
+    window.addEventListener('message', onMessage)
+    return () => { window.removeEventListener('message', onMessage) }
+  }, [load, persist])
+
+  const retrySave = () => {
+    const xml = failedXmlRef.current ?? loadedXmlRef.current
+    if (xml !== null) {
+      failedXmlRef.current = null
+      persist(xml)
+    }
   }
 
-  const reload = async () => {
-    const result = await refresh()
-    if (result?.kind === 'ready') adopt(result.snapshot)
+  const reload = () => {
+    pendingXmlRef.current = null
+    failedXmlRef.current = null
+    loadedRevisionRef.current = null
+    markDirty(false)
+    setExternal(false)
+    void refreshRef.current()
   }
 
-  const addEntries: readonly MenuEntry[] = SHAPES.map(shape => ({ id: shape, label: t(ADD_KEYS[shape]) }))
-  const shapeEntries: readonly MenuEntry[] = SHAPES.map(shape => ({ id: shape, label: t(SHAPE_KEYS[shape]) }))
+  const problem = issue === 'missing' ? 'missing' : issue === 'failed' ? 'loadFailed' : null
+  const visibleStatus = status === 'saving' || queued || activity === 'save' ? t('saving')
+    : status === 'failed' ? t('saveFailed') : frameReady ? t('ready') : t('loading')
 
-  return <div className={css.editor} data-flowchart-editor>
-    <div className={css.toolbar} role="group" aria-label={t('controls')}>
-      <Menu open={addOpen} portal keyboardNavigation onClose={() => { setAddOpen(false) }}
-        anchor={<Button size="sm" variant="primary" icon={<IconPlusOutline16 />} aria-haspopup="menu"
-          aria-expanded={addOpen} disabled={!ready || busy}
-          onClick={() => { setAddOpen(open => !open) }}>{t('add')}</Button>}
-        items={addEntries}
-        onSelect={(id) => {
-          setAddOpen(false)
-          const shape = SHAPES.find(candidate => candidate === id)
-          /* v8 ignore next -- 菜单只会回传 addEntries 里的形状标识。 */
-          if (shape !== undefined) add(shape)
-        }} />
-      <Button size="sm" icon={<IconLinkOutline16 />} aria-pressed={connectMode} title={t('connectHint')}
-        disabled={!ready || busy} onClick={() => {
-          setConnectMode(mode => !mode)
-          setConnecting(null)
-          setNotice(null)
-        }}>{t('connect')}</Button>
-      <Button size="sm" icon={<IconBranchOutline16 />} title={t('layoutHint')} disabled={!ready || busy}
-        onClick={() => {
-          /* v8 ignore next -- 没有文档时按钮禁用，点击只会在画布就绪后发生。 */
-          if (document !== null) commit(autoLayout(document))
-        }}>{t('layout')}</Button>
-      <span className={css.status} role="status">
-        {activity === 'refresh' ? t('refreshing')
-          : status === 'saving' ? t('saving') : status === 'idle' && savedOnce && !dirty ? t('saved') : ''}
-      </span>
-      <Button size="sm" className={css.refreshButton} icon={<IconRefreshOutline16 />} title={t('refresh')}
-        aria-label={t('refresh')} disabled={busy} onClick={() => { void reload() }} />
-    </div>
-    {issue === 'failed' && <p className={css.hint} role="status">{t('pollFailed')}</p>}
-    {status === 'failed' && <div className={css.banner} role="alert">
-      <span>{t('saveFailed')}</span>
-      <Button size="sm" variant="outline" disabled={busy}
-        onClick={() => { setTick(value => value + 1) }}>{t('retry')}</Button>
-    </div>}
-    {external && <div className={css.banner} role="alert">
-      <span>{t('conflict')}</span>
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => { void reload() }}>{t('reload')}</Button>
-    </div>}
-    {connectMode && <p className={css.hint} role="status">{t('connectHint')}</p>}
-    {notice !== null && <p className={css.hint} role="status">{t(notice)}</p>}
-    {selectedNode !== undefined && document !== null && <div className={css.inspector}>
-      <label className={css.field}>
-        <span className={css.fieldLabel}>{t('text')}</span>
-        <Input inputRef={textInput} className={css.input} maxLength={200} value={selectedNode.text}
-          placeholder={t('textPlaceholder')}
-          onChange={(event) => { commit(updateNode(document, selectedNode.id, { text: event.target.value })) }} />
-      </label>
-      <Menu open={shapeOpen} portal keyboardNavigation selectedId={selectedNode.shape}
-        onClose={() => { setShapeOpen(false) }}
-        anchor={<Button size="sm" variant="outline" aria-haspopup="menu" aria-expanded={shapeOpen}
-          title={t('shape')} onClick={() => { setShapeOpen(open => !open) }}>
-          {t(SHAPE_KEYS[selectedNode.shape])}
-        </Button>}
-        items={shapeEntries}
-        onSelect={(id) => {
-          setShapeOpen(false)
-          const shape = SHAPES.find(candidate => candidate === id)
-          /* v8 ignore next -- 菜单只会回传 shapeEntries 里的形状标识。 */
-          if (shape !== undefined) commit(updateNode(document, selectedNode.id, { shape }))
-        }} />
-      <Button size="sm" className={css.danger} icon={<IconTrashOutline16 />} title={t('deleteNode')}
-        aria-label={t('deleteNode')} onClick={remove} />
-    </div>}
-    {selectedEdge !== undefined && document !== null && <div className={css.inspector}>
-      <label className={css.field}>
-        <span className={css.fieldLabel}>{t('edgeText')}</span>
-        <Input className={css.input} maxLength={200} value={selectedEdge.text}
-          placeholder={t('edgeTextPlaceholder')}
-          onChange={(event) => { commit(updateEdge(document, selectedEdge.id, event.target.value)) }} />
-      </label>
-      <Button size="sm" className={css.danger} icon={<IconTrashOutline16 />} title={t('deleteEdge')}
-        aria-label={t('deleteEdge')} onClick={remove} />
-    </div>}
-    {document === null || base === null
-      ? <div className={css.empty} role={issue === null ? 'status' : 'alert'}>
-        {t(issue === 'missing' ? 'missing' : issue === 'failed' ? 'loadFailed' : 'loading')}
+  return (
+    <div className={css.editor} data-drawio-editor>
+      <div className={css.toolbar} aria-label={t('controls')}>
+        <span className={css.title}>{t('title')}</span>
+        <span className={css.status} role="status">{visibleStatus}</span>
+        <Button className={css.refreshButton} size="sm" icon={<IconRefreshOutline16 />} title={t('refresh')}
+          aria-label={t('refresh')} disabled={activity === 'refresh'} onClick={() => { void refreshRef.current() }} />
       </div>
-      : <>
-        {document.nodes.length === 0 && <p className={css.hint} role="status">{t('empty')}</p>}
-        <FlowchartCanvas document={document} layout={layout} selected={selection}
-          connectMode={connectMode} connecting={connecting}
-          onSelect={(next) => { setSelection(next); setNotice(null) }}
-          onMoveNode={(id, position) => { commit(updateNode(document, id, position)) }}
-          onActivate={activate} t={t} />
-        <p className={css.hint}>{t('hint')}</p>
-      </>}
-  </div>
+      {external && <div className={css.banner} role="alert">
+        <span>{t('conflict')}</span>
+        <Button size="sm" variant="outline" onClick={reload}>{t('reload')}</Button>
+      </div>}
+      {status === 'failed' && <div className={css.banner} role="alert">
+        <span>{t('saveFailed')}</span>
+        <Button size="sm" variant="outline" onClick={retrySave}>{t('retry')}</Button>
+      </div>}
+      {problem !== null
+        ? <div className={css.empty} role="alert">{t(problem)}</div>
+        : <iframe ref={frameRef} className={css.frame} src={DRAWIO_URL} title={t('canvas')}
+          referrerPolicy="no-referrer" allow="clipboard-read; clipboard-write" />}
+    </div>
+  )
 }

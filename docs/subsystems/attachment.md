@@ -167,13 +167,13 @@ export interface MindMapSnapshot {
 
 ### 流程图文档与快照
 
-流程图与 Markdown 入口同样隔离。`readNoteFlowchart` 返回文档与对应版本；`saveNoteFlowchart` 供编辑器按该版本整份替换，`editNoteFlowchart` 供助手按操作提交，版本变化或任一操作不合法时都不会写入，并与笔记目录移动、改名和删除共用写入队列。原生格式是自有 JSON，不读写 `.drawio` 等外部交换格式；路径、预算与操作清单见[文件库的流程图说明](../../packages/attachment/file-library/README.md#流程图笔记)。
+流程图与 Markdown 入口同样隔离。`readNoteFlowchart` 返回原生 draw.io XML、结构投影和对应版本；`saveNoteFlowchart` 供编辑器按该版本整份替换，`editNoteFlowchart` 供助手按结构化操作提交，版本变化或任一操作不合法时都不会写入，并与笔记目录移动、改名和删除共用写入队列。文件库只接受单页 draw.io XML，拒绝多页、非法结构、超限内容和不安全 XML；路径、预算与操作清单见[文件库的流程图说明](../../packages/attachment/file-library/README.md#流程图笔记)。
 
 ```ts type-equiv
-/** 流程图的节点形状；封闭联合，新增形状必须同时更新编辑器渲染与助手工具枚举。 */
+/** draw.io 节点形状；助手编辑时映射到 draw.io 的 style。 */
 export type FlowchartShape = 'process' | 'decision' | 'terminator' | 'io'
 
-/** 流程图节点；`x`/`y` 是用户摆放的左上角坐标，省略时由编辑器按连线自动排版。 */
+/** draw.io 画布中的可读顶点投影；XML 仍是唯一持久化格式。 */
 export interface FlowchartNode {
   id: string
   text: string
@@ -182,7 +182,7 @@ export interface FlowchartNode {
   y?: number
 }
 
-/** 有向连线；同一对节点只允许一条连线，`text` 是分支或条件标签，空串表示无标签。 */
+/** draw.io 画布中的可读连线投影。 */
 export interface FlowchartEdge {
   id: string
   from: string
@@ -190,14 +190,17 @@ export interface FlowchartEdge {
   text: string
 }
 
-/** 原生流程图的文件结构；版本、引用完整性和数量预算由 Host 校验。 */
-export interface FlowchartDocument {
+/** 助手读取 draw.io 画布时使用的结构投影，不是磁盘格式。 */
+export interface FlowchartGraph {
   version: 1
   nodes: FlowchartNode[]
   edges: FlowchartEdge[]
 }
 
-/** 一项结构化编辑；省略 `x`/`y` 的节点参与自动排版。 */
+/** draw.io 原生 XML 文本；保存时由 Host 做结构和字节校验。 */
+export type FlowchartDocument = string
+
+/** 一项作用于 draw.io XML 的结构化编辑。 */
 export type FlowchartEdit =
   | { op: 'add_node'; id?: string; text: string; shape?: FlowchartShape; x?: number; y?: number }
   | { op: 'update_node'; id: string; text?: string; shape?: FlowchartShape; x?: number; y?: number }
@@ -207,11 +210,12 @@ export type FlowchartEdit =
   | { op: 'delete_edge'; id: string }
   | { op: 'auto_layout' }
 
-/** 流程图的一次磁盘读写；路径相对于笔记根目录。 */
+/** 一次 draw.io XML 读写的磁盘快照；路径相对于笔记根目录。 */
 export interface FlowchartSnapshot {
   path: string
   revision: string
   document: FlowchartDocument
+  graph: FlowchartGraph
 }
 ```
 
@@ -411,7 +415,7 @@ async saveNoteFlowchart(path: string, revision: string, document: unknown): Prom
  * 串行校验基准版本并原子提交整批流程编辑；任何无效编辑都不会落盘。
  * @param path - 相对笔记根目录的真实流程图文件路径。
  * @param revision - 读取时取得的不透明版本；过期时抛出 `NoteConflictError`。
- * @param edits - 非空且不超过 64 项的编辑操作。
+ * @param edits - 非空且不超过 32 项的编辑操作。
  * @returns 提交后的快照。
  */
 async editNoteFlowchart(path: string, revision: string, edits: unknown): Promise<FlowchartSnapshot>

@@ -4,7 +4,7 @@ import { lstat, open } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import {
   applyFlowchartEdits, checkFlowchart, decodeFlowchart, encodeFlowchart, FLOWCHART_MAX_BYTES, flowchartRevision,
-  isFlowchartName, newFlowchart, NOTE_FLOWCHART_SUFFIX, parseFlowchartEdits,
+  inspectFlowchart, isFlowchartName, newFlowchart, NOTE_FLOWCHART_SUFFIX, parseFlowchartEdits,
 } from './flowchart.ts'
 import { NoteConflictError, NoteNotFoundError, noteTarget, StaleNoteError, strictNoteParent, type NoteParent } from './note-path.ts'
 import { safeName, sameEntry, syncDirectory, writeNoteBytes } from './private-files.ts'
@@ -30,7 +30,7 @@ async function readFlowchartBytes(target: string): Promise<{ bytes: Buffer; info
   try {
     const info = await handle.stat()
     if (!info.isFile() || !sameEntry(info, expected)) throw new StaleNoteError()
-    if (info.size > FLOWCHART_MAX_BYTES) throw new TypeError('原生流程图超过 1 MiB')
+    if (info.size > FLOWCHART_MAX_BYTES) throw new TypeError('draw.io 流程图超过 1 MiB')
     // 文件可在 fstat 后增长，限制从已打开句柄实际读取的字节数。
     const buffer = Buffer.allocUnsafe(FLOWCHART_MAX_BYTES + 1)
     let count = 0
@@ -39,7 +39,7 @@ async function readFlowchartBytes(target: string): Promise<{ bytes: Buffer; info
       if (bytesRead === 0) break
       count += bytesRead
     }
-    if (count > FLOWCHART_MAX_BYTES) throw new TypeError('原生流程图超过 1 MiB')
+    if (count > FLOWCHART_MAX_BYTES) throw new TypeError('draw.io 流程图超过 1 MiB')
     return { bytes: buffer.subarray(0, count), info }
   } finally { await handle.close() }
 }
@@ -94,7 +94,7 @@ export class FlowchartNotes {
     return target
   }
 
-  /** 新建还没有节点的原生文件；画布内容由编辑器或助手随后写入。 */
+  /** 新建没有节点的单页 draw.io XML；画布内容由编辑器或助手随后写入。 */
   async create(name: string, directory: string = ''): Promise<{ path: string }> {
     return this.createFile(nativeName(name), directory, newFlowchart())
   }
@@ -122,7 +122,9 @@ export class FlowchartNotes {
     const { rel, target, parent, segments } = await this.locate(path)
     const { bytes } = await readFlowchartBytes(target)
     await this.assertParent(parent, segments)
-    return { path: rel, revision: flowchartRevision(bytes), document: decodeFlowchart(bytes) }
+    const document = decodeFlowchart(bytes)
+    const graph = inspectFlowchart(document)
+    return { path: rel, revision: flowchartRevision(bytes), document, graph }
   }
 
   /** 编辑器提交整份文档：先校验载荷，再在锁内核对基准并原子替换。 */
@@ -145,6 +147,8 @@ export class FlowchartNotes {
       const base = await readFlowchartBytes(target)
       if (flowchartRevision(base.bytes) !== revision) throw new StaleNoteError()
       const bytes = encodeFlowchart(next(base.bytes))
+      const document = decodeFlowchart(bytes)
+      const graph = inspectFlowchart(document)
       await this.assertParent(parent, segments)
       await writeNoteBytes(target, bytes, { beforeCommit: async () => {
         await this.assertParent(parent, segments)
@@ -153,7 +157,7 @@ export class FlowchartNotes {
         await this.assertParent(parent, segments)
       } })
       if (parent.target !== parent.root) await syncDirectory(parent.root)
-      return { path: rel, revision: flowchartRevision(bytes), document: decodeFlowchart(bytes) }
+      return { path: rel, revision: flowchartRevision(bytes), document, graph }
     })
   }
 }

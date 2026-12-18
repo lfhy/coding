@@ -46,10 +46,10 @@ export interface MindMapSnapshot {
   document: MindMapDocument
 }
 
-/** 流程图的节点形状；封闭联合，新增形状必须同时更新编辑器渲染与助手工具枚举。 */
+/** draw.io 节点形状；助手编辑时映射到 draw.io 的 style。 */
 export type FlowchartShape = 'process' | 'decision' | 'terminator' | 'io'
 
-/** 流程图节点；`x`/`y` 是用户摆放的左上角坐标，省略时由编辑器按连线自动排版。 */
+/** draw.io 画布中的可读顶点投影；XML 仍是唯一持久化格式。 */
 export interface FlowchartNode {
   id: string
   text: string
@@ -58,7 +58,7 @@ export interface FlowchartNode {
   y?: number
 }
 
-/** 有向连线；同一对节点只允许一条连线，`text` 是分支或条件标签，空串表示无标签。 */
+/** draw.io 画布中的可读连线投影。 */
 export interface FlowchartEdge {
   id: string
   from: string
@@ -66,14 +66,17 @@ export interface FlowchartEdge {
   text: string
 }
 
-/** 原生流程图的文件结构；版本、引用完整性和数量预算由 Host 校验。 */
-export interface FlowchartDocument {
+/** 助手读取 draw.io 画布时使用的结构投影，不是磁盘格式。 */
+export interface FlowchartGraph {
   version: 1
   nodes: FlowchartNode[]
   edges: FlowchartEdge[]
 }
 
-/** 一项结构化编辑；省略 `x`/`y` 的节点参与自动排版。 */
+/** draw.io 原生 XML 文本；保存时由 Host 做结构和字节校验。 */
+export type FlowchartDocument = string
+
+/** 一项作用于 draw.io XML 的结构化编辑。 */
 export type FlowchartEdit =
   | { op: 'add_node'; id?: string; text: string; shape?: FlowchartShape; x?: number; y?: number }
   | { op: 'update_node'; id: string; text?: string; shape?: FlowchartShape; x?: number; y?: number }
@@ -83,11 +86,12 @@ export type FlowchartEdit =
   | { op: 'delete_edge'; id: string }
   | { op: 'auto_layout' }
 
-/** 流程图的一次磁盘读写；路径相对于笔记根目录。 */
+/** 一次 draw.io XML 读写的磁盘快照；路径相对于笔记根目录。 */
 export interface FlowchartSnapshot {
   path: string
   revision: string
   document: FlowchartDocument
+  graph: FlowchartGraph
 }
 
 /** 具有独立原生后缀的 Office 笔记类型。 */

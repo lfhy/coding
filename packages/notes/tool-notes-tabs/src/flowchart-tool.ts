@@ -27,17 +27,17 @@ type ReadItem =
 
 /** 节点在前、连线在后分页，并保留完整 JSON 的转义和元数据开销。 */
 function pageOf(snapshot: FlowchartSnapshot, offset: number) {
-  const { document } = snapshot
+  const { graph } = snapshot
   const items: ReadItem[] = [
-    ...document.nodes.map((node): ReadItem => ({ kind: 'node', id: node.id, text: node.text, shape: node.shape })),
-    ...document.edges.map((edge): ReadItem => ({ kind: 'edge', id: edge.id, from: edge.from, to: edge.to, text: edge.text })),
+    ...graph.nodes.map((node): ReadItem => ({ kind: 'node', id: node.id, text: node.text, shape: node.shape })),
+    ...graph.edges.map((edge): ReadItem => ({ kind: 'edge', id: edge.id, from: edge.from, to: edge.to, text: edge.text })),
   ]
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > items.length) {
     throw new Error('条目分页位置无效，请从第一页读取。')
   }
   const page = {
     path: snapshot.path, revision: snapshot.revision,
-    totalNodes: document.nodes.length, totalEdges: document.edges.length,
+    totalNodes: graph.nodes.length, totalEdges: graph.edges.length,
     items: [] as ReadItem[], nextOffset: offset < items.length ? offset : null,
   }
   for (const [index, item] of items.slice(offset, offset + PAGE_ITEMS).entries()) {
@@ -67,8 +67,8 @@ export function registerNotesFlowchart(
 ): void {
   ctx.tools.register(defineTool({
     name: 'notes_flowchart',
-    description: '读取、创建或编辑笔记目录中的流程图。读取可省略路径以使用当前流程图；编辑必须使用读取返回的 path、revision 和节点/连线标识，'
-      + '一批编辑全部成功才写入。未指定坐标的节点会自动排版；版本变化时重新读取并核对目标，不要覆盖他人的修改。',
+    description: '读取、创建或编辑笔记目录中的 draw.io 流程图。读取可省略路径以使用当前流程图；编辑必须使用读取返回的 path、revision 和节点/连线标识，'
+      + '一批 1 至 32 项编辑全部成功才写入。节点和连线文字最多 200 个字符；未指定坐标的节点会由 Host 重新排版。版本变化时重新读取并核对目标，不要覆盖他人的修改。',
     parameters: {
       action: { type: 'string', enum: ['read', 'create', 'edit'], required: true, description: '读取、创建或编辑流程图。' },
       path: { type: 'string', description: '流程图相对于笔记根目录的路径。读取当前流程图时可省略；翻页和编辑必填。' },

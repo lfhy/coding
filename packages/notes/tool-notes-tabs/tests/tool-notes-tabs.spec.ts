@@ -12,6 +12,7 @@ import {
   StaleNoteError, type FileLibrary, type FlowchartSnapshot, type MindMapSnapshot, type OfficeSnapshot,
 } from 'coding-file-library'
 import SystemPrompt from 'coding-system-prompt'
+import { applyFlowchartEdits, newFlowchart } from '../../../attachment/file-library/src/flowchart.ts'
 import { buildWordSnapshot } from '../../../attachment/file-library/src/office/word-snapshot.ts'
 import TypertRegistry from 'coding-typert-registry'
 import * as notesTabs from '../src/index.ts'
@@ -301,17 +302,20 @@ function callFlowchart(agent: Agent | undefined, args: object) {
 
 describe('笔记助手流程图', () => {
   const path = '上线.codingflowchart'
-  const snapshot: FlowchartSnapshot = {
-    path, revision: 'f1',
-    document: {
-      version: 1,
-      nodes: [
-        { id: 'start', text: '开始', shape: 'terminator' },
-        { id: 'check', text: '是否通过', shape: 'decision' },
-      ],
-      edges: [{ id: 'e1', from: 'start', to: 'check', text: '提交' }],
-    },
-  }
+  const snapshot: FlowchartSnapshot = (() => {
+    const document = applyFlowchartEdits(newFlowchart(), [
+      { op: 'add_node', id: 'start', text: '开始', shape: 'terminator' },
+      { op: 'add_node', id: 'check', text: '是否通过', shape: 'decision' },
+      { op: 'add_edge', id: 'e1', from: 'start', to: 'check', text: '提交' },
+    ])
+    return {
+      path, revision: 'f1', document,
+      graph: { version: 1, nodes: [
+        { id: 'start', text: '开始', shape: 'terminator', x: 80, y: 80 },
+        { id: 'check', text: '是否通过', shape: 'decision', x: 260, y: 80 },
+      ], edges: [{ id: 'e1', from: 'start', to: 'check', text: '提交' }] },
+    }
+  })()
 
   it('只从唯一真实活动窗口读取流程图，拒绝伪装类型与目录', async () => {
     const { agent, flowchart } = await boot()
@@ -349,7 +353,7 @@ describe('笔记助手流程图', () => {
       id: `n${index}`, text: '🙂'.repeat(100), shape: 'process' as const,
     }))
     flowchart.readNoteFlowchart.mockResolvedValue({
-      ...snapshot, document: { version: 1, nodes, edges: snapshot.document.edges },
+      ...snapshot, graph: { version: 1, nodes, edges: snapshot.graph.edges },
     })
     const first = await callFlowchart(agent, { action: 'read', path })
     expect(first.isError).toBe(false)

@@ -1017,7 +1017,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async editNoteFlowchart(path: string, revision: string, edits: unknown): Promise<FlowchartSnapshot>',
         description: '串行校验基准版本并原子提交整批流程编辑；任何无效编辑都不会落盘。',
-        parameters: [{ name: 'path', description: '相对笔记根目录的真实流程图文件路径。' }, { name: 'revision', description: '读取时取得的不透明版本；过期时抛出 `NoteConflictError`。' }, { name: 'edits', description: '非空且不超过 64 项的编辑操作。' }],
+        parameters: [{ name: 'path', description: '相对笔记根目录的真实流程图文件路径。' }, { name: 'revision', description: '读取时取得的不透明版本；过期时抛出 `NoteConflictError`。' }, { name: 'edits', description: '非空且不超过 32 项的编辑操作。' }],
         returns: '提交后的快照。',
       },
       {
