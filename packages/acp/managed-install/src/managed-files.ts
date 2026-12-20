@@ -5,8 +5,7 @@ import type { FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ArchiveCleanupError, collectCleanup, retryableCleanup } from './cleanup.ts'
 import { assertPrivateDirectory } from './install-lock.ts'
-import { RELEASES, isReleaseVersion } from './releases.ts'
-import type { CodexRelease } from './releases.ts'
+import { isReleaseVersion } from './releases.ts'
 
 /** 已校验发行包中的 OpenCode 可执行文件相对路径。 */
 export const OPENCODE_EXECUTABLE = 'bin/opencode'
@@ -114,66 +113,37 @@ export async function executableDigest(executable: string, signal?: AbortSignal)
 }
 
 /**
- * 复核活动记录、目录、固定发行摘要和可执行文件的落盘摘要。
- * @param app - 程序私有目录。
- * @param release - 已校验的随机版本标识。
- * @param signal - 可选取消信号。
- * @returns 通过文件复核的受管可执行文件绝对路径。
+ * 复核活动回执、程序目录及可执行文件摘要。已有安装的复核不依赖网络。
+ * @param app 程序私有目录。
+ * @param release 已发布的随机版本标识。
+ * @param program 期望的程序标识。
+ * @param signal 可选的取消信号。
+ * @returns 文件身份、路径和摘要复核通过的程序及版本。
  */
-export async function inspectRelease(app: string, release: string, signal?: AbortSignal): Promise<string> {
-  if (!validReleaseId(release)) throw new Error('受管安装记录无效')
-  const releases = join(app, 'releases')
-  const directory = join(releases, release)
-  const payload = join(directory, 'payload')
-  const bin = join(payload, 'bin')
-  for (const path of [releases, directory, payload, bin]) await assertPrivateDirectory(path)
-  const raw = await readRecord(join(directory, 'receipt.json'))
-  if (!raw || typeof raw !== 'object') throw new Error('受管安装记录无效')
-  const receipt = raw as Partial<Receipt>
-  if (receipt.format !== 1 || receipt.name !== 'opencode' || receipt.version !== RELEASES.opencode.version
-    || receipt.integrity !== RELEASES.opencode.integrity || typeof receipt.executableHash !== 'string'
-    || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(receipt.executableHash)) {
-    throw new Error('受管安装记录无效')
-  }
-  const executable = join(payload, OPENCODE_EXECUTABLE)
-  if (await executableDigest(executable, signal) !== receipt.executableHash) throw new Error('受管程序文件已更改')
-  return executable
-}
-
-/**
- * 复核受管 Codex CLI 的活动版本；该路径不代表 codex-acp 适配器已验证。
- * @param app - Codex CLI 私有目录。
- * @param release - 已发布的随机版本标识。
- * @param codexRelease - 可选的当前发行信息；传入时额外绑定 receipt 的版本和平台摘要。
- * @param signal - 可选取消信号。
- * @returns 通过摘要和文件边界检查的 Codex 可执行文件绝对路径。
- */
-export async function inspectCodexRelease(
-  app: string,
-  release: string,
-  signal?: AbortSignal,
-  codexRelease?: CodexRelease,
+export async function inspectRelease(
+  app: string, release: string, program: Receipt['name'], signal?: AbortSignal,
 ): Promise<{ executable: string; version: string }> {
   if (!validReleaseId(release)) throw new Error('受管安装记录无效')
   const releases = join(app, 'releases')
   const directory = join(releases, release)
   const payload = join(directory, 'payload')
-  const vendor = join(payload, 'vendor')
-  const platform = join(vendor, 'aarch64-apple-darwin')
-  const bin = join(platform, 'bin')
-  for (const path of [releases, directory, payload, vendor, platform, bin]) await assertPrivateDirectory(path)
+  for (const path of [releases, directory, payload]) await assertPrivateDirectory(path)
+  const relative = program === 'codex' ? CODEX_EXECUTABLE : OPENCODE_EXECUTABLE
+  let parent = payload
+  for (const part of relative.split('/').slice(0, -1)) {
+    parent = join(parent, part)
+    await assertPrivateDirectory(parent)
+  }
   const raw = await readRecord(join(directory, 'receipt.json'))
   if (!raw || typeof raw !== 'object') throw new Error('受管安装记录无效')
   const receipt = raw as Partial<Receipt>
-  if (receipt.format !== 1 || receipt.name !== 'codex' || !isReleaseVersion(receipt.version)
-    || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(receipt.integrity ?? '')
-    || (codexRelease !== undefined && (receipt.version !== codexRelease.cli.version
-      || receipt.integrity !== codexRelease.platform.integrity))
+  if (receipt.format !== 1 || receipt.name !== program || !isReleaseVersion(receipt.version)
+    || typeof receipt.integrity !== 'string' || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(receipt.integrity)
     || typeof receipt.executableHash !== 'string'
     || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(receipt.executableHash)) {
     throw new Error('受管安装记录无效')
   }
-  const executable = join(payload, CODEX_EXECUTABLE)
+  const executable = join(payload, relative)
   if (await executableDigest(executable, signal) !== receipt.executableHash) throw new Error('受管程序文件已更改')
   return { executable, version: receipt.version }
 }

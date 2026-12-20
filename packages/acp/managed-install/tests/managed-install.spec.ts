@@ -7,8 +7,6 @@ import {
   createReleaseResolver,
   downloadVerifiedArchive,
   extractVerifiedArchive,
-  RELEASES,
-  resolveLatestCodexRelease,
 } from '../src/index.ts'
 import type { VerifiedArchive } from '../src/index.ts'
 import { TarReader } from '../src/tar-reader.ts'
@@ -65,10 +63,10 @@ describe('受管发行包下载', () => {
         },
       }))
     }) as typeof globalThis.fetch
-    const first = await resolveLatestCodexRelease(fetch)
+    const first = await createReleaseResolver(fetch).latest('codex')
     const resolver = createReleaseResolver(fetch)
-    const second = await resolver.latest()
-    const third = await resolver.latest()
+    const second = await resolver.latest('codex')
+    const third = await resolver.latest('codex')
     expect(first.cli.version).toBe('0.177.4')
     expect(first.platform.version).toBe('0.177.4-darwin-arm64')
     expect(second).toEqual(third)
@@ -81,7 +79,7 @@ describe('受管发行包下载', () => {
       name: '@openai/other', version: '0.177.4',
       dist: { tarball: 'https://registry.npmjs.org/@openai/codex/-/codex-0.177.4.tgz', integrity: source(Buffer.from('x')).integrity },
     }))) as typeof globalThis.fetch
-    await expect(resolveLatestCodexRelease(fetch)).rejects.toThrow('不匹配')
+    await expect(createReleaseResolver(fetch).latest('codex')).rejects.toThrow('不匹配')
 
     const badPath = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify({
       name: '@openai/codex', version: requestUrl(input).endsWith('/latest') ? '0.177.4' : '0.177.4-darwin-arm64',
@@ -90,7 +88,7 @@ describe('受管发行包下载', () => {
         integrity: source(Buffer.from('x')).integrity,
       },
     }))) as typeof globalThis.fetch
-    await expect(resolveLatestCodexRelease(badPath)).rejects.toThrow('地址')
+    await expect(createReleaseResolver(badPath).latest('codex')).rejects.toThrow('地址')
 
     const badIntegrity = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify({
       name: '@openai/codex', version: requestUrl(input).endsWith('/latest') ? '0.177.4' : '0.177.4-darwin-arm64',
@@ -99,14 +97,14 @@ describe('受管发行包下载', () => {
         integrity: 'sha512-invalid',
       },
     }))) as typeof globalThis.fetch
-    await expect(resolveLatestCodexRelease(badIntegrity)).rejects.toThrow('不匹配')
+    await expect(createReleaseResolver(badIntegrity).latest('codex')).rejects.toThrow('不匹配')
   })
 
   it('在解析前限制 registry 元数据的声明和实际字节数', async () => {
     const oversizedHeader = vi.fn(async () => new Response('{}', {
       headers: { 'content-length': String(512 * 1024 + 1) },
     })) as typeof globalThis.fetch
-    await expect(resolveLatestCodexRelease(oversizedHeader)).rejects.toThrow('大小上限')
+    await expect(createReleaseResolver(oversizedHeader).latest('codex')).rejects.toThrow('大小上限')
 
     const oversizedBody = vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
       start(controller) {
@@ -115,17 +113,66 @@ describe('受管发行包下载', () => {
         controller.close()
       },
     }))) as typeof globalThis.fetch
-    await expect(resolveLatestCodexRelease(oversizedBody)).rejects.toThrow('大小上限')
+    await expect(createReleaseResolver(oversizedBody).latest('codex')).rejects.toThrow('大小上限')
   })
 
-  it('保留 OpenCode 的固定受管归档摘要', () => {
-    expect(RELEASES.opencode).toMatchObject({
-      name: 'opencode-darwin-arm64', version: '1.19.6',
-      url: 'https://registry.npmjs.org/opencode-darwin-arm64/-/opencode-darwin-arm64-1.19.6.tgz',
+  it('从官方主包绑定同版本 OpenCode 平台包，并支持主动刷新与精确版本', async () => {
+    let latest = '1.22.0'
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const [name = '', tag = ''] = new URL(requestUrl(input)).pathname.slice(1).split('/')
+      const version = tag === 'latest' ? latest : tag
+      return Response.json({
+        name, version, optionalDependencies: { 'opencode-darwin-arm64': version },
+        dist: { tarball: 'https://registry.npmjs.org/' + name + '/-/' + name + '-' + version + '.tgz',
+          integrity: source(Buffer.from('platform')).integrity },
+      })
     })
-    expect(RELEASES.opencode.integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/)
-    expect(Object.isFrozen(RELEASES)).toBe(true)
-    expect(Object.isFrozen(RELEASES.opencode)).toBe(true)
+    const resolver = createReleaseResolver(fetch)
+    const results = await Promise.all([resolver.latest('opencode'), resolver.latest('opencode')])
+    expect(results[0]?.platform).toMatchObject({ name: 'opencode-darwin-arm64', version: latest })
+    latest = '1.22.1'
+    expect((await resolver.latest('opencode')).cli.version).toBe('1.22.0')
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect((await resolver.latest('opencode', undefined, true)).platform.version).toBe(latest)
+    expect((await resolver.version('opencode', '1.21.1')).platform.version).toBe('1.21.1')
+    expect((await resolver.latest('opencode')).platform.version).toBe(latest)
+    for (const tag of ['latest', '../other', '1.2.3-alpha', '1.22.1-darwin-arm64', '1.0.1?x=2']) {
+      await expect(resolver.version('opencode', tag)).rejects.toThrow('稳定发行版本')
+    }
+    expect(fetch).toHaveBeenCalledTimes(6)
+  })
+
+  it('取消共享查询的一个调用方不会中断其他调用方', async () => {
+    const gate = Promise.withResolvers<undefined>()
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      await gate.promise
+      init?.signal?.throwIfAborted()
+      const name = requestUrl(input).endsWith('/latest') ? 'opencode-ai' : 'opencode-darwin-arm64'
+      return Response.json({
+        name, version: '1.23.0', optionalDependencies: { 'opencode-darwin-arm64': '1.23.0' },
+        dist: { tarball: 'https://registry.npmjs.org/' + name + '/-/' + name + '-1.23.0.tgz',
+          integrity: source(Buffer.from('x')).integrity },
+      })
+    })
+    const resolver = createReleaseResolver(fetch)
+    const controller = new AbortController()
+    const page = resolver.latest('opencode', controller.signal)
+    const install = resolver.latest('opencode')
+    controller.abort()
+    await expect(page).rejects.toMatchObject({ name: 'AbortError' })
+    gate.resolve(undefined)
+    expect((await install).cli.version).toBe('1.23.0')
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('拒绝 OpenCode 主包声明的不同版本或缺失的平台依赖', async () => {
+    const fetch = vi.fn(async () => Response.json({
+      name: 'opencode-ai', version: '1.20.0', optionalDependencies: { 'opencode-darwin-arm64': '1.19.0' },
+      dist: { tarball: 'https://registry.npmjs.org/opencode-ai/-/opencode-ai-1.20.0.tgz',
+        integrity: source(Buffer.from('x')).integrity },
+    }))
+    await expect(createReleaseResolver(fetch).latest('opencode')).rejects.toThrow('平台包声明')
+    expect(fetch).toHaveBeenCalledOnce()
   })
 
   it('通过注入的网络获取固定地址，不跟随重定向', async () => {

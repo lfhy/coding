@@ -1,6 +1,6 @@
 /** 受管 ACP 程序的发行包清单与离线可测暂存原语。 */
-export { RELEASES, createReleaseResolver, isReleaseVersion, resolveLatestCodexRelease } from './releases.ts'
-export type { ArchiveRelease, CodexRelease, ReleaseResolver } from './releases.ts'
+export { createReleaseResolver, isReleaseVersion } from './releases.ts'
+export type { ArchiveRelease, ManagedRelease, ReleaseResolver } from './releases.ts'
 export { ArchiveCleanupError } from './cleanup.ts'
 export { ProbeStillRunningError } from './probe-error.ts'
 export { downloadVerifiedArchive } from './download.ts'
@@ -14,6 +14,7 @@ export type {
   ManagedInstallStatus,
   ManagedInstaller,
   ManagedInstallerOptions,
+  ManagedInstallOptions,
   ManagedInstallableProgram,
   ManagedProgram,
 } from './installer.ts'

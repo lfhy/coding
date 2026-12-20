@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import * as syncFs from 'node:fs'
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import * as fs from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -53,12 +53,16 @@ vi.mock('../src/releases.ts', async (importOriginal) => {
       url: 'https://registry.npmjs.org/@openai/codex/-/codex-0.177.4-darwin-arm64.tgz', integrity: codexIntegrity,
     },
   }
+  const opencodeRelease = {
+    cli: { name: 'opencode-ai', version: '1.19.6' },
+    platform: { name: 'opencode-darwin-arm64', version: '1.19.6',
+      url: 'https://registry.npmjs.org/opencode-darwin-arm64/-/opencode-darwin-arm64-1.19.6.tgz', integrity },
+  }
   return {
     ...original,
-    RELEASES: { ...original.RELEASES, opencode: { ...original.RELEASES.opencode, integrity } },
     createReleaseResolver: vi.fn(() => ({
-      latest: vi.fn(async () => codexRelease),
-      version: vi.fn(async () => codexRelease),
+      latest: vi.fn(async (program: string) => program === 'codex' ? codexRelease : opencodeRelease),
+      version: vi.fn(async (program: string) => program === 'codex' ? codexRelease : opencodeRelease),
     })),
   }
 })
@@ -150,13 +154,7 @@ describe('受管安装事务', () => {
   })
 
   it('独立 Host 进程可从磁盘记录重新复核状态', async () => {
-    const executable = await readyPath()
-    const receipt = join(dirname(dirname(dirname(executable))), 'receipt.json')
-    const record = JSON.parse(await readFile(receipt, 'utf8')) as { integrity: string }
-    const actual = await vi.importActual<typeof import('../src/releases.ts')>('../src/releases.ts')
-    // 独立进程不使用测试模块替身；记录模拟已验证发布，不代表真实发行包已安装。
-    record.integrity = actual.RELEASES.opencode.integrity
-    await writeFile(receipt, JSON.stringify(record))
+    await readyPath()
     const entry = pathToFileURL(join(process.cwd(), 'packages/acp/managed-install/src/index.ts')).href
     const script = [
       "Object.defineProperty(process, 'platform', { value: 'darwin' })",
@@ -183,6 +181,22 @@ describe('受管安装事务', () => {
     const status = await installer().status('opencode')
     expect(status).toMatchObject({ state: 'ready', executable: second })
     expect(await readdir(join(root, 'apps', 'opencode', 'releases'))).toHaveLength(2)
+  })
+
+  it('握手失败或发行版切换时保留原来的程序和活动版本', async () => {
+    const previous = await readyPath()
+    const verify = vi.fn(async (candidate: { executable: string; version: string }) => {
+      expect(candidate.version).toBe('1.19.6')
+      expect(candidate.executable).not.toBe(previous)
+      throw new Error('握手失败')
+    })
+    await expect(installer().install('opencode', undefined, undefined, { version: '1.19.6', verify }))
+      .rejects.toThrow('握手失败')
+    expect(verify).toHaveBeenCalledOnce()
+    await expect(installer().install('opencode', undefined, undefined, { version: '1.19.5' }))
+      .rejects.toThrow('版本已经变化')
+    expect(await installer().status('opencode')).toMatchObject({ state: 'ready', executable: previous })
+    expect(await readdir(join(root, 'apps', 'opencode', 'releases'))).toHaveLength(1)
   })
 
   it('探测失败不发布候选版本', async () => {

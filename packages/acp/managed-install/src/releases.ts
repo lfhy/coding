@@ -1,8 +1,7 @@
-/**
- * 受管程序的发行来源；Codex 版本在 Host 运行时从 npm registry 解析。
- * 下载前仍必须使用 registry 返回的 HTTPS 地址和 SHA-512 摘要，不能把版本或摘要交给浏览器。
- */
+/** 只从官方 npm 元数据解析受管程序，主包与平台归档必须属于同一发行版本。 */
+import type { ManagedInstallableProgram } from './installer.ts'
 
+/** 由官方 registry 返回并校验过的归档信息。 */
 export interface ArchiveRelease {
   readonly name: string
   readonly version: string
@@ -10,28 +9,23 @@ export interface ArchiveRelease {
   readonly integrity: string
 }
 
-export interface CodexRelease {
+/** CLI 主包与对应的 macOS arm64 原生归档。 */
+export interface ManagedRelease {
   readonly cli: ArchiveRelease
   readonly platform: ArchiveRelease
 }
 
+/** 每个程序独立解析最新发行版，用户也能明确指定官方已发布的稳定版本。 */
 export interface ReleaseResolver {
-  latest(signal?: AbortSignal): Promise<CodexRelease>
+  latest(program: ManagedInstallableProgram, signal?: AbortSignal, refresh?: boolean): Promise<ManagedRelease>
+  version(program: ManagedInstallableProgram, version: string, signal?: AbortSignal): Promise<ManagedRelease>
 }
-
-export const RELEASES = Object.freeze({
-  opencode: Object.freeze({
-    name: 'opencode-darwin-arm64',
-    version: '1.19.6',
-    url: 'https://registry.npmjs.org/opencode-darwin-arm64/-/opencode-darwin-arm64-1.19.6.tgz',
-    integrity: 'sha512-GZjEsOTlr/e8fUF+lsFtTJGNIyHfUZcN9+iN6uXAbsH6t1PJABZrWE+5Lu2raX7g/EUXXCCB9NJ9L0AyMcWkKA==',
-  }),
-} as const)
 
 const REGISTRY_ORIGIN = 'https://registry.npmjs.org'
 const CODEX_PACKAGE = '@openai/codex'
 const CODEX_PACKAGE_PATH = '@openai%2Fcodex'
-const CODEX_PLATFORM_SUFFIX = 'darwin-arm64'
+const OPENCODE_PACKAGE = 'opencode-ai'
+const OPENCODE_PLATFORM = 'opencode-darwin-arm64'
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u
 const INTEGRITY = /^sha512-[A-Za-z0-9+/]{86}==$/u
 const MAX_METADATA_BYTES = 512 * 1024
@@ -91,7 +85,10 @@ async function readMetadata(
     headers: { accept: 'application/json' },
     ...(signal ? { signal } : {}),
   })
-  if (!response.ok || response.body === null) throw new Error(`发行元数据获取失败：HTTP ${response.status}`)
+  if (!response.ok || response.body === null) {
+    await response.body?.cancel().catch(() => {})
+    throw new Error('发行元数据获取失败，HTTP ' + String(response.status))
+  }
   const length = response.headers.get('content-length')
   if (length !== null && (!/^\d+$/u.test(length) || Number(length) > MAX_METADATA_BYTES)) {
     await response.body.cancel().catch(() => {})
@@ -124,76 +121,98 @@ async function readMetadata(
   try { return JSON.parse(text) as unknown } catch { throw new Error('发行元数据格式无效') }
 }
 
-async function resolveCodexVersion(
-  requestedVersion: string,
+async function resolveRelease(
+  program: ManagedInstallableProgram,
+  tag: string,
   fetcher: typeof globalThis.fetch,
   signal?: AbortSignal,
-  metadata?: unknown,
-): Promise<CodexRelease> {
-  const normalizedVersion = version(requestedVersion)
-  if (normalizedVersion === undefined) throw new Error('Codex 版本格式无效')
-  const cliMetadata = metadata ?? await readMetadata(
-    fetcher,
-    `${REGISTRY_ORIGIN}/${CODEX_PACKAGE_PATH}/${normalizedVersion}`,
-    signal,
-  )
-  const cli = parseRelease(cliMetadata, CODEX_PACKAGE, normalizedVersion)
-  const platformVersion = `${normalizedVersion}-${CODEX_PLATFORM_SUFFIX}`
+): Promise<ManagedRelease> {
+  const codex = program === 'codex'
+  const name = codex ? CODEX_PACKAGE : OPENCODE_PACKAGE
+  const path = codex ? CODEX_PACKAGE_PATH : OPENCODE_PACKAGE
+  const metadata = await readMetadata(fetcher, REGISTRY_ORIGIN + '/' + path + '/' + tag, signal)
+  const root = record(metadata)
+  const expected = tag === 'latest' ? version(root?.version) : tag
+  if (!expected) throw new Error('发行版本格式无效')
+  const cli = parseRelease(metadata, name, expected)
+  if (!codex && record(root?.optionalDependencies)?.[OPENCODE_PLATFORM] !== expected) {
+    throw new Error('OpenCode 平台包声明与请求版本不匹配')
+  }
+  const platformName = codex ? CODEX_PACKAGE : OPENCODE_PLATFORM
+  const platformPath = codex ? CODEX_PACKAGE_PATH : OPENCODE_PLATFORM
+  const platformVersion = codex ? expected + '-darwin-arm64' : expected
   const platform = parseRelease(
-    await readMetadata(fetcher, `${REGISTRY_ORIGIN}/${CODEX_PACKAGE_PATH}/${platformVersion}`, signal),
-    CODEX_PACKAGE,
+    await readMetadata(fetcher, REGISTRY_ORIGIN + '/' + platformPath + '/' + platformVersion, signal),
+    platformName,
     platformVersion,
   )
   return Object.freeze({ cli, platform })
 }
 
 /**
- * 从 npm 的 latest 标签和同版本 macOS arm64 平台包元数据解析 Codex。
- * @param fetcher - Host 注入的网络实现；不接受浏览器传入的 URL 或摘要。
- * @param signal - 可选取消信号。
- * @returns 同一 Codex 版本的主包与平台归档信息。
- */
-export async function resolveLatestCodexRelease(
-  fetcher: typeof globalThis.fetch = globalThis.fetch,
-  signal?: AbortSignal,
-): Promise<CodexRelease> {
-  const latest = await readMetadata(fetcher, `${REGISTRY_ORIGIN}/${CODEX_PACKAGE_PATH}/latest`, signal)
-  const latestVersion = version(record(latest)?.version)
-  if (latestVersion === undefined) throw new Error('Codex latest 版本格式无效')
-  return resolveCodexVersion(latestVersion, fetcher, signal, latest)
-}
-
-/**
- * 为一个 Host 生命周期缓存动态发行元数据，避免安装进度轮询重复请求 registry。
- * @param fetcher - Host 注入的网络实现。
- * @returns 可取消、带短期缓存的 Codex 发行解析器。
+ * 解析官方最新版本，按程序合并并发查询。手动刷新会跳过缓存。
+ * @param fetcher 由 Host 提供的网络实现。
+ * @returns 可解析最新或指定发行版本的 Host 级解析器。
  */
 export function createReleaseResolver(fetcher: typeof globalThis.fetch = globalThis.fetch): ReleaseResolver {
-  let latestPending: Promise<CodexRelease> | undefined
-  let latestCache: { release: CodexRelease; expiresAt: number } | undefined
-  const remember = (release: CodexRelease): CodexRelease => {
-    latestCache = { release, expiresAt: Date.now() + RELEASE_CACHE_MS }
-    return release
-  }
+  const pending = new Map<ManagedInstallableProgram, {
+    result: Promise<ManagedRelease>
+    controller: AbortController
+    callers: number
+  }>()
+  const cache = new Map<ManagedInstallableProgram, { release: ManagedRelease; expiresAt: number }>()
   return {
-    async latest(signal) {
+    async latest(program, signal, refresh = false) {
       signal?.throwIfAborted()
-      const current = latestCache
-      if (current !== undefined && current.expiresAt > Date.now()) return current.release
-      if (latestPending === undefined) {
-        const operation = resolveLatestCodexRelease(fetcher, signal)
-        latestPending = operation
-        void operation.then((release) => { remember(release) }, () => {})
-          .finally(() => { if (latestPending === operation) latestPending = undefined })
+      if (refresh) cache.delete(program)
+      const current = cache.get(program)
+      if (current && current.expiresAt > Date.now()) return current.release
+      let operation = pending.get(program)
+      if (!operation) {
+        const controller = new AbortController()
+        const result = resolveRelease(program, 'latest', fetcher, controller.signal)
+        operation = { result, controller, callers: 0 }
+        pending.set(program, operation)
+        void result.then((release) => {
+          if (!controller.signal.aborted) cache.set(program, { release, expiresAt: Date.now() + RELEASE_CACHE_MS })
+        }, () => {}).finally(() => {
+          if (pending.get(program)?.controller === controller) pending.delete(program)
+        })
       }
-      const release = await latestPending
+      // 页面切换或取消只释放本次查询，不能中断并发的版本检查或安装。
+      operation.callers++
+      const cancelled = Promise.withResolvers<never>()
+      const abort = (): void => { cancelled.reject(signal?.reason) }
+      signal?.addEventListener('abort', abort, { once: true })
+      try {
+        const release = await Promise.race([operation.result, cancelled.promise])
+        signal?.throwIfAborted()
+        return release
+      } finally {
+        signal?.removeEventListener('abort', abort)
+        operation.callers--
+        if (operation.callers === 0 && pending.get(program) === operation) {
+          pending.delete(program)
+          operation.controller.abort()
+        }
+      }
+    },
+    async version(program, requested, signal) {
       signal?.throwIfAborted()
-      return release
+      // 只允许纯数字稳定版，避免把 dist-tag、包名、路径或平台后缀拼入 URL。
+      if (requested.length > 64 || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(requested)) {
+        throw new Error('请指定完整的稳定发行版本')
+      }
+      return resolveRelease(program, requested, fetcher, signal)
     },
   }
 }
 
-/** 供受管记录复核使用的 npm 版本格式判断。 */
+/**
+ * 校验受管回执记录的版本字段。
+ * @param value 从磁盘读取的未知值。
+ * @returns 是否为受支持的 npm 版本格式。
+ */
 export function isReleaseVersion(value: unknown): value is string {
   return version(value) !== undefined
 }
