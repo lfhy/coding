@@ -69,6 +69,16 @@ OpenCode 以 `acp --hostname 127.0.0.1 --port 0 --mdns=false --pure` 启动，�
 
 只有程序提供 `allow_once`、当前 Agent 的 `approval.request` 返回 `allowed-once`、请求未取消且审批期间渠道记录未更换时才放行。没有审批服务或缺少单次允许选项时拒绝执行。
 
+## 真实 OpenCode 免费模型验证
+
+[端到端测试](../../../apps/cli/tests/opencode-acp-free.e2e.ts)使用构建后的 Web Host 和 PATH 中的 `opencode`。先运行 `pnpm run build`，再指定当前匿名目录中带 `-free` 后缀的模型。以下命令使用一个可替换的示例模型。
+
+```sh
+DSH_OPENCODE_ACP_FREE_MODEL=opencode/deepseek-v4.1-flash-free pnpm run test:e2e apps/cli/tests/opencode-acp-free.e2e.ts
+```
+
+测试只发送随机代号和回忆提示，使用独立临时目录，不继承用户登录。第一次完成后重启 Host，核对模型、远端线程和第二次回复。未设置该变量时跳过，指定了目录中不存在的模型则失败。
+
 ## Model Experience
 
 ### 外部执行
