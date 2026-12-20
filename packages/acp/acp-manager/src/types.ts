@@ -1,7 +1,22 @@
 /** ACP 管理服务向设置页投影的脱敏状态与固定操作结果。 @module coding-acp-manager/types */
 
+import type { AcpConnectionId } from 'coding-agent'
+
 /** 支持管理的 ACP 程序标识。 */
 export type AcpManagedProgram = 'codex' | 'opencode'
+
+/** 配置选择独立于可执行文件来源。已有目录仅用于本机 CLI，不进入会话日志。 */
+export type AcpProfile =
+  | { readonly kind: 'default' }
+  | { readonly kind: 'isolated' }
+  | { readonly kind: 'directory'; readonly directory: string }
+
+/** 提交连接时一次确认的完整选择。 */
+export interface AcpChannelOptions {
+  readonly program: AcpManagedProgram
+  readonly source: 'system' | 'managed'
+  readonly profile: AcpProfile
+}
 
 /** 当前 Host PATH 中系统 CLI 的版本事实。 */
 export type SystemCliStatus =
@@ -25,8 +40,14 @@ export interface AcpInstallProgress {
 /** ACP 连接能力；安装或 CLI 版本通过不代表连接可用。 */
 export type AcpConnectionStatus =
   | { readonly state: 'available'; readonly source: 'system' | 'managed'; readonly version: string }
-  | { readonly state: 'connected'; readonly source: 'system' | 'managed'; readonly version: string }
-  | { readonly state: 'blocked'; readonly reason: 'codex-adapter-unverified' | 'opencode-runtime-unverified' }
+  | {
+    readonly state: 'connected'
+    readonly source: 'system' | 'managed'
+    readonly version: string
+    readonly profile: AcpProfile
+    readonly modelCount: number
+  }
+  | { readonly state: 'blocked'; readonly reason: 'codex-adapter-unverified' | 'cli-unavailable' }
 
 /** 已完成握手的 ACP 模型目录项；只保留远端声明的公开配置。 */
 export interface AcpConnectionModel {
@@ -37,7 +58,7 @@ export interface AcpConnectionModel {
 
 /** `/api/acp/connect` 返回的脱敏目录；连接 ID 在同一 CLI 来源的重连和重启间保持稳定。 */
 export interface AcpConnectionInfo {
-  readonly connectionId: string
+  readonly connectionId: AcpConnectionId
   readonly program: AcpManagedProgram
   readonly source: 'system' | 'managed'
   readonly version: string

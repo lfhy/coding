@@ -84,7 +84,9 @@
       config:
         root: !!js dshHomePath('acp')
         nodePath: !!js process.execPath
-        installTimeoutMs: 120000
+        installTimeoutMs: 600000
+        connectTimeoutMs: 120000
+        metadataTimeoutMs: 10000
 
     # 本地工作区显示应用打开入口；Remote-SSH／SSH Host 切到内置文件页。
     - id: open-in-app

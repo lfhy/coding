@@ -1,5 +1,54 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`两个 ACP 程序独立连接和恢复，切换配置或断开不会误投另一个渠道 > 按程序分组的 ACP 目录 1`] = `
+[
+  {
+    "id": "acp:codex-system",
+    "kind": "acp",
+    "models": [
+      {
+        "id": "first",
+        "inputModalities": [
+          "text",
+          "image",
+        ],
+        "name": "First",
+      },
+      {
+        "id": "second",
+        "inputModalities": [
+          "text",
+          "image",
+        ],
+        "name": "Second",
+      },
+    ],
+    "name": "Codex · ACP",
+  },
+  {
+    "id": "acp:opencode-system",
+    "kind": "acp",
+    "models": [
+      {
+        "id": "local/first",
+        "inputModalities": [
+          "text",
+        ],
+        "name": "Local/First",
+      },
+      {
+        "id": "local/second",
+        "inputModalities": [
+          "text",
+        ],
+        "name": "Local/Second",
+      },
+    ],
+    "name": "OpenCode · ACP",
+  },
+]
+`;
+
 exports[`连接 Codex 产生独立持久渠道，选择只影响当前会话，重启恢复线程，断开后不回退 > 已连接的独立渠道 1`] = `
 {
   "id": "acp:codex-system",

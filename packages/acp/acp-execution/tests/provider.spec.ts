@@ -317,6 +317,34 @@ describe('AcpExecutionProvider', () => {
     expect(world.agent.session.events.some(event => JSON.stringify(event).includes('第3轮'))).toBe(false)
   })
 
+  it('升级只让对应渠道的进程在回复完成后退出，下一轮建立新连接', async () => {
+    const started = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const world = await makeWorld(async ({ notify }) => {
+      started.resolve(undefined)
+      await release.promise
+      notify(update('remote-test', '完整回复'))
+      return { stopReason: 'end_turn' }
+    })
+    worlds.push(world)
+    const run = (turn: number) => world.provider.runPrompt({
+      agent: world.agent, target, messages: [textMessage('继续')], messageEventSeqs: [],
+      turn, promptIndex: 1, signal: new AbortController().signal,
+    })
+    const result = run(1)
+    await started.promise
+    await world.provider.closeChannel(createAcpConnectionId('other-channel'), false)
+    await world.provider.closeChannel(target.connectionId, true)
+    expect(world.closes).not.toHaveBeenCalled()
+    release.resolve(undefined)
+    await expect(result).resolves.toEqual({ kind: 'completed' })
+    expect(world.closes).toHaveBeenCalledOnce()
+    await run(2)
+    expect(world.connect).toHaveBeenCalledTimes(2)
+    expect(world.agent.session.events.filter(event => event.type === 'acp/message-delta')
+      .map(event => event.data.text)).toEqual(['完整回复', '完整回复'])
+  })
+
   it('在提示词进行期间拒绝同一 Agent 和目标的并发提示词', async () => {
     const started = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()

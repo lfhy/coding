@@ -59,7 +59,7 @@ export interface AcpExecutionConnection {
  */
 export interface AcpExecutionConnector {
   /** 仅向普通会话公布可由此连接工厂执行的模型。 */
-  readonly channel?: AcpExecutionChannel
+  readonly channels?: () => readonly AcpExecutionChannel[]
   connect(input: {
     readonly target: AcpExecutionTarget
     readonly agent: Agent
@@ -76,5 +76,7 @@ export interface AcpExecutionConfig {
   /** 将会话日志中的图片引用解析为发送给远端的 ACP 内联图片。 */
   readonly resolveImage: ResolveAcpImage
   /** 可选的权限请求转发器；未提供时所有请求均保持未决定。 */
-  readonly requestPermission?: (request: RequestPermissionRequest, signal: AbortSignal, agent: Agent) => Promise<string | undefined>
+  readonly requestPermission?: (
+    request: RequestPermissionRequest, signal: AbortSignal, agent: Agent, target: AcpExecutionTarget,
+  ) => Promise<string | undefined>
 }

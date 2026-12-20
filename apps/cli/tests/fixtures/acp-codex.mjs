@@ -1,14 +1,16 @@
-/** 无凭据的 Codex ACP 对端，返回真正经 stdio 收到的模型、远端线程和本进程的轮次。 */
+/** 无凭据的 Codex 和 OpenCode ACP 对端，返回真正经 stdio 收到的模型、远端线程和本进程的轮次。 */
 import { createInterface } from 'node:readline'
 
 const write = value => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...value }) + '\n')
 let sessionId
-let model = 'first'
+const opencode = process.env.MOCK_PROGRAM === 'opencode'
+let model = opencode ? 'local/first' : 'first'
 let turn = 0
 let permission
 const config = () => [{
   id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model,
-  options: [{ name: 'First', value: 'first' }, { name: 'Second', value: 'second' }],
+  options: opencode ? [{ name: 'Local/First', value: 'local/first' }, { name: 'Local/Second', value: 'local/second' }]
+    : [{ name: 'First', value: 'first' }, { name: 'Second', value: 'second' }],
 }]
 const notify = update => write({ method: 'session/update', params: { sessionId, update } })
 for await (const line of createInterface({ input: process.stdin })) {
@@ -19,7 +21,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     write({ id: permission, result: { stopReason: 'end_turn' } })
     permission = undefined
   } else if (method === 'initialize') answer({
-    protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true } },
+    protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: !opencode } },
   })
   else if (method === 'session/new' || method === 'session/load') {
     sessionId = params.sessionId ?? process.env.MOCK_NEW_THREAD

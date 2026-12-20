@@ -12,7 +12,7 @@ workspace 共 295 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/acp/acp` — 通过 JSON-RPC stdio 提供的仅面向自动化的 ACP（Agent Client Protocol） 服务器 入口 `src/index.ts`（tests 8）
 - `packages/acp/acp-client` — 本包在调用者提供的受管子进程上建立一个独立 ACP 会话 入口 `src/index.ts`（tests 5）
 - `packages/acp/acp-execution` — ACP 执行适配器，将 coding-agent 的 AcpExecution 接入外部 ACP 会话 入口 `src/index.ts`（tests 1）
-- `packages/acp/acp-manager` — ACP 程序管理服务运行在 Web Host 上，向同源设置页面提供本机 Codex／OpenCode CLI 版本探测、Codex ACP 适… 入口 `src/index.ts`（tests 3）
+- `packages/acp/acp-manager` — ACP 程序管理服务运行在 Web Host 上，分别管理 Codex 和 OpenCode 的本机 CLI、配置与模型目录 入口 `src/index.ts`（tests 4）
 - `packages/acp/acp-profile` — 为运行时传入的 Codex 版本和 OpenCode 1.19.6 生成受管配置计划；本包不写文件、不启动进程、不连接认证服务… 入口 `src/index.ts`（tests 1）
 - `packages/acp/managed-install` — 本包提供受管 ACP 程序发行包清单、下载校验、隔离解包与 Host 安装接口；它不注册服务，也不接入设置、会话或组合配置 入口 `src/index.ts`（tests 7）
 

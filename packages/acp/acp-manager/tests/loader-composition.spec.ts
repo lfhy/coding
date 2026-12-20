@@ -26,7 +26,6 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('coding-acp-managed-install', () => ({
-  RELEASES: { opencode: { version: '1.19.6' } },
   detectSystemCli: mocks.detect,
   createManagedInstaller: mocks.create,
 }))

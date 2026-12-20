@@ -3,6 +3,8 @@ import {
   parseAcpConnectResponse,
   parseAcpInstallResponse,
   parseAcpStatusResponse,
+  parseAcpProfileResponse,
+  parseAcpVersionsResponse,
   type AcpProgramStatus,
 } from '../src/client/acp-protocol.ts'
 
@@ -17,7 +19,7 @@ const status = (program: 'codex' | 'opencode'): AcpProgramStatus => ({
   progress: null,
   connection: {
     state: 'blocked',
-    reason: program === 'codex' ? 'codex-adapter-unverified' : 'opencode-runtime-unverified',
+    reason: program === 'codex' ? 'codex-adapter-unverified' : 'cli-unavailable',
   },
 })
 
@@ -97,6 +99,31 @@ describe('ACP install protocol', () => {
 })
 
 describe('ACP connection protocol', () => {
+  it('只接受当前程序的官方版本与配置路径，不把可执行文件或外部字段带到页面', () => {
+    const info = { program: 'opencode', directory: '/private/config', dataHome: '/private/data' }
+    expect(parseAcpProfileResponse({ ok: true, value: info }, 'opencode')).toEqual({
+      directory: '/private/config', dataHome: '/private/data',
+    })
+    for (const value of [{ ...info, directory: 'relative' }, { ...info, executable: 'cli' },
+      { ...info, directory: 'https://example.invalid' }, { ...info, dataHome: '/a/../b' }]) {
+      expect(parseAcpProfileResponse({ ok: true, value }, 'opencode')).toBeUndefined()
+    }
+    const latest = { program: 'opencode', availableVersions: ['1.23.4'] }
+    expect(parseAcpVersionsResponse({ ok: true, value: latest }, 'codex')).toBeUndefined()
+    expect(parseAcpVersionsResponse({ ok: true, value: { ...latest, url: 'other' } }, 'opencode')).toBeUndefined()
+  })
+
+  it('拒绝重复模型、空目录、无效连接配置或未声明的当前模型', () => {
+    const item = { id: 'provider/model', name: 'Model' }
+    const info = { program: 'opencode', connectionId: 'opencode-system', source: 'system', version: '2.0.0', models: [item] }
+    for (const value of [{ ...info, models: [item, item] }, { ...info, models: [] }, { ...info, currentModel: 'other' }]) {
+      expect(parseAcpConnectResponse({ ok: true, value })).toBeUndefined()
+    }
+    const connection = { state: 'connected', source: 'system', version: '2.0.0', modelCount: 1,
+      profile: { kind: 'directory', directory: 'relative' } }
+    expect(parseAcpStatusResponse(response([status('codex'), { ...status('opencode'), connection }]))).toBeUndefined()
+  })
+
   it('accepts a bounded Codex handshake and model directory', () => {
     expect(parseAcpConnectResponse({
       ok: true,

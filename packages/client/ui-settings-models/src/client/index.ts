@@ -44,18 +44,13 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
   void controller.load()
 }
 
-/**
- * Required services (cordis fiber inject). The target slot is declared by
- * ui-settings' apply, whose activation order relative to this one is NOT
- * constrained; registration depends on each slot through `slots.inject()`.
- */
-export const inject = ['slots', 'locale', 'connection', 'remote', 'settingsScope', 'settingsSchema']
+/** 注册时等待目标槽位，本机配置目录的选择和打开操作由工作区服务提供。 */
+export const inject = ['slots', 'locale', 'connection', 'remote', 'settingsScope', 'settingsSchema', 'workspaces']
 
 /**
- * Register the Models section once the `settings.section` declaration is on
- * the ledger, wire its store to the connection, and keep it fresh on every
- * pushed invalidation (settings, credentials, or provider topology).
- * @param ctx - client root context.
+ * 注册模型设置和引导界面，监听设置、凭据及渠道目录失效事件。
+ * @param ctx 客户端根上下文。
+ * @returns 由当前插件生命周期管理所有注册。
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-settings-models: copy dictionaries')
@@ -63,12 +58,12 @@ export function apply(ctx: ClientContext): void {
   const connection = ctx.get('connection') as ConnectionHandle
   const schema = createSettingsSchemaOperations(ctx.settingsSchema)
   const controller = new ModelsSettingsStore(connection.api, schema, ctx.settingsScope.describe())
-  // Registration-time text (the nav label thunk) and the inject faces share
-  // one bound translate; copy freshness rides the locale revision.
+  // 导航和注入的界面共用同一份翻译，语言切换时一起更新。
   const t = ctx.locale.bind(NS) as ModelsSectionInjected['t']
   const injected = (): ModelsSectionInjected => ({
     controller,
     hooks: { snapshot: controller.store },
+    directories: ctx.workspaces,
     api: connection.api,
     schema,
     t,

@@ -56,20 +56,21 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.acpManager` — `AcpManager`
 
-ACP 管理 Host 服务；拥有本机状态、受管安装和 Codex ACP 连接生命周期。
+ACP 管理 Host 服务；拥有本机状态、受管安装和 ACP 连接生命周期。
 
 ```ts cordis-catalog
 /**
  * 读取两个程序的系统 CLI、受管安装和连接能力。
  * @param signal - 可选的取消信号；取消会终止探测并拒绝调用。
+ * @param lookup 只读本机、使用缓存或刷新发行元数据。
  * @returns 脱敏的程序状态与受信发行版本。
  */
-async status(signal?: AbortSignal): Promise<AcpStatusResponse>
+async status(signal?: AbortSignal, lookup: 'local' | 'cached' | 'refresh' = 'cached'): Promise<AcpStatusResponse>
 ```
 
 Types: [AcpStatusResponse](../../packages/acp/acp-manager/README.md)
 
-Source: [`packages/acp/acp-manager/src/index.ts:260`](../../packages/acp/acp-manager/src/index.ts)
+Source: [`packages/acp/acp-manager/src/index.ts:218`](../../packages/acp/acp-manager/src/index.ts)
 
 <a id="ctxwebserver--webserver"></a>
 

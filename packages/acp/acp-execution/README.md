@@ -10,13 +10,17 @@ Provider 注册 `ctx.acpExecution`，配置只接受可信进程内回调：
 interface AcpExecutionConfig {
   readonly connector: AcpExecutionConnector
   readonly resolveImage: ResolveAcpImage
-  readonly requestPermission?: (request: RequestPermissionRequest, signal: AbortSignal, agent: Agent) => Promise<string | undefined>
+  readonly requestPermission?: (
+    request: RequestPermissionRequest, signal: AbortSignal, agent: Agent, target: AcpExecutionTarget,
+  ) => Promise<string | undefined>
 }
 ```
 
-[ACP 管理服务](../acp-manager/README.md#渠道与会话生命周期)为已连接的 Codex 注入 `connector`，可选的 `connector.channel` 通过 `ctx.acpExecution.channel` 公布连接标识、名称、模型目录和图片能力。`connector.connect({ target, agent, onUpdate, requestPermission, signal })` 按会话创建或恢复远端线程并返回带 `AcpSession` 的连接。进程路径、环境变量和认证材料由 Host 管理，不写入 ACP 会话事件。
+[ACP 管理服务](../acp-manager/README.md#渠道与会话生命周期)注入 `connector`。`ctx.acpExecution.channels` 读取 `connector.channels()` 返回的渠道列表，未提供该回调时返回空数组。Codex 和 OpenCode 可同时公布各自的连接标识、名称、模型目录和图片能力。`connector.connect({ target, agent, onUpdate, requestPermission, signal })` 按会话创建或恢复远端线程并返回带 `AcpSession` 的连接。进程路径、环境变量和认证材料由 Host 管理，不写入 ACP 会话事件。
 
-Provider 以 Agent 对象和完整 ACP 目标（`connectionId`、`modelId`、`reasoningEffort`）隔离连接。同一 Agent 和目标会顺序复用连接，不同 Agent 或目标不会共享连接。connector 收到的更新和权限回调是稳定转发器；Provider 通过可变当前 handler 路由当前提示词，因此不会复用旧 prompt 的闭包。Agent 销毁、取消、连接错误、协议错误和不受支持的更新都会移除并关闭连接。
+提供方按 Agent 对象和完整 ACP 目标（`connectionId`、`modelId`、`reasoningEffort`）隔离连接。只有同一 Agent 对同一目标的顺序调用才能复用连接。更新和权限请求始终交给当前提示词的处理器。Agent 销毁、取消、连接错误、协议错误和不受支持的更新都会移除并关闭连接。
+
+`closeChannel(connectionId, drain)` 只回收指定渠道的连接。断开时传 `false`，立即关闭该渠道的进程。更新程序时传 `true`，空闲连接立即关闭，正在处理提示词的连接在该次请求结束后关闭。方法只等待需要立即回收的连接关闭，其他渠道继续复用各自的进程。
 
 ## 持久化与发送顺序
 
@@ -26,7 +30,7 @@ Provider 以 Agent 对象和完整 ACP 目标（`connectionId`、`modelId`、`re
 
 远端 `prompt` 成功返回 `end_turn` 或 `max_tokens` 后，Provider 排空同步更新队列：运行中的提示词只接受文本 `agent_message_chunk`，按 ACP `messageId` 变化追加 `acp/message-start`、有序 `acp/message-delta` 和 `acp/message-end`；连接建立阶段的恢复更新由 connector 负责，不写入当前提示词；连接就绪后无当前提示词的文本更新视为协议错误，其他生命周期通知不属于模型输出并被忽略。没有 `messageId` 的连续块会合并为一个本地未知边界消息；遇到新的远端身份后，下一段未知块会开启新的本地消息。每条本地消息使用形如 `acp-local:<turn>:<promptIndex>:<groupIndex>` 的安全身份，保证整段会话中不重复；远端消息标识只用于内存分组，不会直接写入持久事件。最后按 `stopReason` 追加匹配的 `acp/prompt-completed`。远端异常、拒绝、取消和未知停止原因只会结束已有输出为 `interrupted`（若能安全追加），不会写成功完成，也不会自动重试。
 
-权限请求转交 `requestPermission(request, signal, agent)`，其中 `agent` 来自当前提示词。未注入处理器、处理器失败或当前没有提示词时，提供方不授予权限。Codex 的单次审批策略由[管理服务](../acp-manager/README.md#渠道与会话生命周期)执行。
+权限请求转交 `requestPermission(request, signal, agent, target)`，其中 Agent 与目标都来自当前提示词。未注入处理器、处理器失败或当前没有提示词时，提供方不授予权限。各渠道的单次审批策略由[管理服务](../acp-manager/README.md#渠道与会话生命周期)执行。
 
 ## Model Experience
 
@@ -40,8 +44,8 @@ Provider 不添加提示词包装文本。Token 消耗由远端 Agent 的历史�
 
 ### KV Cache effect
 
-Provider 不管理远端模型缓存。复用同一 `AcpSession` 保留远端会话历史，连接关闭后由 connector 决定是否支持恢复。
+Provider 不管理远端模型缓存。复用同一 `AcpSession` 保留远端会话历史。重新加载会话时，管理服务按原连接标识、模型和 `acp/prompt` 记录的 `remoteSessionId` 恢复同一线程，不重放已发送的输入。
 
 ## Known Limitations and Deferred Work
 
-提供方要求连接包含有效的 `AcpSession.info.sessionId`，只接收文本 `agent_message_chunk` 作为助手输出。Codex 连接在提交更新前过滤工具、计划、思考和用量通知。恢复远端线程依赖相同的渠道和模型，不能把已发送的输入重放到新线程。
+提供方要求连接包含有效的 `AcpSession.info.sessionId`，只接收文本 `agent_message_chunk` 作为助手输出。连接方应先过滤工具、计划、思考和用量通知。若原渠道无法恢复线程，会话不能转交给另一渠道或同名模型。

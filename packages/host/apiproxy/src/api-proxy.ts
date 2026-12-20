@@ -352,8 +352,7 @@ async function buildModelCatalog(ctx: Context): Promise<{
     }
   }))
   const groups = catalog.flatMap(item => item.kind === 'group' ? [item.group] : []).filter(group => group.models.length > 0)
-  const channel = ctx.get('acpExecution')?.channel
-  if (channel) {
+  for (const channel of ctx.get('acpExecution')?.channels ?? []) {
     groups.push({
       id: ACP_PREFIX + channel.connectionId, kind: 'acp', name: channel.name,
       models: channel.models.map(model => ({ ...model, inputModalities: channel.images ? ['text', 'image'] : ['text'] })),
@@ -1968,18 +1967,18 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     }
   }
 
+  /** 按完整渠道身份匹配，避免不同 ACP 代理的同名模型或图片能力相互串用。 */
+  function acpChannel(provider: string) {
+    return ctx.get('acpExecution')?.channels?.find(channel => provider === ACP_PREFIX + channel.connectionId)
+  }
+
   /**
-   * Whether an adapter currently serves this provider, and therefore whether
-   * a session selecting it can start a turn. Catalog membership cannot answer
-   * it: an adapter may serve a model its own catalog stopped advertising, so
-   * a provider missing from the groups is not the same as one nothing serves.
-   * A composition with no llm registry at all cannot judge and says yes —
-   * the dispatch it would have refused fails on its own terms.
+   * 原生适配器可继续服务已经从公开目录下架的模型，无注册表时交给实际调用判断。
+   * ACP 则要求已连接程序的当前目录同时包含目标渠道和模型。
    */
   function routeServed({ provider, model }: ModelSelection): boolean {
     if (provider.startsWith(ACP_PREFIX)) {
-      const channel = ctx.get('acpExecution')?.channel
-      return channel !== undefined && provider === ACP_PREFIX + channel.connectionId && channel.models.some(item => item.id === model)
+      return acpChannel(provider)?.models.some(item => item.id === model) === true
     }
     const llm = ctx.get('llm')
     return llm === undefined || llm.listProviders().some(entry => entry.id === provider)
@@ -2507,7 +2506,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
           try {
             if (provider.startsWith(ACP_PREFIX)) {
               const selected: ModelSelection = { provider, model }
-              const channel = ctx.get('acpExecution')?.channel
+              const channel = acpChannel(provider)
               if (!channel || !routeServed(selected) || reasoningEffort !== undefined) {
                 throw new Error('ACP 渠道、模型或推理设置不可用，请刷新模型列表。')
               }
@@ -2517,7 +2516,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
                 async (_target, signal) => {
                   const cwd = agent.session.header.cwd
                   if (!cwd || await remoteWorkspacePath('.', cwd, signal) !== undefined) {
-                    throw new Error('请在本地工作区使用 Codex ACP。')
+                    throw new Error('请在本地工作区使用 ACP。')
                   }
                   if (!routeServed(selected)) throw new Error('ACP 渠道已断开，请重新连接。')
                 })
@@ -2741,7 +2740,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
               const current = sessionSelection(agent)
               const external = current.provider.startsWith(ACP_PREFIX)
               const modelInfo = external ? undefined : await ctx.llm.resolveModelInfo(current.provider, current.model)
-              if (external ? !ctx.get('acpExecution')?.channel?.images
+              if (external ? !acpChannel(current.provider)?.images
                 : modelInfo?.inputModalities !== undefined && !modelInfo.inputModalities.includes('image') && !canDescribeImages(ctx)) {
                 return err(request, {
                   code: 'attachment-error',

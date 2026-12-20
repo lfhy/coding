@@ -102,7 +102,9 @@ export interface AcpExecutionConfig {
   /** 将会话日志中的图片引用解析为发送给远端的 ACP 内联图片。 */
   readonly resolveImage: ResolveAcpImage
   /** 可选的权限请求转发器；未提供时所有请求均保持未决定。 */
-  readonly requestPermission?: (request: RequestPermissionRequest, signal: AbortSignal, agent: Agent) => Promise<string | undefined>
+  readonly requestPermission?: (
+    request: RequestPermissionRequest, signal: AbortSignal, agent: Agent, target: AcpExecutionTarget,
+  ) => Promise<string | undefined>
 }
 
 /**
@@ -113,7 +115,7 @@ export interface AcpExecutionConfig {
  */
 export interface AcpExecutionConnector {
   /** 仅向普通会话公布可由此连接工厂执行的模型。 */
-  readonly channel?: AcpExecutionChannel
+  readonly channels?: () => readonly AcpExecutionChannel[]
   connect(input: {
     readonly target: AcpExecutionTarget
     readonly agent: Agent
@@ -184,10 +186,14 @@ export interface Config {
   readonly nodePath: string
   /** 单次下载、解包和探测操作的 Host 上限（毫秒）。 */
   readonly installTimeoutMs: number
+  /** 建立 ACP 协议会话及确认模型的上限（毫秒）。 */
+  readonly connectTimeoutMs: number
+  /** 查询官方版本的等待上限（毫秒）。 */
+  readonly metadataTimeoutMs: number
 }
 ```
 
-Source: [`packages/acp/acp-manager/src/index.ts:57`](../packages/acp/acp-manager/src/index.ts)
+Source: [`packages/acp/acp-manager/src/index.ts:51`](../packages/acp/acp-manager/src/index.ts)
 
 <a id="coding-agent-default-model"></a>
 

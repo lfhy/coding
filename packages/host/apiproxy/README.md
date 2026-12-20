@@ -32,11 +32,11 @@ Settings 分节中的 `reasoningEffort` 在 agent-default-model 插件配置中�
 
 ## 外部执行渠道
 
-[ACP 管理服务](../../acp/acp-manager/README.md#渠道与会话生命周期)启用渠道后，`session.models` 和 `llm.models` 将 `ctx.acpExecution.channel` 作为 `kind: "acp"` 的分组返回。分组 ID 是 `acp:` 加连接标识，Codex 的两个来源对应 `acp:codex-system` 和 `acp:codex-managed`。原生分组省略 `kind`。ACP 不向 `ctx.llm` 注册适配器，也不进入 `llm.providers` 的可配置提供方列表。
+`session.models` 和 `llm.models` 将 `ctx.acpExecution.channels` 中的每个连接分别列为 `kind: "acp"` 的分组，分组 ID 为 `acp:` 加 `connectionId`，例如 `acp:codex-system` 和 `acp:codex-managed` 分别表示系统与受管 Codex。Codex 和 OpenCode 可同时出现。网关按完整分组 ID 获取该连接的图片能力，在其模型目录中校验选择和可用性。同名模型不能跨渠道替换。原生分组省略 `kind`。ACP 不向 `ctx.llm` 注册适配器，也不进入 `llm.providers` 的可配置提供方列表。
 
-`session.selectModel` 接收分组 ID 作为 `provider`，要求匹配当前渠道和已公布的模型，拒绝 `reasoningEffort`。仅本地普通持久会话可以选择 ACP。[执行目标校验](../../core/agent/src/execution-target.ts)要求会话空闲、没有排队消息且历史归属兼容。已有历史时不能在原生与 ACP 之间交接，也不能改用其他 ACP 来源或模型。切换时，网关将 `agent/execution-target` 追加到会话日志并等待持久化，不把 ACP 选择写入 `agent-default-model`。
+`session.selectModel` 接收分组 ID 作为 `provider`，要求匹配当前渠道和已公布的模型，拒绝 `reasoningEffort`。仅本地普通持久会话可以选择 ACP。[执行目标校验](../../core/agent/src/execution-target.ts)要求会话空闲、没有排队消息且历史归属兼容。已有历史时不能在原生与 ACP 之间交接，也不能改用其他 ACP 来源或模型。切换时，网关将 `agent/execution-target` 追加到会话日志并等待持久化，不把 ACP 选择写入 `agent-default-model`。新会话沿用原生默认模型。
 
-恢复 ACP 会话时，`current` 从执行目标事件还原，即使渠道断开也保持原选择。渠道或模型缺席时 `routable` 为 `false`，`session.prompt` 返回 `model-unavailable`，不会回退到原生模型。ACP 图片能力来自握手结果，未声明支持图片时，发送图片会返回 `attachment-error` 和 `MODEL_DOES_NOT_SUPPORT_IMAGES`，不走原生视觉理解插件。
+重启后，`current` 从执行目标事件还原，[ACP 管理服务](../../acp/acp-manager/README.md#渠道与会话生命周期)按会话日志中的远端标识恢复原线程。断开一个渠道不影响其他渠道。原渠道或模型缺席时仍保留当前选择，`routable` 为 `false`，`session.prompt` 返回 `model-unavailable`，不会改用其他渠道或原生模型。ACP 图片能力来自握手结果，未声明支持图片时，发送图片会返回 `attachment-error` 和 `MODEL_DOES_NOT_SUPPORT_IMAGES`，不走原生视觉理解插件。
 
 ## 约定层（`/api`）
 

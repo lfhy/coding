@@ -331,6 +331,14 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ```ts cordis-catalog
 /**
+ * 仅回收指定渠道的进程。版本刷新允许在途请求先结束，断开则立即关闭。
+ * @param connectionId 要回收的渠道身份。
+ * @param drain 是否让已发送的当前轮次正常完成。
+ * @returns 立即回收的进程都已关闭。
+ */
+closeChannel?(connectionId: AcpConnectionId, drain: boolean): Promise<void>
+
+/**
  * 在已打开的会话轮次中发送提示词；实际发出的完整内容和外部会话身份须先记录并刷新。
  * 仅在匹配的远端响应校验成功后记录 `acp/prompt-completed` 并返回相同结果；
  * 轮次驱动会验证这两条事件并刷新响应记录。取消后须等待本次工作和所拥有资源收敛。
@@ -340,7 +348,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 runPrompt(input: AcpPromptInput): Promise<Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>>
 ```
 
-Types: [TurnEndReason](session.md)
+Types: [AcpConnectionId](../../packages/acp/acp-manager/README.md) · [TurnEndReason](session.md)
 
 Source: [`packages/core/agent/src/acp-execution.ts:29`](../../packages/core/agent/src/acp-execution.ts)
 

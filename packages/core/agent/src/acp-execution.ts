@@ -28,7 +28,14 @@ export interface AcpPromptInput {
 /** 外部执行方负责真实 ACP 请求、回复事件及进程清理，不产生虚构的本地模型或工具事件。 */
 export interface AcpExecution {
   /** 向模型选择器公布的渠道。未公布目录的自定义执行方只能由自己的调用方选用。 */
-  readonly channel?: AcpExecutionChannel | undefined
+  readonly channels?: readonly AcpExecutionChannel[]
+  /**
+   * 仅回收指定渠道的进程。版本刷新允许在途请求先结束，断开则立即关闭。
+   * @param connectionId 要回收的渠道身份。
+   * @param drain 是否让已发送的当前轮次正常完成。
+   * @returns 立即回收的进程都已关闭。
+   */
+  closeChannel?(connectionId: AcpConnectionId, drain: boolean): Promise<void>
   /**
    * 在已打开的会话轮次中发送提示词；实际发出的完整内容和外部会话身份须先记录并刷新。
    * 仅在匹配的远端响应校验成功后记录 `acp/prompt-completed` 并返回相同结果；

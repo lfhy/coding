@@ -556,6 +556,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   PresetOption: 'permission-presets.md',
   PresetSpec: 'permission-presets.md',
   InvariantInstaller: 'invariants.md',
+  AcpConnectionId: '../../packages/acp/acp-manager/README.md',
   AcpStatusResponse: '../../packages/acp/acp-manager/README.md',
   WebRoute: 'web-server.md',
   StorageBackend: 'storage.md',

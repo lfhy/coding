@@ -75,6 +75,7 @@ describe('ModelSelect 刷新状态', () => {
       groups: [
         { id: 'native', name: 'Native', models: [{ id: 'shared', name: 'Shared' }] },
         { kind: 'acp', id: 'acp:codex-system', name: 'Codex · ACP', models: [{ id: 'shared', name: 'Shared' }] },
+        { kind: 'acp', id: 'acp:opencode-managed-isolated', name: 'OpenCode · ACP', models: [{ id: 'shared', name: 'Shared' }] },
       ],
       current: { provider: 'native', model: 'shared' },
     }))
@@ -87,7 +88,11 @@ describe('ModelSelect 刷新状态', () => {
     fireEvent.click(within(menu).getByRole('button', { name: 'Codex · ACP' }))
     fireEvent.click(within(menu).getByRole('button', { name: 'Shared' }))
     expect(select).toHaveBeenCalledExactlyOnceWith({ provider: 'acp:codex-system', model: 'shared' })
-    await waitFor(() => { expect(screen.getByRole('button', { name: /当前 Shared · ACP/u })).toBeTruthy() })
+    await waitFor(() => { expect(screen.getByRole('button', { name: /当前 Shared · Codex · ACP/u })).toBeTruthy() })
+    fireEvent.click(within(openMenu()).getByRole('button', { name: 'OpenCode · ACP' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Shared' }))
+    expect(select).toHaveBeenLastCalledWith({ provider: 'acp:opencode-managed-isolated', model: 'shared' })
+    await waitFor(() => { expect(screen.getByRole('button', { name: /当前 Shared · OpenCode · ACP/u })).toBeTruthy() })
   })
 
   it('刷新已有列表时不压状态行，列表照常可选', () => {

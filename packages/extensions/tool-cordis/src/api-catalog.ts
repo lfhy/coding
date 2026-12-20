@@ -87,9 +87,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: '外部执行方负责真实 ACP 请求、回复事件及进程清理，不产生虚构的本地模型或工具事件。',
     methods: [
       {
-        signature: 'readonly channel?: AcpExecutionChannel | undefined',
+        signature: 'readonly channels?: readonly AcpExecutionChannel[]',
         description: '向模型选择器公布的渠道。未公布目录的自定义执行方只能由自己的调用方选用。',
         parameters: [],
+      },
+      {
+        signature: 'closeChannel?(connectionId: AcpConnectionId, drain: boolean): Promise<void>',
+        description: '仅回收指定渠道的进程。版本刷新允许在途请求先结束，断开则立即关闭。',
+        parameters: [{ name: 'connectionId', description: '要回收的渠道身份。' }, { name: 'drain', description: '是否让已发送的当前轮次正常完成。' }],
+        returns: '立即回收的进程都已关闭。',
       },
       {
         signature: 'runPrompt(input: AcpPromptInput): Promise<Extract<TurnEndReason, { kind: \'completed\' | \'max-tokens\' }>>',
@@ -101,13 +107,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'acpManager',
-    summary: 'ACP 管理 Host 服务；拥有本机状态、受管安装和 Codex ACP 连接生命周期。',
-    description: 'ACP 管理 Host 服务；拥有本机状态、受管安装和 Codex ACP 连接生命周期。',
+    summary: 'ACP 管理 Host 服务；拥有本机状态、受管安装和 ACP 连接生命周期。',
+    description: 'ACP 管理 Host 服务；拥有本机状态、受管安装和 ACP 连接生命周期。',
     methods: [
       {
-        signature: 'async status(signal?: AbortSignal): Promise<AcpStatusResponse>',
+        signature: 'async status(signal?: AbortSignal, lookup: \'local\' | \'cached\' | \'refresh\' = \'cached\'): Promise<AcpStatusResponse>',
         description: '读取两个程序的系统 CLI、受管安装和连接能力。',
-        parameters: [{ name: 'signal', description: '可选的取消信号；取消会终止探测并拒绝调用。' }],
+        parameters: [{ name: 'signal', description: '可选的取消信号；取消会终止探测并拒绝调用。' }, { name: 'lookup', description: '只读本机、使用缓存或刷新发行元数据。' }],
         returns: '脱敏的程序状态与受信发行版本。',
       },
     ],

@@ -74,6 +74,8 @@ interface PromptHandler {
 interface ConnectionEntry {
   readonly agent: Agent
   readonly key: string
+  readonly connectionId: AcpExecutionTarget['connectionId']
+  retiring: boolean
   readonly connectController: AbortController
   ready: Promise<AcpExecutionConnection>
   connection: AcpExecutionConnection | undefined
@@ -202,7 +204,7 @@ export class AcpExecutionProvider extends Service implements AcpExecution {
   static Config = Config
 
   /** 与连接生命周期一致的外部模型目录。 */
-  get channel(): AcpExecutionChannel | undefined { return this.config.connector.channel }
+  get channels(): readonly AcpExecutionChannel[] { return this.config.connector.channels?.() ?? [] }
 
   private readonly connections = new Map<Agent, Map<string, ConnectionEntry>>()
 
@@ -240,11 +242,12 @@ export class AcpExecutionProvider extends Service implements AcpExecution {
     // 外部进程或触发认证副作用。
     this.requirePersistence(input)
     const entry = await this.getConnection(input)
+    if (entry.closed) throw genericError('ACP 连接已关闭')
     if (entry.current !== undefined) {
       throw genericError('ACP 连接已有提示词进行中')
     }
     const requestPermission: AcpPermissionHandler = async (request, signal) =>
-      this.config.requestPermission?.(request, signal, input.agent)
+      this.config.requestPermission?.(request, signal, input.agent, input.target)
     // 在任何异步持久化步骤前占用连接，避免同一 Agent/目标的并发调用
     // 同时通过 current 检查，随后交叉发送两轮提示词。
     const reservation: PromptHandler = {
@@ -425,6 +428,7 @@ export class AcpExecutionProvider extends Service implements AcpExecution {
       throw genericError('ACP 外部请求失败，未确认远端完成')
     } finally {
       if (entry.current === handler) entry.current = undefined
+      if (entry.retiring) await this.dropConnection(entry)
     }
   }
 
@@ -450,6 +454,8 @@ export class AcpExecutionProvider extends Service implements AcpExecution {
 
     const entry: ConnectionEntry = {
       agent: input.agent,
+      connectionId: input.target.connectionId,
+      retiring: false,
       key,
       connectController: new AbortController(),
       ready: Promise.resolve(undefined as never),
@@ -616,6 +622,20 @@ export class AcpExecutionProvider extends Service implements AcpExecution {
       }
     })()
     await entry.closePromise
+  }
+
+  /**
+   * 断开或更新外部程序时只清理匹配的连接，其他渠道继续复用各自的进程。
+   * @param connectionId 发生变更的渠道身份。
+   * @param drain 版本更新时等待已占用连接的轮次完成再关闭。
+   * @returns 需要立即回收的进程均已关闭。
+   */
+  async closeChannel(connectionId: AcpExecutionTarget['connectionId'], drain: boolean): Promise<void> {
+    const entries = [...this.connections.values()].flatMap(byTarget => [...byTarget.values()])
+    await Promise.all(entries.filter(entry => entry.connectionId === connectionId).map(async (entry) => {
+      if (drain && entry.current) entry.retiring = true
+      else await this.dropConnection(entry)
+    }))
   }
 
   private async closeAgentConnections(agent: Agent): Promise<void> {

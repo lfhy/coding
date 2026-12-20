@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SettingsNamespaceView } from 'coding-api-remotes/client'
 import { bindSnapshotSelector } from 'coding-client-test-runtime'
 import { SettingsDescribeMirror } from 'coding-client-ui-settings/src/client/settings-mirror.ts'
+import type { AcpDirectories } from '../src/client/AcpProfileFields.tsx'
 import type { AcpProgramStatus } from '../src/client/acp-protocol.ts'
 import { ModelsSection } from '../src/client/ModelsSection.tsx'
 import { en } from '../src/client/locales.ts'
@@ -40,7 +41,7 @@ function programs(): AcpProgramStatus[] {
       canUpgrade: true,
       operation: 'idle',
       progress: null,
-      connection: { state: 'blocked', reason: 'opencode-runtime-unverified' },
+      connection: { state: 'blocked', reason: 'cli-unavailable' },
     },
   ]
 }
@@ -57,7 +58,7 @@ function requestPath(input: RequestInfo | URL): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 }
 
-async function mount(fetcher: typeof fetch, writable = true, withAcp = false) {
+async function mount(fetcher: typeof fetch, writable = true, withAcp = false, directories?: AcpDirectories) {
   vi.stubGlobal('fetch', fetcher)
   const profile = { apiKeyEnv: 'READY_API_KEY', baseURL: 'https://ready.test' }
   const namespace: SettingsNamespaceView = {
@@ -81,6 +82,8 @@ async function mount(fetcher: typeof fetch, writable = true, withAcp = false) {
       }] } } })),
       models: async () => ({ result: { ok: true, value: { failures: [], groups: withAcp ? [{
         kind: 'acp', id: 'acp:codex-system', name: 'Codex · ACP', models: [{ id: 'acp-model', name: 'ACP Model' }],
+      }, {
+        kind: 'acp', id: 'acp:opencode-managed-isolated', name: 'OpenCode · ACP', models: [{ id: 'local/first', name: 'Local' }],
       }] : [] } } }),
     },
     settings: {
@@ -96,7 +99,7 @@ async function mount(fetcher: typeof fetch, writable = true, withAcp = false) {
   const controller = new ModelsSettingsStore(api as never, settingsSchema, new SettingsDescribeMirror(api as never))
   await controller.load()
   render(<ModelsSection controller={controller} useSnapshot={bindSnapshotSelector(controller.store)}
-    api={api as never} schema={settingsSchema} t={key => en[key]} />)
+    api={api as never} directories={directories} schema={settingsSchema} t={key => en[key]} />)
   return controller
 }
 
@@ -109,6 +112,127 @@ function open(): { trigger: HTMLButtonElement; dialog: HTMLElement } {
 }
 
 describe('模型管理 ACP 入口', () => {
+  it('从已保存的 OpenCode 渠道打开管理页，程序与目录互不覆盖', async () => {
+    const directories = { pickDirectory: vi.fn(async () => '/local/custom'), openPath: vi.fn(async () => {}) }
+    let connected = true
+    let selected: { kind: 'isolated' } | { kind: 'directory'; directory: string } = { kind: 'isolated' }
+    const calls: unknown[] = []
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestPath(input)
+      if (path === '/api/acp/status?local=1') return statusResponse(programs().map(item => item.program === 'opencode' ? {
+        ...item, managed: { state: 'ready', version: '1.19.6' }, system: { state: 'installed', version: '1.18.0' },
+        connection: connected ? { state: 'connected', source: 'managed', profile: selected, modelCount: 120, version: '1.19.6' }
+          : { state: 'available', source: 'managed', version: '1.19.6' },
+      } : {
+        ...item, connection: { state: 'connected', source: 'system', profile: { kind: 'default' }, modelCount: 1, version: '0.177.4' },
+      }))
+      calls.push(JSON.parse(typeof init?.body === 'string' ? init.body : ''))
+      if (path === '/api/acp/profile') {
+        return json({ ok: true, value: { program: 'opencode', directory: '/app/config', dataHome: '/app/data' } })
+      }
+      if (path === '/api/acp/connect') {
+        selected = { kind: 'directory', directory: '/local/custom' }
+        return json({ ok: true, value: {
+          program: 'opencode', source: 'managed', connectionId: 'opencode-managed-dir-123', version: '1.19.6',
+          models: Array.from({ length: 120 }, (_, i) => ({ id: 'vendor/' + String(i), name: 'Vendor ' + String(i) })),
+        } })
+      }
+      connected = false
+      return json({ ok: true, value: { disconnected: true } })
+    })
+    await mount(fetcher, true, true, directories)
+    fireEvent.click(screen.getByRole('button', { name: 'OpenCode · ACP' }))
+    fireEvent.click(screen.getByRole('button', { name: en.acpManage }))
+    const dialog = within(screen.getByRole('dialog', { name: en.acpConnect }))
+    expect(await dialog.findByText(en.acpModelCount.replace('{count}', '120'))).toBeTruthy()
+    const profile = () => dialog.getByRole<HTMLSelectElement>('combobox', { name: en.acpProfile })
+    const source = (name: string) => dialog.getByRole<HTMLInputElement>('radio', { name: new RegExp(name) }).checked
+    expect(source('^OpenCode')).toBe(true)
+    expect(source(en.acpManagedSource)).toBe(true)
+    expect(profile().value).toBe('isolated')
+    fireEvent.click(dialog.getByRole('button', { name: en.acpPrepare }))
+    expect((await dialog.findByLabelText<HTMLInputElement>('XDG_DATA_HOME')).value).toBe('/app/data')
+    fireEvent.click(dialog.getByRole('button', { name: en.acpOpen }))
+    await waitFor(() => { expect(directories.openPath).toHaveBeenCalledWith('/app/config') })
+    fireEvent.change(profile(), { target: { value: 'directory' } })
+    fireEvent.click(dialog.getByRole('button', { name: en.acpBrowse }))
+    await dialog.findByDisplayValue('/local/custom')
+    fireEvent.click(dialog.getByRole('radio', { name: /^Codex/ }))
+    expect(profile().value).toBe('default')
+    expect(source(en.acpSystemSource)).toBe(true)
+    fireEvent.click(dialog.getByRole('radio', { name: /^OpenCode/ }))
+    expect(dialog.getByDisplayValue('/local/custom')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: en.acpApply }))
+    await dialog.findByRole('button', { name: en.acpReload })
+    fireEvent.click(dialog.getByRole('button', { name: en.acpDisconnect }))
+    await dialog.findByRole('button', { name: en.acpConnect })
+    expect(calls).toEqual([
+      { program: 'opencode', profile: { kind: 'isolated' } },
+      { program: 'opencode', source: 'managed', profile: { kind: 'directory', directory: '/local/custom' } },
+      { program: 'opencode' },
+    ])
+    fireEvent.click(dialog.getByRole('radio', { name: /^Codex/ }))
+    expect(dialog.getByText(en.acpModelCount.replace('{count}', '1'))).toBeTruthy()
+  })
+
+  it('查询官方版本期间可直接连接本机程序，切换后忽略旧程序的版本结果', async () => {
+    const slow = Promise.withResolvers<Response>()
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const path = requestPath(input)
+      if (path === '/api/acp/status?local=1') return statusResponse(programs().map(item => ({
+        ...item, availableVersions: [], system: { state: 'installed', version: '1.0.0' },
+        connection: { state: 'available', source: 'system', version: '1.0.0' },
+      })))
+      if (path === '/api/acp/versions?program=codex') return slow.promise
+      return json({ ok: true, value: { program: 'opencode', availableVersions: ['2.0.0'] } })
+    })
+    await mount(fetcher)
+    const dialog = within(open().dialog)
+    await dialog.findByText(en.acpCheckingVersions)
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: en.acpConnect }).disabled).toBe(false)
+    fireEvent.click(dialog.getByRole('radio', { name: /^OpenCode/ }))
+    const latest = en.acpLatest.replace('{version}', '2.0.0')
+    await dialog.findByText(latest)
+    await act(async () => {
+      slow.resolve(json({ ok: true, value: { program: 'codex', availableVersions: ['0.177.5'] } }))
+    })
+    expect(dialog.getByText(latest)).toBeTruthy()
+    expect(dialog.queryByText(/0\.177\.5/)).toBeNull()
+  })
+
+  it('主动查询官方最新版本，指定稳定版时只提交程序和数字版本', async () => {
+    const installs: unknown[] = []
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestPath(input)
+      if (path === '/api/acp/status?local=1') return statusResponse(programs().map(item =>
+        item.program === 'opencode' ? { ...item, availableVersions: [] } : item))
+      if (path === '/api/acp/versions?program=opencode') {
+        return json({ ok: true, value: { program: 'opencode', availableVersions: ['1.19.6'] } })
+      }
+      if (path === '/api/acp/versions?program=opencode&refresh=1') {
+        return json({ ok: true, value: { program: 'opencode', availableVersions: ['2.1.0'] } })
+      }
+      installs.push(JSON.parse(typeof init?.body === 'string' ? init.body : ''))
+      return json({ ok: true, value: { program: 'opencode', managed: { state: 'ready', version: '1.22.3' } } })
+    })
+    await mount(fetcher)
+    const dialog = within(open().dialog)
+    await dialog.findByText(en.acpCodexBlocked)
+    fireEvent.click(dialog.getByRole('radio', { name: /^OpenCode/ }))
+    await dialog.findByText(en.acpLatest.replace('{version}', '1.19.6'))
+    fireEvent.click(dialog.getByRole('button', { name: en.acpRefresh }))
+    await dialog.findByText(en.acpLatest.replace('{version}', '2.1.0'))
+    expect(installs).toHaveLength(0)
+    fireEvent.change(dialog.getByRole('combobox', { name: en.acpVersion }), { target: { value: 'exact' } })
+    const number = dialog.getByLabelText(en.acpExactVersion)
+    fireEvent.change(number, { target: { value: '1.2.3/other' } })
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: en.acpInstall }).disabled).toBe(true)
+    fireEvent.change(number, { target: { value: '1.22.3' } })
+    fireEvent.click(dialog.getByRole('button', { name: en.acpInstall }))
+    await waitFor(() => { expect(installs).toEqual([{ program: 'opencode', version: '1.22.3', exact: true }]) })
+    await dialog.findByRole('button', { name: en.acpInstall })
+  })
+
   it('重新进入模型设置仍有独立的 ACP 渠道、模型和管理入口，不成为默认模型候选', async () => {
     const controller = await mount(vi.fn(async () => statusResponse(programs())), true, true)
     const rail = screen.getByRole('complementary', { name: en.provider })
@@ -124,7 +248,7 @@ describe('模型管理 ACP 入口', () => {
   it('检测并区分系统 CLI、应用托管版本和连接状态，可在两个程序之间切换', async () => {
     const pending = Promise.withResolvers<Response>()
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
-      expect(requestPath(input)).toBe('/api/acp/status')
+      expect(requestPath(input)).toBe('/api/acp/status?local=1')
       return pending.promise
     })
     await mount(fetcher)
@@ -149,7 +273,7 @@ describe('模型管理 ACP 入口', () => {
     fireEvent.click(opencode)
     expect(opencode.checked).toBe(true)
     expect(within(dialog).getAllByText(en.acpNotInstalled).length).toBeGreaterThan(0)
-    expect(within(dialog).getByText(en.acpOpencodeBlocked)).toBeTruthy()
+    expect(within(dialog).getByText(en.acpCliUnavailable)).toBeTruthy()
     expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: en.acpVersion }).value).toBe('1.19.6')
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpInstall }).disabled).toBe(false)
   })
@@ -161,7 +285,7 @@ describe('模型管理 ACP 入口', () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = requestPath(input)
       calls.push({ path, ...init === undefined ? {} : { init } })
-      if (path === '/api/acp/status') return statusResponse(current)
+      if (path === '/api/acp/status?local=1') return statusResponse(current)
       if (path === '/api/acp/install') return installing.promise
       throw new Error(`unexpected request: ${path}`)
     })
@@ -184,7 +308,7 @@ describe('模型管理 ACP 入口', () => {
       installing.resolve(json({ ok: true, value: { program: 'opencode', managed: { state: 'ready', version: '1.19.6' } } }))
     })
     expect(within(dialog).getAllByText(en.acpInstalled.replace('{version}', '1.19.6')).length).toBeGreaterThan(0)
-    expect(calls.filter(call => call.path === '/api/acp/status')).toHaveLength(2)
+    expect(calls.filter(call => call.path === '/api/acp/status?local=1')).toHaveLength(2)
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpCurrentVersion }).disabled).toBe(true)
     fireEvent.change(within(dialog).getByRole('combobox', { name: en.acpVersion }), { target: { value: '1.18.0' } })
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpSwitchVersion }).disabled).toBe(false)
@@ -196,7 +320,7 @@ describe('模型管理 ACP 入口', () => {
     let current = programs()
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const path = requestPath(input)
-      if (path === '/api/acp/status') {
+      if (path === '/api/acp/status?local=1') {
         statusCalls += 1
         return statusCalls === 1 ? statusResponse(current) : refreshed.promise
       }
@@ -222,7 +346,7 @@ describe('模型管理 ACP 入口', () => {
     const installing = Promise.withResolvers<Response>()
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = requestPath(input)
-      if (path === '/api/acp/status') return statusResponse(current)
+      if (path === '/api/acp/status?local=1') return statusResponse(current)
       if (path === '/api/acp/install') {
         expect(JSON.parse(typeof init?.body === 'string' ? init.body : '')).toEqual({ program: 'codex', version: '0.177.4' })
         return installing.promise
@@ -250,7 +374,7 @@ describe('模型管理 ACP 入口', () => {
     let installCalls = 0
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const path = requestPath(input)
-      if (path === '/api/acp/status') {
+      if (path === '/api/acp/status?local=1') {
         statusCalls += 1
         return statusCalls === 1 ? json({ ok: false, error: 'failed' }) : statusResponse(programs())
       }
@@ -277,7 +401,7 @@ describe('模型管理 ACP 入口', () => {
     let statusCalls = 0
     let firstSignal: AbortSignal | null | undefined
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      expect(requestPath(input)).toBe('/api/acp/status')
+      expect(requestPath(input)).toBe('/api/acp/status?local=1')
       statusCalls += 1
       if (statusCalls === 1) {
         firstSignal = init?.signal
@@ -327,19 +451,19 @@ describe('模型管理 ACP 入口', () => {
         ...item,
         managed: { state: 'ready' as const, version: '0.177.4' },
         connection: connected
-          ? { state: 'connected' as const, source: 'managed' as const, version: '0.177.4' }
+          ? { state: 'connected' as const, modelCount: 1, profile: { kind: 'default' as const }, source: 'managed' as const, version: '0.177.4' }
           : { state: 'available' as const, source: 'system' as const, version: '0.177.4' },
       } : item)
     const calls: { path: string; init?: RequestInit }[] = []
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = requestPath(input)
       calls.push({ path, ...init === undefined ? {} : { init } })
-      if (path === '/api/acp/status') return statusResponse(status())
+      if (path === '/api/acp/status?local=1') return statusResponse(status())
       if (path === '/api/acp/connect') {
         connected = true
         return json({
           ok: true,
-          value: { connectionId: 'managed-connection', program: 'codex', source: 'managed', version: '0.177.4', models: [] },
+          value: { connectionId: 'managed-connection', program: 'codex', source: 'managed', version: '0.177.4', models: [{ id: 'gpt', name: 'GPT' }] },
         })
       }
       throw new Error(`unexpected request: ${path}`)
@@ -353,8 +477,8 @@ describe('模型管理 ACP 入口', () => {
     fireEvent.click(connect)
     await waitFor(() => {
       expect(within(dialog).getByRole<HTMLButtonElement>('button', {
-        name: en.acpConnected.replace('{version}', '0.177.4'),
-      }).disabled).toBe(true)
+        name: en.acpReload,
+      }).disabled).toBe(false)
     })
     const request = calls.find(call => call.path === '/api/acp/connect')?.init
     expect(JSON.parse(typeof request?.body === 'string' ? request.body : '')).toEqual({ program: 'codex', source: 'managed' })
@@ -366,14 +490,14 @@ describe('模型管理 ACP 入口', () => {
       ? {
         ...item,
         connection: connected
-          ? { state: 'connected' as const, source: 'system' as const, version: '0.177.4' }
+          ? { state: 'connected' as const, modelCount: 1, profile: { kind: 'default' as const }, source: 'system' as const, version: '0.177.4' }
           : { state: 'available' as const, source: 'system' as const, version: '0.177.4' },
       } : item)
     const calls: { path: string; init?: RequestInit }[] = []
     const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = requestPath(input)
       calls.push({ path, ...init === undefined ? {} : { init } })
-      if (path === '/api/acp/status') return statusResponse(status())
+      if (path === '/api/acp/status?local=1') return statusResponse(status())
       if (path === '/api/acp/connect') {
         connected = true
         return json({
@@ -406,8 +530,8 @@ describe('模型管理 ACP 入口', () => {
     const request = calls.find(call => call.path === '/api/acp/connect')?.init
     expect(JSON.parse(typeof request?.body === 'string' ? request.body : '')).toEqual({ program: 'codex', source: 'system' })
     expect(within(dialog).getByRole<HTMLButtonElement>('button', {
-      name: en.acpConnected.replace('{version}', '0.177.4'),
-    }).disabled).toBe(true)
+      name: en.acpReload,
+    }).disabled).toBe(false)
     fireEvent.click(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpDisconnect }))
     await waitFor(() => {
       expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: en.acpConnect }).disabled).toBe(false)

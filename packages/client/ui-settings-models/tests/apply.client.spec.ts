@@ -21,6 +21,7 @@ async function bench(isLoopback = true, settings?: object, services: object = {}
   // The plugins inject `remote`; forwarded events reach them through the
   // same `$dispatch` handoff the connection sink makes.
   new TestRemote(ctx)
+  ctx.provide('workspaces', { pickDirectory: vi.fn(), openPath: vi.fn() } as never)
   // Without a settings face the mirror's reads fail and stay contained; the
   // Models join itself never fetches until a section actually loads. The real
   // ui-settings apply also provides the settingsSchema service.
@@ -69,7 +70,7 @@ describe('ui-settings-models apply', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'settingsScope', 'settingsSchema'])
+    expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'settingsScope', 'settingsSchema', 'workspaces'])
   })
 
   it('registers the models nav entry for declarations before or after apply', async () => {

@@ -18,6 +18,8 @@ import { channelOutboundOf, deriveKeyRef, isBuiltinChannel, messageOf, protocolC
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import { ProviderEditor } from './ProviderEditor.tsx'
+import type { AcpDirectories } from './AcpProfileFields.tsx'
+import type { AcpProgram } from './acp-protocol.ts'
 import { AcpConnectDialog } from './AcpConnectDialog.tsx'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -30,6 +32,8 @@ export interface ModelsSectionInjected {
     /** 由 UI renderer 绑定为 useSnapshot 的页面快照。 */
     snapshot: ModelsSettingsStore['store']
   }
+  /** 选择和查看本机 ACP 配置目录，未提供时仍可输入路径。 */
+  directories?: AcpDirectories | undefined
   /** 编辑器写入使用的 wire 接口。 */
   api: Pick<IApiClient, 'settings' | 'credentials' | 'llm'>
   /** 设置 schema 与路径读取操作。 */
@@ -157,7 +161,7 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
     controller === undefined || useSnapshot === undefined || api === undefined
     || schema === undefined || t === undefined
   ) return null
-  return <Loaded injected={{ controller, useSnapshot, api, schema, t }} hideHeader={hideHeader} />
+  return <Loaded injected={{ controller, useSnapshot, api, schema, t, directories: props.directories }} hideHeader={hideHeader} />
 }
 
 function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHeader: boolean }): ReactNode {
@@ -168,7 +172,8 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
   const [deleteFailure, setDeleteFailure] = useState<string | undefined>(undefined)
   const [declaring, setDeclaring] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
-  const [acpOpen, setAcpOpen] = useState(false)
+  const [acpProgram, setAcpProgram] = useState<AcpProgram>()
+  const acpOpen = acpProgram !== undefined
   const [selected, setSelected] = useState<string | undefined>(undefined)
   const [providerQuery, setProviderQuery] = useState('')
   const [mobileDetail, setMobileDetail] = useState(false)
@@ -434,7 +439,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
               <IconBrowseOutline16 size={16} />{t('loginChannel')}
             </button>
             <button ref={acpButtonRef} type="button" className={styles['channelAdd']}
-              onClick={() => { focusAcpTrigger.current = true; setAcpOpen(true) }}>
+              onClick={() => { focusAcpTrigger.current = true; setAcpProgram('codex') }}>
               <IconLinkOutline16 size={16} />{t('acpConnect')}
             </button>
             <button ref={addButtonRef} type="button" className={styles['channelAdd']}
@@ -460,7 +465,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
               <div className={styles['channelFields']}>
                 <p className={styles['notice']}>{t('acpChannelHint')}</p>
                 <button type="button" className={styles['secondaryButton']}
-                  onClick={() => { setAcpOpen(true) }}>{t('acpManage')}</button>
+                  onClick={() => { setAcpProgram(currentAcp.id.startsWith('acp:opencode-') ? 'opencode' : 'codex') }}>{t('acpManage')}</button>
                 <BuiltinChannelCard models={currentAcp.models} t={t} />
               </div>
             </div>
@@ -530,11 +535,11 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
               void closeLogin(provider ?? committedRoute.current)
             }} /> : null}
         </Modal>
-        <Modal open={acpOpen} trapFocus onClose={() => { setAcpOpen(false) }} title={t('acpConnect')}
+        <Modal open={acpOpen} trapFocus onClose={() => { setAcpProgram(undefined) }} title={t('acpConnect')}
           closeLabel={t('close')} description={t('acpDescription')}
           className={styles['acpDialog'] as string}
           contentClassName={styles['customChannelContent'] as string}>
-          {acpOpen ? <AcpConnectDialog t={t} /> : null}
+          {acpProgram ? <AcpConnectDialog t={t} initialProgram={acpProgram} directories={injected.directories} /> : null}
         </Modal>
         <Modal open={deleteTarget !== undefined} onClose={closeDelete}
           title={deleteTarget === undefined ? '' : providerCopy(t('deleteTitle'), deleteTarget)} closeLabel={t('close')}

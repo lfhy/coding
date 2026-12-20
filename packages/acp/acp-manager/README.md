@@ -1,58 +1,91 @@
 # coding-acp-manager
 
-ACP 程序管理服务运行在 Web Host 上，向同源设置页面提供本机 Codex／OpenCode CLI 版本探测、Codex ACP 适配器握手、受管安装和渠道管理。它按会话启动 Codex 并转交权限请求，不修改用户全局 CLI。
+ACP 程序管理服务运行在 Web Host 上，分别管理 Codex 和 OpenCode 的本机 CLI、配置与模型目录。两个程序可同时连接，每个程序可启用一个来源和一份配置。新会话沿用原生默认模型，用户可在首次发送前[按需选择 ACP](../../../docs/user/guide/providers.md#连接-acp-程序)。
 
 ## Host 配置与接口
 
-配置只由可信 Host 组合注入：
+以下配置只由可信 Host 注入。
 
 ```ts type-equiv
 interface Config {
   readonly root: string
   readonly nodePath: string
   readonly installTimeoutMs: number
+  readonly connectTimeoutMs: number
+  readonly metadataTimeoutMs: number
 }
 ```
 
-`root` 必须是应用私有的绝对目录，`nodePath` 必须是可信 Host 提供的绝对 Node 路径；浏览器请求不能提交或覆盖任一字段。服务注册 `/api/acp/status`、`/api/acp/install`、`/api/acp/connect` 与 `/api/acp/disconnect`；响应只包含程序、版本、来源状态、脱敏模型目录、稳定错误码及 ACP 连接状态，不返回可执行路径、命令行、环境变量、凭据或底层异常。
+`root` 是当前用户所有、权限不宽于 `0700` 的真实目录，须指定规范绝对路径。Web 组合使用应用主目录下的 `acp/`。`nodePath` 是可信 Node 的规范绝对路径。超时均以整数毫秒计。
 
-系统 CLI 检测固定执行 `codex --version` 或 `opencode --version`，使用隔离工作目录、清理环境、输出/时间上限和进程组清理。检测到系统 CLI 只表示当前 Host 的 PATH 可发现它；Codex 连接还会通过应用随附的 `codex-acp` 适配器完成 `initialize`、认证能力协商和会话创建，OpenCode ACP 启动能力仍单独计算。
+| 配置项 | 用途 | 默认值 | 允许范围 |
+|---|---|---:|---:|
+| `installTimeoutMs` | 下载、解包与安装检查 | 600000（10 分钟） | 1000–1800000 |
+| `connectTimeoutMs` | 启动程序并完成 ACP 握手 | 120000（2 分钟） | 1000–1800000 |
+| `metadataTimeoutMs` | 查询状态时读取官方发行元数据，超时仍可查看本机状态 | 10000（10 秒） | 1000–120000 |
 
-受管安装使用 `coding-acp-managed-install`：OpenCode 仍由已验证的应用归档清单提供，Codex CLI 则在 Host 运行时从 npm `latest` 元数据解析同一版本的 macOS arm64 平台包，校验官方 HTTPS 地址和 SHA-512 摘要后写入应用私有目录并原子切换版本；整个流程不执行 npm 安装脚本、不覆盖全局程序。当前只在受支持的 macOS arm64 平台提供这两类安装。Codex ACP 适配器作为应用依赖随 Host 分发，连接时通过 `CODEX_PATH` 复用用户选择的系统或受管 Codex CLI。
+管理路由要求回环同源，写入请求只接受最多 16 KiB 的 JSON。程序标识为 `codex` 或 `opencode`，同一程序的安装、配置目录操作和连接变更互斥，冲突返回 HTTP 409 和 `busy`。浏览器不能指定可执行文件、下载地址、命令行或凭据。面板可查看所选配置的目录，不接收文件内容、进程环境或底层异常。
 
-状态中的 `availableVersions` 来自 Host 的动态解析器；registry 暂时不可用时不暴露猜测版本，也不接受浏览器提交任意版本、下载地址或替代命令。已安装的受管 Codex 仍可通过本地回执和文件摘要复核；只有拿到当前 registry 版本后才允许新的安装或升级。
+| 接口 | 行为 |
+|---|---|
+| `GET /api/acp/status` | 分别返回系统 CLI、受管安装与进度、可用版本和连接状态。加 `?refresh=1` 主动刷新两个程序的官方最新版本。设置页用 `?local=1` 只检查本机，`availableVersions` 为空，`canInstall` 只描述本机安装条件。 |
+| `GET /api/acp/versions?program=opencode` | 单独查询 `program` 指定程序的官方最新版本。设置页切换程序时独立查询，点**检查更新**时加 `&refresh=1` 跳过缓存。 |
+| `POST /api/acp/install` | 接收 `{ program, version, exact? }`。默认校验所选版本与官方最新版本一致，`exact: true` 按指定的三段数字稳定版查询。 |
+| `POST /api/acp/profile` | 接收 `{ program, profile? }`。省略 `profile` 或传 `{ kind: "isolated" }` 时创建或查看应用独立配置目录。传 `{ kind: "directory", directory }` 时校验已有目录。不接受 `default`。返回 `{ program, directory }`，OpenCode 还会返回独立数据目录 `dataHome`。 |
+| `POST /api/acp/connect` | 接收 `{ program, source, profile? }`，握手成功后发布新连接或刷新现有目录。省略 `profile` 时使用用户默认配置。 |
+| `POST /api/acp/disconnect` | 接收 `{ program }`，移除该程序的渠道记录并停止关联进程，保留安装、配置、登录数据和另一个程序的连接。 |
+
+### CLI 来源与版本
+
+`system` 在 macOS 或 Linux 从 Host 的 PATH 探测系统 CLI，`managed` 使用应用私有安装。受管安装仅支持 macOS arm64，两个程序都由[安装器](../managed-install/README.md#发行包)从官方 npm 主包解析匹配的平台包，不覆盖系统 CLI。无法取得发行信息时不猜测可用版本，本地已有安装仍可复核。
+
+更新正在使用的托管 CLI 时，Host 先让候选程序使用原配置完成 ACP 握手。失败会保留旧安装指针与渠道。安装成功后发布新模型目录。仅安装托管版本不会把已选系统 CLI 的连接切换到托管来源。
+
+### 配置目录与登录
+
+[配置选择](src/profile.ts)独立于 CLI 来源。管理服务不解析或复制登录凭据，由程序自行读取配置和登录数据。
+
+- `{ kind: "default" }` 使用用户默认配置。Codex 沿用用户的 Codex 配置。OpenCode 使用用户的 `XDG_DATA_HOME`，未设置时使用 `~/.local/share`，从中读取登录和线程数据。
+- `{ kind: "directory", directory }` 使用已有本机目录。目录须是非根、规范且不经符号链接的绝对路径，最多 4096 个 UTF-8 字节。目录及选中的常规配置文件须归当前用户所有，组和其他用户不能写入。Codex 目录须有 `config.toml` 或 `auth.json`。OpenCode 从所选目录读取一份配置文件，单独使用 `root/opencode-dir-<目录摘要>/data` 作为 `XDG_DATA_HOME`。
+- `{ kind: "isolated" }` 使用 `root/profiles/<program>/`。目录权限为 `0700`，首次创建的配置文件权限为 `0600`。Codex 初始化 `config.toml` 并指定文件凭据存储，OpenCode 初始化 `opencode.json` 并使用该目录的 `data/` 作为 `XDG_DATA_HOME`。再次查看不覆盖已存在的文件。
+
+Codex 使用已有目录或独立配置时，将所选目录传为 `CODEX_HOME`。
+
+OpenCode 默认优先使用指向绝对路径的 `OPENCODE_CONFIG`。未指定时依次查找 `OPENCODE_CONFIG_DIR`、`~/.opencode`、`$XDG_CONFIG_HOME/opencode`（未设置时为 `~/.config/opencode`），跳过非绝对目录。每个目录内按 `opencode.jsonc`、`opencode.json`、`config.json` 顺序取首个匹配文件。非默认配置只查所选目录，找不到支持的文件则拒绝连接。
+
+OpenCode 以 `acp --hostname 127.0.0.1 --port 0 --mdns=false --pure` 启动，使用独立 HOME、配置、缓存和状态目录。Host 通过 `OPENCODE_CONFIG` 传入选定文件，关闭项目配置、自动更新、自动获取模型列表和分享，隔离用户插件目录，限制依赖安装。独立登录所需环境变量见[用户指南](../../../docs/user/guide/providers.md#使用独立配置登录)。
 
 ## 渠道与会话生命周期
 
-HTTP 路由复用 Host WebServer 与连接的回环、Host、Origin 和 Fetch-Metadata 检查。安装操作按程序串行并响应断开和取消，`/api/acp/status` 返回当前阶段和百分比。
+[连接管理](src/connections.ts)使用随应用分发的 `codex-acp` 适配器和 `CODEX_PATH` 指定的 Codex CLI，OpenCode 则直接启动所选 CLI 的 ACP 模式。连接、刷新目录和切换配置都先建立独立探测会话，握手并取得非空的模型目录后关闭探测进程。发布前失败不会替换原渠道。
 
-`POST /api/acp/connect` 只接受 `program: "codex"` 和 `source: "system"` 或 `"managed"`。Host 用所选 CLI 建立用于握手的独立会话，取得非空的模型目录后关闭探测进程。一次只保留一个 Codex 来源，切换来源前须先断开。`system` 与 `managed` 的连接标识分别为 `codex-system` 和 `codex-managed`，同一来源重连沿用原标识。
+`AcpConnectionId` 是程序来源和配置共同决定的持久标识。执行提供方按此标识分发请求和关闭进程，API 网关在它前面添加 `acp:` 作为模型渠道 ID。
 
-渠道记录按 `format: 1` 原子写入 `root` 下的 `channel.json`，默认位置为应用主目录的 `acp/channel.json`，文件权限为 `0600`。记录只含程序、来源、连接标识、版本、图片能力、脱敏模型目录及可选的当前模型，不含登录凭据、命令、可执行路径或远端会话 ID。重启时校验文件身份、权限、大小和内容后恢复目录。损坏的记录不会启用渠道，需重新连接。字段与限制见[渠道记录解析](src/channel.ts)。
+[渠道记录](src/channel.ts)按程序分别原子写入 `root/channel.json`（Codex）和 `root/opencode-channel.json`（OpenCode），权限为 `0600`。记录使用 `format: 1`，只保存程序、来源、配置选择（含用户指定的本机目录）、连接标识、版本、图片能力及脱敏的模型目录和当前模型。记录不含密钥、登录凭据、进程命令或远端线程标识。缺少 `profile` 的旧 Codex 记录按 `default` 恢复，沿用原连接标识。重启时逐个复核记录，一个程序的记录无效不影响另一个。
 
-连接或恢复后，Host 挂载 [ACP 执行提供方](../acp-execution/README.md)，由 `ctx.acpExecution.channel` 公布 **Codex · ACP**。连接状态变化通过 `acp/channels-updated` 通知模型设置和会话目录。目录可用表示已保存握手结果，实际执行仍需所选 CLI 和登录状态有效。模型选择及历史限制由 [API 网关](../../host/apiproxy/README.md#外部执行渠道)和[会话目标校验](../../core/agent/src/execution-history-guard.ts)负责。
+连接标识由程序、来源和配置决定，版本不参与。默认配置沿用 `<program>-<source>`，独立配置追加 `-isolated`，已有目录追加 `-dir-` 和目录路径摘要。[执行提供方](../acp-execution/README.md)通过 `ctx.acpExecution.channels` 公布各自目录，变更时发送 `acp/channels-updated`。相同连接标识下刷新目录或更新版本时，已在处理的请求可完成后再关闭进程。切换到不同标识或断开时立即关闭原渠道的连接。
 
-每个会话首次发送时按本地工作目录、所选 CLI 来源和模型启动独立进程。同一会话再次建立连接时，Host 从最近一条 `acp/prompt` 取出 `remoteSessionId`，核对渠道与模型后恢复原线程。恢复失败则停止本次发送，不另开线程或重发历史输入。
+每个本地持久会话首次发送时按工作目录和选定的渠道、模型启动独立进程。重启或刷新后再次发送时，Host 核对最近一条 `acp/prompt` 的连接和模型标识，用 `remoteSessionId` 恢复原线程。恢复失败会停止发送，不另开线程或重放历史。模型选择与不可用状态见 [API 网关](../../host/apiproxy/README.md#外部执行渠道)。
 
-Codex 请求权限时，只有选项包含 `allow_once` 且当前 Agent 的 `approval.request` 返回 `allowed-once` 才放行。没有审批服务、选项不匹配、用户拒绝或取消时均不放行。`POST /api/acp/disconnect` 删除渠道记录并卸载执行提供方，关闭关联进程。Host 正常退出会关闭进程并保留记录。
+只有程序提供 `allow_once`、当前 Agent 的 `approval.request` 返回 `allowed-once`、请求未取消且审批期间渠道记录未更换时才放行。没有审批服务或缺少单次允许选项时拒绝执行。
 
 ## Model Experience
 
-### Codex 外部执行
+### 外部执行
 
 #### What the model sees
 
-仅连接渠道不会发送对话。用户选择 ACP 后，执行提供方将本次文本和渠道支持的图片交给 Codex。只有助手正文进入 `acp/message-*` 事件，外部工具、计划、思考和用量通知不会生成本地工具调用或消息。
+连接渠道只获取目录。选定 ACP 后，本次文本和渠道支持的图片交给对应外部程序。助手正文进入 `acp/message-*` 事件，工具、计划、思考和用量通知不会生成本地工具调用或消息。
 
 #### Token effect
 
-渠道目录不进入原生模型请求。ACP 会话的消耗由 Codex 处理的输入、历史和输出决定。
+渠道目录不进入原生模型请求。ACP 会话的消耗由外部程序处理的输入、历史和输出决定。
 
 #### KV Cache effect
 
-连接 ACP 不改变原生模型请求前缀，远端缓存由 Codex 管理。
+连接 ACP 不改变原生模型请求前缀，外部模型的缓存由相应程序管理。
 
 ## Known Limitations and Deferred Work
 
-- 只有 Codex 可用作外部执行渠道。OpenCode 仍报告 `opencode-runtime-unverified`。本包不提供交互式登录。
-- 重启恢复的是上一次握手的目录。如需刷新模型列表，请断开后重新连接。历史会话依赖同一来源、模型和可恢复的远端线程。
+- 渠道状态反映最近成功的握手。实际执行仍需程序及登录可用，续聊还依赖原渠道、原模型和可恢复的线程。
+- OpenCode 只选取一份用户配置，不承诺合并全部配置层、加载项目插件或复现终端环境。应用独立配置不提供页面内登录，需使用对应 CLI 登录或自行编辑配置文件。
