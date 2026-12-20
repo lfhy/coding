@@ -6,7 +6,7 @@ import type { WorkspaceBrowserProps } from './contract/slots.ts'
 import type { SessionNode } from './tree.ts'
 import type { SessionOrderBy } from './stores.ts'
 import { deriveGroups } from './tree.ts'
-import { ProjectRowItem, SessionNodeItem } from './rows/Rows.tsx'
+import { ProjectRowItem, SessionNodeItem } from './WorkspaceRows.tsx'
 import { nextSessionOrderAccount, reconciledSessionOrder, useNativeDragAcceptance } from './session-order.ts'
 import css from './WorkspaceBrowser.module.css'
 

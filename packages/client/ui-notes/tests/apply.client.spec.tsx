@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { NotesNavigationEntryFace } from '../src/client/NavigationEntry.tsx'
 import { NotesNavigationEntry } from '../src/client/NavigationEntry.tsx'
 import { apply, inject } from '../src/client/index.ts'
+import { exportImage, exportMarkdown, exportPdf, exportWord } from '../src/client/export/index.ts'
 import { zh } from '../src/client/locales.ts'
 import { apply as nodeApply } from '../src/index.ts'
 import * as invariant from '../src/invariant.ts'
@@ -75,6 +76,9 @@ describe('ui-notes registration', () => {
     const page = entries[1]
     if (page === undefined) throw new Error('主内容页未注册')
     expect(page.options).toMatchObject({ name: 'shell.page', key: 'notes', locale: 'notes' })
+    expect(page.inject()).toEqual({
+      exporters: { markdown: exportMarkdown, word: exportWord, pdf: exportPdf, image: exportImage },
+    })
   })
 
   it('订阅页面快照，用来记住笔记页当前显示的对话', () => {

@@ -21,7 +21,8 @@ async function bench(isLoopback = true, settings?: object, services: object = {}
   // The plugins inject `remote`; forwarded events reach them through the
   // same `$dispatch` handoff the connection sink makes.
   new TestRemote(ctx)
-  ctx.provide('workspaces', { pickDirectory: vi.fn(), openPath: vi.fn() } as never)
+  const workspaces = { pickDirectory: vi.fn(async () => '/picked'), openPath: vi.fn(async (_path: string) => {}) }
+  ctx.provide('workspaces', workspaces as never)
   // Without a settings face the mirror's reads fail and stay contained; the
   // Models join itself never fetches until a section actually loads. The real
   // ui-settings apply also provides the settingsSchema service.
@@ -30,7 +31,7 @@ async function bench(isLoopback = true, settings?: object, services: object = {}
     isLoopback,
   } as never)
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, workspaces }
 }
 
 function declareGeneral(slots: SlotRegistry): () => void {
@@ -94,6 +95,11 @@ describe('ui-settings-models apply', () => {
     expect(typeof injected.controller.load).toBe('function')
     expect(injected.hooks.snapshot).toBe(injected.controller.store)
     expect(injected.api).toBeDefined()
+    expect(Object.keys(injected.directories ?? {}).sort()).toEqual(['openPath', 'pickDirectory'])
+    expect(await injected.directories?.pickDirectory()).toBe('/picked')
+    await injected.directories?.openPath('/tmp/profile')
+    expect(before.workspaces.pickDirectory).toHaveBeenCalledOnce()
+    expect(before.workspaces.openPath).toHaveBeenCalledWith('/tmp/profile')
     const visionInjected = (vision.inject as unknown as () => import('../src/client/ModelsSection.tsx').ModelsSectionInjected)()
     expect(visionInjected.controller).toBe(injected.controller)
     expect(visionInjected.hooks.snapshot).toBe(injected.controller.store)

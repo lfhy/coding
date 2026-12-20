@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { InspirationView } from '../src/client/InspirationView.tsx'
-import { inspirationCases } from '../src/client/inspiration.ts'
+import { inspirationCases } from '../src/client/inspiration/catalog.ts'
 import { createGalleryUiStore } from '../src/client/gallery-ui-store.ts'
 import { zh } from '../src/client/locales.ts'
 
@@ -29,7 +29,7 @@ describe('原画廊灵感索引与收藏', () => {
     const favorite = vi.fn()
     const use = vi.fn()
     const copy = vi.fn()
-    render(<InspirationView favorites={[]} onFavorite={favorite} onUse={use} onCopy={copy} t={t} />)
+    render(<InspirationView cases={inspirationCases()} favorites={[]} onFavorite={favorite} onUse={use} onCopy={copy} t={t} />)
     expect(screen.getByText('找到 976 个案例')).toBeTruthy()
     fireEvent.change(screen.getByPlaceholderText('搜索案例、Prompt、风格…'), { target: { value: '幼儿词汇拆解学习卡' } })
     expect(screen.getByText('找到 1 个案例')).toBeTruthy()
@@ -48,7 +48,7 @@ describe('原画廊灵感索引与收藏', () => {
     const awesome = cases.filter(item => item.sourceId === 'awesome-gpt-image-2')
     const handdraw = cases.filter(item => item.sourceId === 'handraw-style')
     const category = awesome.find(item => item.category !== '')!.category
-    render(<InspirationView favorites={[]} onFavorite={vi.fn()} onUse={vi.fn()} onCopy={vi.fn()} t={t} />)
+    render(<InspirationView cases={cases} favorites={[]} onFavorite={vi.fn()} onUse={vi.fn()} onCopy={vi.fn()} t={t} />)
     expect(screen.queryByRole('combobox')).toBeNull()
     expect(screen.getByRole('button', { name: '来源' }).textContent).toBe('全部来源')
     expect(screen.getByRole('button', { name: '分类' }).textContent).toBe('全部分类')

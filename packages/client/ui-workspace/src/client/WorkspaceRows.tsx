@@ -1,10 +1,4 @@
-/**
- * Workspace browser tree row components (figma Cell set 14:3080): pure presentational —
- * all data and callbacks arrive via props. Hover swaps (folder->chevron,
- * time->ellipsis, action buttons) are CSS-only. Row ... menus are visual-only
- * except workspace Rename/Delete and session Rename/Fork/Archive; the session
- * and workspace hover cards are suppressed while a menu is open.
- */
+/** 工作区树、扁平会话列表和搜索结果共用的行组件，菜单打开时暂停悬浮卡片。 */
 import { useState } from 'react'
 import clsx from 'clsx'
 import {
@@ -14,12 +8,12 @@ import {
 } from 'coding-client-ui-primitives'
 import type { StateDotState } from 'coding-client-ui-primitives'
 import { abbreviateHomePath, isRemoteWorkspacePath } from 'coding-client-runtime/client'
-import type { WorkspaceBrowserProps } from '../contract/slots.ts'
-import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
-import { relativeTime } from '../tree.ts'
-import css from './Rows.module.css'
+import type { WorkspaceBrowserProps } from './contract/slots.ts'
+import type { GroupNode, SearchResultNode, SessionNode } from './tree.ts'
+import { relativeTime } from './tree.ts'
+import css from './WorkspaceRows.module.css'
 
-/** The standard locale seat, prop-passed from the browser root. */
+/** 使用上层工作区视图传入的文案。 */
 type RowTranslate = WorkspaceBrowserProps['t']
 
 /** Localized compact relative time ("刚刚"/"5分钟" in zh, "now"/"5min" in en). */

@@ -8,13 +8,12 @@ import { createNotesUiStore } from '../src/client/notes-ui-store.ts'
 import { zh } from '../src/client/locales.ts'
 
 // 导出动作在专门的文件里单测；这里只验证页面的接线与提示。
-const exportMocks = vi.hoisted(() => ({
-  exportMarkdown: vi.fn(),
-  exportWord: vi.fn(async () => {}),
-  exportPdf: vi.fn(async () => {}),
-  exportImage: vi.fn(async () => {}),
-}))
-vi.mock('../src/client/export/index.ts', () => exportMocks)
+const exporters = {
+  markdown: vi.fn(),
+  word: vi.fn(async () => {}),
+  pdf: vi.fn(async () => {}),
+  image: vi.fn(async () => {}),
+}
 
 interface ServerNote { content: string; mtimeMs: number }
 interface TreeNode { name: string; kind: 'dir' | 'file' | 'deck'; path: string; mtimeMs: number; children?: TreeNode[] }
@@ -142,6 +141,7 @@ const makeUiStore = () => {
 }
 const uiStore = makeUiStore()
 const props = {
+  exporters,
   closePage,
   t: (key: keyof typeof zh, params?: { name: string }) => params === undefined ? zh[key] : zh[key].replace('{name}', params.name),
   sidebarCollapsed: false,
@@ -1075,19 +1075,19 @@ describe('NotesPage', () => {
     fireEvent.click(trigger)
     await act(async () => {})
     await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Markdown（.md）' })) })
-    expect(exportMocks.exportMarkdown).toHaveBeenCalledWith('a', 'hello a')
+    expect(exporters.markdown).toHaveBeenCalledWith('a', 'hello a')
     expect(screen.queryByRole('menuitem', { name: 'Markdown（.md）' })).toBeNull()
 
     fireEvent.click(trigger)
     await act(async () => {})
     await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Word（.docx）' })) })
-    expect(exportMocks.exportWord).toHaveBeenCalledWith('a', 'hello a')
+    expect(exporters.word).toHaveBeenCalledWith('a', 'hello a')
 
     fireEvent.click(trigger)
     await act(async () => {})
     await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'PDF（.pdf）' })) })
     await act(async () => {})
-    expect(exportMocks.exportPdf).toHaveBeenCalledWith('a', 'hello a')
+    expect(exporters.pdf).toHaveBeenCalledWith('a', 'hello a')
   })
 
   it('导出图片等待编码完成，失败时提示且恢复按钮', async () => {
@@ -1096,16 +1096,16 @@ describe('NotesPage', () => {
     const trigger = screen.getByRole('button', { name: '导出' })
 
     let settle: (() => void) | undefined
-    exportMocks.exportImage.mockImplementationOnce(() => new Promise<void>((resolve) => { settle = resolve }))
+    exporters.image.mockImplementationOnce(() => new Promise<void>((resolve) => { settle = resolve }))
     fireEvent.click(trigger)
     await act(async () => {})
     await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '图片（.png）' })) })
-    expect(exportMocks.exportImage).toHaveBeenCalledWith('a', 'hello a')
+    expect(exporters.image).toHaveBeenCalledWith('a', 'hello a')
     expect(screen.getByRole('button', { name: '导出' }).hasAttribute('disabled')).toBe(true)
     await act(async () => { settle?.() })
     expect(screen.getByRole('button', { name: '导出' }).hasAttribute('disabled')).toBe(false)
 
-    exportMocks.exportImage.mockImplementationOnce(async () => { throw new Error('boom') })
+    exporters.image.mockImplementationOnce(async () => { throw new Error('boom') })
     fireEvent.click(screen.getByRole('button', { name: '导出' }))
     await act(async () => {})
     await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '图片（.png）' })) })
@@ -1116,7 +1116,7 @@ describe('NotesPage', () => {
   it('同步导出抛错时提示，不影响正文与保存状态', async () => {
     makeServer()
     await mount()
-    exportMocks.exportMarkdown.mockImplementationOnce(() => { throw new Error('boom') })
+    exporters.markdown.mockImplementationOnce(() => { throw new Error('boom') })
     fireEvent.click(screen.getByRole('button', { name: '导出' }))
     await act(async () => {})
     await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Markdown（.md）' })) })

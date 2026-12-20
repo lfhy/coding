@@ -6,6 +6,7 @@ import type {} from 'coding-client-ui-layout/client'
 import { createNotesConversation, createNotesNavigation } from './navigation.ts'
 import { NotesNavigationEntry } from './NavigationEntry.tsx'
 import { NotesPage } from './NotesPage.tsx'
+import { exportImage, exportMarkdown, exportPdf, exportWord } from './export/index.ts'
 import { createNotesUiStore } from './notes-ui-store.ts'
 import { en, zh, type NotesLocaleKey } from './locales.ts'
 
@@ -35,6 +36,7 @@ export const inject = ['slots', 'locale', 'layout', 'sessions', 'connection']
 /**
  * 注册笔记导航入口与主内容页。
  * @param ctx - 浏览器插件 Context。
+ * @returns 各注册项由当前插件的生命周期管理。
  */
 export function apply(ctx: ClientContext): void {
   // 只在本次运行内记住笔记页显示过哪个对话：切到别的页面再回来要接续它，
@@ -55,6 +57,7 @@ export function apply(ctx: ClientContext): void {
   }, NotesNavigationEntry))
   ctx.slots.inject('shell.page', () => ctx.slots.register({
     name: 'shell.page', key: PAGE, locale: NS, store: createNotesUiStore,
+    inject: () => ({ exporters: { markdown: exportMarkdown, word: exportWord, pdf: exportPdf, image: exportImage } }),
     children: {
       'notes.document.ppt': { kind: 'single', scope: 'session' },
       'notes.document.mindmap': { kind: 'single', scope: 'session' },

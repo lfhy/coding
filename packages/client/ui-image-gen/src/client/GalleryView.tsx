@@ -95,7 +95,7 @@ function GalleryCard({ item, src, favorite, selected, managing, t, onPreview, on
 
 /** 三个子页共用的主内容画廊；打开和关闭只改变页面视图，不生成模型轮次。 */
 export function GalleryView({ sessionId, closePage, sidebarCollapsed, sidebarWidth, useGallery, useStore, actions,
-  show, refresh, generate, importReference, place, url, t }: GalleryViewProps) {
+  show, refresh, generate, importReference, place, url, inspiration, t }: GalleryViewProps) {
   const state = useGallery(snapshot => snapshot)
   const favorites = useStore(snapshot => snapshot.favorites)
   const hidden = useStore(snapshot => snapshot.hidden)
@@ -485,7 +485,7 @@ export function GalleryView({ sessionId, closePage, sidebarCollapsed, sidebarWid
         </form>
       </div>}
       {(tab === 'inspiration' || tab === 'gallery' && favoritesOnly && favoriteKind === 'prompts') && <InspirationView
-        favorites={inspirationFavorites} favoritesOnly={tab === 'gallery'}
+        cases={inspiration} favorites={inspirationFavorites} favoritesOnly={tab === 'gallery'}
         onFavorite={(id) => { actions.toggleInspirationFavorite(id) }}
         onCopy={(text) => {
           void writeClipboard(text).then((ok) => { announce(t(ok ? 'copiedPrompt' : 'copyFailed')) })

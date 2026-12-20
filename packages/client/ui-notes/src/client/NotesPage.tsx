@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Button, Modal, Toast, type MenuEntry } from 'coding-client-ui-primitives'
-import type { PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from 'coding-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from 'coding-client-ui-slots'
 import { NS, type NotesLocaleKey } from './locales.ts'
 import { NoteDeleteDialog } from './NoteDeleteDialog.tsx'
 import { NoteNameDialog } from './NoteNameDialog.tsx'
@@ -21,11 +21,18 @@ import {
   notesCreate, notesCreateDirectory, notesCreateFlowchart, notesCreateMindmap, notesCreateOffice, notesCreateSlide, notesDelete,
   notesRename, notesTree, type NotesTreeEntry,
 } from './wire.ts'
-import { exportImage, exportMarkdown, exportPdf, exportWord, type NoteExportFormat } from './export/index.ts'
 import css from './NotesPage.module.css'
 
+type NoteExportFormat = 'markdown' | 'word' | 'pdf' | 'image'
+
+/** 页面只提供当前草稿，具体文件生成和下载由插件入口装配。 */
+interface NotesPageFace {
+  exporters: Record<NoteExportFormat, (title: string, markdown: string) => void | Promise<void>>
+}
+
+/** 笔记页由主内容槽提供的布局、浏览状态、导出动作与子文档入口。 */
 export type NotesPageProps = PropsRuntime<'shell.page'> & PropsLocale<typeof NS>
-  & PropsStore<ReturnType<typeof createNotesUiStore>>
+  & PropsStore<ReturnType<typeof createNotesUiStore>> & InjectFace<NotesPageFace>
   & PropsRenderSlots<'notes.document.ppt' | 'notes.document.mindmap' | 'notes.document.flowchart' | 'notes.document.office'>
 
 /** AI 助手改动检测的目录轮询间隔。 */
@@ -58,7 +65,7 @@ const deleteDescriptions = {
  */
 export function NotesPage({
   closePage, t, sidebarCollapsed, sidebarWidth, assistantOpen, assistantPanelId, toggleAssistant,
-  sessionId, useStore, actions, renderSlot,
+  sessionId, useStore, actions, renderSlot, exporters,
 }: NotesPageProps) {
   const titleId = useId()
   const tabId = useId()
@@ -474,21 +481,14 @@ export function NotesPage({
     const current = draft
     if (current === null) return
     setExportMenuOpen(false)
-    if (format === 'markdown') {
-      try {
-        exportMarkdown(selectedLabel, current.content)
-      } catch {
-        notify('exportError')
-      }
-      return
+    try {
+      const task = exporters[format](selectedLabel, current.content)
+      if (task === undefined) return
+      setExporting(true)
+      void task.catch(() => { notify('exportError') }).finally(() => { setExporting(false) })
+    } catch {
+      notify('exportError')
     }
-    const task = format === 'word'
-      ? exportWord(selectedLabel, current.content)
-      : format === 'pdf'
-        ? exportPdf(selectedLabel, current.content)
-        : exportImage(selectedLabel, current.content)
-    setExporting(true)
-    void task.catch(() => { notify('exportError') }).finally(() => { setExporting(false) })
   }
 
   return (

@@ -74,6 +74,7 @@ describe('图像插件注册生命周期', () => {
       : { enabled: true, available: true, model: 'image-model' }))))
     const gallery = (slots.entries('shell.page')[0]!.inject as unknown as
       (sessionId: string) => GalleryFace)('tool-session')
+    expect(gallery.inspiration).toHaveLength(976)
     gallery.show(true)
     await vi.waitFor(() => { expect(gallery.hooks.gallery.getSnapshot().lastResultId).toBe('target') })
     gallery.show(false)

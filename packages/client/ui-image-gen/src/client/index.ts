@@ -6,6 +6,7 @@ import type {} from 'coding-client-ui-settings/client'
 import type {} from 'coding-client-ui-layout/client'
 import type {} from 'coding-client-ui-tool/client'
 import { CanvasController } from './canvas.ts'
+import { inspirationCases } from './inspiration/catalog.ts'
 import { GalleryController } from './gallery.ts'
 import { GalleryView } from './GalleryView.tsx'
 import { ImageToolRow } from './ImageToolRow.tsx'
@@ -51,6 +52,7 @@ export function apply(ctx: ClientContext): void {
     'ui-image-gen: credential reconnect')
   const galleries = new Map<SessionId, GalleryController>()
   const galleryUi = createGalleryUiStore()
+  const inspiration = inspirationCases()
   const canvases = new Map<SessionId, CanvasController>()
   const galleryFor = (id: SessionId): GalleryController => {
     let gallery = galleries.get(id)
@@ -108,6 +110,7 @@ export function apply(ctx: ClientContext): void {
       const canvas = canvasFor(sessionId)
       return {
         hooks: { gallery: gallery.view },
+        inspiration,
         show: (shown: boolean) => { gallery.show(shown) },
         refresh: () => { void gallery.refresh() },
         generate: (prompt: string, imageId?: string | readonly string[], output?: import('./wire.ts').ImageOutput) =>

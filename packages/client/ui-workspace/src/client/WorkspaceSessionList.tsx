@@ -5,7 +5,7 @@ import type { SessionId, WorkspaceView } from 'coding-client-runtime/client'
 import type { WorkspaceBrowserProps } from './contract/slots.ts'
 import type { WorkspaceViewMode } from './stores.ts'
 import { deriveFlat, UNGROUPED_KEY } from './tree.ts'
-import { SessionNodeItem } from './rows/Rows.tsx'
+import { SessionNodeItem } from './WorkspaceRows.tsx'
 import { nextSessionOrderAccount, reconciledSessionOrder, useNativeDragAcceptance } from './session-order.ts'
 import css from './WorkspaceBrowser.module.css'
 

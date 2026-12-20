@@ -1,12 +1,13 @@
 /** 原画廊灵感索引的浏览页：检索固定案例，选中后查看 Prompt 并带入工作台。 */
 import { useMemo, useState } from 'react'
 import { Button, Icon, IconSearchOutline16, IconSparkle16 } from 'coding-client-ui-primitives'
-import { inspirationCases, type InspirationCase } from './inspiration.ts'
+import type { InspirationCase } from './gallery.ts'
 import type { ImageKey } from './locales.ts'
 import { SelectMenu } from './SelectMenu.tsx'
 import css from './InspirationView.module.css'
 
 interface InspirationViewProps {
+  cases: readonly InspirationCase[]
   favorites: readonly string[]
   favoritesOnly?: boolean
   onFavorite: (id: string) => void
@@ -15,24 +16,26 @@ interface InspirationViewProps {
   t: (key: ImageKey) => string
 }
 
-const CASES = inspirationCases()
-
-/** 灵感卡与详情联动，全部案例仅保留元数据和原出处，不下载原图到应用包。 */
-export function InspirationView({ favorites, favoritesOnly = false, onFavorite, onCopy, onUse, t }: InspirationViewProps) {
+/**
+ * 以装配时提供的本地索引同步灵感卡片、检索结果与详情。
+ * @param props 案例、收藏状态与工作台操作。
+ * @returns 可检索的灵感视图。
+ */
+export function InspirationView({ cases, favorites, favoritesOnly = false, onFavorite, onCopy, onUse, t }: InspirationViewProps) {
   const [query, setQuery] = useState('')
   const [source, setSource] = useState('all')
   const [category, setCategory] = useState('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [limit, setLimit] = useState(48)
-  const categories = useMemo(() => [...new Set(CASES.filter(item => source === 'all' || item.sourceId === source)
-    .map(item => item.category))].filter(Boolean).sort(), [source])
-  const shown = useMemo(() => CASES.filter((item) => {
+  const categories = useMemo(() => [...new Set(cases.filter(item => source === 'all' || item.sourceId === source)
+    .map(item => item.category))].filter(Boolean).sort(), [cases, source])
+  const shown = useMemo(() => cases.filter((item) => {
     if (favoritesOnly && !favorites.includes(item.id)) return false
     if (source !== 'all' && item.sourceId !== source) return false
     if (category !== 'all' && item.category !== category) return false
     const phrase = query.trim().toLocaleLowerCase()
     return phrase === '' || `${item.title} ${item.prompt} ${item.category}`.toLocaleLowerCase().includes(phrase)
-  }), [category, favorites, favoritesOnly, query, source])
+  }), [cases, category, favorites, favoritesOnly, query, source])
   const selected = shown.find(item => item.id === selectedId) ?? shown[0]
   const pick = (item: InspirationCase) => { setSelectedId(item.id) }
 

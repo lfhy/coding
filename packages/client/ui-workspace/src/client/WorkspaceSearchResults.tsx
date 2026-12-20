@@ -5,7 +5,7 @@ import type { SessionId, SessionSearchResultItem, WorkspaceView } from 'coding-c
 import type { WorkspaceBrowserProps } from './contract/slots.ts'
 import type { WorkspaceViewMode } from './stores.ts'
 import { deriveSearchResults } from './tree.ts'
-import { SearchResultItem } from './rows/Rows.tsx'
+import { SearchResultItem } from './WorkspaceRows.tsx'
 import css from './WorkspaceBrowser.module.css'
 
 /** 与内容搜索协议相同的 UTF-16 长度上限。 */

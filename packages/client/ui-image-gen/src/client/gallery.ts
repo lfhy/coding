@@ -2,6 +2,21 @@
 import { createSnapshotStore, type SnapshotStore } from 'coding-client-runtime/client'
 import { generateImage, imageUrl, importReference, readGallery, readState, type GalleryItem, type ImageOutput, type ImageState } from './wire.ts'
 
+/** 从两个固定素材索引提取的只读展示数据。 */
+export interface InspirationCase {
+  id: string
+  sourceId: string
+  sourceLabel: string
+  title: string
+  category: string
+  prompt: string
+  preview: string
+  imageUrl: string
+  width: number
+  height: number
+  sourceUrl?: string
+}
+
 /** 只保留图片元数据与读取状态，原始字节由浏览器访问同会话受限地址。 */
 export interface GalleryViewState {
   phase: 'loading' | 'ready' | 'error'
@@ -16,6 +31,7 @@ export interface GalleryViewState {
 
 /** 画廊的只读源、请求与画布放置动作。 */
 export interface GalleryFace {
+  readonly inspiration: readonly InspirationCase[]
   hooks: {
     gallery: SnapshotStore<GalleryViewState>
   }

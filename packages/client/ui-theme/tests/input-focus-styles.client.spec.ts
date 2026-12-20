@@ -69,7 +69,7 @@ describe('输入控件焦点样式', () => {
       ['../../ui-commands/src/client/PopupSelectView.module.css', '.search:focus-visible'],
       ['../../ui-primitives/src/ChatSurfaces.module.css', '.composerCard:focus-within'],
       ['../../ui-conversation/src/client/skeleton/HeroShell.module.css', '.modalInput:focus-visible'],
-      ['../../ui-workspace/src/client/rows/Rows.module.css', '.renameInput:focus-visible'],
+      ['../../ui-workspace/src/client/WorkspaceRows.module.css', '.renameInput:focus-visible'],
       ['../../ui-open-in-app/src/client/WorkspaceWorkbench.module.css', '.search:focus-within'],
       ['../../ui-user-questions/src/client/QuestionComposer.module.css', '.customRow:has(.customInput:focus-visible)'],
     ] as const

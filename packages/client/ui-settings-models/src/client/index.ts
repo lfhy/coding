@@ -63,7 +63,10 @@ export function apply(ctx: ClientContext): void {
   const injected = (): ModelsSectionInjected => ({
     controller,
     hooks: { snapshot: controller.store },
-    directories: ctx.workspaces,
+    directories: {
+      pickDirectory: () => ctx.workspaces.pickDirectory(),
+      openPath: path => ctx.workspaces.openPath(path),
+    },
     api: connection.api,
     schema,
     t,

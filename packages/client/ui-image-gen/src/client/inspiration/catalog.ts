@@ -1,22 +1,9 @@
 /** 原画廊两份固定版本的灵感索引；元数据与压缩缩略图随应用一并交付。 */
-import thumbnails from './inspiration/thumbnails.generated.json' with { type: 'json' }
-import awesome from './inspiration/awesome-gpt-image-2.json' with { type: 'json' }
-import handdraw from './inspiration/handraw-style.json' with { type: 'json' }
-import { inspirationImageUrl } from './wire.ts'
-
-export interface InspirationCase {
-  id: string
-  sourceId: string
-  sourceLabel: string
-  title: string
-  category: string
-  prompt: string
-  preview: string
-  imageUrl: string
-  width: number
-  height: number
-  sourceUrl?: string
-}
+import thumbnails from './thumbnails.generated.json' with { type: 'json' }
+import awesome from './awesome-gpt-image-2.json' with { type: 'json' }
+import handdraw from './handraw-style.json' with { type: 'json' }
+import { inspirationImageUrl } from '../wire.ts'
+import type { InspirationCase } from '../gallery.ts'
 
 interface SourceDocument { cases?: unknown }
 
