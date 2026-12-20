@@ -18,6 +18,8 @@
 
 设置页的「登录渠道」使用一个专用浏览器身份 `SETTINGS_BROWSER_SESSION`（`settings-channel-login`）：它不是会话，不进 `ctx.sessions`，因此不会出现在会话列表里，Agent 的会话浏览器也看不到它的页面。Host 路由对这个身份放行入口准入，页面归属仍由任务空间登记复核，所以它只能看到自己空间的页面。
 
+`recordViewport` 在本会话的活动标签页或 `tab` 指定的本会话标签页上连续采集可见区域。默认只观察，调用记入动作历史，不展开工作台。指定 `trigger` 时，工具会展开浏览器面板，先截取初始画面，再执行一次悬停、点击或滚动，随后继续在同一标签页采样。消费方将拼图作为一张图片交给模型，调用参数和审批规则见[浏览器工具](../tool-browser-ego/README.md#网页动效采样)。
+
 ## 运行位置与交互细节
 
 桌面壳原生呈现网页时，面板使用 `/api/ego/stream?sessionId=<id>&frames=off`；该连接只更新会话页面目录（`spaces`），不会启动后台帧采集。省略 `frames` 时，同一连接同时提供目录和帧流，供 Web 面板显示。原生视图依赖窗口尺寸，由截图临时调整的视口不得用作它的持续画面来源。
@@ -61,7 +63,7 @@ DSH_EGO_EDGE_SMOKE=1 pnpm exec vitest run packages/browser/browser-ego-host/test
 
 ### What the model sees
 
-此包不直接向模型注册工具、提示词或上下文；消费方选择后的 `browser_*` 工具使用本包受限参数与规范 JSON 结果，只有成功调用才进入历史。非 `screenshot` 工具不输出模型图片；上游帮助、裸 JS/CDP/HTTP、Cookie 导入、任意空间操作不对模型开放。
+本包不直接向模型注册工具、提示词或上下文。消费方注册 `browser_*` 工具并负责将 `browser_screenshot` 的单张截图或 `browser_record` 的多帧拼图作为图片附件返回给模型。
 
 ### Token effect
 
@@ -74,6 +76,6 @@ DSH_EGO_EDGE_SMOKE=1 pnpm exec vitest run packages/browser/browser-ego-host/test
 ## Known Limitations and Deferred Work
 
 - 上游全部 35 个工具均已注册；风险由消费方按会话审批与远程工作区的本机文件边界兜底。上游 Web/TUI 的完整前端与 `src/client` 未移植，右侧面板是本项目自行实现，因此部分上游面板专属控件（动作历史抽屉、视频后端切换、设置页）只部分对齐。
-- 视频采集需 `captureBackend=ffmpeg` 与本机 FFmpeg，默认 CDP 画面；上游 FFmpeg 下载服务未接入。
+- `recordViewport` 通过 CDP 定时截图，不依赖 FFmpeg。处理每张截图需要时间，无法保证严格等间隔采样。独立的视频采集功能需要 `captureBackend=ffmpeg` 与本机 FFmpeg，默认使用 CDP 画面。上游 FFmpeg 下载服务未接入。
 - `stream` 当前每秒采集本会话活动页；选择非活动页时 Client 应按需调用 `/api/ego/frame?sessionId&targetId`。没有该补充查询，非活动页没有流式画面。
 - 本地 loopback worker 本身不能作为网络安全边界；Host 入口只信任 `connection` 与同源 loopback。画面 worker 按 `EGO_LINUX_STATE_DIR` 各自保存记录，启动时不会终止别的状态目录中的进程；不同 Host 实例共享同一状态目录或 Profile 时仍需按部署单实例管理，避免页面或状态文件互相抢占。

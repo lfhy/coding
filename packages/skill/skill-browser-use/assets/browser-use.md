@@ -13,6 +13,7 @@ Load this skill before the first browser call. It maps a browser task to the reg
 | Read one element's text, HTML, value, attribute, or visibility | `browser_read_element` |
 | Wait for rendering, a URL, or a network response | `browser_wait_for_selector`, `browser_wait_for_url`, `browser_wait_for_response`, `browser_wait` |
 | Judge layout or appearance | `browser_screenshot` |
+| Inspect an animation, transition or scroll over time | `browser_record` |
 | Check a responsive or mobile layout at a device size | `browser_viewport` |
 | List, open, switch, or close tabs | `browser_tabs` |
 | Upload a workspace file, capture a download | `browser_upload`, `browser_download` |
@@ -75,6 +76,17 @@ browser_screenshot({selector: "#checkout", path: "artifacts/checkout.png"})
 `path` is a workspace path — a relative name resolves inside the session workspace, and an absolute path must stay there. It has to name a file that does not exist yet, inside a directory that already exists. Omit `path` and the tool saves `browser-screenshot.png`, then `browser-screenshot-2.png`, and so on. Read the result's `path`: it is absolute, it is the file behind the returned image, and it stays readable afterwards.
 
 Read the image before claiming the layout looks right; if saving or delivery fails, say visual verification was not possible. A read-only session writes nothing into the workspace — the capture then only exists as the Host's temporary file — and every call still needs its own decision unless full access and the never-ask policy both apply.
+
+Inspect motion in the current viewport. Use the first example for a running animation or the second for a short hover transition.
+
+```text
+browser_record({durationMs: 2000, frames: 6})
+browser_record({durationMs: 600, frames: 6, trigger: {action: "hover", selector: ".card"}})
+```
+
+Read the single image left to right, then top to bottom. Compare the numbered frames and their actual millisecond offsets to judge direction, pauses and speed. Try a different time span if a loop looks frozen. Match the viewport, starting state and trigger when comparing two implementations. Use `browser_screenshot` for fine detail.
+
+A trigger performs one real action after the first frame. Use a visible selector for `hover` or `click`, or `{action: "scroll", deltaY: 500}` to scroll down. Only trigger intended actions and inspect the page after a failure before considering another click. The recording returns an image attachment without writing video or frame files into the workspace.
 
 Hand a login, two-factor, or CAPTCHA challenge to the user:
 

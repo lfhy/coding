@@ -7,7 +7,7 @@ import { markToolStart, recentActions, revealsBrowserView, subscribeActivity } f
 /** 只读工具：观察、等待、查环境、同步登录态与任务空间准备，都看不出画面变化。 */
 const READ_ONLY: readonly string[] = [
   'ego_status', 'ego_help', 'ego_doctor', 'ego_auth_flush', 'ego_login_import',
-  'ego_snapshot', 'ego_page_info', 'ego_read_element', 'ego_screenshot', 'ego_captcha', 'ego_http',
+  'ego_snapshot', 'ego_page_info', 'ego_read_element', 'ego_screenshot', 'ego_record', 'ego_captcha', 'ego_http',
   'ego_wait', 'ego_wait_for_selector', 'ego_wait_for_url', 'ego_wait_for_response',
   'ego_space_open', 'ego_space_close',
 ]
@@ -33,6 +33,10 @@ describe('浏览器活动是否展开侧栏', () => {
   it('只读调用不展开，只有会改变画面的调用才展开', () => {
     for (const tool of READ_ONLY) expect([tool, revealsBrowserView(tool, {})]).toEqual([tool, false])
     for (const tool of REVEALING) expect([tool, revealsBrowserView(tool, {})]).toEqual([tool, true])
+  })
+
+  it('只有带动作的录制展开页面', () => {
+    expect(revealsBrowserView('ego_record', { trigger: { action: 'scroll', deltaY: 100 } })).toBe(true)
   })
 
   it('标签页动作里只有 open、switch、close 改变用户看到的页面', () => {

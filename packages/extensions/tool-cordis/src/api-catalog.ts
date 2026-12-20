@@ -858,6 +858,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: '截图写入成功时为 true。',
       },
       {
+        signature: 'async recordViewport(options: { readonly sessionId: SessionId readonly input: Record<string, unknown> readonly signal: AbortSignal }): Promise<ViewportRecording>',
+        description: '从本会话的同一标签页取样并拼成一张带相对时间的 JPEG。可在首帧后执行一次 显式指定的输入，失败时动作可能已经生效，不自动重试。',
+        parameters: [{ name: 'options', description: '调用会话、采样参数与负责终止采集进程的取消信号。' }],
+        returns: '按行排列的视口拼图与每帧的采样时刻，由调用方提交附件。',
+        throws: ['Error 参数非法、页面不属于本会话、采集不完整或调用已取消。'],
+      },
+      {
         signature: 'async emulateViewport(options: { readonly sessionId: SessionId readonly input: Record<string, unknown> }): Promise<ViewportOutcome>',
         description: '为当前活动页设置或清除设备模拟视口。\n\n模型要在别的宽度或移动端语义下判断响应式布局时使用：覆盖由 CDP 挂在该页上， 本组装的常驻执行器让它跨工具调用保持，直到再次调用并 `reset` 或页面关闭。 结果里的宽高是页面自身读回的实测值，不是请求值的回显。 同时记一次可见活动，让工作台为会话展开浏览器面板——布局变化是用户能看到的。',
         parameters: [{ name: 'options', description: '调用会话与模型给出的原始视口参数。' }],
@@ -6297,6 +6304,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ViewportOutcome',
     declaration: 'export type ViewportOutcome = ({\n    readonly ok: true;\n} & ViewportMeasurement) | {\n    readonly ok: false;\n    readonly reason: string;\n};',
+  },
+  {
+    name: 'ViewportRecording',
+    declaration: 'export interface ViewportRecording {\n    readonly data: Buffer;\n    readonly columns: number;\n    readonly rows: number;\n    readonly timestampsMs: number[];\n}',
   },
   {
     name: 'WebBootEntry',

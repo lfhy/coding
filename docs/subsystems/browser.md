@@ -2,6 +2,8 @@
 
 默认浏览器由 [`coding-browser-ego-host`](../../packages/browser/browser-ego-host/README.md) 在 `ctx.egoBrowser` 上提供受限工具定义、按会话隔离的 ego-lite 页面和经 Host 信任检查的实时观察路由；[模型工具消费方](../../packages/browser/tool-browser-ego/README.md)按会话权限与审批策略注册 `browser_*`，右侧[Agent 浏览器面板](../../packages/client/ui-browser-ego/README.md)读取所属会话的画面和页面列表。`ctx.egoBrowser` 不直接向模型注册 `ego_*`；会话空间名从完整 Session id 派生，不信任模型指定的空间。宿主实现与未开放的上游操作以包 README 为准。
 
+`ctx.egoBrowser.recordViewport` 的 [`ViewportRecording`](../../packages/browser/browser-ego-host/src/recording.ts) 在 `data` 中返回一张 JPEG 拼图。`columns` 和 `rows` 标明列数和行数，`timestampsMs` 依次列出各帧相对首帧的毫秒数。消费方只把持久附件引用和帧序信息写入工具结果，具体用法见[网页动效采样](../../packages/browser/tool-browser-ego/README.md#网页动效采样)。
+
 以下 `ctx.browserUse` 与其命令／引用类型属于未装配在默认组合中的可选旧服务：[`coding-browser`](../../packages/browser/browser/README.md) 定义接口，Playwright 和 Electron guest 提供方只能在显式自定义组合中使用；其旧 `browser.control` 与截图路由不作为 ego-lite 的后备。下面生成区域仍记录该可选服务的准确 API。
 
 以下跨包类型声明来自 [`packages/browser/browser/src/types.ts`](../../packages/browser/browser/src/types.ts)。服务方法的完整签名与 JSDoc 由下方 Cordis API 区域生成。
@@ -272,6 +274,15 @@ async createSessionPage(sessionId: SessionId, url: string, options: { readonly p
 async captureSessionPage(options: { /** 会话身份；页面进入它的浏览器空间。 */ readonly sessionId: SessionId /** 本地 HTML 的绝对路径。 */ readonly htmlPath: string /** 视口宽度（CSS 像素），与 HTML 的画布宽度一致。 */ readonly width: number /** 视口高度（CSS 像素）。 */ readonly height: number /** 要写入的 PNG 绝对路径。 */ readonly outPath: string /** 等待整页稳定的毫秒数；缺省 300。 */ readonly settleMs?: number }): Promise<boolean>
 
 /**
+ * 从本会话的同一标签页取样并拼成一张带相对时间的 JPEG。可在首帧后执行一次
+ * 显式指定的输入，失败时动作可能已经生效，不自动重试。
+ * @param options 调用会话、采样参数与负责终止采集进程的取消信号。
+ * @returns 按行排列的视口拼图与每帧的采样时刻，由调用方提交附件。
+ * @throws Error 参数非法、页面不属于本会话、采集不完整或调用已取消。
+ */
+async recordViewport(options: { readonly sessionId: SessionId readonly input: Record<string, unknown> readonly signal: AbortSignal }): Promise<ViewportRecording>
+
+/**
  * 为当前活动页设置或清除设备模拟视口。
  *
  * 模型要在别的宽度或移动端语义下判断响应式布局时使用：覆盖由 CDP 挂在该页上，
@@ -358,5 +369,5 @@ async restoreSessionPages(sessionId: SessionId): Promise<boolean>
 
 Types: [SessionId](core.md) · [ToolDefinition](tools.md)
 
-Source: [`packages/browser/browser-ego-host/src/index.ts:71`](../../packages/browser/browser-ego-host/src/index.ts)
+Source: [`packages/browser/browser-ego-host/src/index.ts:74`](../../packages/browser/browser-ego-host/src/index.ts)
 <!-- END GENERATED cordis-surface -->

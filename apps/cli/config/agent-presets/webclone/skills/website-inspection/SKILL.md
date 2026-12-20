@@ -49,7 +49,7 @@ description: 采集会改变实现的证据：区块结构、字体与几何、�
 
 - `browser_navigate`、`browser_page_info`、`browser_snapshot`、`browser_scroll`、`browser_click`、`browser_fill`、`browser_hover`、`browser_key`、`browser_read_element`、`browser_select`、`browser_check`、`browser_drag`、`browser_wait_for_selector`、`browser_wait_for_response` 负责看页面与操作状态。
 - 一次调用里要同时设视口、读计算样式并截图时用 `browser_script`：`cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true })`，随后 `page.evaluate(...)` 取量测、`page.screenshot({ path })` 存档。设备覆写在本次调用结束时失效，所以别把设视口和截图拆成两次调用。
-- 视觉判断必须 `browser_screenshot` 并真的看图；语义快照只说明结构。
+- 用 `browser_screenshot` 看静态细节，用 `browser_record` 看动效的起点、中间帧和终点。语义快照只说明结构。
 - 资产下载用 `browser_http` 或 Shell 里的 `curl`，落盘后核对文件类型与像素尺寸。
 
 需要登录才可见的状态，按提示词里的登录续期规则请用户在右侧 Agent 浏览器面板完成，确认后再继续采集。

@@ -2,14 +2,14 @@
 
 import { readFile, stat } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
+import { AttachmentId } from 'coding-attachment'
+import { recordingRequest } from 'coding-browser-ego-host'
 import type { ContentBlock } from 'coding-llm'
 import type { Session } from 'coding-session'
 import { remoteWorkspacePath } from 'coding-subprocess'
 import { defineTool } from 'coding-tools'
 import type { ToolDefinition, ToolRunContext } from 'coding-tools'
 import type { ApprovalService } from 'coding-user-approval'
-import type {} from 'coding-browser-ego-host'
-import type {} from 'coding-attachment'
 import type {} from 'coding-sandbox-policy'
 import type {} from 'coding-user-approval'
 import { newScreenshotPath, newWorkspacePath, screenshotPath, uploadPath } from './paths.ts'
@@ -296,7 +296,9 @@ async function run(ctx: Context, source: ToolDefinition, name: string, input: un
   const cwd = agent.session.header.cwd
   const approval = ctx.get('approval')
   if (approval === undefined) throw new Error(`${name}: approval service is unavailable`)
-  const args = (input !== null && typeof input === 'object' && !Array.isArray(input)) ? input as Record<string, unknown> : {}
+  const recording = name === 'browser_record' ? recordingRequest(input) : undefined
+  const args = recording ?? ((input !== null && typeof input === 'object' && !Array.isArray(input))
+    ? input as Record<string, unknown> : {})
   const policy = policyOf(approval, agent.session)
   const mode = ctx.get('sandboxPolicy')?.resolve({ session: agent.session }).mode
   // 文件参数在审批前落到工作区：路径不合规不该先弹一次审批；远程工作区也在这里丢掉
@@ -305,8 +307,12 @@ async function run(ctx: Context, source: ToolDefinition, name: string, input: un
   await checkLocalFiles(cwd, name, localized.args, exec.signal)
   await checkRemoteLoopbackUrl(cwd, name, localized.args, exec.signal)
   if (!(mode === 'danger-full-access' && policy === 'never')) {
+    const prompt = recording === undefined ? reason(name, args)
+      : `Record browser viewport (${recording.frames} frames over ${recording.durationMs} ms`
+        + (recording.trigger ? `, ${recording.trigger.action} once after the first frame` : '')
+        + ', this call only)'
     const outcome = await approval.request({ agent, toolName: name, callId: exec.callId,
-      reason: reason(name, args), signal: exec.signal })
+      reason: prompt, signal: exec.signal })
     exec.signal.throwIfAborted()
     if (outcome !== 'allowed-once') throw new Error(`${name}: approval ${outcome}`)
   }
@@ -321,8 +327,10 @@ async function run(ctx: Context, source: ToolDefinition, name: string, input: un
   try { value = await source.execute(localized.args, exec) } catch (error) {
     exec.signal.throwIfAborted()
     const detail = failureDetail(error)
-    // 视口参数越界与测量失败本身就是让模型改正下一次调用的说明，套上「操作失败」会把它埋掉。
-    if (name === 'browser_viewport' && detail !== '') throw new Error(`${name}: ${detail}`)
+    // 宿主的视口与录制诊断已包含下一步建议，触发过输入的录制不可盲目重试。
+    if ((name === 'browser_viewport' || name === 'browser_record') && detail !== '') {
+      throw new Error(`${name}: ${detail}`)
+    }
     const isSpaceError = detail.includes('another task space is not available')
     const advice = isSpaceError
       ? 'omit the space argument to use this session’s pages; do not retry another session’s space'
@@ -389,6 +397,71 @@ function viewportTool(ctx: Context): ToolDefinition {
 }
 
 /**
+ * 录制只提交最终拼图。规范值持有附件引用，原生调用和 Code Mode 均可从它重建同一图片块。
+ * @param ctx 提供会话浏览器与持久附件的上下文。
+ * @returns 交由浏览器公共审批流程执行的工具定义。
+ */
+function recordingTool(ctx: Context): ToolDefinition {
+  return defineTool({
+    name: 'browser_record',
+    description: 'Observe motion in one browser viewport over time. Use for animations, transitions and scrolling. '
+      + 'Returns one image with numbered, timestamped frames in reading order and the actual sample times in ms. '
+      + 'By default only observes. An optional trigger performs one real action just after frame 1. '
+      + 'Use browser_screenshot for still detail. No video, audio or workspace files are created.',
+    parameters: {
+      durationMs: { type: 'integer', default: 2000, description: 'Target span from first to last frame, 200–10000 ms.' },
+      frames: { type: 'integer', default: 6, description: 'Number of frames including both endpoints, 2–12.' },
+      tab: { type: 'string', description: 'Optional targetId from browser_tabs in this session. Defaults to the active tab.' },
+      trigger: {
+        description: 'Optional action after the first frame. Use only for an intended interaction. Check the page before repeating a failed action.',
+        oneOf: [
+          { type: 'object', additionalProperties: false, properties: {
+            action: { type: 'string', enum: ['hover', 'click'], required: true },
+            selector: { type: 'string', required: true, description: 'Visible target from the current page, CSS selector or snapshot ref.' },
+          } },
+          { type: 'object', additionalProperties: false, properties: {
+            action: { type: 'string', const: 'scroll', required: true },
+            deltaY: { type: 'integer', required: true, description: 'Vertical wheel delta in pixels, positive down, nonzero, ±10000.' },
+          } },
+        ],
+      },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false, properties: {
+          ok: { type: 'boolean', const: true, required: true },
+          columns: { type: 'integer', required: true },
+          rows: { type: 'integer', required: true },
+          timestampsMs: { type: 'array', items: { type: 'integer' }, required: true },
+          image: { type: 'object', required: true, additionalProperties: false, properties: {
+            attachmentId: { type: 'string', required: true },
+            mediaType: { type: 'string', enum: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], required: true },
+            bytes: { type: 'integer', required: true },
+            width: { type: 'integer', required: true },
+            height: { type: 'integer', required: true },
+            name: { type: 'string' },
+          } },
+        },
+      },
+      render: (_args, { image, ...timing }) => [
+        { type: 'text', text: JSON.stringify({ ...timing, order: 'left to right, then top to bottom' }) },
+        { type: 'image', attachment: { ...image, attachmentId: AttachmentId(image.attachmentId) } },
+      ],
+    },
+    timeoutMs: 120_000,
+    async execute(args, exec) {
+      if (!exec.agent) throw new Error('calling agent is required')
+      const { data, ...timing } = await ctx.egoBrowser.recordViewport({
+        sessionId: exec.agent.session.id, input: args, signal: exec.signal,
+      })
+      exec.signal.throwIfAborted()
+      const image = await ctx.attachments.saveImage({ data, mediaType: 'image/jpeg', name: 'browser-recording.jpg' })
+      return { ok: true, ...timing, image }
+    },
+  })
+}
+
+/**
  * 注册宿主实际允许的工具；服务只提供定义，不在宿主注册模型工具。
  * @param ctx 拥有工具、宿主、审批与持久附件服务的 Cordis 上下文。
  * @returns 无返回值；注册项随插件卸载撤销。
@@ -420,10 +493,11 @@ export function apply(ctx: Context): void {
       execute: (args, exec) => run(ctx, source, visibleName, args, exec, imageForPath),
     })
   }
-  // 视口工具与上游工具走同一条执行路径：审批、工作区边界、结果上限与失败说明都不另起一套。
-  const viewport = viewportTool(ctx)
-  ctx.tools.register({
-    ...viewport,
-    execute: (args, exec) => run(ctx, viewport, viewport.name, args, exec, imageForPath),
-  })
+  // 自定义工具与上游工具共用审批、工作区边界、结果上限与失败说明。
+  for (const tool of [viewportTool(ctx), recordingTool(ctx)]) {
+    ctx.tools.register({
+      ...tool,
+      execute: (args, exec) => run(ctx, tool, tool.name, args, exec, imageForPath),
+    })
+  }
 }

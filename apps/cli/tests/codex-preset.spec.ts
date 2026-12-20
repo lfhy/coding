@@ -109,7 +109,7 @@ describe('the shipped Codex preset', () => {
         'wait_agent',
         'web_fetch',
         'web_search',
-        'browser_navigate', 'browser_snapshot', 'browser_screenshot',
+        'browser_navigate', 'browser_snapshot', 'browser_screenshot', 'browser_record',
         'skill', 'skill_read',
         'write_stdin',
       ]))

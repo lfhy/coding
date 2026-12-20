@@ -4,7 +4,7 @@ import type { BrowserEgoKey } from './locales.ts'
 /** 面板展示的动作类别；工具名只映射到这些类别，未知名称一律归入 other。 */
 export type EgoActionKind =
   | 'navigate' | 'click' | 'type' | 'key' | 'element' | 'scroll'
-  | 'tabs' | 'openTab' | 'closeTab' | 'read' | 'screenshot' | 'wait'
+  | 'tabs' | 'openTab' | 'closeTab' | 'read' | 'screenshot' | 'record' | 'wait'
   | 'human' | 'dialog' | 'upload' | 'download' | 'network' | 'session'
   | 'script' | 'status' | 'verify' | 'settings' | 'other'
 
@@ -28,7 +28,7 @@ const KINDS: Readonly<Record<string, EgoActionKind>> = {
   space_open: 'openTab', new_tab: 'openTab',
   space_close: 'closeTab',
   snapshot: 'read', page_info: 'read', read_element: 'read',
-  screenshot: 'screenshot',
+  screenshot: 'screenshot', record: 'record',
   wait: 'wait', wait_for_selector: 'wait', wait_for_url: 'wait', wait_for_response: 'wait',
   wait_for_human: 'human',
   dialog: 'dialog',
@@ -44,7 +44,7 @@ const KINDS: Readonly<Record<string, EgoActionKind>> = {
 const LABELS: Readonly<Record<EgoActionKind, BrowserEgoKey>> = {
   navigate: 'actionNavigate', click: 'actionClick', type: 'actionType', key: 'actionKey',
   element: 'actionElement', scroll: 'actionScroll', tabs: 'actionTabs', openTab: 'actionOpenTab',
-  closeTab: 'actionCloseTab', read: 'actionRead', screenshot: 'actionScreenshot', wait: 'actionWait',
+  closeTab: 'actionCloseTab', read: 'actionRead', screenshot: 'actionScreenshot', record: 'actionRecord', wait: 'actionWait',
   human: 'actionHuman', dialog: 'actionDialog', upload: 'actionUpload', download: 'actionDownload',
   network: 'actionNetwork', session: 'actionSession', script: 'actionScript', status: 'actionStatus',
   verify: 'actionVerify', settings: 'actionSettings', other: 'actionOther',

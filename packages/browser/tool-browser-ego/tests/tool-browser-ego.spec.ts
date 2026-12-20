@@ -61,6 +61,9 @@ class FixtureHost extends Service {
     height: typeof options.input.height === 'number' ? options.input.height : 800,
     devicePixelRatio: 1,
   }))
+  readonly recordViewport = vi.fn(async (_options: { sessionId: string; input: unknown; signal: AbortSignal }) => {
+    throw new Error('recording failed; check that the page is still open')
+  })
   constructor(ctx: Context) { super(ctx, 'egoBrowser') }
   toolDefinitions(): readonly ToolDefinition[] {
     return this.definitions.map(source => ({ ...source,
@@ -123,7 +126,7 @@ describe('Ego browser model tools', () => {
       url: { type: 'string', required: true, description: 'Use ego_snapshot' },
     })))
     expect(ctx.tools.schemas().map(schema => schema.name).sort())
-      .toEqual([...ALL.map(name => `browser_${name}`), 'browser_viewport'].sort())
+      .toEqual([...ALL.map(name => `browser_${name}`), 'browser_viewport', 'browser_record'].sort())
     expect(ctx.tools.get('browser_navigate')?.parameters).toMatchObject({
       properties: { url: { type: 'string', description: 'Use browser_snapshot' } },
     })
@@ -140,6 +143,7 @@ describe('Ego browser model tools', () => {
     expect(ctx.tools.get('browser_navigate')).toBeUndefined()
     expect(ctx.tools.get('browser_script')).toBeUndefined()
     expect(ctx.tools.get('browser_viewport')).toBeUndefined()
+    expect(ctx.tools.get('browser_record')).toBeUndefined()
   })
 
   it('describes only this session’s pages without changing browser argument shapes', async () => {
@@ -185,6 +189,40 @@ describe('Ego browser model tools', () => {
     })
     // 视口走宿主方法，不借用上游工具名执行，也不产生额外调用记录。
     expect(host.calls).not.toHaveBeenCalled()
+  })
+
+  it('rejects invalid recordings before approval and keeps selectors out of the audit', async () => {
+    const { call, host, ctx } = await setup([], 'workspace-write', 'ask')
+    const asked = vi.fn(async ({ reason }: { reason?: string }) => {
+      expect(reason).toBe('Record browser viewport (6 frames over 2000 ms, click once after the first frame, this call only)')
+      return 'rejected' as const
+    })
+    ctx.on('approval/request', asked)
+    for (const input of [{ frames: 1 }, { durationMs: 60_000 }, { trigger: { action: 'click' } }, { path: 'a.jpg' }]) {
+      expect((await call('record', input)).isError).toBe(true)
+    }
+    expect(asked).not.toHaveBeenCalled()
+    expect(content(await call('record', { trigger: { action: 'click', selector: '#private' } }))).toContain('approval rejected')
+    expect(asked).toHaveBeenCalledOnce()
+    expect(host.recordViewport).not.toHaveBeenCalled()
+  })
+
+  it('passes one approved request in a remote workspace and keeps failed frames out of history', async () => {
+    const { call, cwd, ctx, host, session } = await setup([], 'read-only', 'ask')
+    await writeFile(join(cwd, REMOTE_WORKSPACE_MARKER), remoteMarker())
+    const asked = vi.fn(async () => 'allowed-once' as const)
+    ctx.on('approval/request', asked)
+    const save = vi.spyOn(ctx.attachments, 'saveImage')
+    const controller = new AbortController()
+    const result = await call('record', { tab: 'target' }, true, controller.signal)
+    expect(asked).toHaveBeenCalledOnce()
+    expect(host.recordViewport).toHaveBeenCalledExactlyOnceWith({
+      sessionId: session.id, input: { tab: 'target', durationMs: 2000, frames: 6 }, signal: controller.signal,
+    })
+    expect(result.isError).toBe(true)
+    expect(content(result)).toContain('browser_record: recording failed; check that the page is still open')
+    expect(save).not.toHaveBeenCalled()
+    expect(result.content.map(block => block.type)).toEqual(['text'])
   })
 
   it('rejects malformed viewport arguments before the Host runs', async () => {

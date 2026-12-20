@@ -50,7 +50,7 @@
       # 工具策略
 
       - 观测与验证都用 `browser_*` 工具：`browser_navigate`、`browser_page_info`、`browser_snapshot`、`browser_scroll`、`browser_click`、`browser_fill`、`browser_hover`、`browser_key`、`browser_read_element`、`browser_tabs`、`browser_wait_for_selector`。需要读计算样式、或在一次调用里同时改视口并截图时用 `browser_script`（`page.evaluate`、`cdp('Emulation.setDeviceMetricsOverride', …)`）。
-      - 版面与外观必须用 `browser_screenshot` 亲眼看图确认。语义快照只说明结构，不能当作视觉验证。
+      - 版面与外观用 `browser_screenshot` 看图确认。涉及动效时，用 `browser_record` 在源站和本地页以相同视口、初态和触发动作采样，按帧序号和时间对比运动过程。语义快照只说明结构，单张静帧不足以验证动画。
       - 用访客真实输入驱动页面（滚轮、触摸、键盘、指针）。脚本滚动会绕过挂在滚动上的行为，看到的状态不能当证据。
       - 资产优先直连真实 URL 下载（`browser_http` 或 `curl`），再核对内容类型与尺寸：`.png` 的 URL 可能返回 AVIF，CDN 也可能悄悄换格式。
       - 本地预览用工程自己的脚本在后台启动，端口被占用就换端口，并以进程实际输出的 URL 验证；不要把另一个实例的页面当成本次构建。

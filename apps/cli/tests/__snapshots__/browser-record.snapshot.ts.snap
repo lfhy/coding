@@ -1,0 +1,115 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`browser_record > replays one recording image in the next model request via code 1`] = `
+{
+  "images": [
+    {
+      "attachment": {
+        "attachmentId": "sha256:1fb845bb8aa80f8648c6b53672690e98e7ab55a93c0bc4432fbe65569c142a87",
+        "bytes": 269,
+        "height": 16,
+        "mediaType": "image/jpeg",
+        "name": "browser-recording.jpg",
+        "width": 16,
+      },
+      "type": "image",
+    },
+  ],
+  "timing": {
+    "text": "{"ok":true,"columns":1,"rows":2,"timestampsMs":[0,205],"order":"left to right, then top to bottom"}",
+    "type": "text",
+  },
+}
+`;
+
+exports[`browser_record > replays one recording image in the next model request via native > schema 1`] = `
+{
+  "description": "Observe motion in one browser viewport over time. Use for animations, transitions and scrolling. Returns one image with numbered, timestamped frames in reading order and the actual sample times in ms. By default only observes. An optional trigger performs one real action just after frame 1. Use browser_screenshot for still detail. No video, audio or workspace files are created.",
+  "name": "browser_record",
+  "parameters": {
+    "properties": {
+      "durationMs": {
+        "default": 2000,
+        "description": "Target span from first to last frame, 200–10000 ms.",
+        "type": "integer",
+      },
+      "frames": {
+        "default": 6,
+        "description": "Number of frames including both endpoints, 2–12.",
+        "type": "integer",
+      },
+      "tab": {
+        "description": "Optional targetId from browser_tabs in this session. Defaults to the active tab.",
+        "type": "string",
+      },
+      "trigger": {
+        "description": "Optional action after the first frame. Use only for an intended interaction. Check the page before repeating a failed action.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "hover",
+                  "click",
+                ],
+                "type": "string",
+              },
+              "selector": {
+                "description": "Visible target from the current page, CSS selector or snapshot ref.",
+                "type": "string",
+              },
+            },
+            "required": [
+              "action",
+              "selector",
+            ],
+            "type": "object",
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "const": "scroll",
+                "type": "string",
+              },
+              "deltaY": {
+                "description": "Vertical wheel delta in pixels, positive down, nonzero, ±10000.",
+                "type": "integer",
+              },
+            },
+            "required": [
+              "action",
+              "deltaY",
+            ],
+            "type": "object",
+          },
+        ],
+      },
+    },
+    "type": "object",
+  },
+}
+`;
+
+exports[`browser_record > replays one recording image in the next model request via native 1`] = `
+{
+  "images": [
+    {
+      "attachment": {
+        "attachmentId": "sha256:1fb845bb8aa80f8648c6b53672690e98e7ab55a93c0bc4432fbe65569c142a87",
+        "bytes": 269,
+        "height": 16,
+        "mediaType": "image/jpeg",
+        "name": "browser-recording.jpg",
+        "width": 16,
+      },
+      "type": "image",
+    },
+  ],
+  "timing": {
+    "text": "{"ok":true,"columns":1,"rows":2,"timestampsMs":[0,205],"order":"left to right, then top to bottom"}",
+    "type": "text",
+  },
+}
+`;

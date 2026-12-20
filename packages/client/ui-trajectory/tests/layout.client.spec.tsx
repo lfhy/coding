@@ -254,6 +254,7 @@ describe('deriveTrajectoryLayout', () => {
     ['memory_list', 'List memory'],
     ['validate_gen_ui', '校验UI语法'],
     ['browser_close', '关闭浏览器'],
+    ['browser_record', '录制网页动效'],
     ['browser_screenshot', '截取网页画面'],
     ['browser_snapshot', '查看网页'],
     ['browser_auth_flush', '保存浏览器登录状态'],

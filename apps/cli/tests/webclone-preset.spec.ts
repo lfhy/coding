@@ -142,6 +142,14 @@ describe('webclone skills ship with the preset', () => {
     }
   })
 
+  it('uses time-ordered evidence for motion in both inspection skills', async () => {
+    for (const name of ['website-inspection', 'framer-and-motion']) {
+      const source = await readFile(join(WEBCLONE_DIR, 'skills', name, 'SKILL.md'), 'utf8')
+      expect(source).toContain('browser_record')
+      if (name === 'framer-and-motion') expect(source).toContain('trigger: {action: "hover", selector: ".card"}')
+    }
+  })
+
   it('ships a cloning persona that keeps the rules which must not depend on the skill', async () => {
     const [persona] = rowsOf(await loadEntries(COMPOSITION), 'coding-persona')
     const config = configOf(persona!)
@@ -165,6 +173,7 @@ describe('webclone skills ship with the preset', () => {
     expect(text).toContain('browser_navigate')
     // 视觉判断必须看图，语义快照不算视觉验证。
     expect(text).toContain('browser_screenshot')
+    expect(text).toContain('browser_record')
     // 交付类技能仍随模式提供：新工程初始化与后端实现。
     expect(text).toContain('project-init')
     expect(text).toContain('go-backend')

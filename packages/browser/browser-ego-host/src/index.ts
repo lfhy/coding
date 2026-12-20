@@ -1,4 +1,4 @@
-/** ego-lite 浏览器 Host：完整移植上游 35 个安全工具定义，另提供设备模拟视口，并保留会话与信任边界。 @module coding-browser-ego-host */
+/** ego-lite 浏览器 Host：按会话提供上游工具定义、视口模拟与动效采样。 @module coding-browser-ego-host */
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -17,6 +17,7 @@ import { sessionSpaceArgs, spaceNameForSession, targetIdsForSession, validId } f
 import { installRoutes, trusted } from './routes.ts'
 import { pointerScript, readPointerState, writePointerState } from './pointer.ts'
 import { viewportRequest, viewportScript, type ViewportOutcome } from './viewport.ts'
+import { recordingRequest, recordingScript, recordingSheet, RECORDING_OUTPUT_BYTES, type ViewportRecording } from './recording.ts'
 import { apply as applyUpstream } from 'coding-browser-ego-host/upstream'
 
 // 这些是 Host 内其它能力需要的稳定边界；不要让消费方依赖未随生产包分发的 `src/*`。
@@ -24,6 +25,8 @@ import { apply as applyUpstream } from 'coding-browser-ego-host/upstream'
 export { SETTINGS_BROWSER_SESSION } from './session-space.ts'
 /** 校验 Host WebServer 请求的连接与回环来源。 */
 export { trusted } from './routes.ts'
+/** 供浏览器工具在审批前核对采样范围和触发动作。 */
+export { recordingRequest } from './recording.ts'
 
 /** 上游 apply 只按结构使用 Context，本地适配层集中在这里。 */
 type UpstreamContext = {
@@ -287,6 +290,37 @@ export default class EgoBrowserHost extends Service {
   }
 
   /**
+   * 从本会话的同一标签页取样并拼成一张带相对时间的 JPEG。可在首帧后执行一次
+   * 显式指定的输入，失败时动作可能已经生效，不自动重试。
+   * @param options 调用会话、采样参数与负责终止采集进程的取消信号。
+   * @returns 按行排列的视口拼图与每帧的采样时刻，由调用方提交附件。
+   * @throws Error 参数非法、页面不属于本会话、采集不完整或调用已取消。
+   */
+  async recordViewport(options: {
+    readonly sessionId: SessionId
+    readonly input: Record<string, unknown>
+    readonly signal: AbortSignal
+  }): Promise<ViewportRecording> {
+    const { sessionId, input, signal } = options
+    signal.throwIfAborted()
+    const request = recordingRequest(input)
+    const session = this.ctx.sessions.get(sessionId)
+    if (!session) throw new Error('the session is no longer open')
+    const targets = await targetIdsForSession(sessionId)
+    if (!targets.size || (request.tab !== undefined && !targets.has(request.tab))) {
+      throw new Error('no matching page is open in this session; check browser_tabs')
+    }
+    signal.throwIfAborted()
+    markToolStart(sessionId, 'ego_record', revealsBrowserView('ego_record', input))
+    const script = recordingScript(spaceNameForSession(sessionId), request)
+    const value = await this.runScript(script, RECORDING_OUTPUT_BYTES, signal)
+    signal.throwIfAborted()
+    const live = await targetIdsForSession(sessionId)
+    if (this.ctx.sessions.get(sessionId) !== session) throw new Error('the session is no longer open')
+    return recordingSheet(value, request, live, signal)
+  }
+
+  /**
    * 为当前活动页设置或清除设备模拟视口。
    *
    * 模型要在别的宽度或移动端语义下判断响应式布局时使用：覆盖由 CDP 挂在该页上，
@@ -482,16 +516,17 @@ export default class EgoBrowserHost extends Service {
   /**
    * 在会话空间执行一段由 Host 常量拼装的脚本，并解析它的结果标记。
    * @param script - 完整脚本，不接受模型提供的 JS。
-   * @param maxBytes - stdout/stderr 各自的字节上限。
+   * @param maxBytes - stdout 的字节上限，stderr 至多保留 64 KiB。
+   * @param signal - 可选的调用取消信号，取消时等待子进程退出。
    * @returns 脚本打印的 JSON；进程非零退出、被取消或没有结果时为 undefined。
    */
-  private async runScript(script: string, maxBytes: number): Promise<unknown> {
+  private async runScript(script: string, maxBytes: number, signal?: AbortSignal): Promise<unknown> {
     const env = this.spawnEnv()
     try {
       const handle = this.ctx.subprocess.spawn({
         argv: [process.execPath, CLI, 'nodejs'], cwd: process.cwd(), env,
-        stdio: { stdin: { data: script }, stdout: { maxBytes }, stderr: { maxBytes } },
-        graceMs: 30_000,
+        stdio: { stdin: { data: script }, stdout: { maxBytes }, stderr: { maxBytes: Math.min(maxBytes, 65_536) } },
+        graceMs: signal ? 1000 : 30_000, signal,
       })
       const outcome = await handle.done
       if (outcome.exitCode !== 0) return undefined

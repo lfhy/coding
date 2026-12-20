@@ -33,7 +33,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'browser_cdp', 'browser_check', 'browser_cli', 'browser_click', 'browser_click', 'browser_close',
       'browser_dialog', 'browser_doctor', 'browser_download', 'browser_drag', 'browser_fill', 'browser_fill',
       'browser_help', 'browser_hover', 'browser_http', 'browser_js', 'browser_key', 'browser_login_import',
-      'browser_navigate', 'browser_navigate', 'browser_page_info', 'browser_read_element', 'browser_screenshot',
+      'browser_navigate', 'browser_navigate', 'browser_page_info', 'browser_read_element', 'browser_record', 'browser_screenshot',
       'browser_screenshot', 'browser_script', 'browser_scroll', 'browser_scroll', 'browser_select',
       'browser_snapshot', 'browser_snapshot', 'browser_space_close', 'browser_space_open', 'browser_status',
       'browser_tabs', 'browser_upload', 'browser_upload', 'browser_viewport', 'browser_viewport', 'browser_wait',

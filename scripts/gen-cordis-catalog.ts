@@ -307,6 +307,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   BrowserUseErrorCode: 'browser.md',
   // 浏览器视口命令的返回类型；语义见 browser.md 的 set-viewport／viewport 段。
   ViewportOutcome: 'browser.md',
+  ViewportRecording: 'browser.md',
   PptCheckResult: 'ppt.md',
   PptExportResult: 'ppt.md',
   PptSnapshot: 'ppt.md',

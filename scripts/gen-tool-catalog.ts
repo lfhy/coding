@@ -330,7 +330,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     dir: 'tool-browser-ego',
     source: 'packages/browser/tool-browser-ego/src/index.ts',
     requires: ['ctx.tools', 'ctx.egoBrowser', 'ctx.attachments', 'ctx.approval and a calling Agent at execution time'],
-    writes: ['tool/call', 'durable screenshot attachment', 'tool/result'],
+    writes: ['tool/call', 'durable screenshot or recording sheet attachment', 'tool/result'],
     async mount(ctx) {
       await ctx.plugin(SessionStore)
       await ctx.plugin(LocalSubprocessRuntime)
@@ -340,7 +340,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(ToolBrowserEgo)
     },
     note:
-      'The default Web and desktop browser tools use session-scoped ego-lite pages. The model sees only the Host safe subset under browser_* names; every call checks session sandbox and approval, and an explicit screenshot persists an image attachment. A remote workspace can still browse, but upload and local file navigation are refused there and a screenshot or download destination falls back to a Host temporary file.',
+      'The default Web and desktop browser tools use session-scoped ego-lite pages. Each browser_* call checks session sandbox and approval. browser_screenshot returns a still image and browser_record returns a single timestamped grid of viewport frames. Both persist one image attachment. A remote workspace can still browse, but upload and local file navigation are refused there and a screenshot or download destination falls back to a Host temporary file.',
   },
   {
     pkg: 'coding-tool-computer-use',

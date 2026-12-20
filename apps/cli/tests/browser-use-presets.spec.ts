@@ -1,89 +1,21 @@
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { Context } from '@deepseek-ai/cordis'
-import { boot, healProfilesModuleFallback, loadOverlayPatches } from 'coding-app-boot'
-import { provideCmdline } from 'coding-cmdline'
-import EgoBrowserHost from '../../../packages/browser/browser-ego-host/src/index.ts'
-import * as BrowserTool from '../../../packages/browser/tool-browser-ego/src/index.ts'
-import type { ToolDefinition, ToolRunContext } from 'coding-tools'
+import type { Context } from '@deepseek-ai/cordis'
 import { CallId, createUserMessage } from 'coding-llm'
 import { SessionId } from 'coding-session'
 import { agentEvents, type Agent } from 'coding-agent'
+import { bootBrowserPresets, type FixtureBrowser } from './fixtures/browser-presets.ts'
 import type {} from 'coding-skill'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
-const ROOT = fileURLToPath(new URL('../../..', import.meta.url))
-const CONFIG = join(ROOT, 'apps/cli/config')
 const signal = new AbortController().signal
-
-/** 保留真实 Host 的固定定义，仅将会启动本机浏览器的执行端替换为按会话记录的模拟结果。 */
-class FixtureBrowser extends EgoBrowserHost {
-  private readonly urls = new Map<string, string>()
-  readonly commands = vi.fn(async (name: string, args: Record<string, unknown>, exec: ToolRunContext) => {
-    const session = exec.agent?.session
-    if (!session || this.ctx.sessions.get(session.id) !== session) throw new Error('browser session is unavailable')
-    exec.signal.throwIfAborted()
-    if (name === 'ego_navigate') this.urls.set(session.id, args.url as string)
-    return { ok: true, page: { url: this.urls.get(session.id) ?? null, title: 'Fixture' },
-      text: '[button-1] button Continue' }
-  })
-
-  override toolDefinitions(): readonly ToolDefinition[] {
-    return super.toolDefinitions().map(source => ({ ...source,
-      execute: (args, exec) => this.commands(source.name, args as Record<string, unknown>, exec),
-    }))
-  }
-}
-
 let root: string
 let ctx: Context
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-browser-presets-'))
-  const profile = join(root, 'profiles', 'test')
-  await mkdir(profile, { recursive: true })
-  const config = join(profile, 'cordis.yml')
-  await writeFile(config, '[]\n')
-  await writeFile(join(root, 'settings.yaml'), '{}\n')
-  healProfilesModuleFallback(join(ROOT, 'apps/cli/package.json'), root)
-  ctx = await boot('dsh-browser-presets', config, [
-    ...loadOverlayPatches('dsh-browser-presets', join(ROOT, 'packages/bundle/base/cordis.patch.yml')),
-    ...loadOverlayPatches('dsh-browser-presets', join(ROOT, 'packages/bundle/web-app/cordis.patch.yml')),
-    { id: 'browser-ego-host', disabled: true },
-    { id: 'webserver', disabled: true },
-    // 渠道控制台登录与 ACP 管理依赖 webServer／connection，两个服务禁用后必须一并停用。
-    { id: 'channel-login', disabled: true },
-    { id: 'acp-manager', disabled: true },
-    { id: 'ppt-workbench', disabled: true },
-    { id: 'web-runtime', disabled: true },
-    { id: 'session-telemetry-otel', disabled: true },
-    { id: 'modules', disabled: true },
-    { id: 'connection', disabled: true },
-    { id: 'open-in-app', disabled: true },
-    { id: 'client-hmr', disabled: true },
-    { id: 'settings', config: { path: join(root, 'settings.yaml'), watch: false } },
-    { id: 'storage-json', config: { root: join(root, 'storages') } },
-    { id: 'session-persistence-jsonl', config: { root: join(root, 'sessions') } },
-    { id: 'attachment-local', config: { dshHome: root } },
-    { id: 'agent-presets', config: {
-      default: 'standard', roots: [{ path: join(CONFIG, 'agent-presets'), trust: 'system' }], includeUserRoot: false,
-    } },
-  ], async (bootCtx) => {
-    provideCmdline(bootCtx, { args: [], exit: () => {} })
-    // 新消费方尚无 lib 构建时，仅将其 Loader 导入指向源码；预设配置与其余插件仍真实加载。
-    const internal = bootCtx.loader.internal
-    if (!internal) throw new Error('Loader module resolver is unavailable')
-    bootCtx.loader.internal = { ...internal,
-      import: (specifier: string, base: string, attributes: ImportAttributes) => specifier === 'coding-tool-browser-ego'
-        ? Promise.resolve(BrowserTool) : internal.import(specifier, base, attributes),
-    }
-    await bootCtx.plugin(FixtureBrowser)
-  })
-  expect(ctx.egoBrowser).toBeInstanceOf(FixtureBrowser)
-  expect(ctx.settings.describe().map(section => String(section.ns))).toContain('ego-browser')
-  expect(ctx.get('browserUse')).toBeUndefined()
+  ctx = await bootBrowserPresets(root)
 }, 120_000)
 
 afterAll(async () => {
@@ -186,18 +118,18 @@ describe('browser tools and skill in the shipped Web preset composition', () => 
       expect(ctx.egoBrowser.toolDefinitions().map(tool => tool.name)).toEqual(
         browserTools.map(name => `ego_${name.slice('browser_'.length)}`))
       // 合并后的标准模式同时通告原生 schema 与 run_code，SDK 段也照常生成。
-      // 工具侧另登记宿主没有的 `browser_viewport`，所以模型可见集合比上游多一个。
+      const modelTools = [...browserTools, 'browser_viewport', 'browser_record']
       expect(prompt.tools.map(tool => tool.name).filter(name => name.startsWith('browser_')))
-        .toEqual([...browserTools, 'browser_viewport'].sort())
+        .toEqual([...modelTools].sort())
       expect(prompt.tools.map(tool => tool.name)).not.toContain('browser_use')
       expect(prompt.tools.map(tool => tool.name)).not.toContain('browser_act')
       expect(prompt.tools.map(tool => tool.name)).not.toContain('browser_close')
       expect(prompt.tools.map(tool => tool.name)).toContain('run_code')
       expect(prompt.sections.find(section => section.name === 'tools:sdk')?.text)
         .toMatch(/browser_navigate/)
-      // schemas() 保留注册顺序：上游工具之后是工具包自己追加的视口工具。
+      expect(prompt.sections.find(section => section.name === 'tools:sdk')?.text).toContain('browser_record')
       expect(ctx.tools.schemas(merged.agent).map(tool => tool.name).filter(name => name.startsWith('browser_')))
-        .toEqual([...browserTools, 'browser_viewport'])
+        .toEqual(modelTools)
 
       const direct = await call(merged.agent, 'browser_navigate', { url: 'https://example.test' })
       expect(direct).toMatchObject({ isError: false, value: {

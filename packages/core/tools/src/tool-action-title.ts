@@ -92,6 +92,7 @@ const ACTION_TITLES: Readonly<Record<string, string>> = {
   browser_navigate: '打开网页',
   browser_page_info: '查看网页信息',
   browser_read_element: '读取网页元素',
+  browser_record: '录制网页动效',
   browser_screenshot: '截取网页画面',
   browser_script: '运行浏览器脚本',
   browser_scroll: '滚动网页',

@@ -41,6 +41,7 @@ export function revealsBrowserView(tool: string, args: Record<string, unknown>):
   if (tool === 'ego_tabs') {
     return args.action === 'open' || args.action === 'switch' || args.action === 'close'
   }
+  if (tool === 'ego_record') return args.trigger !== undefined
   return REVEALS.has(tool)
 }
 

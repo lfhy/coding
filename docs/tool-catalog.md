@@ -18,7 +18,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `coding-tool-memory` | `memory_compact`, `memory_delete`, `memory_list`, `memory_read`, `memory_save`, `memory_update` | `ctx.tools`, `ctx.memory` | `tool/call`, `tool/result for project-scoped memory reads and writes` | - | The memory tools take no path: the owning session decides which project they read and write, and each call resolves it from the session cwd. |
 | `coding-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after a UI/provider answers the question` | - | ask_user_question pauses the tool call until the active UI provider returns a human answer. |
 | `coding-tool-browser` | `browser_act`, `browser_click`, `browser_close`, `browser_fill`, `browser_navigate`, `browser_screenshot`, `browser_scroll`, `browser_snapshot`, `browser_upload`, `browser_viewport` | `ctx.tools`, `ctx.browserUse`, `ctx.attachments`, `ctx.approval and a calling Agent at execution time` | `tool/call`, `durable attachment on screenshot`, `tool/result` | - | Each operation is bound to the active tab and session revision. Full access with approval prompts disabled proceeds directly; otherwise only allowed-once approval proceeds if that target remains current. A remote workspace is rejected. Only explicit screenshots save a PNG attachment and render an image block. The browser provider owns URL/network policy and session tab lifetime. |
-| `coding-tool-browser-ego` | `browser_auth_flush`, `browser_captcha`, `browser_cdp`, `browser_check`, `browser_cli`, `browser_click`, `browser_dialog`, `browser_doctor`, `browser_download`, `browser_drag`, `browser_fill`, `browser_help`, `browser_hover`, `browser_http`, `browser_js`, `browser_key`, `browser_login_import`, `browser_navigate`, `browser_page_info`, `browser_read_element`, `browser_screenshot`, `browser_script`, `browser_scroll`, `browser_select`, `browser_snapshot`, `browser_space_close`, `browser_space_open`, `browser_status`, `browser_tabs`, `browser_upload`, `browser_viewport`, `browser_wait`, `browser_wait_for_human`, `browser_wait_for_response`, `browser_wait_for_selector`, `browser_wait_for_url` | `ctx.tools`, `ctx.egoBrowser`, `ctx.attachments`, `ctx.approval and a calling Agent at execution time` | `tool/call`, `durable screenshot attachment`, `tool/result` | - | The default Web and desktop browser tools use session-scoped ego-lite pages. The model sees only the Host safe subset under browser_* names; every call checks session sandbox and approval, and an explicit screenshot persists an image attachment. A remote workspace can still browse, but upload and local file navigation are refused there and a screenshot or download destination falls back to a Host temporary file. |
+| `coding-tool-browser-ego` | `browser_auth_flush`, `browser_captcha`, `browser_cdp`, `browser_check`, `browser_cli`, `browser_click`, `browser_dialog`, `browser_doctor`, `browser_download`, `browser_drag`, `browser_fill`, `browser_help`, `browser_hover`, `browser_http`, `browser_js`, `browser_key`, `browser_login_import`, `browser_navigate`, `browser_page_info`, `browser_read_element`, `browser_record`, `browser_screenshot`, `browser_script`, `browser_scroll`, `browser_select`, `browser_snapshot`, `browser_space_close`, `browser_space_open`, `browser_status`, `browser_tabs`, `browser_upload`, `browser_viewport`, `browser_wait`, `browser_wait_for_human`, `browser_wait_for_response`, `browser_wait_for_selector`, `browser_wait_for_url` | `ctx.tools`, `ctx.egoBrowser`, `ctx.attachments`, `ctx.approval and a calling Agent at execution time` | `tool/call`, `durable screenshot or recording sheet attachment`, `tool/result` | - | The default Web and desktop browser tools use session-scoped ego-lite pages. Each browser_* call checks session sandbox and approval. browser_screenshot returns a still image and browser_record returns a single timestamped grid of viewport frames. Both persist one image attachment. A remote workspace can still browse, but upload and local file navigation are refused there and a screenshot or download destination falls back to a Host temporary file. |
 | `coding-tool-computer-use` | `computer_click`, `computer_confirm`, `computer_drag`, `computer_list_apps`, `computer_observe`, `computer_perform_action`, `computer_press_key`, `computer_scroll`, `computer_set_value`, `computer_type_text`, `computer_wait` | `ctx.tools`, `ctx.skills`, `ctx.computerUse and a calling Agent at execution time` | `tool/call`, `tool/result`, `workspace screenshot Artifact on request`, `one computer_use_state read/control lease decision after an approval or a configured grant` | - | The only globally visible tool is computer_use_activate; loading the Skill replaces it with the execution vocabulary for that Agent alone. Every action binds to a fresh observation, so a stale element index fails closed, and a coordinate target is only accepted after a screenshot delivered the raster it was chosen from. Accessibility actions are preferred over pointer input, and pointer input is routed to the selected process instead of the global cursor. |
 | `coding-tools` | `run_code` | `ctx.tools`, `ctx.codeRuntime (execution time)`, `ctx.systemPrompt` | `tool/call`, `one tool/code-dispatch-start + tool/code-dispatch pair per bridged sub-call`, `tool/result` | - | Owned by the tool registry as a reserved transport outside filterable capability layers under `mode: code` / `mode: both` (see the Code Mode design record). Under `code` it is the registry's only wire contribution; the other visible capabilities are declared in a generated SDK section in the loaded runtime's language, and a program calls them through bindings scheduled under the native concurrency contract (submission-ordered starts and policy; concurrency-safe bodies overlap up to `maxParallelSubCalls`) that re-enter the complete guarded tool pipeline and link each nested execution to this outer result. |
 | `coding-plan-mode` | `exit_plan_mode` | `ctx.tools`, `ctx.systemPrompt`, `ctx.userQuestions (execution time, opportunistic)` | `tool/call`, `plan/mode inactive on an approved review`, `tool/result` | - | exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary. |
@@ -1228,6 +1228,78 @@ Read a single element (by selector): its text, HTML, input value, an attribute, 
 
 Source: [`packages/browser/tool-browser-ego/src/index.ts`](../packages/browser/tool-browser-ego/src/index.ts)
 
+### `browser_record`
+
+Observe motion in one browser viewport over time. Use for animations, transitions and scrolling. Returns one image with numbered, timestamped frames in reading order and the actual sample times in ms. By default only observes. An optional trigger performs one real action just after frame 1. Use browser_screenshot for still detail. No video, audio or workspace files are created.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "durationMs": {
+      "type": "integer",
+      "description": "Target span from first to last frame, 200–10000 ms.",
+      "default": 2000
+    },
+    "frames": {
+      "type": "integer",
+      "description": "Number of frames including both endpoints, 2–12.",
+      "default": 6
+    },
+    "tab": {
+      "type": "string",
+      "description": "Optional targetId from browser_tabs in this session. Defaults to the active tab."
+    },
+    "trigger": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "hover",
+                "click"
+              ]
+            },
+            "selector": {
+              "type": "string",
+              "description": "Visible target from the current page, CSS selector or snapshot ref."
+            }
+          },
+          "required": [
+            "action",
+            "selector"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "scroll"
+            },
+            "deltaY": {
+              "type": "integer",
+              "description": "Vertical wheel delta in pixels, positive down, nonzero, ±10000."
+            }
+          },
+          "required": [
+            "action",
+            "deltaY"
+          ]
+        }
+      ],
+      "description": "Optional action after the first frame. Use only for an intended interaction. Check the page before repeating a failed action."
+    }
+  }
+}
+```
+
+Source: [`packages/browser/tool-browser-ego/src/index.ts`](../packages/browser/tool-browser-ego/src/index.ts)
+
 ### `browser_screenshot`
 
 Capture a screenshot of the current page (or of a single element if selector is given). `path` is resolved inside the session workspace and must not exist yet; omit it to save a uniquely named PNG there. The result carries that PNG’s absolute path, and the image itself is part of this result.
@@ -1726,7 +1798,7 @@ Wait until the page navigates to a URL matching a substring / glob / regex. Use 
 
 Source: [`packages/browser/tool-browser-ego/src/index.ts`](../packages/browser/tool-browser-ego/src/index.ts)
 
-The default Web and desktop browser tools use session-scoped ego-lite pages. The model sees only the Host safe subset under browser_* names; every call checks session sandbox and approval, and an explicit screenshot persists an image attachment. A remote workspace can still browse, but upload and local file navigation are refused there and a screenshot or download destination falls back to a Host temporary file.
+The default Web and desktop browser tools use session-scoped ego-lite pages. Each browser_* call checks session sandbox and approval. browser_screenshot returns a still image and browser_record returns a single timestamped grid of viewport frames. Both persist one image attachment. A remote workspace can still browse, but upload and local file navigation are refused there and a screenshot or download destination falls back to a Host temporary file.
 
 <a id="coding-tool-computer-use"></a>
 
@@ -4528,7 +4600,7 @@ The PPT preset installs this package's tools only in its Agent scope; other pres
 
 ### `notes_flowchart`
 
-读取、创建或编辑笔记目录中的流程图。读取可省略路径以使用当前流程图；编辑必须使用读取返回的 path、revision 和节点/连线标识，一批编辑全部成功才写入。未指定坐标的节点会自动排版；版本变化时重新读取并核对目标，不要覆盖他人的修改。
+读取、创建或编辑笔记目录中的 draw.io 流程图。读取可省略路径以使用当前流程图；编辑必须使用读取返回的 path、revision 和节点/连线标识，一批 1 至 32 项编辑全部成功才写入。节点和连线文字最多 200 个字符；未指定坐标的节点会由 Host 重新排版。版本变化时重新读取并核对目标，不要覆盖他人的修改。
 
 ```json
 {

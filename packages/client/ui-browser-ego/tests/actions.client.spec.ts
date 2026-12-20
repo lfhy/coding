@@ -9,12 +9,13 @@ describe('最近动作归类与相对时间', () => {
     expect(actionKind('browser_navigate')).toBe('navigate')
     expect(actionKind('ego_click')).toBe('click')
     expect(actionKind('browser_wait_for_human')).toBe('human')
+    expect(actionKind('browser_record')).toBe('record')
     expect(actionKind('browser_screenshot')).toBe('screenshot')
     expect(actionKind('browser_mystery')).toBe('other')
     expect(actionKind('')).toBe('other')
     expect(actionKind(undefined)).toBe('other')
     const kinds = new Set(['navigate', 'click', 'type', 'key', 'element', 'scroll', 'tabs', 'openTab',
-      'closeTab', 'read', 'screenshot', 'wait', 'human', 'dialog', 'upload', 'download', 'network',
+      'closeTab', 'read', 'screenshot', 'record', 'wait', 'human', 'dialog', 'upload', 'download', 'network',
       'session', 'script', 'status', 'verify', 'settings', 'other'] as const)
     for (const kind of kinds) {
       const key = actionLabelKey(kind)
