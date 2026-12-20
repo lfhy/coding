@@ -8,6 +8,16 @@ import type { Branded } from 'coding-brand'
 import type { ContentBlock, UserMessage } from 'coding-llm/types'
 import type { MessageId } from 'coding-llm/brand'
 
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * 外部渠道已保存、恢复或移除，目录消费者应重新查询，不广播连接细节。
+     * @mode emit
+     */
+    'acp/channels-updated'(): void
+  }
+}
+
 /** ACP 渠道的稳定身份，不包含登录数据或程序路径。 */
 export type AcpConnectionId = Branded<'AcpConnectionId'>
 

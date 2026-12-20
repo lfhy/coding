@@ -102,7 +102,7 @@ export interface AcpExecutionConfig {
   /** 将会话日志中的图片引用解析为发送给远端的 ACP 内联图片。 */
   readonly resolveImage: ResolveAcpImage
   /** 可选的权限请求转发器；未提供时所有请求均保持未决定。 */
-  readonly requestPermission?: AcpPermissionHandler
+  readonly requestPermission?: (request: RequestPermissionRequest, signal: AbortSignal, agent: Agent) => Promise<string | undefined>
 }
 
 /**
@@ -112,6 +112,8 @@ export interface AcpExecutionConfig {
  * handler 把它们路由到当前提示词，避免复用连接时捕获上一轮闭包。
  */
 export interface AcpExecutionConnector {
+  /** 仅向普通会话公布可由此连接工厂执行的模型。 */
+  readonly channel?: AcpExecutionChannel
   connect(input: {
     readonly target: AcpExecutionTarget
     readonly agent: Agent
@@ -131,17 +133,17 @@ export type ResolveAcpImage = (
   signal: AbortSignal,
 ) => Promise<AcpInlineImage>
 
-/** ACP 权限请求的可信转发器；适配器不在本包内选择允许或拒绝。 */
-export type AcpPermissionHandler = (
-  request: RequestPermissionRequest,
-  signal: AbortSignal,
-) => Promise<string | undefined>
-
 /** 适配器接受的 ACP 目标；目标本身不含程序路径、凭据或进程参数。 */
 export type AcpExecutionTarget = Extract<AgentExecutionTarget, {
   /** ACP 目标判别字段。 */
   kind: 'acp'
 }>
+
+/** ACP 权限请求的可信转发器；适配器不在本包内选择允许或拒绝。 */
+export type AcpPermissionHandler = (
+  request: RequestPermissionRequest,
+  signal: AbortSignal,
+) => Promise<string | undefined>
 
 /**
  * 一个可复用的远端连接。
@@ -163,9 +165,9 @@ export type AcpInlineImage = Extract<AcpPromptBlock, {
 }>
 ```
 
-Depends on: [`AcpPromptBlock`](../packages/acp/acp-client/src/index.ts) · [`AcpSession`](../packages/acp/acp-client/src/index.ts) · [`Agent`](subsystems/core.md) · [`AgentExecutionTarget`](../packages/core/agent/src/index.ts) · [`ImageAttachmentRef`](subsystems/attachment.md) · `RequestPermissionRequest` (`@agentclientprotocol/sdk`) · `SessionNotification` (`@agentclientprotocol/sdk`)
+Depends on: [`AcpExecutionChannel`](../packages/core/agent/src/index.ts) · [`AcpPromptBlock`](../packages/acp/acp-client/src/index.ts) · [`AcpSession`](../packages/acp/acp-client/src/index.ts) · [`Agent`](subsystems/core.md) · [`AgentExecutionTarget`](../packages/core/agent/src/index.ts) · [`ImageAttachmentRef`](subsystems/attachment.md) · `RequestPermissionRequest` (`@agentclientprotocol/sdk`) · `SessionNotification` (`@agentclientprotocol/sdk`)
 
-Source: [`packages/acp/acp-execution/src/types.ts:71`](../packages/acp/acp-execution/src/types.ts)
+Source: [`packages/acp/acp-execution/src/types.ts:73`](../packages/acp/acp-execution/src/types.ts)
 
 <a id="coding-acp-manager"></a>
 
@@ -185,7 +187,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/acp/acp-manager/src/index.ts:44`](../packages/acp/acp-manager/src/index.ts)
+Source: [`packages/acp/acp-manager/src/index.ts:57`](../packages/acp/acp-manager/src/index.ts)
 
 <a id="coding-agent-default-model"></a>
 

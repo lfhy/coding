@@ -186,6 +186,23 @@ describe('ui-model-selection dual entry', () => {
     expect((await b.contribution().ui.options(projection('s1'), new AbortController().signal))[0]?.detail).toBe('团队渠道')
   })
 
+  it('收到 ACP 连接变更后自动重新读取会话渠道', async () => {
+    const b = await bench()
+    b.mint('s1')
+    const face = b.seat().inject!(sid('s1'))
+    b.renameChannel('Codex · ACP')
+    b.ctx.remote.$dispatch('acp/channels-updated', [])
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(face.directory.getSnapshot().groups[0]?.name).toBe('Codex · ACP')
+    b.setHostCurrent({ provider: 'acp:codex-system', model: 'first' })
+    b.setRoutable(false)
+    b.ctx.remote.$dispatch('acp/channels-updated', [])
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(b.blockOf('s1')?.reason).toBe(zh['blocked.acp'])
+  })
+
   it('a seat selection is the current the popup marks active next — one shared state', async () => {
     const b = await bench()
     b.mint('s1')

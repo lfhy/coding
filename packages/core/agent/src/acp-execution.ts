@@ -2,7 +2,15 @@
 import type { UserMessage } from 'coding-llm'
 import type { TurnEndReason } from 'coding-session'
 import type { Agent } from './runtime-types.ts'
-import type { AgentExecutionTarget } from './types.ts'
+import type { AcpConnectionId, AgentExecutionTarget } from './types.ts'
+
+/** 完成握手并已保存的外部执行渠道。目录只包含面向用户的元数据。 */
+export interface AcpExecutionChannel {
+  readonly connectionId: AcpConnectionId
+  readonly name: string
+  readonly models: readonly { readonly id: string; readonly name: string; readonly description?: string }[]
+  readonly images: boolean
+}
 
 /** ACP 单次提示词的会话、已记录输入与取消边界。 */
 export interface AcpPromptInput {
@@ -19,6 +27,8 @@ export interface AcpPromptInput {
 
 /** 外部执行方负责真实 ACP 请求、回复事件及进程清理，不产生虚构的本地模型或工具事件。 */
 export interface AcpExecution {
+  /** 向模型选择器公布的渠道。未公布目录的自定义执行方只能由自己的调用方选用。 */
+  readonly channel?: AcpExecutionChannel | undefined
   /**
    * 在已打开的会话轮次中发送提示词；实际发出的完整内容和外部会话身份须先记录并刷新。
    * 仅在匹配的远端响应校验成功后记录 `acp/prompt-completed` 并返回相同结果；

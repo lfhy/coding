@@ -70,6 +70,26 @@ describe('ModelSelect 刷新状态', () => {
     expect(within(openMenu()).getByText(zh['status.loading'])).toBeTruthy()
   })
 
+  it('同名模型按渠道选择，收起后标明实际使用的 ACP 渠道', async () => {
+    const directory = createSnapshotStore(state({
+      groups: [
+        { id: 'native', name: 'Native', models: [{ id: 'shared', name: 'Shared' }] },
+        { kind: 'acp', id: 'acp:codex-system', name: 'Codex · ACP', models: [{ id: 'shared', name: 'Shared' }] },
+      ],
+      current: { provider: 'native', model: 'shared' },
+    }))
+    const select = vi.fn(async (selection: ModelSelection) => {
+      directory.update((next) => { next.current = selection })
+      return true
+    })
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={select} t={t} />)
+    const menu = openMenu()
+    fireEvent.click(within(menu).getByRole('button', { name: 'Codex · ACP' }))
+    fireEvent.click(within(menu).getByRole('button', { name: 'Shared' }))
+    expect(select).toHaveBeenCalledExactlyOnceWith({ provider: 'acp:codex-system', model: 'shared' })
+    await waitFor(() => { expect(screen.getByRole('button', { name: /当前 Shared · ACP/u })).toBeTruthy() })
+  })
+
   it('刷新已有列表时不压状态行，列表照常可选', () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state({ status: 'loading' }))
     render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={vi.fn()} t={t} />)

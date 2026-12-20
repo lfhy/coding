@@ -354,7 +354,9 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
     }, 800)
   }
 
-  const current = listed.find(row => row.entry.provider === selected) ?? listed[0]
+  const currentAcp = state.acpChannels.find(channel => channel.id === selected)
+    ?? (listed.length === 0 ? state.acpChannels[0] : undefined)
+  const current = currentAcp ? undefined : listed.find(row => row.entry.provider === selected) ?? listed[0]
   const currentTarget = current === undefined ? undefined : targetOf(current)
   const currentNamespace = currentTarget === undefined ? undefined : state.namespaces.get(currentTarget.settingsNs)
   // 登录创建的渠道：设置里的登录记录是唯一判据，详情据此收起密钥并显示分组行。
@@ -408,6 +410,18 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
                 ) : null}
               </div>
             ))}
+            {state.acpChannels.filter(channel => channel.name.toLocaleLowerCase().includes(providerQuery.toLocaleLowerCase()))
+              .map(channel => (
+                <div className={styles['channelRowWrap']} key={channel.id}>
+                  <button type="button"
+                    className={`${styles['channelRow']} ${currentAcp?.id === channel.id ? styles['channelSelected'] : ''}`}
+                    aria-current={currentAcp?.id === channel.id ? 'true' : undefined}
+                    onClick={() => { setSelected(channel.id); setMobileDetail(true) }}>
+                    <span className={styles['channelAvatar']} aria-hidden="true"><IconLinkOutline16 size={16} /></span>
+                    <span className={styles['channelName']}>{channel.name}</span>
+                  </button>
+                </div>
+              ))}
           </div>
           <div className={styles['channelAddActions']}>
             <button ref={loginButtonRef} type="button" className={styles['channelAdd']}
@@ -435,13 +449,22 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
             </button>
           </div>
         </aside>
-        <main ref={detailRef} tabIndex={-1} aria-label={current?.entry.displayName}
+        <main ref={detailRef} tabIndex={-1} aria-label={currentAcp?.name ?? current?.entry.displayName}
           className={`${styles['channelDetail']} ${!mobileDetail ? styles['mobileHiddenDetail'] : ''}`}>
           <button type="button" className={styles['channelBack']} onClick={() => { setMobileDetail(false) }}>
             <IconChevronLeftOutline14 size={16} />{t('provider')}
           </button>
           {!state.writable ? <p className={styles['notice']}>{t('readOnly')}</p> : null}
-          {current !== undefined && isBuiltinChannel(current) ? (
+          {currentAcp ? (
+            <div className={styles['channelEditor']}>
+              <div className={styles['channelFields']}>
+                <p className={styles['notice']}>{t('acpChannelHint')}</p>
+                <button type="button" className={styles['secondaryButton']}
+                  onClick={() => { setAcpOpen(true) }}>{t('acpManage')}</button>
+                <BuiltinChannelCard models={currentAcp.models} t={t} />
+              </div>
+            </div>
+          ) : current !== undefined && isBuiltinChannel(current) ? (
             <div className={styles['channelEditor']}>
               <div className={styles['channelFields']}>
                 <ChannelOutboundRow key={current.entry.provider}

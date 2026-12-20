@@ -26,23 +26,33 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:^",
     "coding-acp-client": "workspace:^",
+    "coding-acp-execution": "workspace:^",
     "coding-acp-managed-install": "workspace:^",
+    "coding-agent": "workspace:^",
+    "coding-atomic-write": "workspace:^",
+    "coding-attachment": "workspace:^",
     "coding-browser-ego-host": "workspace:^",
     "coding-client-connection": "workspace:^",
     "coding-host-webserver": "workspace:^",
     "coding-invariants": "workspace:^",
-    "coding-subprocess": "workspace:^"
+    "coding-subprocess": "workspace:^",
+    "coding-user-approval": "workspace:^"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:^",
     "@deepseek-ai/cordis-plugin-include": "workspace:^",
     "@deepseek-ai/cordis-plugin-loader": "workspace:^",
     "coding-acp-client": "workspace:^",
+    "coding-acp-execution": "workspace:^",
     "coding-acp-managed-install": "workspace:^",
+    "coding-agent": "workspace:^",
+    "coding-atomic-write": "workspace:^",
+    "coding-attachment": "workspace:^",
     "coding-browser-ego-host": "workspace:^",
     "coding-client-connection": "workspace:^",
     "coding-host-webserver": "workspace:^",
     "coding-invariants": "workspace:^",
-    "coding-subprocess": "workspace:^"
+    "coding-subprocess": "workspace:^",
+    "coding-user-approval": "workspace:^"
   }
 }

@@ -1010,9 +1010,21 @@ importers:
       coding-acp-client:
         specifier: workspace:^
         version: link:../acp-client
+      coding-acp-execution:
+        specifier: workspace:^
+        version: link:../acp-execution
       coding-acp-managed-install:
         specifier: workspace:^
         version: link:../managed-install
+      coding-agent:
+        specifier: workspace:^
+        version: link:../../core/agent
+      coding-atomic-write:
+        specifier: workspace:^
+        version: link:../../util/atomic-write
+      coding-attachment:
+        specifier: workspace:^
+        version: link:../../attachment/attachment
       coding-browser-ego-host:
         specifier: workspace:^
         version: link:../../browser/browser-ego-host
@@ -1028,6 +1040,9 @@ importers:
       coding-subprocess:
         specifier: workspace:^
         version: link:../../subprocess/subprocess
+      coding-user-approval:
+        specifier: workspace:^
+        version: link:../../interaction/user-approval
 
   packages/acp/acp-profile:
     devDependencies:

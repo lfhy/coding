@@ -65,6 +65,7 @@ function state(overrides: Partial<ModelsSettingsState> = {}): ModelsSettingsStat
     presets: [],
     presetsError: null,
     catalog: new Map(),
+    acpChannels: [],
     visionModels: [],
     visionModelsError: null,
     usableModels: [],

@@ -342,7 +342,7 @@ runPrompt(input: AcpPromptInput): Promise<Extract<TurnEndReason, { kind: 'comple
 
 Types: [TurnEndReason](session.md)
 
-Source: [`packages/core/agent/src/acp-execution.ts:21`](../../packages/core/agent/src/acp-execution.ts)
+Source: [`packages/core/agent/src/acp-execution.ts:29`](../../packages/core/agent/src/acp-execution.ts)
 
 <a id="ctxagentdefaultmodel--agentdefaultmodelconfig"></a>
 
@@ -744,6 +744,26 @@ roots(): Agent[]
 ```
 
 Source: [`packages/core/agent/src/index.ts:259`](../../packages/core/agent/src/index.ts)
+
+<a id="acp-events"></a>
+
+### `acp/*` events
+
+<a id="acpchannels-updated--emit"></a>
+
+#### `acp/channels-updated` — emit
+
+外部渠道已保存、恢复或移除，目录消费者应重新查询，不广播连接细节。
+
+```ts cordis-catalog
+/**
+ * 外部渠道已保存、恢复或移除，目录消费者应重新查询，不广播连接细节。
+ * @mode emit
+ */
+'acp/channels-updated'(): void
+```
+
+Source: [`packages/core/agent/src/types.ts:17`](../../packages/core/agent/src/types.ts)
 
 <a id="agent-events"></a>
 

@@ -337,4 +337,4 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export * from './acp-events.ts'
-export type { AcpExecution, AcpPromptInput } from './acp-execution.ts'
+export type { AcpExecution, AcpExecutionChannel, AcpPromptInput } from './acp-execution.ts'

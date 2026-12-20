@@ -15,6 +15,7 @@
  * else.
  */
 export const API_REMOTE_FORWARDED_EVENTS = [
+  'acp/channels-updated',
   'agent-preset/selected',
   'commands/change',
   'credentials/updated',

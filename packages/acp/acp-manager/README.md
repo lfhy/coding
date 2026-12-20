@@ -1,6 +1,6 @@
 # coding-acp-manager
 
-ACP 程序管理服务运行在 Web Host 上，向同源设置页面提供本机 Codex／OpenCode CLI 版本探测、Codex ACP 适配器握手、受管安装状态与显式安装操作；它不修改用户全局 CLI，也不把版本检测结果当作已完成连接。
+ACP 程序管理服务运行在 Web Host 上，向同源设置页面提供本机 Codex／OpenCode CLI 版本探测、Codex ACP 适配器握手、受管安装和渠道管理。它按会话启动 Codex 并转交权限请求，不修改用户全局 CLI。
 
 ## Host 配置与接口
 
@@ -22,27 +22,37 @@ interface Config {
 
 状态中的 `availableVersions` 来自 Host 的动态解析器；registry 暂时不可用时不暴露猜测版本，也不接受浏览器提交任意版本、下载地址或替代命令。已安装的受管 Codex 仍可通过本地回执和文件摘要复核；只有拿到当前 registry 版本后才允许新的安装或升级。
 
-## 安全与生命周期
+## 渠道与会话生命周期
 
-HTTP 路由复用 Host WebServer 与连接的回环、Host、Origin 和 Fetch-Metadata 检查，安装操作按程序串行并响应断开/取消；安装期间 `/api/acp/status` 会投影当前阶段和百分比，页面可用轮询显示下载、解包、校验和完成状态。连接路由只接受固定的 Codex 与来源标识，在 Host 内存中持有已完成握手的 ACP 会话，并在断开或 Host 销毁时关闭进程；模型目录只从已校验的 ACP 配置回执投影。
+HTTP 路由复用 Host WebServer 与连接的回环、Host、Origin 和 Fetch-Metadata 检查。安装操作按程序串行并响应断开和取消，`/api/acp/status` 返回当前阶段和百分比。
+
+`POST /api/acp/connect` 只接受 `program: "codex"` 和 `source: "system"` 或 `"managed"`。Host 用所选 CLI 建立用于握手的独立会话，取得非空的模型目录后关闭探测进程。一次只保留一个 Codex 来源，切换来源前须先断开。`system` 与 `managed` 的连接标识分别为 `codex-system` 和 `codex-managed`，同一来源重连沿用原标识。
+
+渠道记录按 `format: 1` 原子写入 `root` 下的 `channel.json`，默认位置为应用主目录的 `acp/channel.json`，文件权限为 `0600`。记录只含程序、来源、连接标识、版本、图片能力、脱敏模型目录及可选的当前模型，不含登录凭据、命令、可执行路径或远端会话 ID。重启时校验文件身份、权限、大小和内容后恢复目录。损坏的记录不会启用渠道，需重新连接。字段与限制见[渠道记录解析](src/channel.ts)。
+
+连接或恢复后，Host 挂载 [ACP 执行提供方](../acp-execution/README.md)，由 `ctx.acpExecution.channel` 公布 **Codex · ACP**。连接状态变化通过 `acp/channels-updated` 通知模型设置和会话目录。目录可用表示已保存握手结果，实际执行仍需所选 CLI 和登录状态有效。模型选择及历史限制由 [API 网关](../../host/apiproxy/README.md#外部执行渠道)和[会话目标校验](../../core/agent/src/execution-history-guard.ts)负责。
+
+每个会话首次发送时按本地工作目录、所选 CLI 来源和模型启动独立进程。同一会话再次建立连接时，Host 从最近一条 `acp/prompt` 取出 `remoteSessionId`，核对渠道与模型后恢复原线程。恢复失败则停止本次发送，不另开线程或重发历史输入。
+
+Codex 请求权限时，只有选项包含 `allow_once` 且当前 Agent 的 `approval.request` 返回 `allowed-once` 才放行。没有审批服务、选项不匹配、用户拒绝或取消时均不放行。`POST /api/acp/disconnect` 删除渠道记录并卸载执行提供方，关闭关联进程。Host 正常退出会关闭进程并保留记录。
 
 ## Model Experience
 
-### 程序状态与安装
+### Codex 外部执行
 
-#### 模型看到的内容
+#### What the model sees
 
-无。本包只服务于人类设置界面，不向模型请求追加内容。
+仅连接渠道不会发送对话。用户选择 ACP 后，执行提供方将本次文本和渠道支持的图片交给 Codex。只有助手正文进入 `acp/message-*` 事件，外部工具、计划、思考和用量通知不会生成本地工具调用或消息。
 
-#### Token 影响
+#### Token effect
 
-无。本包不发起模型请求。
+渠道目录不进入原生模型请求。ACP 会话的消耗由 Codex 处理的输入、历史和输出决定。
 
-#### KV Cache 影响
+#### KV Cache effect
 
-无。本包不管理模型缓存。
+连接 ACP 不改变原生模型请求前缀，远端缓存由 Codex 管理。
 
 ## Known Limitations and Deferred Work
 
-- 当前连接入口已支持 Codex ACP 握手和模型目录读取；认证交互、权限回调、会话执行目标切换仍由后续 Host／会话层接入。
-- 动态 Codex 发行元数据依赖 npm registry 的可用性；解析器只允许官方包名、版本、HTTPS 地址和 SHA-512 摘要，适配器运行闭包仍未验证，因此不解除 `codex-acp` 的阻止状态。
+- 只有 Codex 可用作外部执行渠道。OpenCode 仍报告 `opencode-runtime-unverified`。本包不提供交互式登录。
+- 重启恢复的是上一次握手的目录。如需刷新模型列表，请断开后重新连接。历史会话依赖同一来源、模型和可恢复的远端线程。

@@ -87,6 +87,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: '外部执行方负责真实 ACP 请求、回复事件及进程清理，不产生虚构的本地模型或工具事件。',
     methods: [
       {
+        signature: 'readonly channel?: AcpExecutionChannel | undefined',
+        description: '向模型选择器公布的渠道。未公布目录的自定义执行方只能由自己的调用方选用。',
+        parameters: [],
+      },
+      {
         signature: 'runPrompt(input: AcpPromptInput): Promise<Extract<TurnEndReason, { kind: \'completed\' | \'max-tokens\' }>>',
         description: '在已打开的会话轮次中发送提示词；实际发出的完整内容和外部会话身份须先记录并刷新。 仅在匹配的远端响应校验成功后记录 `acp/prompt-completed` 并返回相同结果； 轮次驱动会验证这两条事件并刷新响应记录。取消后须等待本次工作和所拥有资源收敛。',
         parameters: [{ name: 'input', description: '已记录并请求持久化的消息及当前轮次坐标。' }],
@@ -96,8 +101,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'acpManager',
-    summary: 'ACP 管理 Host 服务；只拥有本机状态和受管安装，不启动外部 ACP 会话。',
-    description: 'ACP 管理 Host 服务；只拥有本机状态和受管安装，不启动外部 ACP 会话。',
+    summary: 'ACP 管理 Host 服务；拥有本机状态、受管安装和 Codex ACP 连接生命周期。',
+    description: 'ACP 管理 Host 服务；拥有本机状态、受管安装和 Codex ACP 连接生命周期。',
     methods: [
       {
         signature: 'async status(signal?: AbortSignal): Promise<AcpStatusResponse>',
@@ -3310,6 +3315,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
 /** Every harness event, sorted by name. */
 export const EVENT_API: readonly EventApiEntry[] = [
   {
+    name: 'acp/channels-updated',
+    mode: 'emit',
+    signature: '\'acp/channels-updated\'(): void',
+    summary: '外部渠道已保存、恢复或移除，目录消费者应重新查询，不广播连接细节。',
+    description: '外部渠道已保存、恢复或移除，目录消费者应重新查询，不广播连接细节。',
+    parameters: [],
+  },
+  {
     name: 'agent-loop/config-start-failed',
     mode: 'emit',
     signature: '\'agent-loop/config-start-failed\'(payload: { sessionId: SessionId; error: unknown }): void',
@@ -3780,6 +3793,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AcpConnectionId',
     declaration: 'export type AcpConnectionId = Branded<\'AcpConnectionId\'>;',
+  },
+  {
+    name: 'AcpExecutionChannel',
+    declaration: 'export interface AcpExecutionChannel {\n    readonly connectionId: AcpConnectionId;\n    readonly name: string;\n    readonly models: readonly {\n        readonly id: string;\n        readonly name: string;\n        readonly description?: string;\n    }[];\n    readonly images: boolean;\n}',
   },
   {
     name: 'AcpPromptInput',

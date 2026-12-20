@@ -37,26 +37,26 @@ export class ModelDirectoryResolver extends Service {
   private readonly live: LiveState = { directories: new Map() }
 
   /** Localized composer-block copy; this plugin owns the string it raises. */
-  private readonly blockReason: () => string
+  private readonly blockReason: (external: boolean) => string
 
   /**
    * @param ctx - owning root context (the service registers itself as `models`).
    * @param config - the bound translator for this plugin's own dictionary.
    */
-  constructor(ctx: Context, config: { blockReason: () => string }) {
+  constructor(ctx: Context, config: { blockReason: (external: boolean) => string }) {
     super(ctx, 'modelDirectories')
     this.blockReason = config.blockReason
     ctx.on('connection/reset', () => {
       for (const directory of this.live.directories.values()) directory.resetConnected()
     })
-    // Either source can change the directory: registry topology commits and
-    // settings documents that carry provider catalogs or default selection.
+    // ACP 渠道、原生适配器和默认模型分别由各自的服务刷新。
     const refresh = (): void => {
       for (const directory of this.live.directories.values()) {
         directory.load().catch(() => undefined)
       }
     }
     ctx.remote.$on('llm/adapters-updated', refresh)
+    ctx.remote.$on('acp/channels-updated', refresh)
     ctx.remote.$on('settings/document-updated', refresh)
   }
 
@@ -88,8 +88,9 @@ export class ModelDirectoryResolver extends Service {
     const conversation = this.ctx.get('conversation')
     if (conversation !== undefined) {
       const publish = (): void => {
-        conversation.blocks.set(sessionId, directory.store.getSnapshot().routable === false
-          ? { reason: this.blockReason() }
+        const snapshot = directory.store.getSnapshot()
+        conversation.blocks.set(sessionId, snapshot.routable === false
+          ? { reason: this.blockReason(snapshot.current?.provider.startsWith('acp:') === true) }
           : undefined)
       }
       publish()

@@ -1,14 +1,19 @@
 /** ACP 程序状态、受管安装与安全握手的 Host 服务。 @module coding-acp-manager */
 
-import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, realpath } from 'node:fs/promises'
+import { lstat, mkdir, realpath, rm } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createRequire } from 'node:module'
-import { dirname, isAbsolute, normalize } from 'node:path'
+import { dirname, isAbsolute, join, normalize } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { connectAcpSession } from 'coding-acp-client'
-import type { AcpSession } from 'coding-acp-client'
+import type { AcpConnectOptions, AcpSession } from 'coding-acp-client'
+import AcpExecutionProvider, { type AcpExecutionConfig, type AcpExecutionConnector } from 'coding-acp-execution'
+import { writeFileAtomic } from 'coding-atomic-write'
+import { remoteWorkspacePath } from 'coding-subprocess'
+import type {} from 'coding-attachment'
+import type {} from 'coding-user-approval'
+import { channelId, negotiatedChannel, readChannel, type SavedChannel } from './channel.ts'
 import { trusted } from 'coding-browser-ego-host'
 import { createManagedInstaller } from 'coding-acp-managed-install'
 import type { ManagedInstallStatus, ManagedInstaller } from 'coding-acp-managed-install'
@@ -18,7 +23,6 @@ import type { SubprocessRuntime, SubprocessSpawnSpec } from 'coding-subprocess'
 import { isSupportedPlatform } from './platform.ts'
 import type {
   AcpConnectionInfo,
-  AcpConnectionModel,
   AcpConnectionStatus,
   AcpInstallProgress,
   AcpManagedProgram,
@@ -70,12 +74,6 @@ const MAX_BODY_BYTES = 16 * 1024
 const require = createRequire(import.meta.url)
 type ConnectionSource = 'system' | 'managed'
 
-interface LiveConnection {
-  readonly session: AcpSession
-  readonly program: AcpManagedProgram
-  readonly source: ConnectionSource
-  readonly version: string
-}
 
 /** 请求体超过控制面上限；调用方应在响应后关闭输入连接。 */
 class RequestBodyTooLarge extends Error {}
@@ -92,26 +90,6 @@ function codexAcpPath(): string | undefined {
     return isAbsolute(path) ? path : undefined
   } catch {
     return undefined
-  }
-}
-
-function modelDirectory(session: AcpSession): {
-  readonly models: readonly AcpConnectionModel[]
-  readonly currentModel?: string
-} {
-  const option = session.info.configOptions.find(item => item.id === 'model')
-  if (option === undefined || option.type !== 'select') return { models: [] }
-  const choices = option.options.flatMap(item => 'options' in item ? item.options : [item])
-  const models = choices
-    .filter(item => typeof item.value === 'string' && typeof item.name === 'string')
-    .map(item => ({
-      id: item.value,
-      name: item.name,
-      ...(typeof item.description === 'string' && item.description.length > 0 ? { description: item.description } : {}),
-    }))
-  return {
-    models,
-    ...(typeof option.currentValue === 'string' ? { currentModel: option.currentValue } : {}),
   }
 }
 
@@ -186,7 +164,7 @@ async function privateDirectory(path: string, parentWriteCheck = false): Promise
   if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) throw new Error('directory owner invalid')
 }
 
-/** 仅在用户显式安装时创建最后一级目录；不会递归创建未知祖先。 */
+/** 仅在用户显式安装或连接时创建最后一级目录；不会递归创建未知祖先。 */
 async function ensureInstallRoot(root: string): Promise<void> {
   try {
     await privateDirectory(root)
@@ -288,7 +266,9 @@ export class AcpManager extends Service {
   private readonly busy = new Set<AcpManagedProgram>()
   private readonly progress = new Map<AcpManagedProgram, AcpInstallProgress>()
   private readonly active = new Set<Promise<unknown>>()
-  private readonly connections = new Map<string, LiveConnection>()
+  private connected: { profile: SavedChannel; dispose: () => Promise<void> } | undefined
+  private readonly restored: Promise<void>
+  private changing: Promise<unknown> | undefined
   private readonly disposeController = new AbortController()
   private readonly context: Context
   private subprocess: SubprocessRuntime | undefined
@@ -303,6 +283,9 @@ export class AcpManager extends Service {
     this.installer = createManagedInstaller({ root: this.config.root, nodePath: this.config.nodePath })
     try { this.subprocess = ctx.get('subprocess') }
     catch { this.subprocess = undefined }
+    this.restored = this.restoreChannel().catch(() => {
+      ctx.logger.warn('ACP 渠道记录无法读取，请重新连接 Codex')
+    })
     ctx.inject(['webServer', 'connection'], (webCtx) => {
       const register = (path: string, handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>): void => {
         webCtx.effect(() => webCtx.webServer.register({ kind: 'exact', path, handler: (req: IncomingMessage, res: ServerResponse) => {
@@ -316,12 +299,10 @@ export class AcpManager extends Service {
     })
     ctx.effect(() => async () => {
       this.disposeController.abort()
-      await Promise.allSettled([
-        ...this.active,
-        ...[...this.connections.values()].map(async ({ session }) => { await session.close() }),
-      ])
+      await Promise.allSettled([this.restored, ...this.active])
+      await this.connected?.dispose()
+      this.connected = undefined
       this.busy.clear()
-      this.connections.clear()
     }, 'acp-manager: lifecycle')
   }
 
@@ -331,6 +312,7 @@ export class AcpManager extends Service {
    * @returns 脱敏的程序状态与受信发行版本。
    */
   async status(signal?: AbortSignal): Promise<AcpStatusResponse> {
+    await this.restored
     const programs = await Promise.all(PROGRAMS.map(program => this.statusOne(program, signal)))
     return { programs }
   }
@@ -383,8 +365,8 @@ export class AcpManager extends Service {
     system: SystemCliStatus,
     managed: ManagedProgramStatus,
   ): AcpConnectionStatus {
-    const live = [...this.connections.values()].find(item => item.program === program)
-    if (live !== undefined) return { state: 'connected', source: live.source, version: live.version }
+    const saved = this.connected?.profile.info
+    if (saved?.program === program) return { state: 'connected', source: saved.source, version: saved.version }
     if (program !== 'codex' || codexAcpPath() === undefined) {
       return program === 'codex'
         ? { state: 'blocked', reason: 'codex-adapter-unverified' }
@@ -473,8 +455,14 @@ export class AcpManager extends Service {
       if (!request.signal.aborted) send(res, 400, errorResponse('invalid-request'))
       return
     }
+    if (this.changing || this.busy.has(body.program)) {
+      request.dispose()
+      send(res, 409, errorResponse('busy'))
+      return
+    }
     const linked = linkedSignal([request.signal, this.disposeController.signal])
     const operation = this.connectCodex(body.source, linked.signal)
+    this.changing = operation
     this.active.add(operation)
     try {
       const value = await operation
@@ -483,6 +471,7 @@ export class AcpManager extends Service {
       if (!request.signal.aborted && !this.disposeController.signal.aborted) send(res, 500, errorResponse('failed'))
     } finally {
       this.active.delete(operation)
+      this.changing = undefined
       linked.dispose()
       request.dispose()
     }
@@ -499,63 +488,176 @@ export class AcpManager extends Service {
       if (!request.signal.aborted) send(res, 400, errorResponse('invalid-request'))
       return
     }
-    const connections = [...this.connections.entries()].filter(([, connection]) => connection.program === body.program)
-    for (const [connectionId, connection] of connections) {
-      this.connections.delete(connectionId)
-      await connection.session.close().catch(() => {})
+    if (this.changing) {
+      request.dispose()
+      send(res, 409, errorResponse('busy'))
+      return
     }
-    if (!request.signal.aborted) send(res, 200, { ok: true, value: { disconnected: true } })
-    request.dispose()
+    const operation = this.disconnect(body.program)
+    this.changing = operation
+    this.active.add(operation)
+    try {
+      await operation
+      if (!request.signal.aborted) send(res, 200, { ok: true, value: { disconnected: true } })
+    } catch {
+      if (!request.signal.aborted) send(res, 500, errorResponse('failed'))
+    } finally {
+      this.active.delete(operation)
+      this.changing = undefined
+      request.dispose()
+    }
+  }
+
+  private get channelFile(): string { return join(this.config.root, 'channel.json') }
+
+  /** 恢复上次通过握手的目录，直到该会话第一次发送才在自己的工作区启动进程。 */
+  private async restoreChannel(): Promise<void> {
+    if (await rootExists(this.config.root) !== 'ready') return
+    const saved = await readChannel(this.channelFile)
+    if (saved) await this.activate(saved)
+  }
+
+  private async disconnect(program: AcpManagedProgram): Promise<void> {
+    await this.restored
+    const current = this.connected
+    if (current?.profile.info.program !== program) return
+    await privateDirectory(this.config.root)
+    await rm(this.channelFile, { force: true })
+    this.connected = undefined
+    await current.dispose()
+    this.context.emit('acp/channels-updated')
   }
 
   private async connectCodex(source: ConnectionSource, signal: AbortSignal): Promise<AcpConnectionInfo> {
-    const existing = [...this.connections.entries()].find(([, value]) => value.program === 'codex' && value.source === source)
-    if (existing !== undefined) {
-      const [connectionId, connection] = existing
-      const models = modelDirectory(connection.session)
-      return {
-        connectionId,
-        program: 'codex',
-        source,
-        version: connection.version,
-        models: models.models,
-        ...models.currentModel === undefined ? {} : { currentModel: models.currentModel },
-      }
+    await this.restored
+    signal.throwIfAborted()
+    if (this.connected?.profile.info.source === source) return this.connected.profile.info
+    if (this.connected) throw new Error('请先断开原有的 Codex 渠道')
+    await ensureInstallRoot(this.config.root)
+    const { session, version } = await this.openCodex(source, this.config.root, signal)
+    let profile: SavedChannel
+    try { profile = negotiatedChannel(session, source, version) }
+    finally { await session.close() }
+    signal.throwIfAborted()
+    await writeFileAtomic(this.channelFile, JSON.stringify(profile) + '\n', { mode: 0o600 })
+    try {
+      signal.throwIfAborted()
+      await this.activate(profile)
+    } catch (error) {
+      await rm(this.channelFile, { force: true })
+      throw error
     }
-    let subprocess = this.subprocess
-    if (subprocess === undefined) {
-      try { subprocess = this.context.get('subprocess') }
-      catch { subprocess = undefined }
+    return profile.info
+  }
+
+  /** 连接的生命周期包含其所有会话进程。断开后不能复用任何旧进程或权限请求。 */
+  private async activate(profile: SavedChannel): Promise<void> {
+    this.disposeController.signal.throwIfAborted()
+    const ctx = this.context
+    const { info, images } = profile
+    const config: AcpExecutionConfig = {
+      connector: {
+        channel: { connectionId: channelId(info.source), name: 'Codex · ACP', models: info.models, images },
+        connect: input => this.openConversation(profile, input),
+      },
+      resolveImage: async (attachment, signal) => {
+        const store = ctx.get('attachments')
+        if (!store || !images) throw new Error('ACP 图片不可用')
+        const { data } = await store.readImage(attachment, signal)
+        return { type: 'image', mimeType: attachment.mediaType, data: Buffer.from(data).toString('base64') }
+      },
+      requestPermission: async (request, signal, agent) => {
+        const once = request.options.find(item => item.kind === 'allow_once')
+        const reject = request.options.find(item => item.kind === 'reject_once')
+        const approval = ctx.get('approval')
+        if (!once || !approval) return reject?.optionId
+        const title = request.toolCall.title?.replace(/\s+/gu, ' ').trim().slice(0, 240)
+        const decision = await approval.request({ agent, signal, toolName: 'codex_acp',
+          reason: title ? 'Codex ACP 请求执行 ' + title : 'Codex ACP 请求执行外部操作' })
+        return decision === 'allowed-once' ? once.optionId : reject?.optionId
+      },
     }
+    const fiber = ctx.plugin(AcpExecutionProvider, config)
+    try {
+      await fiber.await()
+      this.disposeController.signal.throwIfAborted()
+      this.connected = { profile, dispose: async () => { await fiber.dispose() } }
+    } catch (error) {
+      await fiber.dispose()
+      throw error
+    }
+    ctx.emit('acp/channels-updated')
+  }
+
+  /** 远端 ID 只从本会话已提交的提示词恢复。恢复不成功时不能新建空线程继续发送。 */
+  private async openConversation(profile: SavedChannel, input: Parameters<AcpExecutionConnector['connect']>[0]) {
+    const { agent, target, signal } = input
+    const { info } = profile
+    if (this.connected?.profile !== profile || target.connectionId !== info.connectionId
+      || !info.models.some(item => item.id === target.modelId) || target.reasoningEffort !== undefined) {
+      throw new Error('ACP 渠道或模型不可用')
+    }
+    const cwd = agent.session.header.cwd
+    if (!cwd || !isAbsolute(cwd) || await remoteWorkspacePath('.', cwd, signal) !== undefined) {
+      throw new Error('Codex ACP 需要本地工作区')
+    }
+    const previous = agent.session.events.findLast(event => event.type === 'acp/prompt')
+    if (previous && (previous.data.connectionId !== target.connectionId || previous.data.modelId !== target.modelId)) {
+      throw new Error('ACP 会话目标不同')
+    }
+    const { session } = await this.openCodex(info.source, cwd, signal, {
+      ...previous ? { sessionId: previous.data.remoteSessionId } : {},
+      requestPermission: input.requestPermission,
+      onUpdate(notification) {
+        // Codex 也发送用量、思考、计划和外部工具状态。只有助手正文属于本地消息。
+        if (notification.update.sessionUpdate === 'agent_message_chunk') input.onUpdate(notification)
+      },
+    }, target.modelId)
+    return { session }
+  }
+
+  private async openCodex(
+    source: ConnectionSource, cwd: string, signal: AbortSignal,
+    callbacks: Pick<AcpConnectOptions, 'onUpdate' | 'requestPermission' | 'sessionId'> = {},
+    modelId?: string,
+  ): Promise<{ session: AcpSession; version: string }> {
+    const subprocess = this.subprocess ?? this.context.get('subprocess')
     const adapter = codexAcpPath()
     if (subprocess === undefined || adapter === undefined) throw new Error('ACP connector unavailable')
-    const cli = source === 'system'
-      ? await this.systemCli(signal)
-      : await this.managedCli(signal)
-    if (cli === undefined) throw new Error('selected Codex CLI unavailable')
-    const spec: SubprocessSpawnSpec = {
-      argv: [this.config.nodePath, adapter],
-      cwd: process.cwd(),
-      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 16 * 1024 } },
-      graceMs: 10_000,
-      signal,
-      env: { CODEX_PATH: cli.executable, NO_BROWSER: '1' },
-    }
-    const session = await connectAcpSession({
-      spawn: spawnSpec => subprocess.spawn(spawnSpec),
-      spawnSpec: spec,
-      clientCapabilities: { auth: { _meta: { gateway: true } } },
-    })
-    const connectionId = randomUUID()
-    this.connections.set(connectionId, { session, program: 'codex', source, version: cli.version })
-    const models = modelDirectory(session)
-    return {
-      connectionId,
-      program: 'codex',
-      source,
-      version: cli.version,
-      models: models.models,
-      ...models.currentModel === undefined ? {} : { currentModel: models.currentModel },
+    const timed = timeoutSignal(signal, this.config.installTimeoutMs)
+    try {
+      signal.throwIfAborted()
+      const cli = source === 'system'
+        ? await this.systemCli(timed.signal)
+        : await this.managedCli(timed.signal)
+      if (cli === undefined) throw new Error('selected Codex CLI unavailable')
+      const spec: SubprocessSpawnSpec = {
+        argv: [this.config.nodePath, adapter],
+        cwd,
+        stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 16 * 1024 } },
+        graceMs: 10_000,
+        signal: timed.signal,
+        env: { CODEX_PATH: cli.executable, NO_BROWSER: '1' },
+      }
+      const session = await connectAcpSession({
+        ...callbacks,
+        spawn: spawnSpec => subprocess.spawn(spawnSpec),
+        spawnSpec: spec,
+        clientCapabilities: { auth: { _meta: { gateway: true } } },
+      })
+      try {
+        // 在同一个启动超时与取消范围内完成模型协商；对端确认之前不接受提示词。
+        if (modelId !== undefined && negotiatedChannel(session, source, cli.version).info.currentModel !== modelId) {
+          await session.setModel('model', modelId)
+        }
+        timed.signal.throwIfAborted()
+        return { session, version: cli.version }
+      } catch (error) {
+        await session.close()
+        throw error
+      }
+    } finally {
+      timed.dispose()
     }
   }
 

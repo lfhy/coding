@@ -89,6 +89,8 @@ export interface ModelsSettingsState {
   presetsError: string | null
   /** 每条路由当前服务的模型目录，按路由 id 归组；内置渠道的只读卡片读它。 */
   catalog: ReadonlyMap<string, readonly CatalogModel[]>
+  /** 外部执行渠道独立展示，不作为默认模型、标题或图片理解的候选。 */
+  acpChannels: readonly ModelProviderGroup[]
   visionModels: readonly ModelChoice[]
   /** 视觉模型目录读取失败；与成功返回空候选分开。 */
   visionModelsError: string | null
@@ -161,7 +163,7 @@ export class ModelsSettingsStore {
   readonly store: SnapshotStore<ModelsSettingsState> = createSnapshotStore<ModelsSettingsState>({
     status: 'idle', hasLoaded: false, error: null, credentialError: null, writable: false, rows: [], namespaces: new Map(),
     presets: [], presetsError: null,
-    catalog: new Map(),
+    catalog: new Map(), acpChannels: [],
     visionModels: [], visionModelsError: null,
     usableModels: [], usableModelsError: null, onboardingModelFailures: [], onboardingDefault: null,
   })
@@ -418,19 +420,22 @@ export class ModelsSettingsStore {
     let usableModelsError: string | null = null
     let onboardingModelFailures: ModelCatalogFailure[] = []
     let catalog: ReadonlyMap<string, readonly CatalogModel[]> = new Map()
+    let acpChannels: readonly ModelProviderGroup[] = []
     try {
       const response = await this.api.llm.models({})
       if (!response.result.ok) {
         usableModelsError = response.result.error.message
       } else {
-        catalog = new Map(response.result.value.groups.map(group => [group.id, group.models]))
+        acpChannels = response.result.value.groups.filter(group => group.kind === 'acp')
+        const native = response.result.value.groups.filter(group => group.kind !== 'acp')
+        catalog = new Map(native.map(group => [group.id, group.models]))
         const usable = new Set(joinedRows.filter(row => routeAvailable(row) && providerUsable(row))
           .map(row => row.entry.provider))
         // 内置渠道（无设置分节的存活路由）也服务图片模型，因此按可用性而不是配置状态筛选。
         const visionUsable = new Set(joinedRows.filter(row => routeAvailable(row) && providerUsable(row))
           .map(row => row.entry.provider))
         onboardingModelFailures = response.result.value.failures.filter(failure => usable.has(failure.id))
-        usableModels = response.result.value.groups.flatMap(group => usable.has(group.id)
+        usableModels = native.flatMap(group => usable.has(group.id)
           ? group.models.map(model => ({
             provider: group.id, providerName: group.name, model: model.id, modelName: model.name,
           })) : [])
@@ -439,7 +444,7 @@ export class ModelsSettingsStore {
           visionModelsError = visionFailures.length > 0
             ? visionFailures.map(failure => `${failure.name} (${failure.id}): ${failure.message}`).join('; ')
             : null
-          visionModels = response.result.value.groups.flatMap(group => visionUsable.has(group.id)
+          visionModels = native.flatMap(group => visionUsable.has(group.id)
             ? group.models.filter(model => model.inputModalities?.includes('image') === true)
               .map(model => ({ provider: group.id, providerName: group.name, model: model.id, modelName: model.name }))
             : [])
@@ -463,6 +468,7 @@ export class ModelsSettingsStore {
       s.presets = presets
       s.presetsError = presetsError
       s.catalog = catalog
+      s.acpChannels = acpChannels
       s.visionModels = visionModels
       s.visionModelsError = visionModelsError
       s.usableModels = usableModels

@@ -29,6 +29,7 @@ export const zh = {
   'empty.models': '没有可用的模型。',
   'empty.search': '没有匹配的模型。',
   'blocked.composer': '当前模型不可用，请先选择模型',
+  'blocked.acp': 'ACP 渠道不可用，请在模型设置中按原来源重新连接，或新建会话。',
   'empty.efforts': '当前模型未提供推理等级。',
 } satisfies Record<string, string>
 
@@ -64,5 +65,6 @@ export const en = {
   'empty.models': 'No models available.',
   'empty.search': 'No matching models.',
   'blocked.composer': 'This model is unavailable — select one to continue',
+  'blocked.acp': 'ACP is unavailable. Reconnect the same CLI source in model settings or start a new conversation.',
   'empty.efforts': 'This model provides no reasoning effort levels.',
 } satisfies Record<ModelKey, string>

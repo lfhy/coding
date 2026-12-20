@@ -8,7 +8,7 @@
 import type { RequestPermissionRequest, SessionNotification } from '@agentclientprotocol/sdk'
 import type { AcpSession, AcpPromptBlock } from 'coding-acp-client'
 import type { ImageAttachmentRef } from 'coding-attachment'
-import type { Agent, AgentExecutionTarget } from 'coding-agent'
+import type { AcpExecutionChannel, Agent, AgentExecutionTarget } from 'coding-agent'
 
 /** 适配器接受的 ACP 目标；目标本身不含程序路径、凭据或进程参数。 */
 export type AcpExecutionTarget = Extract<AgentExecutionTarget, {
@@ -58,6 +58,8 @@ export interface AcpExecutionConnection {
  * handler 把它们路由到当前提示词，避免复用连接时捕获上一轮闭包。
  */
 export interface AcpExecutionConnector {
+  /** 仅向普通会话公布可由此连接工厂执行的模型。 */
+  readonly channel?: AcpExecutionChannel
   connect(input: {
     readonly target: AcpExecutionTarget
     readonly agent: Agent
@@ -74,5 +76,5 @@ export interface AcpExecutionConfig {
   /** 将会话日志中的图片引用解析为发送给远端的 ACP 内联图片。 */
   readonly resolveImage: ResolveAcpImage
   /** 可选的权限请求转发器；未提供时所有请求均保持未决定。 */
-  readonly requestPermission?: AcpPermissionHandler
+  readonly requestPermission?: (request: RequestPermissionRequest, signal: AbortSignal, agent: Agent) => Promise<string | undefined>
 }

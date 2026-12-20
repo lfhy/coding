@@ -78,7 +78,7 @@
     - id: file-library
       name: 'coding-file-library'
 
-    # ACP 管理只提供本机 CLI 状态与受管安装；连接能力仍由 Host 安全接线另行提供。
+    # ACP 管理恢复已连接的模型渠道，按会话启动或恢复外部执行进程。
     - id: acp-manager
       name: 'coding-acp-manager'
       config:

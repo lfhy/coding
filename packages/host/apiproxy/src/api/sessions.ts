@@ -151,13 +151,15 @@ export interface ModelCatalogModel {
   reasoning?: ModelReasoning
 }
 
-/** One provider and the models it advertised successfully. */
+/** 一个可选渠道及其模型。外部执行渠道不会注册为本地 LLM 适配器。 */
 export interface ModelProviderGroup {
-  /** Provider route id used for requests. */
+  /** 缺省为原生模型渠道。 */
+  kind?: 'acp'
+  /** 会话选择使用的路由标识。 */
   id: string
-  /** Provider display name. */
+  /** 用户可见渠道名。 */
   name: string
-  /** Models in provider-preferred order. */
+  /** 保留提供方顺序的模型。 */
   models: ModelCatalogModel[]
 }
 

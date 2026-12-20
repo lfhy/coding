@@ -296,7 +296,8 @@ export function ModelSelect(
     }
   }
 
-  const modelLabel = currentChoice?.model.name ?? t('trigger.fallback')
+  const modelLabel = currentChoice?.group.kind === 'acp' ? `${currentChoice.model.name} · ACP`
+    : currentChoice?.model.name ?? t('trigger.fallback')
   const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
   const visibleTriggerLabel = open ? t('trigger.strength') : modelLabel
   const triggerAria = currentChoice === undefined

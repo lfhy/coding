@@ -35,7 +35,7 @@ export interface AcpConnectionModel {
   readonly description?: string
 }
 
-/** `/api/acp/connect` 返回的握手结果；连接 ID 只用于 Host 内存中的本次运行。 */
+/** `/api/acp/connect` 返回的脱敏目录；连接 ID 在同一 CLI 来源的重连和重启间保持稳定。 */
 export interface AcpConnectionInfo {
   readonly connectionId: string
   readonly program: AcpManagedProgram

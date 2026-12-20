@@ -185,8 +185,9 @@ export const modelCatalogModelSchema = z.object({
   reasoning: modelReasoningSchema.optional(),
 }) satisfies z.ZodType<Wire<ModelCatalogModel>>
 
-/** One successfully loaded provider group. */
+/** 同一模型目录可包含原生渠道与独立的 ACP 执行渠道。 */
 export const modelProviderGroupSchema = z.object({
+  kind: z.literal('acp').optional(),
   id: z.string().min(1),
   name: z.string().min(1),
   models: z.array(modelCatalogModelSchema),

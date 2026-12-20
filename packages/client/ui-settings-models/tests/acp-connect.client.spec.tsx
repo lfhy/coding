@@ -57,7 +57,7 @@ function requestPath(input: RequestInfo | URL): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 }
 
-async function mount(fetcher: typeof fetch, writable = true): Promise<void> {
+async function mount(fetcher: typeof fetch, writable = true, withAcp = false) {
   vi.stubGlobal('fetch', fetcher)
   const profile = { apiKeyEnv: 'READY_API_KEY', baseURL: 'https://ready.test' }
   const namespace: SettingsNamespaceView = {
@@ -75,9 +75,14 @@ async function mount(fetcher: typeof fetch, writable = true): Promise<void> {
     secrets: [],
   }
   const api = {
-    llm: { providers: vi.fn(async () => ({ result: { ok: true, value: { providers: [{
-      provider: 'ready', displayName: 'Ready', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'ready'], active: true,
-    }] } } })) },
+    llm: {
+      providers: vi.fn(async () => ({ result: { ok: true, value: { providers: [{
+        provider: 'ready', displayName: 'Ready', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'ready'], active: true,
+      }] } } })),
+      models: async () => ({ result: { ok: true, value: { failures: [], groups: withAcp ? [{
+        kind: 'acp', id: 'acp:codex-system', name: 'Codex · ACP', models: [{ id: 'acp-model', name: 'ACP Model' }],
+      }] : [] } } }),
+    },
     settings: {
       describe: vi.fn(async () => ({ result: { ok: true, value: { writable, hasDocument: true, namespaces: [namespace] } } })),
       mutate: vi.fn(),
@@ -92,6 +97,7 @@ async function mount(fetcher: typeof fetch, writable = true): Promise<void> {
   await controller.load()
   render(<ModelsSection controller={controller} useSnapshot={bindSnapshotSelector(controller.store)}
     api={api as never} schema={settingsSchema} t={key => en[key]} />)
+  return controller
 }
 
 function open(): { trigger: HTMLButtonElement; dialog: HTMLElement } {
@@ -103,6 +109,18 @@ function open(): { trigger: HTMLButtonElement; dialog: HTMLElement } {
 }
 
 describe('模型管理 ACP 入口', () => {
+  it('重新进入模型设置仍有独立的 ACP 渠道、模型和管理入口，不成为默认模型候选', async () => {
+    const controller = await mount(vi.fn(async () => statusResponse(programs())), true, true)
+    const rail = screen.getByRole('complementary', { name: en.provider })
+    fireEvent.click(within(rail).getByRole('button', { name: 'Codex · ACP' }))
+    const details = screen.getByRole('main', { name: 'Codex · ACP' })
+    expect(within(details).getByText('ACP Model')).toBeTruthy()
+    expect(within(details).getByText(en.acpChannelHint)).toBeTruthy()
+    expect(controller.store.getSnapshot().usableModels).toEqual([])
+    fireEvent.click(within(details).getByRole('button', { name: en.acpManage }))
+    expect(await screen.findByRole('dialog', { name: en.acpConnect })).toBeTruthy()
+  })
+
   it('检测并区分系统 CLI、应用托管版本和连接状态，可在两个程序之间切换', async () => {
     const pending = Promise.withResolvers<Response>()
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {

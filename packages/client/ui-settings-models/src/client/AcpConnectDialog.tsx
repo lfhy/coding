@@ -138,6 +138,8 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
         return
       }
       setPrograms(value)
+      const connected = value.find(item => item.program === 'codex')?.connection
+      if (connected?.state === 'connected') setSource(connected.source)
       setFresh(true)
       statusLoaded.current = true
     } catch {
@@ -365,7 +367,8 @@ export function AcpConnectDialog({ t }: { t: Translate }): ReactNode {
         <div className={styles.connection}>
           <span className={styles.label}>{t('acpConnection')}</span>
           <p className={styles.hint}>{connectionText(current.connection, t)}</p>
-          {connectionInfo === undefined ? null : <p className={styles.hint}>
+          {connectedVersion === undefined ? null : <p className={styles.hint}>{t('acpChannelHint')}</p>}
+          {connectionInfo?.program !== program || connectedVersion === undefined ? null : <p className={styles.hint}>
             {t('acpModelCount').replace('{count}', () => String(connectionInfo.models.length))}
           </p>}
         </div>

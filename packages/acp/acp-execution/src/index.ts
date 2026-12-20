@@ -13,6 +13,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { SessionNotification, PromptResponse } from '@agentclientprotocol/sdk'
 import type {
   AcpExecution,
+  AcpExecutionChannel,
   AcpPromptInput,
   Agent,
   AcpMessageIdentity,
@@ -200,6 +201,9 @@ function linkedSignal(signals: readonly AbortSignal[]): { signal: AbortSignal; d
 export class AcpExecutionProvider extends Service implements AcpExecution {
   static Config = Config
 
+  /** 与连接生命周期一致的外部模型目录。 */
+  get channel(): AcpExecutionChannel | undefined { return this.config.connector.channel }
+
   private readonly connections = new Map<Agent, Map<string, ConnectionEntry>>()
 
   constructor(ctx: Context, public readonly config: AcpExecutionConfig) {
@@ -239,7 +243,8 @@ export class AcpExecutionProvider extends Service implements AcpExecution {
     if (entry.current !== undefined) {
       throw genericError('ACP 连接已有提示词进行中')
     }
-    const requestPermission = this.config.requestPermission ?? (() => Promise.resolve(undefined))
+    const requestPermission: AcpPermissionHandler = async (request, signal) =>
+      this.config.requestPermission?.(request, signal, input.agent)
     // 在任何异步持久化步骤前占用连接，避免同一 Agent/目标的并发调用
     // 同时通过 current 检查，随后交叉发送两轮提示词。
     const reservation: PromptHandler = {

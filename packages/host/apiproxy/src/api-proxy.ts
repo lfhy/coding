@@ -8,7 +8,7 @@ import { mkdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { installModelSelection } from 'coding-agent'
+import { foldAgentExecutionTarget, installModelSelection, selectAgentExecutionTarget } from 'coding-agent'
 import type { Agent, ModelSelection, ModelSelectionRef, AgentOptions, AgentStatus } from 'coding-agent'
 import type {} from 'coding-agent-presets/types'
 import { AttachmentError, admitEncodedImages } from 'coding-attachment'
@@ -297,6 +297,9 @@ function healthView(health: ProxyHealth): ProxyHealthView {
   }
 }
 
+/** 外部渠道只在目录和会话选择中使用此前缀，执行身份始终取自会话事件。 */
+const ACP_PREFIX = 'acp:'
+
 /**
  * 汇总所有已注册路由，供 `session.models` 与 `llm.models` 共用。
  * 目录成员关系仅作建议：未列出的会话选择仍可路由，但不会补入选择器。
@@ -348,8 +351,16 @@ async function buildModelCatalog(ctx: Context): Promise<{
       return { kind: 'failure' as const, failure }
     }
   }))
+  const groups = catalog.flatMap(item => item.kind === 'group' ? [item.group] : []).filter(group => group.models.length > 0)
+  const channel = ctx.get('acpExecution')?.channel
+  if (channel) {
+    groups.push({
+      id: ACP_PREFIX + channel.connectionId, kind: 'acp', name: channel.name,
+      models: channel.models.map(model => ({ ...model, inputModalities: channel.images ? ['text', 'image'] : ['text'] })),
+    })
+  }
   return {
-    groups: catalog.flatMap(item => item.kind === 'group' ? [item.group] : []).filter(group => group.models.length > 0),
+    groups,
     failures: catalog.flatMap(item => item.kind === 'failure' ? [item.failure] : []),
   }
 }
@@ -1965,9 +1976,20 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
    * A composition with no llm registry at all cannot judge and says yes —
    * the dispatch it would have refused fails on its own terms.
    */
-  function routeServed(provider: string): boolean {
+  function routeServed({ provider, model }: ModelSelection): boolean {
+    if (provider.startsWith(ACP_PREFIX)) {
+      const channel = ctx.get('acpExecution')?.channel
+      return channel !== undefined && provider === ACP_PREFIX + channel.connectionId && channel.models.some(item => item.id === model)
+    }
     const llm = ctx.get('llm')
     return llm === undefined || llm.listProviders().some(entry => entry.id === provider)
+  }
+
+  /** ACP 不创建本地请求头。重启后仍按日志恢复选择，即使渠道已断开也不能改走默认模型。 */
+  function sessionSelection(agent: Agent): ModelSelection {
+    const target = foldAgentExecutionTarget(agent.session.events)
+    if (target.kind === 'native') return selectionFor(agent).current
+    return { provider: ACP_PREFIX + target.connectionId, model: target.modelId }
   }
 
   /**
@@ -1985,12 +2007,13 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     const found = await ordinaryAgentFor(sessionId)
     if ('error' in found) return { refused: err(request, found.error) }
     const agent = found.agent
-    const selection = selectionFor(agent).current
-    if (!routeServed(selection.provider)) {
+    const selection = sessionSelection(agent)
+    if (!routeServed(selection)) {
       return {
         refused: err(request, {
           code: 'model-unavailable',
-          message: `no adapter serves provider "${selection.provider}"; select a model for this session`,
+          message: selection.provider.startsWith(ACP_PREFIX) ? 'ACP 渠道不可用，请在模型设置中重新连接。'
+            : `no adapter serves provider "${selection.provider}"; select a model for this session`,
           details: { provider: selection.provider, model: selection.model },
         }),
       }
@@ -2470,9 +2493,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         const { sessionId } = request.payload
         const found = await ordinaryAgentFor(sessionId)
         if ('error' in found) return err(request, found.error)
-        const current = selectionFor(found.agent).current
+        const current = sessionSelection(found.agent)
         const { groups, failures } = await buildModelCatalog(ctx)
-        const routable = routeServed(current.provider)
+        const routable = routeServed(current)
         return ok(request, { current: { ...current }, routable, groups, failures })
       },
 
@@ -2482,6 +2505,25 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         if ('error' in found) return err(request, found.error)
         return serializeImageAdmission(found.agent, async () => {
           try {
+            if (provider.startsWith(ACP_PREFIX)) {
+              const selected: ModelSelection = { provider, model }
+              const channel = ctx.get('acpExecution')?.channel
+              if (!channel || !routeServed(selected) || reasoningEffort !== undefined) {
+                throw new Error('ACP 渠道、模型或推理设置不可用，请刷新模型列表。')
+              }
+              const { agent } = found
+              if (!ctx.get('sessionPersistence')) throw new Error('ACP 需要可持久化的会话。')
+              await selectAgentExecutionTarget(agent, { kind: 'acp', connectionId: channel.connectionId, modelId: model },
+                async (_target, signal) => {
+                  const cwd = agent.session.header.cwd
+                  if (!cwd || await remoteWorkspacePath('.', cwd, signal) !== undefined) {
+                    throw new Error('请在本地工作区使用 Codex ACP。')
+                  }
+                  if (!routeServed(selected)) throw new Error('ACP 渠道已断开，请重新连接。')
+                })
+              if (!await ctx.sessions.flush(agent.session)) throw new Error('无法持久化 ACP 会话选择。')
+              return ok(request, { selected })
+            }
             const resolved = await ctx.llm.resolveCallConfig({
               provider,
               model,
@@ -2508,6 +2550,10 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
               ...resolved.reasoningEffort === undefined
                 ? {}
                 : { reasoningEffort: resolved.reasoningEffort },
+            }
+            if (foldAgentExecutionTarget(found.agent.session.events).kind === 'acp') {
+              await selectAgentExecutionTarget(found.agent, { kind: 'native' }, async () => {})
+              if (!await ctx.sessions.flush(found.agent.session)) throw new Error('无法持久化会话选择。')
             }
             selectionFor(found.agent).current = selected
             try {
@@ -2692,13 +2738,15 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         const admit = async (): Promise<RpcResponse<{ accepted: true }>> => {
           try {
             if (hasImage) {
-              const current = selectionFor(agent).current
-              const modelInfo = await ctx.llm.resolveModelInfo(current.provider, current.model)
-              if (modelInfo.inputModalities !== undefined && !modelInfo.inputModalities.includes('image')
-                && !canDescribeImages(ctx)) {
+              const current = sessionSelection(agent)
+              const external = current.provider.startsWith(ACP_PREFIX)
+              const modelInfo = external ? undefined : await ctx.llm.resolveModelInfo(current.provider, current.model)
+              if (external ? !ctx.get('acpExecution')?.channel?.images
+                : modelInfo?.inputModalities !== undefined && !modelInfo.inputModalities.includes('image') && !canDescribeImages(ctx)) {
                 return err(request, {
                   code: 'attachment-error',
-                  message: `Model "${current.model}" does not support image input; configure a vision understanding model in Settings or select an image-capable model.`,
+                  message: external ? '当前 ACP 渠道不支持图片输入。'
+                    : `Model "${current.model}" does not support image input; configure a vision understanding model in Settings or select an image-capable model.`,
                   details: { reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' },
                 })
               }

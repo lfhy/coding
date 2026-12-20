@@ -48,6 +48,9 @@
       "path": "../../llm/llm"
     },
     {
+      "path": "../../core/agent"
+    },
+    {
       "path": "../../preset/agent-presets"
     },
     {

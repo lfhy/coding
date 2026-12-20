@@ -263,7 +263,7 @@ export function parseAcpConnectResponse(value: unknown): AcpConnectionInfo | und
     if (model === undefined || !exactKeys(model, ['id', 'name'], ['description'])
       || typeof model.id !== 'string' || model.id.length === 0 || model.id.length > MAX_VERSION_BYTES
       || typeof model.name !== 'string' || model.name.length === 0 || model.name.length > MAX_VERSION_BYTES
-      || (model.description !== undefined && (typeof model.description !== 'string' || model.description.length > MAX_VERSION_BYTES))) {
+      || (model.description !== undefined && (typeof model.description !== 'string' || model.description.length > 1024))) {
       return undefined
     }
     models.push({

@@ -102,7 +102,7 @@ Sources: [`packages/core/session/src/types.ts:337`](../packages/core/session/src
 'acp/message-delta': AcpMessageDelta
 ```
 
-Source: [`packages/core/agent/src/types.ts:72`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:82`](../packages/core/agent/src/types.ts)
 
 <a id="acpmessage-end--log-only"></a>
 
@@ -113,7 +113,7 @@ Source: [`packages/core/agent/src/types.ts:72`](../packages/core/agent/src/types
 'acp/message-end': AcpMessageEnd
 ```
 
-Source: [`packages/core/agent/src/types.ts:74`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:84`](../packages/core/agent/src/types.ts)
 
 <a id="acpmessage-start--log-only"></a>
 
@@ -124,7 +124,7 @@ Source: [`packages/core/agent/src/types.ts:74`](../packages/core/agent/src/types
 'acp/message-start': AcpMessageIdentity
 ```
 
-Source: [`packages/core/agent/src/types.ts:70`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:80`](../packages/core/agent/src/types.ts)
 
 <a id="acpprompt--log-only"></a>
 
@@ -135,7 +135,7 @@ Source: [`packages/core/agent/src/types.ts:70`](../packages/core/agent/src/types
 'acp/prompt': AcpPromptEvent
 ```
 
-Source: [`packages/core/agent/src/types.ts:66`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:76`](../packages/core/agent/src/types.ts)
 
 <a id="acpprompt-completed--log-only"></a>
 
@@ -146,7 +146,7 @@ Source: [`packages/core/agent/src/types.ts:66`](../packages/core/agent/src/types
 'acp/prompt-completed': AcpPromptCompleted
 ```
 
-Source: [`packages/core/agent/src/types.ts:68`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:78`](../packages/core/agent/src/types.ts)
 
 ### `agent/*`
 
@@ -159,7 +159,7 @@ Source: [`packages/core/agent/src/types.ts:68`](../packages/core/agent/src/types
 'agent/execution-target': { target: AgentExecutionTarget }
 ```
 
-Source: [`packages/core/agent/src/types.ts:64`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:74`](../packages/core/agent/src/types.ts)
 
 <a id="agentinboxspliced--log-only"></a>
 
@@ -176,7 +176,7 @@ Source: [`packages/core/agent/src/types.ts:64`](../packages/core/agent/src/types
 }
 ```
 
-Source: [`packages/core/agent/src/types.ts:76`](../packages/core/agent/src/types.ts)
+Source: [`packages/core/agent/src/types.ts:86`](../packages/core/agent/src/types.ts)
 
 ### `agent-preset/*`
 
