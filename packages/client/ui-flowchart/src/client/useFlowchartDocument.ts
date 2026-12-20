@@ -26,8 +26,9 @@ export function useFlowchartDocument(path: string) {
 
   const start = useCallback((kind: RequestKind): AbortController | undefined => {
     if (pending.current !== null) {
-      if (kind === 'poll' || pending.current.kind !== 'poll') return
-      // 显式刷新或写入具有优先权；即使旧读取未响应取消，也不能发布。
+      if (kind === 'poll' || pending.current.kind === 'save'
+        || (kind === 'refresh' && pending.current.kind === 'refresh')) return
+      // 保存优先于两类读取，避免刷新期间的自动保存被静默忽略。
       pending.current.controller.abort()
     }
     const controller = new AbortController()
@@ -71,14 +72,14 @@ export function useFlowchartDocument(path: string) {
     }
   }, [read])
 
-  const save = async (snapshot: FlowchartSnapshot, document: FlowchartDocument) => {
+  const save = useCallback(async (snapshot: FlowchartSnapshot, document: FlowchartDocument) => {
     const controller = start('save')
     if (controller === undefined) return
     const result = await saveFlowchart(snapshot, document, controller.signal)
     if (controller.signal.aborted) return
     finish('save', result)
     return result
-  }
+  }, [finish, start])
 
   return { ...view, activity, refresh: () => read('refresh'), save }
 }

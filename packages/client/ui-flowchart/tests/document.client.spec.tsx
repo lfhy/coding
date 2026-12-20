@@ -89,4 +89,21 @@ describe('流程图文档请求', () => {
     await act(async () => { gate.resolve(Response.json(snapshot)) })
     expect(current().snapshot).toBeNull()
   })
+
+  it('自动保存可打断刷新，慢读取不能回退已保存的版本', async () => {
+    const delayed = Promise.withResolvers<Response>()
+    const saved = { ...snapshot, revision: 'v2' }
+    http.mockResolvedValueOnce(Response.json(snapshot)).mockReturnValueOnce(delayed.promise)
+      .mockResolvedValueOnce(Response.json(saved))
+    const { current } = await mount()
+    const reading = current().refresh()
+    await act(async () => {
+      await current().save(snapshot, document)
+      delayed.resolve(Response.json(snapshot))
+      await reading
+    })
+    expect(http.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
+    expect(current().snapshot).toEqual(saved)
+    expect(current().activity).toBeNull()
+  })
 })

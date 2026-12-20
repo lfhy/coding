@@ -64,9 +64,12 @@
 }
 
 .empty {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   flex: 1;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   padding: 24px;
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xs-13);
@@ -75,5 +78,4 @@
 
 @media (max-width: 620px) {
   .toolbar { padding-inline: 12px; }
-  .frame { min-height: 420px; }
 }

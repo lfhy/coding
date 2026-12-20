@@ -66,7 +66,9 @@ function isSnapshot(value: unknown, path: string): value is FlowchartSnapshot {
 
 async function request(path: string, url: string, init: RequestInit): Promise<FlowchartResult> {
   try {
-    const response = await fetch(url, { ...init, cache: 'no-store' })
+    const deadline = AbortSignal.timeout(15_000)
+    const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline
+    const response = await fetch(url, { ...init, signal, cache: 'no-store' })
     if (response.status === 404) return { kind: 'missing' }
     if (response.status === 409) return { kind: 'conflict' }
     if (!response.ok) return { kind: 'failed' }

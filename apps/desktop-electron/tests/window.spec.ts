@@ -213,6 +213,8 @@ describe('Host 窗口导航边界', () => {
     for (const name of ['will-frame-navigate', 'will-redirect']) {
       const listener = fixture.listeners.get(name)!
       expect(navigationPrevented(listener, `${origin}/frame`, true)).toBe(false)
+      expect(navigationPrevented(listener, `${origin}/drawio/index.html?embed=1&proto=json`, true)).toBe(false)
+      expect(navigationPrevented(listener, 'https://embed.diagrams.net/?embed=1', true)).toBe(true)
       expect(navigationPrevented(listener, 'https://example.com/', true)).toBe(true)
     }
   })

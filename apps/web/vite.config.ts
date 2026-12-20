@@ -1,4 +1,8 @@
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { unzipSync } from 'fflate'
 import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -9,6 +13,30 @@ const STANDALONE_ERROR = 'apps/web is not a standalone application: bare Vite ca
   + 'From a repository checkout, run `pnpm dsh web`; an installed package uses `dsh web`. '
   + 'For client-plugin HMR, run `pnpm dsh web` together with `pnpm run dev:web`.'
 const DEFAULT_CLIENT_TITLE = 'Coding'
+
+/** 与 Web 和桌面端共用的静态入口一起交付，不把编辑器编进应用启动脚本。 */
+function drawioAssets(): Plugin {
+  const archive = src('./third-party/drawio/editor.zip')
+  return {
+    name: 'coding-drawio-assets',
+    buildStart() { this.addWatchFile(archive) },
+    writeBundle({ dir }) {
+      if (!dir) throw new Error('缺少 draw.io 静态资源输出目录')
+      const bytes = readFileSync(archive)
+      if (createHash('sha256').update(bytes).digest('hex') !== '20c80e6945f5054e4e3faddfc9d0fa4911b5cafd9b63942a00077e2d963dcd9a') {
+        throw new Error('draw.io 编辑器资源与固定版本不符，请按 third-party/drawio/README.md 核对来源')
+      }
+      for (const [name, data] of Object.entries(unzipSync(bytes))) {
+        if (/[\\:]/u.test(name) || name.split('/').some(part => !part || part === '.' || part === '..')) {
+          throw new Error(`非法的 draw.io 资源路径 ${name}`)
+        }
+        const path = join(dir, 'drawio', name)
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(path, data)
+      }
+    },
+  }
+}
 
 /** 将构建时标题转义后写入 HTML，避免标题文本改变标记结构。 */
 function escapeHtmlText(value: string): string {
@@ -88,7 +116,7 @@ function npmPackageOf(id: string): string | undefined {
 }
 
 export default defineConfig({
-  plugins: [rejectStandaloneServe(), clientDocumentTitle(), react()],
+  plugins: [rejectStandaloneServe(), clientDocumentTitle(), drawioAssets(), react()],
   build: {
     sourcemap: true,
     // C++ 语法按需加载，Shiki 的 cpp + cpp-macro 当前为 638 kB
