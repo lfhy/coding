@@ -98,9 +98,10 @@ export function viewportRequest(input: Record<string, unknown>): ViewportRequest
  * @param space - 会话的任务空间名。
  * @param request - 已校验的请求。
  * @param targetId - 人工预览的目标页面；缺省时沿用模型的活动页选择规则。
+ * @param nativePreview - 桌面壳自行管理可见视图的大小，CDP 只设置页面的 CSS 布局尺寸。
  * @returns 交给 `ego-browser nodejs` 的完整脚本。
  */
-export function viewportScript(space: string, request: ViewportRequest, targetId?: string): string {
+export function viewportScript(space: string, request: ViewportRequest, targetId?: string, nativePreview = false): string {
   const measure = 'await page.waitForTimeout(150)\n'
     + "const __size = await page.evaluate('({ width: window.innerWidth, "
     + "height: window.innerHeight, devicePixelRatio: window.devicePixelRatio })')\n"
@@ -110,6 +111,7 @@ export function viewportScript(space: string, request: ViewportRequest, targetId
     ? "await cdp('Emulation.clearDeviceMetricsOverride')\n"
     : "await cdp('Emulation.setDeviceMetricsOverride', { width: "
       + `${JSON.stringify(request.width)}, height: ${JSON.stringify(request.height)}, `
+      + (nativePreview ? 'dontSetVisibleSize: true, ' : '')
       + `deviceScaleFactor: ${JSON.stringify(request.deviceScaleFactor)}, mobile: ${JSON.stringify(request.mobile)} })\n`
   return `await taskSpaces.useOrCreate(${JSON.stringify(space)})\n`
     + 'const __tabs = await browser.listTabs()\n'

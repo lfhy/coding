@@ -1,5 +1,8 @@
 /** 工作台会话面板只呈现经验证的页面与画面；人工输入由 Host 再次授权。 */
-import { useEffect, useRef, useState, type ClipboardEvent, type CompositionEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type WheelEvent } from 'react'
+import {
+  useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type CompositionEvent,
+  type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type WheelEvent,
+} from 'react'
 import {
   Icon, IconChevronLeftOutline14, IconChevronRightOutline14, IconCloseOutline16,
   IconDownloadOutline16, IconFolderOpenOutline16, IconRefreshOutline16, IconWarningOutline16,
@@ -217,17 +220,12 @@ export function AgentBrowserPanel({
     setHovered(null)
   }, [shown, selectedTarget, pageUrl, view.pending])
 
-  // 手动预览期间暂停自动铺满；原生呈现同样只记录原始尺寸，不覆盖页面预览。
+  // 预览期间仍记录当前可用空间，控制器只在退出预览后用它调整页面布局。
   const previewActive = selectedTarget !== null && previewing(selectedTarget)
-  const selectedPreview = selectedTarget === null ? null : previewSize(selectedTarget)
-  const selectedPreviewRef = useRef(selectedPreview)
-  selectedPreviewRef.current = selectedPreview
-  /** 预览尺寸变化只重报矩形，不能让呈现 effect 清理后重新挂载，否则页面会闪。 */
-  const reportSurface = useRef<(() => void) | null>(null)
   useEffect(() => {
     const node = stage.current
     const page = selected?.targetId
-    if (previewActive || !shown || node === null || page === undefined) return
+    if (!shown || node === null || page === undefined) return
     let timer: ReturnType<typeof setTimeout> | null = null
     let retry: ReturnType<typeof setTimeout> | null = null
     let attempts = 0
@@ -275,8 +273,8 @@ export function AgentBrowserPanel({
       resolution?.removeEventListener('change', onResolution)
     }
   }, [previewActive, viewportRevision, shown, selected?.targetId, pageUrl, selected?.viewportW, selected?.viewportH, resize])
-  // 桌面端由桌面壳把真实页面放到内容区上；这里只上报矩形与显隐，不传页面内容。
-  useEffect(() => {
+  // 桌面壳同时持有设备度量和原生视图，由它按内容区等比适配画面。
+  useLayoutEffect(() => {
     const node = stage.current
     const targetId = selected?.targetId ?? null
     if (surface === null) return
@@ -290,7 +288,7 @@ export function AgentBrowserPanel({
       const key = `${targetId}|${visible}|${bounds.x},${bounds.y},${bounds.width},${bounds.height}`
       if (key === last) return
       last = key
-      void surface.present({ targetId, visible, bounds }).catch(() => undefined)
+      void surface.present({ targetId, visible, bounds }).catch(() => { if (last === key) last = '' })
     }
     /**
      * 原生视图固定压在网页内容之上，不服从任何 `z-index`：整屏浮层（原图预览、确认框、
@@ -301,25 +299,23 @@ export function AgentBrowserPanel({
      */
     const retreated = (): boolean => overlayOpen() || downloadsOpen || floating
       || node.closest('[inert]') !== null
+    const panel = node.closest('[role="tabpanel"]')
     const report = (): void => {
       if (retreated()) {
         send(false, EMPTY_BOUNDS)
         return
       }
       const rect = node.getBoundingClientRect()
-      const preview = selectedPreviewRef.current
-      // 手动预览把真实页面收进居中的设备视口：宽度取预览宽度，超过内容区才退让。
-      // 高度仍受内容区约束；纵向不足时保持顶部对齐，避免裁掉页面头部。
-      const width = preview === null ? rect.width : Math.min(rect.width, preview.width)
-      const height = preview === null ? rect.height : Math.min(rect.height, preview.height)
+      const clip = panel?.getBoundingClientRect() ?? rect
+      // 各边向内取整，不能分别四舍五入起点和高度，否则下沿会越过底栏。
+      const x = Math.max(0, Math.ceil(rect.left), Math.ceil(clip.left))
+      const y = Math.max(0, Math.ceil(rect.top), Math.ceil(clip.top))
       const bounds = {
-        x: Math.round(rect.left + (rect.width - width) / 2),
-        y: Math.round(rect.top + (rect.height - height) / 2),
-        width: Math.round(width),
-        height: Math.round(height),
+        x, y,
+        width: Math.floor(Math.min(rect.left + rect.width, clip.left + clip.width, document.documentElement.clientWidth || Infinity)) - x,
+        height: Math.floor(Math.min(rect.top + rect.height, clip.top + clip.height, document.documentElement.clientHeight || Infinity)) - y,
       }
-      // 面板被收窄到放不下页面时同样撤回；留着旧矩形会把视图压在相邻列上。
-      if ((preview === null && bounds.width < 320) || bounds.height < 200) {
+      if (bounds.width < 320 || bounds.height < 200) {
         send(false, EMPTY_BOUNDS)
         return
       }
@@ -330,8 +326,9 @@ export function AgentBrowserPanel({
       timer = setTimeout(() => { timer = null; report() }, 120)
     }
     report()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(report)
     observer?.observe(node)
+    if (panel) observer?.observe(panel)
     /**
      * 只在让位状态翻转时重新上报：聊天流式输出会持续改 DOM，不能每次变更都读布局。
      * 让位必须立刻生效（浮层已经在画了），恢复则走去抖，等浮层收起动画结束后再放回视图。
@@ -347,18 +344,17 @@ export function AgentBrowserPanel({
     // 浮层由 body portal 或 `shell.overlay` 挂载；观察整棵 body 才能看到它们。
     overlays.observe(document.body, { childList: true, subtree: true,
       attributes: true, attributeFilter: ['role', 'aria-modal', 'aria-hidden', 'hidden', 'inert'] })
-    globalThis.addEventListener('resize', schedule)
-    reportSurface.current = report
+    globalThis.addEventListener('resize', report)
+    panel?.addEventListener('scroll', report)
     return () => {
       if (timer !== null) clearTimeout(timer)
       observer?.disconnect()
       overlays.disconnect()
-      globalThis.removeEventListener('resize', schedule)
-      reportSurface.current = null
+      globalThis.removeEventListener('resize', report)
+      panel?.removeEventListener('scroll', report)
       concealEgoSurface(surface, targetId)
     }
   }, [surface, shown, selected?.targetId, downloadsOpen, floating])
-  useEffect(() => { reportSurface.current?.() }, [selectedPreview?.width, selectedPreview?.height])
   const videoTarget = selected?.targetId ?? null
   // 只有面板自己画画面、用户选择视频后端、Host 报告 fMP4 就绪且上一次播放没有失败时才用 MSE。
   const videoMode = !presenting && shown && settings.backend === 'ffmpeg' && videoMime !== null && !videoFailed

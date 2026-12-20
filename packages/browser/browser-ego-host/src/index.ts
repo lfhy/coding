@@ -381,7 +381,8 @@ export default class EgoBrowserHost extends Service {
     if (!this.ctx.sessions.get(options.sessionId) || !validId(options.targetId)
       || !(await targetIdsForSession(options.sessionId)).has(options.targetId)) return null
     const request = viewportRequest({ width: options.width, height: options.height, mobile: options.mobile })
-    const value = await this.runScript(viewportScript(spaceNameForSession(options.sessionId), request, options.targetId), 4096)
+    const script = viewportScript(spaceNameForSession(options.sessionId), request, options.targetId, !this.isolatedSpaces())
+    const value = await this.runScript(script, 4096)
     const result = this.viewportResult(value)
     if (!result.ok || result.width !== options.width || result.height !== options.height
       || !this.ctx.sessions.get(options.sessionId) || !(await targetIdsForSession(options.sessionId)).has(options.targetId)) return null
@@ -389,9 +390,9 @@ export default class EgoBrowserHost extends Service {
   }
 
   /**
-   * 退出人工预览：清除移动端与尺寸覆盖，再恢复工作台原先使用的面板尺寸。
-   * @param options - 会话、目标页面与进入预览前的面板尺寸。
-   * @returns 已恢复的实际面板视口，失败时为 null。
+   * 退出人工预览时清除移动端与尺寸覆盖。桌面直接跟随原生内容区，Web 恢复采集视口。
+   * @param options - 会话、目标页面与最新可用的面板尺寸。
+   * @returns 清除后页面实测的视口，失败时为 null。
    */
   async restoreViewport(options: {
     readonly sessionId: SessionId
@@ -405,6 +406,11 @@ export default class EgoBrowserHost extends Service {
     const value = await this.runScript(viewportScript(spaceNameForSession(options.sessionId), request, options.targetId), 4096)
     const result = this.viewportResult(value)
     if (!result.ok) return null
+    // 桌面面板可能已在预览期间调整大小，重新设置旧尺寸会把布局永久固定住。
+    if (!this.isolatedSpaces()) {
+      return this.ctx.sessions.get(options.sessionId) && (await targetIdsForSession(options.sessionId)).has(options.targetId)
+        ? result : null
+    }
     return this.previewViewport({ ...options, mobile: false })
   }
 

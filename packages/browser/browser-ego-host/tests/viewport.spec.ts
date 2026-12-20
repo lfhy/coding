@@ -150,6 +150,18 @@ describe('设备模拟视口', () => {
     expect(browser.calls).toEqual([])
   })
 
+  it('桌面预览不扩大原生视图，退出只清除度量，保留面板最新可用尺寸', async () => {
+    vi.stubEnv('EGO_LINUX_CDP_URL', 'ws://127.0.0.1:1/test')
+    const browser = await fixture()
+    const selected = { sessionId: browser.session, targetId: 'tab-2' }
+    await ctx!.egoBrowser.previewViewport({ ...selected, width: 390, height: 844 })
+    expect(browser.calls[0]).toMatchObject({ params: { width: 390, height: 844, dontSetVisibleSize: true } })
+    const reset = await ctx!.egoBrowser.restoreViewport({ ...selected, width: 640, height: 480 })
+    expect(reset).toEqual({ ok: true, width: 1280, height: 800, devicePixelRatio: 1 })
+    expect(browser.calls.map(call => call.method)).toEqual(['Emulation.setDeviceMetricsOverride', 'Emulation.clearDeviceMetricsOverride'])
+    expect(browser.metrics()).toBeNull()
+  })
+
   it('会话已结束时不启动浏览器进程', async () => {
     const browser = await fixture()
     expect(await ctx!.egoBrowser.emulateViewport({ sessionId: SessionId('gone'), input: { width: 390, height: 844 } }))

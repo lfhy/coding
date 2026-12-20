@@ -46,7 +46,9 @@ helper 的启动取消、协议失败和 fallback 关闭都保留 12 秒清理�
 
 桌面上的 Agent 页面由主进程的页面宿主承载，每个页面对应一个 `WebContentsView`。主进程先建立虚拟 CDP 端点（`ego-cdp-broker.ts`），再将地址作为 `EGO_LINUX_CDP_URL` 传入本次 Go helper 的显式启动环境，Host 从 helper 继承该环境。[ego 运行时](../../packages/browser/browser-ego-host/README.md) 因此不再启动本机浏览器，而是把 `Target.*` 之外的命令转发到页面自己的调试会话；`Target.createTarget`、`Target.createBrowserContext` 与它们的释放由页面宿主实现，目标 id 由端点铸造，所以只有页面宿主登记的页面可见。模型工具仍是[浏览器工具](../../packages/browser/tool-browser-ego/)登记的 `browser_*` 全套，审批与结果不变，页面里的虚拟光标、动作标签与快照都来自运行时原本的实现。端点按连接记录 CDP 会话：同一页面重复 attach 时回收最久未用的那个（单连接 64 个上限同样只做淘汰），未知会话按 Chromium 的 `Session with given id not found` 答复，运行时据此重新 attach，因此长时间浏览不会因会话堆积让整条连接失效。
 
-[Agent 浏览器面板](../../packages/client/ui-browser-ego/README.md)在桌面端不再显示帧流：面板经 preload 上报矩形，主进程把同一个视图移进窗口。`egoBrowser.present` 只接受回环 Host 主 frame 和窗口内整数矩形。隐藏或切换标签时，撤回请求只影响对应的页面；后台标签不能撤下正在显示的网页。撤回不会关闭页面，页面内容、输入与命令仍走原来的通道。
+[Agent 浏览器面板](../../packages/client/ui-browser-ego/README.md#桌面端原生呈现)通过 preload 上报工具栏下方、工作台底栏上方的可用矩形，主进程把同一个视图移进窗口。`egoBrowser.present` 只接受回环 Host 主 frame 和窗口内整数矩形。隐藏或切换标签时，撤回请求只影响对应的页面；后台标签不能撤下正在显示的网页。撤回不会关闭页面，页面内容、输入与命令仍走原来的通道。
+
+手动预览时，[页面宿主](src/ego-page-host.ts)保留目标 CSS 宽高，按可用宽高算出能完整显示画面的最大比例，上限为 1。`WebContentsView` 的边界和 CDP 的 `scale` 使用同一比例，画面水平、垂直居中。窗口或工作台布局变化时重新计算比例，按页面串行提交尺寸调整。退出预览后清除设备模拟，视图跟随当前可用矩形。模型工具 `browser_viewport` 不启用这套手动预览缩放。
 
 需要盖在网页上的前端浮层由[通用浮层管理器](src/overlay-manager.ts)持有的一块透明 `WebContentsView` 呈现。管理器在窗口内容层顶部按调用方给的整数矩形放置视图，页面本身没有脚本权限，预加载只把内容 HTML/CSS 与 `data-overlay-command` 点击、Escape、失焦回传给窗口 renderer；`coding:desktop-overlay` 只接受回环 Host 主 frame、窗口内矩形和有界内容。浮层失去焦点、窗口缩放或隐藏时立即撤下，点击命令仍由原组件决定后续动作；通知类浮层可请求不抢键盘焦点、不因页面失焦关闭。它不隐藏原生网页，也不切换帧流，因此菜单、Popover 和错误通知不会让页面闪烁或被网页视图遮住；Web、CLI 没有这个入口，继续使用各组件自己的 DOM 浮层。
 

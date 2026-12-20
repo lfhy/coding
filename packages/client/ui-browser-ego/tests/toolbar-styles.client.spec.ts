@@ -15,6 +15,12 @@ function rule(selector: string): string {
 }
 
 describe('Agent 浏览器工具栏样式', () => {
+  it('帧图和视频始终等比放在工具栏以下，固有高度不参与网格布局', () => {
+    expect(rule('.stage {')).toContain('grid-template: minmax(0, 1fr) / minmax(0, 1fr)')
+    expect(rule('.frameAction {')).toContain('position: absolute')
+    expect(rule('.frame,')).toContain('object-fit: contain')
+    expect(rule('.frame,')).toContain('height: 100%')
+  })
   it('工具栏图标按钮只在悬停时出现背景，静息状态保持透明', () => {
     // 整条工具栏读作一条通道：图标自身着色，不靠填充块划分可点击区域。
     expect(rule('.iconButton {')).toContain('background: transparent')

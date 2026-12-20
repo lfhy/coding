@@ -196,13 +196,16 @@ it('封闭 worker 在真实 HTTP/CDP 连接上采帧并导航，拒绝失效目�
   expect(calls.filter(call => call.method === 'Page.captureScreenshot').at(-1)).toMatchObject({
     params: { clip: { width: 390, height: 700, scale: 1 } },
   })
-  // 退出尺寸预览后恢复首次面板原尺寸；清除覆盖时原生尺寸可能与该值相同，无需重复设置。
+  // 人工预览允许窄于物理窗口下限的页面；退出按当前面板而非首次采集的 640 × 360 恢复。
+  const narrow = await fetch(`${api}/api/window-size`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ targetId: 'owned', width: 200, height: 900, mobile: false }) })
+  expect(await narrow.json()).toMatchObject({ ok: true, viewport: { width: 200, height: 900 } })
   const restored = await fetch(`${api}/api/window-size`, { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ targetId: 'owned', width: 640, height: 360, reset: true }) })
+    body: JSON.stringify({ targetId: 'owned', width: 530, height: 325, reset: true }) })
   expect(restored.status, stderr).toBe(200)
-  expect(await restored.json()).toMatchObject({ ok: true, viewport: { width: 640, height: 360 } })
+  expect(await restored.json()).toMatchObject({ ok: true, viewport: { width: 530, height: 325 } })
   expect(calls.filter(call => call.method === 'Emulation.clearDeviceMetricsOverride')).toHaveLength(1)
-  expect(await (await fetch(`${api}/api/frame?targetId=owned`)).json()).toMatchObject({ vw: 640, vh: 360 })
+  expect(await (await fetch(`${api}/api/frame?targetId=owned`)).json()).toMatchObject({ vw: 530, vh: 325 })
   // 设备像素过宽时按比例收缩，单帧体积不会随显示器像素比无限增长。
   expect(await postSize(1600, 900, 2)).toMatchObject({ status: 200 })
   expect(await (await fetch(`${api}/api/frame?targetId=owned`)).json()).toMatchObject({ vw: 1600, vh: 900 })

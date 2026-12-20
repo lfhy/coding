@@ -1853,8 +1853,6 @@ const probeCache = /* @__PURE__ */ new Map();
 const frameCache = /* @__PURE__ */ new Map();
 /** 导航结束后页面可能恢复原生尺寸；下一帧采集前复核目标页面仍使用面板尺寸。 */
 const panelViewports = /* @__PURE__ */ new Map();
-/** 手动预览覆盖期间，页面实际宽高已经变化，不能用它反推面板原尺寸。 */
-const originalPanelViewports = /* @__PURE__ */ new Map();
 let active = null;
 let currentStatus = {
 	backend: "cdp",
@@ -2138,7 +2136,6 @@ async function connectLoop() {
 			const sessions = new TargetSessions(cdp);
 			sessions.onDestroyed((targetId) => {
 				panelViewports.delete(targetId);
-				originalPanelViewports.delete(targetId);
 				frameCache.delete(targetId);
 				forgetHoverTarget(targetId);
 			});
@@ -2166,7 +2163,6 @@ async function connectLoop() {
 		} finally {
 			active = null;
 			panelViewports.clear();
-			originalPanelViewports.clear();
 			frameCache.clear();
 			await sleep(2e3);
 		}
@@ -2366,18 +2362,20 @@ async function main() {
 				});
 				try {
 					if (body.reset === true && typeof body.targetId === "string") {
-						const panel = originalPanelViewports.get(targetId) ?? panelViewports.get(targetId) ?? await measureViewport(browser, targetId);
-						if (!panel) return sendJson(res, 503, {
+						if (!hasWidth || !hasHeight) return sendJson(res, 400, {
 							ok: false,
-							error: "panel viewport is unavailable"
+							error: "panel viewport required"
 						});
+						const panel = {
+							...clampViewportSize(requestedWidth, requestedHeight),
+							pixelRatio
+						};
 						const viewport = await restorePanelViewport(browser.sessions, targetId, panel, () => measureViewport(browser, targetId));
 						if (!viewport) return sendJson(res, 503, {
 							ok: false,
 							error: "viewport did not match the panel"
 						});
 						panelViewports.set(targetId, viewport);
-						originalPanelViewports.delete(targetId);
 						frameCache.delete(targetId);
 						await browser.sessions.updateViewport(targetId);
 						return sendJson(res, 200, {
@@ -2391,16 +2389,17 @@ async function main() {
 							pixelRatio,
 							mobile: body.mobile === true
 						};
-						if (!originalPanelViewports.has(targetId)) {
-							const original = panelViewports.get(targetId) ?? await measureViewport(browser, targetId);
-							if (original) originalPanelViewports.set(targetId, original);
-						}
+						if (typeof body.mobile === "boolean" && requestedWidth < requested.width) requested.width = Math.round(requestedWidth);
 						const viewport = await matchPanelViewport(browser.sessions, targetId, requested, () => measureViewport(browser, targetId));
 						if (!viewport) return sendJson(res, 503, {
 							ok: false,
 							error: "viewport did not match the panel"
 						});
-						panelViewports.set(targetId, viewport);
+						panelViewports.set(targetId, {
+							...viewport,
+							mobile: requested.mobile
+						});
+						frameCache.delete(targetId);
 						return sendJson(res, 200, {
 							ok: true,
 							viewport

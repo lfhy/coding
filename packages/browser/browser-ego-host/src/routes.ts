@@ -378,7 +378,7 @@ export function installRoutes(ctx: Context): void {
         || !validId(body.sessionId) || !validId(body.targetId)
         || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
         || (pixelRatio !== undefined && (!Number.isFinite(pixelRatio) || pixelRatio < 1 || pixelRatio > 3))
-        || width < (reset ? 320 : 200) || height < 200
+        || width < (reset || body.mobile === undefined ? 320 : 200) || height < 200
         || width > 3840 || height > 2160
         || !sessionAlive(webCtx, body.sessionId as SessionId)) { send(res, 400, { ok: false }); return }
       const sessionId = body.sessionId as SessionId

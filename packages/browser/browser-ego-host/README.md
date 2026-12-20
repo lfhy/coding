@@ -14,7 +14,9 @@
 
 浏览器 Profile/状态由 ego-lite 在用户目录保存，不在 Coding 项目根：Unix/macOS 默认分别为 `~/.local/share/ego-lite-linux/profile` 与 `~/.local/state/ego-lite-linux/`，Windows 默认 `%LOCALAPPDATA%/ego-lite-linux/`；可使用 `XDG_DATA_HOME`、`XDG_STATE_HOME`、`EGO_LINUX_STATE_DIR` 与 `EGO_LINUX_PROFILE` 设置实际位置。这些目录可能含网站登录态、浏览记录和空间 target 信息，**不要提交或分享**。Web/CLI 下 Host 强制 `EGO_ISOLATE_SPACES=1`，每个任务空间使用独立 Chromium context；context 创建失败会拒绝运行而不是降级共用页面。桌面壳承载页面时改为共用它的持久分区，目的是让用户新登录的账号在重启后仍然有效。运行时依赖本机已经安装的浏览器，不下载浏览器或 FFmpeg。临时目录中隔离的真机 Edge 测试不会触碰默认 Profile。
 
-除上游工具外，宿主另有 `emulateViewport`：为当前会话的活动页设置或清除 CDP 设备度量（宽 200–3840、高 200–2160、像素比 0.5–3），并读回页面自己的 `innerWidth`／`innerHeight`／`devicePixelRatio`；参数越界、`reset` 与尺寸同时出现、空间里没有页面都给出可操作说明，不启动浏览器进程。消费方据此注册 `browser_viewport`，让模型在一个普通调用里改尺寸再看布局。人工面板的 `/api/ego/viewport` 另外接受 `mobile` 与 `reset: true`：预览只作用于已核验归属的目标页（宽 200–3840），同时同步页面与帧流采集视口；复位先清除覆盖，再按进入预览前保存的面板尺寸与像素比恢复页面和采集，不能拿预览后的尺寸当作原始值。
+除上游工具外，宿主另有 `emulateViewport`：为当前会话的活动页设置或清除 CDP 设备度量（宽 200–3840、高 200–2160、像素比 0.5–3），并读回页面自己的 `innerWidth`／`innerHeight`／`devicePixelRatio`；参数越界、`reset` 与尺寸同时出现、空间里没有页面都给出可操作说明，不启动浏览器进程。消费方据此注册 `browser_viewport`，让模型在一个普通调用里改尺寸再看布局。
+
+人工面板的 `POST /api/ego/viewport` 只调整已核验归属的目标页。手动预览请求带 `mobile`，桌面端由 Host 设置目标 CSS 视口并传入 `dontSetVisibleSize: true`，可见尺寸交给[桌面页面宿主](../../../apps/desktop-electron/src/ego-page-host.ts)控制。Web/CLI 同步调整页面与采集视口。退出预览时 `reset: true` 清除设备模拟，桌面端随原生视图布局，Web/CLI 按最新面板宽高和像素比恢复采集。
 
 设置页的「登录渠道」使用一个专用浏览器身份 `SETTINGS_BROWSER_SESSION`（`settings-channel-login`）：它不是会话，不进 `ctx.sessions`，因此不会出现在会话列表里，Agent 的会话浏览器也看不到它的页面。Host 路由对这个身份放行入口准入，页面归属仍由任务空间登记复核，所以它只能看到自己空间的页面。
 
@@ -37,7 +39,7 @@
 - **CSS 选择器范围**：`ego_click`、`ego_hover` 对 CSS 目标先在顶层文档定位；找不到时回退到穿透 open shadow root 与同源 iframe 的查找，再按元素中心发真实鼠标事件。多匹配、无效选择器与不可见目标仍以原错误失败，不会改点别的元素。
 - **标签页错误**：`ego_tabs` 的 `switch`/`close` 先读取当前任务空间实际存在的 id；目标不属于该空间时返回可操作的说明与现存 id 列表，`open` 失败返回底层原因。脚本只声明一次空间变量，避免整条工具调用因重复声明而失败。
 - **常驻执行器的 CDP 会话**：桌面端用一条常驻 `ego-browser --serve` 进程跑完整个桌面会话，而 harness 每次 `switchTab` 只丢掉旧会话引用、不发 `Target.detachFromTarget`；长期连接因此会一次调用泄漏一个会话。运行时在 attach 回包时释放同一标签上被取代的会话，桌面端点也只按页面与连接上限回收最久未用的会话，不再让整条连接以 `too many CDP sessions` 永久失效。
-- **响应式与移动端验证**：`emulateViewport`（模型侧 `browser_viewport`）把当前页固定成给定 CSS 视口，或清除覆盖回到窗口尺寸；结果回报页面自己读回的实测宽高与 `devicePixelRatio`，请求值与实测不符时以实测为准。本组装的常驻执行器持有跨调用的 CDP 会话，覆盖因此在后续工具调用之间保持，直到 `reset`、页面关闭或下一次设置。一次性 `ego-browser nodejs` 进程下 CDP 会话随调用结束失效，`ego_cdp` 单独设置 `Emulation.setDeviceMetricsOverride` 对后续调用与截图都不生效，那时只能在同一次 `ego_script`／`ego_js` 调用里设置覆盖再取测量或 `page.screenshot`。`deviceScaleFactor` 只改变渲染精度与 `devicePixelRatio`，截图尺寸仍是 CSS 像素。桌面壳的原生视图尺寸不随覆盖变化，页面按新视口渲染在视图左上角；Web/CLI 的右侧单帧由另一个 worker 的采集会话设置面板视口，模型侧的覆盖不会带到那一帧。设置卡的 `viewportWidth`／`viewportHeight` 相反：非 0 时每次工具调用都会在切换标签后重放固定视口，并覆盖 `browser_viewport` 的效果——需要按模型给的尺寸看布局时保持这两个设置为 0。
+- **响应式与移动端验证**：`emulateViewport`（模型侧 `browser_viewport`）把当前页固定成给定 CSS 视口，或清除覆盖回到窗口尺寸；结果回报页面自己读回的实测宽高与 `devicePixelRatio`，请求值与实测不符时以实测为准。本组装的常驻执行器持有跨调用的 CDP 会话，覆盖因此在后续工具调用之间保持，直到 `reset`、页面关闭或下一次设置。一次性 `ego-browser nodejs` 进程下 CDP 会话随调用结束失效，`ego_cdp` 单独设置 `Emulation.setDeviceMetricsOverride` 对后续调用与截图都不生效，那时只能在同一次 `ego_script`／`ego_js` 调用里设置覆盖再取测量或 `page.screenshot`。`deviceScaleFactor` 只改变渲染精度与 `devicePixelRatio`，截图尺寸仍是 CSS 像素。模型侧的 `browser_viewport` 不启用人工预览的居中缩放。Web/CLI 右侧面板的单帧由另一个 worker 的采集会话设置视口，模型侧的覆盖不会带到那一帧。设置卡的 `viewportWidth`／`viewportHeight` 相反：非 0 时每次工具调用都会在切换标签后重放固定视口，并覆盖 `browser_viewport` 的效果——需要按模型给的尺寸看布局时保持这两个设置为 0。
 
 ## Host 生命周期与页面保留
 

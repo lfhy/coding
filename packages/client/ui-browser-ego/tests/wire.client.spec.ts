@@ -75,6 +75,15 @@ describe('Agent 浏览器输入边界', () => {
     expect(parseVideoStatus(null)).toEqual({ available: false, mime: null })
   })
 
+  it('高手机页面缩放后，预览底部仍命中最后一行，左右留白不接收点击', () => {
+    const rect = { left: 0, top: 10, width: 560, height: 422 } as DOMRect
+    const viewport = { width: 390, height: 844 }
+    const natural = { width: 780, height: 1688 }
+    expect(pointOnFrame(280, 431.9, rect, natural, viewport)).toEqual({ x: 195, y: 843 })
+    expect(pointOnFrame(280, 432, rect, natural, viewport)).toBeNull()
+    expect(pointOnFrame(100, 300, rect, natural, viewport)).toBeNull()
+  })
+
   it('只将实际 JPEG 的非留白位置映射到视口整数坐标', () => {
     const rect = { left: 20, top: 10, width: 300, height: 200 } as DOMRect
     const natural = { width: 100, height: 100 }

@@ -6,3 +6,5 @@
 Coding 浏览器保留改动（本轮）：`runtime/ego-linux/src/task-spaces.mjs` 与 `shim.mjs` 引入 `EGO_KEEP_SESSION_PAGES` 与 `restoreTaskSpace`——开启后不再按空闲或空白清理具名会话，浏览器重启后由 Host 为该会话按记录的受限网址重建页面，`user` 持有的空间与其他会话不受影响；`third-party/upstream/src/config.ts`、`index.ts`、`types.ts` 新增 `keepBrowserRunning`，开启时不注册上游的空闲停止定时器并向浏览器子进程注入 `EGO_LINUX_SPACE_IDLE_MIN=0` 与 `EGO_KEEP_SESSION_PAGES=1`，`third-party/upstream/lib/index.js` 已同步同样改动。
 
 `runtime/ego-linux/src/task-spaces.mjs` 进入桌面虚拟端点的任务空间时按其页面目录顺序激活本空间页面，其他会话的页面仍不参与选择。
+
+`third-party/host/worker/ego-cast-worker.ts` 的人工视口预览支持 200px 宽度，复位时使用客户端最新测量的面板尺寸。对应的 `bin/ego-cast-worker.mjs` 由源码构建。

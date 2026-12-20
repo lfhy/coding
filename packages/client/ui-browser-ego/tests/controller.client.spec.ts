@@ -243,8 +243,34 @@ describe('会话画面与人工输入', () => {
     expect(JSON.parse(reset[0]?.[1]?.body as string)).toMatchObject({ width: 400, height: 300, reset: true })
     await controller.previewViewport('first', 390, 844)
     controller.show(true, 'second')
+    expect(controller.previewing('first')).toBe(true)
+    expect(controller.previewing('second')).toBe(false)
+    controller.dispose()
     expect(controller.previewing('first')).toBe(false)
     controller.show(false)
+  })
+
+  it('预览时拖动底栏只更新待恢复区域，复位请求携带最新尺寸', async () => {
+    const requests: unknown[] = []
+    const { controller } = fixture(async (url, init) => {
+      if (url === '/api/ego/viewport') {
+        const payload = JSON.parse(init?.body as string) as { width: number; height: number }
+        requests.push(payload)
+        return Response.json({ ok: true, viewport: { width: payload.width, height: payload.height, devicePixelRatio: 1 } })
+      }
+      if (url.startsWith('/api/ego/frame?')) return new Response(null, { status: 404 })
+      return overview(url) ?? Response.json({ ok: true, spaces: [first] })
+    })
+    controller.show(true)
+    await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
+    await controller.resize('first', 600, 740)
+    await controller.previewViewport('first', 200, 900)
+    await controller.resize('first', 480, 330)
+    expect(requests).toHaveLength(2)
+    expect(controller.previewSize('first')).toMatchObject({ width: 200, height: 900 })
+    expect(await controller.resetViewport('first')).toBe(true)
+    expect(requests.at(-1)).toMatchObject({ width: 480, height: 330, reset: true })
+    controller.dispose()
   })
 
   it('预览尺寸已经生效时，后续目录刷新失败不把操作判成失败', async () => {
@@ -695,6 +721,28 @@ describe('会话画面与人工输入', () => {
 })
 
 describe('桌面端直接显示页面', () => {
+  it('隐藏再显示保留手机预览，复位时接受原生内容区在途变化后的实测尺寸', async () => {
+    const fetcher: Fetcher = async (url, init) => {
+      if (url !== '/api/ego/viewport') return overview(url) ?? Response.json({ ok: true, spaces: [first] })
+      const request = JSON.parse(init?.body as string) as { reset?: boolean; width: number; height: number }
+      const size = request.reset ? { width: 492, height: 455 } : { width: request.width, height: request.height }
+      return Response.json({ ok: true, viewport: { ...size, devicePixelRatio: 1 } })
+    }
+    const { controller } = fixture(fetcher)
+    controller.drawFrames(false)
+    controller.show(true)
+    await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
+    await controller.resize('first', 700, 540)
+    await controller.previewViewport('first', 390, 844)
+    controller.show(false)
+    controller.show(true)
+    await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
+    expect(controller.previewSize('first')).toMatchObject({ width: 390, height: 844 })
+    expect(await controller.resetViewport('first')).toBe(true)
+    expect(controller.previewing('first')).toBe(false)
+    controller.dispose()
+  })
+
   it('不请求帧、不订阅画面事件，也不调整采集视口', async () => {
     const fetcher = vi.fn(async (url: string) => overview(url)
       ?? Response.json({ ok: true, spaces: [first, second] }))

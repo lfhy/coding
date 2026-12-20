@@ -884,9 +884,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async restoreViewport(options: { readonly sessionId: SessionId readonly targetId: string readonly width: number readonly height: number }): Promise<ViewportOutcome | null>',
-        description: '退出人工预览：清除移动端与尺寸覆盖，再恢复工作台原先使用的面板尺寸。',
-        parameters: [{ name: 'options', description: '会话、目标页面与进入预览前的面板尺寸。' }],
-        returns: '已恢复的实际面板视口，失败时为 null。',
+        description: '退出人工预览时清除移动端与尺寸覆盖。桌面直接跟随原生内容区，Web 恢复采集视口。',
+        parameters: [{ name: 'options', description: '会话、目标页面与最新可用的面板尺寸。' }],
+        returns: '清除后页面实测的视口，失败时为 null。',
       },
       {
         signature: 'async setPointerVisible(sessionId: SessionId, visible: boolean): Promise<boolean>',

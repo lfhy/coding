@@ -98,10 +98,10 @@ export async function workerResize(
     if (viewport === null || typeof viewport !== 'object') return null
     const width = (viewport as { width?: unknown }).width
     const height = (viewport as { height?: unknown }).height
-    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)) return null
-    if ((width as number) < 320 || (width as number) > 3840) return null
-    if ((height as number) < 200 || (height as number) > 2160) return null
-    return { width: width as number, height: height as number }
+    if (width !== body.width || height !== body.height || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)) return null
+    const minWidth = body.mobile !== undefined && !body.reset ? 200 : 320
+    if (width < minWidth || width > 3840 || height < 200 || height > 2160) return null
+    return { width, height }
   } catch { return null }
 }
 

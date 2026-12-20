@@ -233,6 +233,77 @@ describe('桌面 Agent 页面宿主', () => {
     host.dispose()
   })
 
+  it('手机预览完整落在底栏上方，底栏升高时重新等比缩小，退出后铺满实时区域', async () => {
+    const window = appWindow()
+    const host = createEgoPageHost({ window: () => window })
+    const page = await host.createPage(host.defaultContext(), 'about:blank')
+    const view = electron.views[0]?.view as { bounds: { x: number; y: number; width: number; height: number } }
+    const wc = contentsOf(view)
+    const show = (height: number) => { host.present({ targetId: page.targetId, visible: true,
+      bounds: { x: 100, y: 62, width: 560, height } }) }
+    const method = 'Emulation.setDeviceMetricsOverride'
+    const device = { width: 390, height: 844, deviceScaleFactor: 1, mobile: false, dontSetVisibleSize: true }
+    show(600)
+    await page.send(method, device)
+    expect(wc.debugger.sendCommand).toHaveBeenLastCalledWith(method, { ...device, scale: 600 / 844 })
+    expect(view.bounds).toEqual({ x: 241, y: 62, width: 278, height: 600 })
+    show(380)
+    expect(view.bounds.y + view.bounds.height).toBe(442)
+    expect(view.bounds.width).toBe(Math.ceil(390 * 380 / 844))
+    await vi.waitFor(() => {
+      expect(wc.debugger.sendCommand).toHaveBeenLastCalledWith(method, { ...device, scale: 380 / 844 })
+    })
+    await page.send('Emulation.clearDeviceMetricsOverride', {})
+    expect(view.bounds).toEqual({ x: 100, y: 62, width: 560, height: 380 })
+    show(500)
+    expect(view.bounds).toEqual({ x: 100, y: 62, width: 560, height: 500 })
+    expect(wc.debugger.sendCommand).toHaveBeenCalledTimes(3)
+    host.dispose()
+  })
+
+  it('横屏和小视口都在两轴居中，普通模型覆盖不继承预览比例', async () => {
+    const window = appWindow()
+    const host = createEgoPageHost({ window: () => window })
+    const page = await host.createPage(host.defaultContext(), 'about:blank')
+    const view = electron.views[0]?.view as { bounds: unknown }
+    const wc = contentsOf(view)
+    const bounds = { x: 20, y: 80, width: 480, height: 500 }
+    const method = 'Emulation.setDeviceMetricsOverride'
+    const desktop = { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false }
+    host.present({ targetId: page.targetId, visible: true, bounds })
+    await page.send(method, { ...desktop, dontSetVisibleSize: true })
+    expect(view.bounds).toEqual({ x: 20, y: 195, width: 480, height: 270 })
+    expect(wc.debugger.sendCommand).toHaveBeenLastCalledWith(method, expect.objectContaining({ scale: 0.25 }))
+    await page.send(method, { ...desktop, width: 300, height: 220, dontSetVisibleSize: true })
+    expect(view.bounds).toEqual({ x: 110, y: 220, width: 300, height: 220 })
+    expect(wc.debugger.sendCommand).toHaveBeenLastCalledWith(method, expect.objectContaining({ scale: 1 }))
+    await page.send(method, desktop)
+    expect(view.bounds).toEqual(bounds)
+    expect(wc.debugger.sendCommand).toHaveBeenLastCalledWith(method, desktop)
+    host.dispose()
+  })
+
+  it('缩放尚未确认就拖回原尺寸，最后一次布局仍恢复正确比例', async () => {
+    const window = appWindow()
+    const host = createEgoPageHost({ window: () => window })
+    const page = await host.createPage(host.defaultContext(), 'about:blank')
+    const wc = contentsOf(electron.views[0]?.view)
+    const show = (height: number) => { host.present({ targetId: page.targetId, visible: true,
+      bounds: { x: 20, y: 50, width: 500, height } }) }
+    const method = 'Emulation.setDeviceMetricsOverride'
+    const metrics = { width: 390, height: 600, deviceScaleFactor: 1, mobile: false, dontSetVisibleSize: true }
+    show(600)
+    await page.send(method, metrics)
+    const pending = Promise.withResolvers<unknown>()
+    wc.debugger.sendCommand.mockReturnValueOnce(pending.promise)
+    show(300)
+    await vi.waitFor(() => { expect(wc.debugger.sendCommand).toHaveBeenLastCalledWith(method, { ...metrics, scale: 0.5 }) })
+    show(600)
+    pending.resolve({})
+    await vi.waitFor(() => { expect(wc.debugger.sendCommand).toHaveBeenLastCalledWith(method, { ...metrics, scale: 1 }) })
+    host.dispose()
+  })
+
   it('将当前呈现的页面列在首位，撤回时不关闭页面', async () => {
     const window = appWindow()
     const host = createEgoPageHost({ window: () => window })

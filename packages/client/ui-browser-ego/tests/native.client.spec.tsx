@@ -23,8 +23,9 @@ const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-function mount(view: BrowserEgoView, { shown = true, surface, floating, overlay = null, preview = null }: {
+function mount(view: BrowserEgoView, { shown = true, surface, floating, overlay = null, preview = null, container }: {
   shown?: boolean
+  container?: HTMLElement
   surface: EgoNativeSurface | null
   floating?: boolean
   overlay?: DesktopOverlayBridge | null
@@ -47,10 +48,10 @@ function mount(view: BrowserEgoView, { shown = true, surface, floating, overlay 
     t: (key: keyof typeof en, params?: Record<string, unknown>) =>
       en[key].replace(/\{(\w+)\}/gu, (match, name: string) => (name in (params ?? {}) ? String(params?.[name]) : match)),
   } as unknown as AgentBrowserProps
-  return { ...render(<AgentBrowserPanel {...props} />), props, drawFrames }
+  return { ...render(<AgentBrowserPanel {...props} />, container ? { container } : {}), props, drawFrames }
 }
 
-/** 面板的矩形上报走 120ms 去抖；DOM 变更后按同一节奏等它落定。 */
+/** 浮层关闭后的原生视图恢复需要等 120ms 去抖。 */
 async function settle(change: () => void): Promise<void> {
   await act(async () => {
     change()
@@ -163,22 +164,42 @@ describe('桌面端原生呈现', () => {
     rect.mockRestore()
   })
 
-  it('桌面预览把原生视图收成页面宽度并居中，不覆盖整块内容区', () => {
+  it('预览期间把完整的可用区域上报桌面壳，切换目标尺寸不重挂视图', () => {
     const present = vi.fn(async () => undefined)
     const stageRect = { left: 40, top: 50, width: 1000, height: 600, right: 1040, bottom: 650, x: 40, y: 50 }
     const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(stageRect as DOMRect)
     const view = mount(ready, { surface: { present }, preview: { width: 390, height: 844 } })
     expect(present).toHaveBeenCalledWith({
-      targetId: 'first', visible: true, bounds: { x: 345, y: 50, width: 390, height: 600 },
+      targetId: 'first', visible: true, bounds: { x: 40, y: 50, width: 1000, height: 600 },
     })
-    // 切换另一个预览尺寸只改矩形，不应先撤回再呈现，否则原生页面会闪一下。
+    // 桌面壳持有页面度量，内容区不变时无需再次发送。
     view.rerender(<AgentBrowserPanel {...view.props} previewing={() => true}
       previewSize={() => ({ width: 768, height: 1024, devicePixelRatio: 1 })} />)
-    expect(present).toHaveBeenLastCalledWith({
-      targetId: 'first', visible: true, bounds: { x: 156, y: 50, width: 768, height: 600 },
-    })
+    expect(present).toHaveBeenCalledOnce()
     expect(present).not.toHaveBeenCalledWith(expect.objectContaining({ visible: false }))
     rect.mockRestore()
+  })
+
+  it('底栏升高时立即按工作台可见范围向内取整，不能让旧矩形遮住底栏', () => {
+    const present = vi.fn(async () => undefined)
+    const panel = document.createElement('div')
+    panel.setAttribute('role', 'tabpanel')
+    document.body.appendChild(panel)
+    let height = 650.7
+    const area = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (this === panel ? { left: 80, top: 0, width: 560, height }
+        : { left: 80.5, top: 91.6, width: 550, height: 780 }) as DOMRect
+    })
+    mount(ready, { surface: { present }, preview: { width: 390, height: 844 }, container: panel })
+    expect(present).toHaveBeenLastCalledWith({
+      targetId: 'first', visible: true, bounds: { x: 81, y: 92, width: 549, height: 558 },
+    })
+    height = 420.9
+    fireEvent.resize(window)
+    expect(present).toHaveBeenLastCalledWith({
+      targetId: 'first', visible: true, bounds: { x: 81, y: 92, width: 549, height: 328 },
+    })
+    area.mockRestore()
   })
 
   it('面板被隐藏或工作台列退出可访问树时不再占据窗口', async () => {

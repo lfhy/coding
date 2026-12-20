@@ -148,6 +148,8 @@ describe('会话浏览器 Host 路由', () => {
     expect((await post({ ...valid, sessionId: 'unknown' })).status).toBe(400)
     expect((await post({ ...valid, targetId: 'foreign' })).status).toBe(403)
     expect((await post({ ...valid, width: 100 })).status).toBe(400)
+    expect((await post({ ...valid, width: 280 })).status).toBe(400)
+    expect((await post({ ...valid, width: 280, reset: true })).status).toBe(400)
     expect((await post({ ...valid, height: 5000 })).status).toBe(400)
     expect((await post({ ...valid, width: 900.5 })).status).toBe(400)
     expect((await post({ ...valid, extra: 1 })).status).toBe(400)

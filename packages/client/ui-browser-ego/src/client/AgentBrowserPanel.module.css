@@ -5,6 +5,8 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-base);
   font-family: var(--dsw-font-family);
@@ -61,6 +63,7 @@
 .stage {
   position: relative;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   flex: 1;
   min-width: 0;
@@ -102,8 +105,10 @@
 
 .notice svg { flex: none; }
 
-/* 用 flex 给百分比尺寸一个确定高度；grid 的自动轨道会让高视口手机画面溢出面板。 */
+/* 固定在可用区域内，图片或视频的固有尺寸不参与面板高度计算。 */
 .frameAction {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -140,15 +145,17 @@
 
 .frameAction:disabled { cursor: default; }
 .frameAction:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
-.frame { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
-
+.frame,
 .video {
   display: block;
-  max-width: 100%;
-  max-height: 100%;
-  background: #000;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
 }
+
+.video { background: var(--dsw-alias-bg-base); }
 
 .videoNotice {
   position: absolute;

@@ -87,6 +87,29 @@ interface Entry {
   readonly view: WebContentsView
   readonly listeners: Set<(method: string, params: Record<string, unknown>) => void>
   debuggerWired: boolean
+  /** 只有由宿主控制可见尺寸的人工预览才随工作台缩放。 */
+  preview?: { width: number; height: number; params: Record<string, unknown>; scale: number }
+  /** 串行提交尺寸命令，防止旧的缩放响应覆盖复位或下一次预览。 */
+  sizing: Promise<void>
+}
+
+/** 保留页面的 CSS 宽高，只在可用空间不足时等比缩小显示画面。 */
+function fitPreview(bounds: EgoPresentation['bounds'], preview: { width: number; height: number }) {
+  const scale = Math.min(1, bounds.width / preview.width, bounds.height / preview.height)
+  // Chromium 按浮点比例合成，容器向上取整保住最后一行像素，外缘仍须留在工作台内。
+  const width = Math.min(bounds.width, Math.ceil(preview.width * scale))
+  const height = Math.min(bounds.height, Math.ceil(preview.height * scale))
+  return { scale, bounds: {
+    x: bounds.x + Math.floor((bounds.width - width) / 2),
+    y: bounds.y + Math.floor((bounds.height - height) / 2),
+    width, height,
+  } }
+}
+
+function scheduleSize(entry: Entry, change: () => Promise<unknown>): Promise<unknown> {
+  const result = entry.sizing.then(change)
+  entry.sizing = result.then(() => {}, () => {})
+  return result
 }
 
 function cookieString(value: unknown, max = MAX_COOKIE_FIELD): string | undefined {
@@ -255,6 +278,41 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
     if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
   }
 
+  /** 同步移动原生视图，异步按最新内容区更新模拟比例。隐藏或关闭后的命令不再重挂页面。 */
+  function place(entry: Entry): void {
+    if (presented?.targetId !== entry.targetId) return
+    const { bounds } = presented
+    const preview = entry.preview
+    if (!preview) {
+      entry.view.setBounds(bounds)
+      return
+    }
+    const fit = fitPreview(bounds, preview)
+    entry.view.setBounds(fit.bounds)
+    // 只在队列内比较比例。拖回原尺寸时，上一次缩放可能还没收到确认。
+    void scheduleSize(entry, async () => {
+      if (entry.preview !== preview || presented?.targetId !== entry.targetId) return
+      const { scale } = fitPreview(presented.bounds, preview)
+      if (preview.scale === scale) return
+      await entry.view.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { ...preview.params, scale })
+      preview.scale = scale
+    }).catch(() => { /* 页面可能已关闭，下一次布局仍会按原比例重试。 */ })
+  }
+
+  async function changeMetrics(entry: Entry, method: string, params: Record<string, unknown>): Promise<unknown> {
+    const { width, height } = params
+    const preview = method === 'Emulation.setDeviceMetricsOverride' && params.dontSetVisibleSize === true
+      && params.scale === undefined && typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0
+      ? { width, height, params, scale: 1 } : undefined
+    if (preview && presented?.targetId === entry.targetId) preview.scale = fitPreview(presented.bounds, preview).scale
+    const result: unknown = await entry.view.webContents.debugger.sendCommand(method,
+      preview ? { ...params, scale: preview.scale } : params)
+    if (preview) entry.preview = preview
+    else delete entry.preview
+    place(entry)
+    return result
+  }
+
   function createPageObject(entry: Entry): EgoHostedPage {
     return {
       targetId: entry.targetId,
@@ -263,6 +321,9 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
         const wc = entry.view.webContents
         if (wc.isDestroyed()) throw new Error('page is closed')
         if (!wc.debugger.isAttached()) wireDebugger(entry)
+        if (method === 'Emulation.setDeviceMetricsOverride' || method === 'Emulation.clearDeviceMetricsOverride') {
+          return scheduleSize(entry, () => changeMetrics(entry, method, params))
+        }
         if (method === 'Page.captureScreenshot') return captureEgoViewport(wc.debugger, params)
         return await wc.debugger.sendCommand(method, params) as unknown
       },
@@ -337,7 +398,7 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
       wc.on('will-frame-navigate', denyNavigation)
       wc.on('will-redirect', denyNavigation)
       const entry: Entry = { targetId: randomUUID(), contextId, view,
-        listeners: new Set(), debuggerWired: false }
+        listeners: new Set(), debuggerWired: false, sizing: Promise.resolve() }
       pages.set(entry.targetId, entry)
       wireDebugger(entry)
       stage.attach(view, BACKGROUND_VIEWPORT)
@@ -401,8 +462,8 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
       }
       stage.detach(entry.view)
       if (!owner.contentView.children.includes(entry.view)) owner.contentView.addChildView(entry.view)
-      entry.view.setBounds({ x, y, width, height })
       presented = { targetId: entry.targetId, bounds: { x, y, width, height } }
+      place(entry)
     },
 
     setDownloadBehavior(contextId, settings) {
