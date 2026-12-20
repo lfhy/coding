@@ -1,9 +1,10 @@
 /** 持久渠道只保存受支持的 CLI 来源和公开模型目录；每个会话另建自己的协议进程。 */
 import { lstat, readFile } from 'node:fs/promises'
-import { createAcpConnectionId } from 'coding-agent'
+import { createAcpConnectionId, type AcpConnectionId } from 'coding-agent'
 import type { AcpSession } from 'coding-acp-client'
 import type { AcpConnectionInfo, AcpConnectionModel } from './types.ts'
 
+/** 重启后恢复渠道所需的版本化公开信息，具体会话的远端线程身份只保存在会话日志中。 */
 export interface SavedChannel {
   readonly format: 1
   readonly info: AcpConnectionInfo
@@ -17,7 +18,7 @@ const MAX_CHANNEL_BYTES = 256 * 1024
  * @param source 经过校验的 CLI 来源。
  * @returns 同一来源重连时保持不变的渠道 ID。
  */
-export function channelId(source: AcpConnectionInfo['source']) {
+export function channelId(source: AcpConnectionInfo['source']): AcpConnectionId {
   return createAcpConnectionId(`codex-${source}`)
 }
 
