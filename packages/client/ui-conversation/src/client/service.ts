@@ -19,8 +19,7 @@ import type { SubmitImageAttachment, SubmitOutcome } from 'coding-client-ui-inpu
 import type { ImageAttachmentRef, ImageMediaType } from 'coding-attachment'
 import type { ComposerAttachment } from './contract/slots.ts'
 import type { QueueAction, QueueItemId } from './contract/queue.ts'
-import type { ComposerBlocks } from './input/blocks.ts'
-import type { DraftAttachmentId, SessionInputResolver } from './input/contract.ts'
+import type { ComposerBlocks, DraftAttachmentId, SessionInputResolver } from './contract/input.ts'
 import type { InputSubmitMode } from './contract/composer-submission.ts'
 
 /** 一次 prompt 提交的完整内容（文本与已编码图片，顺序即提交顺序）。 */

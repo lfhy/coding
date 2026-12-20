@@ -2,7 +2,7 @@ import type { SessionEvent } from 'coding-session/types'
 import type {} from 'coding-tools/types'
 import type {
   ConversationNode, RunningToolCall, ToolCallBlock, ToolResultNode,
-} from './conversation.ts'
+} from '../contract/snapshot.ts'
 
 interface ProjectedBlock {
   source: ToolCallBlock

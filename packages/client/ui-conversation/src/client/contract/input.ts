@@ -1,20 +1,29 @@
-/**
- * Frozen input-machine contract. Types
- * only. Three-tier visibility: business packages see InputState via the
- * InputZone currency; the scoped input events carry the mutation verbs; the
- * conversation wiring layer alone sees the full SessionInput. InputMachine
- * (machine.ts) is package-private and never exported.
- */
-import type { ClientContext, SnapshotStore } from 'coding-client-runtime/client'
+/** 输入框和会话装配共享的草稿、键盘与提交类型。输入状态机的实现只对会话内的输入控制器可见。 */
+import type { ClientContext, SessionId, SnapshotStore } from 'coding-client-runtime/client'
 import type { Branded } from 'coding-brand'
 import type {
   ArbitrateKey, ArbitrateOutcome, CommandClaim, ConsumeTokenRequest, PickOutcome,
   ReferenceInsert, SubmitOutcome, TokenSpan,
 } from 'coding-client-ui-input-trigger/client'
-import type { QueueRow } from '../contract/queue.ts'
-import type { InputSubmitMode } from '../contract/composer-submission.ts'
+import type { QueueRow } from './queue.ts'
+import type { InputSubmitMode } from './composer-submission.ts'
 
-/** Browser-runtime identity of one unsent image draft. */
+/** 由设置等插件给出的输入阻塞原因，清除后恢复输入框原有的提示。 */
+export interface ComposerBlock {
+  readonly reason: string
+}
+
+/** 以会话为单位的输入阻塞状态，在输入框挂载前也可以设置。 */
+export interface ComposerBlocks {
+  /** 设置或清除阻塞原因，相同原因不会重复通知。 */
+  set(sessionId: SessionId, block: ComposerBlock | undefined): void
+  /** 首次访问时创建该会话的状态，供输入框订阅。 */
+  storeFor(sessionId: SessionId): SnapshotStore<ComposerBlock | undefined>
+  /** 会话作用域销毁时删除相应状态。 */
+  forget(sessionId: SessionId): void
+}
+
+/** 浏览器中尚未发送的图片草稿身份。 */
 export type DraftAttachmentId = Branded<'DraftAttachmentId'>
 
 /**

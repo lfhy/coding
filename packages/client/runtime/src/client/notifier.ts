@@ -1,16 +1,7 @@
-// Notifier: subscription + batched notification primitive shared by Session and
-// SessionManager. Semantics: N markDirty calls collapse into one microtask flush, while
-// N markFrameDirty calls collapse into one animation-frame flush;
-// the flush rebuilds the snapshot cache BEFORE notifying (useSyncExternalStore requires a stable
-// getSnapshot reference). With no listeners the rebuild is skipped and only the dirty bit is set
-// (keeps frame storms cheap); the next getSnapshot rebuilds lazily.
-//
-// Freshness and notification are SEPARATE bits: a pull (ensureFresh) between
-// markDirty and the scheduled flush rebuilds the snapshot but must not
-// swallow the notification — push subscribers (object-layer watchers) would
-// otherwise starve whenever any reader pulls first.
-
-/** Subscription + batched notification primitive (shared by Session and SessionManager). */
+/**
+ * 会话和工作区共用的通知器。结构变更按微任务合并，流式更新按帧合并。
+ * 读取可以提前重建快照，但不能吞掉等待发布的通知。没有订阅者时延迟到下次读取才重建。
+ */
 export class Notifier {
   private listeners = new Set<() => void>()
   private dirty = false
@@ -18,13 +9,13 @@ export class Notifier {
   private scheduled: 'none' | 'microtask' | 'frame' = 'none'
   private scheduleGeneration = 0
 
-  /** @param rebuild - snapshot rebuild function injected by the owner (writes the owner's snapshotCache). */
+  /** @param rebuild - 持有方用于重建快照缓存的回调。 */
   constructor(private readonly rebuild: () => void) {}
 
   /**
-   * uSES subscription entry.
-   * @param listener - change callback.
-   * @returns the unsubscribe function.
+   * 订阅发布完成后的快照变更。
+   * @param listener 变更回调。
+   * @returns 取消订阅的函数。
    */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
@@ -33,7 +24,7 @@ export class Notifier {
     }
   }
 
-  /** State-change entry: mark dirty and schedule the batched flush. */
+  /** 结构变更在下一个微任务中批量发布。 */
   markDirty(): void {
     this.dirty = true
     this.notifyPending = true
@@ -41,7 +32,7 @@ export class Notifier {
     this.schedule('microtask')
   }
 
-  /** Stream-change entry: mark dirty and publish the cumulative state at most once per frame. */
+  /** 流式变更每帧最多发布一次累计状态。 */
   markFrameDirty(): void {
     this.dirty = true
     this.notifyPending = true
@@ -49,10 +40,7 @@ export class Notifier {
     this.schedule(typeof globalThis.requestAnimationFrame === 'function' ? 'frame' : 'microtask')
   }
 
-  /**
-   * Synchronous flush: controlled-input writes must notify in the same tick as
-   * onChange, or React rolls the DOM back to the stale value and the caret jumps to the end.
-   */
+  /** 受控输入须与 onChange 同步发布，避免 React 回写旧值并重置光标。 */
   notifyNow(): void {
     this.dirty = true
     this.notifyPending = true
@@ -60,10 +48,7 @@ export class Notifier {
     this.flush()
   }
 
-  /**
-   * Pre-getSnapshot check: rebuild synchronously when dirty (read path
-   * before first subscribe / while unobserved). Notification stays pending.
-   */
+  /** 同步读取前按需重建，保留已排队的通知。 */
   ensureFresh(): void {
     if (!this.dirty) return
     this.dirty = false

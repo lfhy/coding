@@ -13,10 +13,9 @@ import type {
 import type { MarkdownFileMentions } from 'coding-client-ui-primitives'
 import type { MessageId } from 'coding-client-connection/client'
 import type {} from 'coding-client-ui-layout/client'
-import type { ComposerBlock } from '../input/blocks.ts'
 import type {
-  ComposerKeyboard, DraftAttachmentId, EditSelection, InputActions, InputNotice, InputState,
-} from '../input/contract.ts'
+  ComposerBlock, ComposerKeyboard, DraftAttachmentId, EditSelection, InputActions, InputNotice, InputState,
+} from './input.ts'
 import type { createChatStore } from '../stores.ts'
 import type { ComposerSubmitGesture, InputSubmitMode } from './composer-submission.ts'
 import type { ChatNode, ChatNodeKind } from './chat-nodes.ts'

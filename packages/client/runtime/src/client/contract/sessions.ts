@@ -1,28 +1,98 @@
-/**
- * The outward sessions-service face — what `ctx.sessions` exposes to feature
- * packages and the renderer host, and therefore exactly what the test
- * runtime's sessions double must implement. Wire-pump entry points
- * (handleMuxEnvelope/handleConnected/refresh) and runtime internals stay on
- * the concrete class; cross-domain consumers keep the narrower
- * [SessionsPort](./sessions-port.ts). Widening this interface is the
- * explicit act of widening what features may do to the sessions domain.
- */
+/** 会话服务对外约定。工作区等其他模块只依赖更窄的 SessionsPort。 */
 import type { Context } from '@deepseek-ai/cordis'
 import type {
-  RpcResult, SessionId, SubagentAddress, WorkspaceId,
+  JobView, RpcError, RpcResult, SessionId, SubagentAddress, SubagentCatalog, WorkspaceId,
 } from 'coding-api-remotes/client'
 import type { HostObservable, SessionMaybeProvideInfo } from 'coding-client-ui-slots'
-import type { AgentContext } from '../agents/scope.ts'
-import type { SessionSearchResultItem } from '../sessions/manager.ts'
-import type {
-  SessionBinding, SessionListState, SessionProvideDescriptor,
-} from '../sessions/service.ts'
+import type { SessionProjectionMap } from 'coding-session-projection/types'
+import type { TypertClientRemote, TypertRemoteScopeApi } from 'coding-typert-protocol'
+import type { PendingInteractionStatus } from './pending.ts'
 import type { SessionFace } from './session.ts'
 import type { ObservableSnapshot } from './store.ts'
 
-export type { AgentContext } from '../agents/scope.ts'
+/** 携带 Agent 身份与对应 Remote 命名空间的客户端上下文。 */
+export type AgentContext = Omit<Context, 'remote'> & {
+  readonly remote: TypertClientRemote & TypertRemoteScopeApi<'agent'>
+}
 
-/** The sessions-service face injected as `ctx.sessions`. */
+/** 首次成功读取前为 pending，之后刷新和重连都保持 ready。 */
+export type SessionListPhase = 'pending' | 'ready'
+
+/** 单次侧栏搜索返回的会话命中片段。 */
+export interface SessionSearchResultItem {
+  sessionId: SessionId
+  snippet: string
+}
+
+/** 按父会话寻址的持久子会话目录及其加载状态。 */
+export interface SubagentCatalogSnapshot extends SubagentCatalog {
+  state: 'loading' | 'ready' | 'error'
+  error: RpcError | null
+}
+
+/** Host 会话列表与实时帧共同投影出的列表项。 */
+export interface SessionSummary {
+  id: SessionId
+  /** 日志中最新的持久标题。 */
+  title?: string
+  /** 展示标题优先使用持久标题，其次使用项目目录名，最后回退到会话标识。 */
+  displayTitle: string
+  cwd?: string
+  /** 会话实际运行的预设。未装配预设时缺省。 */
+  agentPreset?: string
+  parentId?: SessionId
+  /** 仅用于导航过滤，不能据此推断可续聊。 */
+  origin?: 'subagent'
+  running: boolean
+  /** 当前等待的用户交互，侧栏据此显示提醒。 */
+  pendingInteraction?: PendingInteractionStatus
+  /** 在未选中时完成且用户尚未打开，缺省视为未触发提醒。 */
+  completed?: boolean
+  /** 完整列表保留空白会话，由工作区视图过滤并按目录复用。 */
+  blank: boolean
+  updatedAt: number
+  /** 对象层保留的最新 Host 投影。 */
+  projectionValues?: Readonly<Partial<SessionProjectionMap>>
+}
+
+/** 列表与选择在同一快照中发布，确保侧栏高亮和会话视图同步。 */
+export interface SessionListState {
+  /** 维持 Host 列表顺序，不含只出现在层级导航中的子会话。 */
+  ids: SessionId[]
+  /** 包含列表项和当前正在查看的子会话。 */
+  byId: Record<SessionId, SessionSummary>
+  current: SessionId | undefined
+  phase: SessionListPhase
+  subagentsByParent: Readonly<Record<SessionId, SubagentCatalogSnapshot>>
+  /** 每个会话最近一次收到的后台任务，缺失表示没有任务。 */
+  jobsBySession: Readonly<Record<SessionId, readonly JobView[]>>
+  /** 普通会话导航没有子会话地址。 */
+  currentAddress: SubagentAddress | undefined
+}
+
+/** 每个会话作用域内身份稳定的装配句柄，插件只能访问会话的公开接口。 */
+export interface SessionBinding {
+  readonly sessionId: SessionId
+  readonly session: SessionFace
+  readonly ctx: AgentContext
+}
+
+/** 插件为一个会话贡献的标准属性，订阅源由渲染器绑定为 hook。 */
+export interface SessionProvideContribution {
+  hooks?: Record<string, HostObservable<unknown>>
+  props?: Record<string, unknown>
+}
+
+/** 预先声明贡献项名称，使没有当前会话时也能保持同一套标准属性。 */
+export interface SessionProvideDescriptor {
+  /** hook 基名，例如 input 会绑定为 useInput。 */
+  hooks?: readonly string[]
+  props?: readonly string[]
+  /** 为一个确定的会话解析全部声明项。 */
+  resolve(binding: SessionBinding): SessionProvideContribution
+}
+
+/** 通过 ctx.sessions 提供的会话服务。 */
 export interface ISessions {
   /** The useSessions standard feed (list rows + current selection; read face — writes stay inside the domain). */
   readonly list: ObservableSnapshot<SessionListState>

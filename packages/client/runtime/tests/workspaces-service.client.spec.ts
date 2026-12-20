@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SessionId, WorkspaceId, WorkspaceView } from 'coding-api-remotes/client'
 import { SessionRuntime } from '../src/client/sessions/service.ts'
 import { WorkspaceManager } from '../src/client/workspaces/manager.ts'
+import { remoteWorkspaceDisplayPath } from '../src/client/remote-workspace.ts'
 import {
-  DirectoryBrowseError, remoteWorkspaceDisplayPath, WorkspaceCreateError, WorkspaceRuntime,
+  DirectoryBrowseError, WorkspaceCreateError, WorkspaceRuntime,
 } from '../src/client/workspaces/service.ts'
 import { FakeApiClient, deferred, err, fakeRemote, ok } from './fake-api.client.ts'
 

@@ -1,9 +1,9 @@
-/** Assistant block classifier (moved here with sessions/conversation.ts). */
+/** Assistant block classifier (moved here with sessions/assistant-blocks.ts). */
 
 import { describe, expect, it } from 'vitest'
 import { AttachmentId } from 'coding-attachment'
 import type { ContentBlock } from 'coding-api-remotes/client'
-import { toAssistantBlock, toAssistantBlocks } from '../src/client/sessions/conversation.ts'
+import { toAssistantBlock, toAssistantBlocks } from '../src/client/sessions/assistant-blocks.ts'
 
 describe('toAssistantBlock', () => {
   it('classifies the four block shapes', () => {

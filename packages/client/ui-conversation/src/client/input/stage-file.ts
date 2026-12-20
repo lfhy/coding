@@ -1,6 +1,6 @@
 /** 非图片文件经同源 Host 暂存到本机 Home；只返回真实已发布路径。 */
 
-import { stagedFilePathName } from '../contract/staged-file-mention.ts'
+import { FileStageError, stagedFilePathName } from '../contract/staged-file-mention.ts'
 
 const MAX_FILE_BYTES = 32 * 1024 * 1024
 
@@ -38,9 +38,4 @@ export async function stageConversationFile(sessionId: string, file: File): Prom
   if (typeof value !== 'object' || value === null || !('path' in value) || typeof value.path !== 'string'
     || stagedFilePathName(value.path) === undefined) throw new FileStageError(0)
   return value.path
-}
-
-/** 暂存失败只携带状态码，绝不把服务端内部路径显示给用户。 */
-export class FileStageError extends Error {
-  constructor(readonly status: number) { super('File staging failed') }
 }

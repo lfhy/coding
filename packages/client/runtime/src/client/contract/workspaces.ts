@@ -1,16 +1,37 @@
-/**
- * The outward workspaces-service face — what `ctx.workspaces` exposes to
- * feature packages and the renderer host, and therefore exactly what the
- * test runtime's workspaces double must implement. Wire-pump entry points
- * (handleHostEnvelope/handleConnected/refresh/startInitialSelection) stay on
- * the concrete class. Widening this interface is the explicit act of
- * widening what features may do to the workspaces domain.
- */
-import type { DirectoryListing, SessionId, WorkspaceId, WorkspaceView } from 'coding-api-remotes/client'
-import type { WorkspaceListState } from '../workspaces/service.ts'
+/** 工作区服务对外约定。列表刷新、推送和初次导航由运行时内部处理。 */
+import type { DirectoryListing, RpcError, SessionId, WorkspaceId, WorkspaceView } from 'coding-api-remotes/client'
 import type { ObservableSnapshot } from './store.ts'
 
-/** The workspaces-service face injected as `ctx.workspaces`. */
+/** 工作区列表首次成功加载后不再退回 pending。 */
+export type WorkspaceListPhase = 'pending' | 'ready'
+
+/** 工作区目录、会话基线和默认目标的统一投影。 */
+export interface WorkspaceListState {
+  items: readonly WorkspaceView[]
+  /** Host 顺序的全局归档集合，列表隐藏这些会话，日志和工作区记录仍保留。 */
+  archivedSessionIds: readonly SessionId[]
+  state: 'idle' | 'loading' | 'error'
+  phase: WorkspaceListPhase
+  error: RpcError | null
+  /** 工作区和会话列表都成功加载过才为真。 */
+  baselinesReady: boolean
+  /** 不改变列表顺序，根据最近使用时间推导默认目标。 */
+  recentWorkspaceId: WorkspaceId | undefined
+  /** 最近一次显式新建会话失败，供界面按目标重试。 */
+  startSessionError?: WorkspaceStartSessionError
+}
+
+/** 面向 UI 投影、可重试的新建会话失败。 */
+export interface WorkspaceStartSessionError {
+  /** 单调递增，新尝试会替换旧错误。 */
+  attempt: number
+  /** 失败动作选中的工作区，供重试沿用。 */
+  workspaceId: WorkspaceId
+  /** 从拒绝原因提取、可安全展示的文本。 */
+  message: string
+}
+
+/** 通过 ctx.workspaces 提供的工作区服务。 */
 export interface IWorkspaces {
   /** The useWorkspaces standard feed (read face — writes stay inside the domain). */
   readonly list: ObservableSnapshot<WorkspaceListState>

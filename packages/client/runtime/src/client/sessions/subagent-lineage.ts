@@ -5,8 +5,7 @@
  * @module coding-client-runtime/client/sessions/subagent-lineage
  */
 import type { SessionId } from 'coding-api-remotes/client'
-import type { SessionSummary } from './service.ts'
-import type { SubagentCatalogSnapshot } from './manager.ts'
+import type { SessionSummary, SubagentCatalogSnapshot } from '../contract/sessions.ts'
 
 /** Descendant counts projected for one possible parent session. */
 export interface SubagentDescendantSummary {

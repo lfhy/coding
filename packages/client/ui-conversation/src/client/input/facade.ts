@@ -8,10 +8,10 @@ import type {
 import type {
   DraftAttachmentId, EditRange, EditSelection, InputActions, InputEffect, InputNotice, InputState,
   Occurrence, PasteComponent, QueuedMessage, SessionInput, SubmitAttempt,
-} from './contract.ts'
+} from '../contract/input.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
 import { InputMachine, argsAfter, projectClipboard } from './machine.ts'
-import { stagedPasteComponents } from './staged-reference.ts'
+import { stagedPasteComponents } from '../contract/staged-file-mention.ts'
 import { transferDraft } from './draft-transfer.ts'
 
 /** Popup face the shell needs (dismissal only; typed structurally to avoid a value import). */

@@ -1,10 +1,5 @@
-/**
- * Draft decoration pure core (references render from occurrence ranges; the
- * claim token renders as a mirror-layer
- * highlight, the claim hint as ghost text). Zero React — the skeleton renders
- * the instructions; tests drive this directly.
- */
-import type { InputState } from './contract.ts'
+/** 从草稿引用区间和命令状态计算输入框的图标、镜像高亮和补全文字。 */
+import type { InputState } from '../contract/input.ts'
 
 /** The claim-token highlight range (always draft-leading while the watch holds). */
 export interface TokenRange {

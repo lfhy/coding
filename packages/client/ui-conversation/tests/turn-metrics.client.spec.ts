@@ -2,8 +2,9 @@
 
 import { describe, expect, it } from 'vitest'
 import type { AssistantMessageNode, ConversationNode, UserMessageNode } from 'coding-client-runtime/client'
-import { assistantStepReading, deriveTurnMetrics } from '../src/client/chat/turn-metrics.ts'
-import { formatLatencySeconds, formatTokensPerSecond } from '../src/client/chat/message-chrome.ts'
+import { assistantStepReading, deriveTurnMetrics } from '../src/client/turn-metrics.ts'
+import { formatLatencySeconds } from '../src/client/chat/message-chrome.ts'
+import { formatTokensPerSecond } from '../src/client/statistics.ts'
 
 interface StepSpec {
   seq: number

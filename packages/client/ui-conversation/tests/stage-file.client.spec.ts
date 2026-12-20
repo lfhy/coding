@@ -3,7 +3,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { displayStagedFiles, stagedFileMentions, stagedFileName } from '../src/client/contract/staged-file-mention.ts'
-import { FileStageError, stageConversationFile } from '../src/client/input/stage-file.ts'
+import { FileStageError } from '../src/client/contract/staged-file-mention.ts'
+import { stageConversationFile } from '../src/client/input/stage-file.ts'
 
 afterEach(() => { vi.unstubAllGlobals() })
 

@@ -10,7 +10,7 @@ import type { UseProjection } from 'coding-client-runtime/client'
 import type {} from 'coding-token-meter/client'
 import { Tooltip } from 'coding-client-ui-primitives'
 import type { ComposerBarProps } from '../contract/slots.ts'
-import { contextOccupancy, formatTokens } from '../chat/StatsLine.tsx'
+import { contextOccupancy, formatTokens } from '../statistics.ts'
 import css from './ContextMeter.module.css'
 
 /** Ring geometry: 14px viewBox, 2px stroke. */

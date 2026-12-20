@@ -5,7 +5,7 @@ import type {
 } from 'coding-api-remotes/client'
 import { transportError } from 'coding-host-apiproxy/api'
 import type { ObservableSnapshot } from '../contract/store.ts'
-import { Notifier } from '../sessions/notifier.ts'
+import { Notifier } from '../notifier.ts'
 
 /** 本地工作区在 Host 实体化前保留的创建输入；标题只用于首次注册。 */
 export type WorkspaceCreateInput = { path: string; title?: string }

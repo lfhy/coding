@@ -8,40 +8,8 @@ import type {
 import type { SnapshotStore } from '../contract/store.ts'
 import { createSnapshotStore } from '../contract/store.ts'
 import type { SessionsPort, SessionsPortList } from '../contract/sessions-port.ts'
-import type { IWorkspaces } from '../contract/workspaces.ts'
-import { WorkspaceManager, type WorkspaceListPhase } from './manager.ts'
-
-/** Workspace list plus the two-baseline readiness and default-target projection. */
-export interface WorkspaceListState {
-  items: readonly WorkspaceView[]
-  /**
-   * Registry-global archive set in Host order: grouping surfaces hide these
-   * sessions everywhere (workspace groups and the ungrouped bucket) while
-   * their session logs and workspace accounting slots remain. A plain array
-   * (store-engine vocabulary; immer drafts reject Sets) — membership lookups
-   * build their own transient Set.
-   */
-  archivedSessionIds: readonly SessionId[]
-  state: 'idle' | 'loading' | 'error'
-  phase: WorkspaceListPhase
-  error: RpcError | null
-  /** True only after both workspace.list and session.list have succeeded. */
-  baselinesReady: boolean
-  /** Most recently active Workspace, derived without changing `items` order. */
-  recentWorkspaceId: WorkspaceId | undefined
-  /** 最近一次显式新建会话失败；供界面按目标重试。 */
-  startSessionError?: WorkspaceStartSessionError
-}
-
-/** 面向 UI 投影、可重试的新建会话失败。 */
-export interface WorkspaceStartSessionError {
-  /** 单调递增的 attempt；新尝试会替换旧错误。 */
-  attempt: number
-  /** 失败动作选中的工作区，供重试沿用。 */
-  workspaceId: WorkspaceId
-  /** 从拒绝原因提取、可安全展示的文本。 */
-  message: string
-}
+import type { IWorkspaces, WorkspaceListState, WorkspaceStartSessionError } from '../contract/workspaces.ts'
+import { WorkspaceManager } from './manager.ts'
 
 /** 将会话创建错误压成不重复操作前缀的可显示文本。 */
 function startSessionErrorMessage(reason: unknown): string {
@@ -73,26 +41,6 @@ export class DirectoryBrowseError extends Error {
 
 /** Host 打开失败时的稳定上下文前缀；Host 与 Client 共用同一个，避免重复。 */
 const PATH_OPEN_FAILED = 'path open failed: '
-
-/** 命中远端占位目录本身或其内部路径：捕获远端目录名与相对剩余部分。 */
-const REMOTE_WORKSPACE_SEGMENT = /(?:^|[\\/])remote-workspaces[\\/][a-f0-9]{20}[\\/]([A-Za-z0-9_-]+)-[a-f0-9]{20}((?:[\\/].*)?)$/u
-
-/**
- * 把远端工作区的本地占位路径换成可展示的名字。
- *
- * marker 目录名是 `<远端目录名>-<20 位哈希>`，哈希只是本地路由身份；界面里显示它等于
- * 把内部标识当成路径给用户看。占位目录本身显示成远端目录名，目录内部显示成
- * `<远端目录名>/<相对路径>`。非远端路径返回 `undefined`，调用方据此保留原路径。
- * @param path - 会话 cwd 或工具调用的工作目录。
- * @returns 可展示的名字；不是远端占位路径时为 undefined。
- */
-export function remoteWorkspaceDisplayPath(path: string): string | undefined {
-  const matched = REMOTE_WORKSPACE_SEGMENT.exec(path)
-  const label = matched?.[1]
-  if (label === undefined) return undefined
-  const rest = (matched?.[2] ?? '').replace(/^[\\/]+/u, '')
-  return rest === '' ? label : `${label}/${rest}`
-}
 
 export class WorkspaceRuntime implements IWorkspaces {
   /** UI-facing immutable projection; the manager remains wire truth. */

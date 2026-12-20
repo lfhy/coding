@@ -1,9 +1,4 @@
-// ConversationSnapshot / ConversationNode: the only data shape the logic layer feeds the UI.
-// Publication contract: every change swaps the top-level object; unchanged
-// substructures keep their references (the React.memo premise). Chat node and
-// Location stores are stable live readers, so old snapshots are not time-point
-// views. callId/approvalId stay plain string here (narrow to real brands when
-// convenient).
+/** 会话对外发布的快照。顶层对象随变更替换，未变的子结构和按键读取器保持身份稳定。 */
 
 import type { CommandId } from 'coding-commands/brand'
 import type { MessageId } from 'coding-llm/brand'
@@ -15,11 +10,25 @@ import type {
   RpcError, SessionId, SubagentAddress, ToolCallView, ToolResultView,
 } from 'coding-api-remotes/client'
 import type { PendingInteraction } from './pending.ts'
-import type { ContextProvenanceView, KnownContextForm } from './context-provenance.ts'
 import type {
   ChatConversationViewNode, ConversationTimelineSnapshot, ConversationViewSnapshotStore,
-} from '../contract/conversation.ts'
+} from './conversation.ts'
 export type { TodoItem }
+
+/** 从其他会话召回的内容和一般注入内容分别展示。 */
+export type ContextRole = 'inject' | 'recall'
+
+/** 来自持久消息来源的角色和生产者名称，无法识别来源时不显示名称。 */
+export interface ContextProvenanceView {
+  role: ContextRole
+  label: string | null
+}
+
+/** 客户端能按独立样式呈现的上下文类型，未识别的类型仍保留原始消息。 */
+export const KNOWN_FORMS = ['instructions', 'catalog', 'snapshot', 'notice', 'relay', 'recall'] as const
+
+/** 上下文类型的可展示子集。 */
+export type KnownContextForm = typeof KNOWN_FORMS[number]
 
 /** Request configuration recorded for one provider call. */
 export interface AssistantRequestConfig {
@@ -47,30 +56,6 @@ export type AssistantBlock =
   | { kind: 'image'; attachment: ImageAttachmentRef }
   | { kind: 'tool-call'; callId: string; name: string; argsRaw: string }
   | { kind: 'other'; block: unknown }
-
-/**
- * core ContentBlock[] -> AssistantBlock[] (classifier shared by finalized messages and partial block-end).
- * @param content - core content blocks verbatim.
- * @returns UI-classified blocks in source order.
- */
-export function toAssistantBlocks(content: readonly ContentBlock[]): AssistantBlock[] {
-  return content.map(toAssistantBlock)
-}
-
-/**
- * Classify one block (ToolCallBlock fields are id/arguments, mapped to callId/argsRaw).
- * @param block - one core content block.
- * @returns the UI classification.
- */
-export function toAssistantBlock(block: ContentBlock): AssistantBlock {
-  switch (block.type) {
-    case 'text': return { kind: 'text', text: block.text }
-    case 'reasoning': return { kind: 'reasoning', text: block.text }
-    case 'image': return { kind: 'image', attachment: block.attachment }
-    case 'tool-call': return { kind: 'tool-call', callId: String(block.id), name: block.name, argsRaw: block.arguments }
-    default: return { kind: 'other', block }
-  }
-}
 
 /** A finalized user message. */
 export interface UserMessageNode {

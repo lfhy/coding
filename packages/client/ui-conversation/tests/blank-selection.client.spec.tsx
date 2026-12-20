@@ -8,7 +8,7 @@ import { createSnapshotStore } from 'coding-client-runtime/client'
 import type { PageRoute } from 'coding-client-ui-layout/client'
 import { apply, inject } from '../src/client/apply.ts'
 import type { ConversationInjected } from '../src/client/contract/slots.ts'
-import type { DraftAttachmentId } from '../src/client/input/contract.ts'
+import type { DraftAttachmentId } from '../src/client/contract/input.ts'
 
 const SOURCE = 'work-blank' as SessionId
 const HOME = 'home-blank' as SessionId

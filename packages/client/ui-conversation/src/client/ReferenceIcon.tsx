@@ -3,10 +3,10 @@ import {
   IconBrowseOutline16, IconFolderClose16,
 } from 'coding-client-ui-primitives'
 
-/** Reference domains with distinct composer and transcript glyphs. */
+/** 输入框和消息列表共用的三类引用标识。 */
 export type ReferenceIconKind = 'session' | 'file' | 'folder'
 
-/** Props shared by inline reference glyphs. */
+/** 行内引用的小图标属性。 */
 export interface ReferenceIconProps {
   kind: ReferenceIconKind
   size?: number
@@ -14,9 +14,9 @@ export interface ReferenceIconProps {
 }
 
 /**
- * Render the icon that identifies one inline reference domain.
- * @param props - Reference kind, optional size, and optional CSS class.
- * @returns The corresponding current-color SVG glyph.
+ * 在输入框与对话正文中以相同图标表示相同类型的引用。
+ * @param props 引用类型、可选图标尺寸和样式类。
+ * @returns 随文字颜色变化的引用图标。
  */
 export function ReferenceIcon({ kind, size = 16, className }: ReferenceIconProps): ReactNode {
   switch (kind) {

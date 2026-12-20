@@ -2,7 +2,7 @@ import { isImageEnvelope } from 'coding-llm/src/image-envelope.ts'
 import type { ContentBlock } from 'coding-llm/types'
 import type { MuxFrame } from 'coding-api-remotes/client'
 import type { SessionEvent } from 'coding-session/types'
-import type { QueuedMessage } from './conversation.ts'
+import type { QueuedMessage } from '../contract/snapshot.ts'
 
 const QUEUE_PREVIEW_CHARS = 200
 

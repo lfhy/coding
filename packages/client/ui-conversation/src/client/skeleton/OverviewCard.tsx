@@ -7,10 +7,7 @@ import type { PropsLocale, PropsRenderSlots, PropsRuntime } from 'coding-client-
 // 投影键由各自能力包声明，卡片只消费现有会话数据。
 import type {} from 'coding-session-stats/client'
 import type {} from 'coding-token-meter/client'
-import { formatTokensPerSecond } from '../chat/message-chrome.ts'
-import {
-  billedInputTokens, cacheHitPercent, deriveStats, formatDuration, formatTokens,
-} from '../chat/StatsLine.tsx'
+import { billedInputTokens, cacheHitPercent, deriveStats, formatDuration, formatTokens, formatTokensPerSecond } from '../statistics.ts'
 import css from './OverviewCard.module.css'
 
 const NO_JOBS: readonly JobView[] = []

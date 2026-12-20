@@ -1,6 +1,4 @@
-// PendingWait: the carrier-protocol half of a pending host interaction. The runtime owns only
-// envelope knowledge (rpcId backfill into a client-response); domain result encoding belongs to
-// the interaction's consumer package.
+/** 待处理交互的载体。会话保留请求身份，交互所有者只需生成对应领域的响应。 */
 
 import type {
   ClientResponse, MuxFrame, RpcId, RpcReceipt, SessionId,

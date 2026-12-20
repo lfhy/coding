@@ -11,8 +11,7 @@
 import type { ClientContext, ISessions, SessionBinding, SessionFace, SessionId } from 'coding-client-runtime/client'
 import type { InputTriggerController, SubmitImageAttachment, SubmitOutcome } from 'coding-client-ui-input-trigger/client'
 import type { TranslateNS } from 'coding-client-locale/client'
-import { queueReadFaceOf } from '../queue/store.ts'
-import type { ComposerKeyboard, DraftAttachmentId, SessionInputResolver, SessionInput } from './contract.ts'
+import type { ComposerKeyboard, DraftAttachmentId, SessionInputResolver, SessionInput } from '../contract/input.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
 import type { PopupDismissFace } from './facade.ts'
 import { SessionInputShell } from './facade.ts'
@@ -76,7 +75,11 @@ export class InputHub implements SessionInputResolver {
       actx,
       inputTriggers: () => this.controller(actx),
       popup: () => this.popup(actx),
-      queue: queueReadFaceOf(session),
+      // 输入框直接订阅会话队列，沿用稳定数组引用，避免维护第二份收件箱。
+      queue: {
+        getSnapshot: () => session.getSnapshot().queue,
+        subscribe: listener => session.subscribe(listener),
+      },
       defaultSink: (text, imageIds, mode, signal) => this.sink(session, text, imageIds, mode, signal),
       steerQueue: () => { void this.steerQueue(session, shell) },
       commandImages: {

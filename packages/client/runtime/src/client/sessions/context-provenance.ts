@@ -1,31 +1,5 @@
-// Context source projection: the role and the human-facing producer name
-// of one logged non-user `user/message`, read from its durable `source` alone.
-// The client keeps no table of known plugin ids — a renamed or newly mounted
-// producer must never need a client release to stay identifiable, and a resumed
-// or foreign log must project the same way as a live one.
-
-/**
- * Which model-facing role a logged non-user message plays.
- *
- * `recall` marks material lifted out of another session's log; `inject` marks
- * every other producer-supplied context. Mid-turn steering is the third role
- * the transcript distinguishes, but it has its own event and node kind
- * (`steering/message` / `SteeringMessageNode`) and never reaches here.
- */
-export type ContextRole = 'inject' | 'recall'
-
-/** Role and producer name presented for one logged non-user message. */
-export interface ContextProvenanceView {
-  /** The role this context plays in the model-facing conversation. */
-  role: ContextRole
-  /**
-   * Producer name for the row header, taken from the durable source: the
-   * instruction paths, the referenced session titles, the plugin id, or the
-   * bare source kind for a producer this UI version does not know. Null only
-   * when the source carries no readable kind at all.
-   */
-  label: string | null
-}
+/** 只从日志中的来源元数据投影上下文，确保更名或跨版本回放时仍能识别生产者。 */
+import { KNOWN_FORMS, type ContextProvenanceView, type KnownContextForm } from '../contract/snapshot.ts'
 
 /** One durable source narrowed to the readable-record shape; null for anything else. */
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -107,21 +81,9 @@ export function contextProvenance(source: unknown): ContextProvenanceView {
 }
 
 /**
- * Context forms this UI version renders with a dedicated presentation. The
- * durable vocabulary (`ContextForm` in `dsh-llm`) may already be wider — an
- * unrecognized or absent value degrades to the opaque presentation rather than
- * dropping the row, so a log written by a newer or foreign producer still
- * renders.
- */
-const KNOWN_FORMS = ['instructions', 'catalog', 'snapshot', 'notice', 'relay', 'recall'] as const
-
-/** One durable context form this UI version knows how to present. */
-export type KnownContextForm = typeof KNOWN_FORMS[number]
-
-/**
- * Read the producer-declared form off one durable message source.
- * @param source - the logged `user/message` source, exactly as recorded.
- * @returns the form when this UI version presents it, otherwise null (opaque).
+ * 读取生产者声明的上下文形式。
+ * @param source 日志中记录的消息来源。
+ * @returns 可识别的类型，未知类型返回 null。
  */
 export function contextForm(source: unknown): KnownContextForm | null {
   const record = asRecord(source)
