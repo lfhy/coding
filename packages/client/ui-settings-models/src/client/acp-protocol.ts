@@ -3,6 +3,15 @@
 /** 支持受管 ACP 的程序。 */
 export type AcpProgram = 'codex' | 'opencode'
 
+/** CLI 报告的本机登录状态。 */
+export type AcpLoginState = 'configured' | 'missing' | 'unknown'
+
+/** 登录终端最终回执，completed 仅表示 CLI 正常结束。 */
+export type AcpLoginResult = 'completed' | 'cancelled' | 'timeout' | 'failed' | 'busy'
+
+/** 登录连接仅接收终端输出和固定状态。 */
+export type AcpLoginFrame = { type: 'ready' } | { type: 'output'; data: string } | { type: 'result'; state: AcpLoginResult }
+
 /** 每个 ACP 程序独立持有的配置来源。 */
 export type AcpProfile =
   | { readonly kind: 'default' }
@@ -107,6 +116,40 @@ function versionOf(value: unknown): string | undefined {
 
 function programOf(value: unknown): AcpProgram | undefined {
   return value === 'codex' || value === 'opencode' ? value : undefined
+}
+
+/**
+ * 校验本机 CLI 登录状态回执。未知状态不会作为已登录处理。
+ * @param value Host 返回的未知 JSON。
+ * @param program 发起查询的程序。
+ * @returns 合法的状态，无效回执时为空。
+ */
+export function parseAcpLoginState(value: unknown, program: AcpProgram): AcpLoginState | undefined {
+  const envelope = objectOf(value)
+  const payload = objectOf(envelope?.ok === true ? envelope.value : undefined)
+  if (!envelope || !exactKeys(envelope, ['ok', 'value']) || !payload || !exactKeys(payload, ['program', 'state'])
+    || payload.program !== program) return undefined
+  return payload.state === 'configured' || payload.state === 'missing' || payload.state === 'unknown' ? payload.state : undefined
+}
+
+/**
+ * 解码专用登录终端的 WebSocket 帧，不接受任意命令或底层错误对象。
+ * @param raw WebSocket 文本消息。
+ * @returns 校验后的消息，无效数据时为空。
+ */
+export function parseAcpLoginFrame(raw: unknown): AcpLoginFrame | undefined {
+  if (typeof raw !== 'string' || raw.length > 4 * 1024 * 1024) return undefined
+  try {
+    const frame = objectOf(JSON.parse(raw) as unknown)
+    if (!frame) return undefined
+    if (frame.type === 'ready' && exactKeys(frame, ['type'])) return { type: 'ready' }
+    if (frame.type === 'output' && exactKeys(frame, ['type', 'data']) && typeof frame.data === 'string') {
+      return { type: 'output', data: frame.data }
+    }
+    if (frame.type === 'result' && exactKeys(frame, ['type', 'state']) && (frame.state === 'completed' || frame.state === 'cancelled'
+      || frame.state === 'timeout' || frame.state === 'failed' || frame.state === 'busy')) return { type: 'result', state: frame.state }
+  } catch { /* 不显示协议原文。 */ }
+  return undefined
 }
 
 function parseSystem(value: unknown): AcpSystemStatus | undefined {

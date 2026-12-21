@@ -4,8 +4,10 @@ import { connect } from 'node:net'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
 import WebServer from 'coding-host-webserver'
+import WebSocket from 'ws'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -27,6 +29,7 @@ import AcpManager from '../src/index.ts'
 import { AcpChannels } from '../src/connections.ts'
 import { channelId } from '../src/channel.ts'
 import type { ManagedInstallOptions } from 'coding-acp-managed-install'
+import type { SubprocessOutcome, SubprocessSpawnSpec, SubprocessTerminalSpawnSpec } from 'coding-subprocess'
 
 interface ResponseBody { readonly ok: boolean; readonly value?: unknown; readonly error?: string }
 
@@ -43,7 +46,7 @@ async function boot(): Promise<void> {
   ctx.provide('connection', { requestRejection: checks } as never)
   await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
   await ctx.plugin(AcpManager, {
-    root, nodePath: process.execPath, installTimeoutMs: 10_000, connectTimeoutMs: 10_000, metadataTimeoutMs: 10_000,
+    root, nodePath: process.execPath, installTimeoutMs: 10_000, connectTimeoutMs: 10_000, loginTimeoutMs: 10_000, metadataTimeoutMs: 10_000,
   }).await()
   origin = `http://127.0.0.1:${String(ctx.webServer.port)}`
 }
@@ -59,6 +62,31 @@ function post(body: unknown, headers: Record<string, string> = {}): Promise<{ st
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
   })
+}
+
+function change(path: string, body: unknown) {
+  return request('/api/acp/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+function loginSocket(selection: object, requestOrigin = origin) {
+  const url = new URL('/api/acp/login', origin)
+  url.protocol = 'ws:'
+  url.search = new URLSearchParams({ selection: JSON.stringify(selection), cols: '80', rows: '24' }).toString()
+  const socket = new WebSocket(url, { origin: requestOrigin })
+  const frames: unknown[] = []
+  socket.on('message', (data) => {
+    const bytes = Array.isArray(data) ? Buffer.concat(data) : data instanceof ArrayBuffer ? Buffer.from(data) : data
+    frames.push(JSON.parse(bytes.toString('utf8')) as unknown)
+  })
+  return { socket, frames }
+}
+
+function loginTerminal() {
+  const output = new PassThrough()
+  const done = Promise.withResolvers<SubprocessOutcome>()
+  const finish = (exitCode: number | null): void => { output.end(); done.resolve({ exitCode, signal: null }) }
+  return { output, done: done.promise, finish, write: vi.fn(async (_data: string) => {}), resize: vi.fn(async () => {}),
+    terminate: vi.fn(async () => { finish(null) }) }
 }
 
 async function rawHost(host: string): Promise<string> {
@@ -100,9 +128,113 @@ afterEach(async () => {
   if (root !== undefined) await rm(root, { recursive: true, force: true })
   root = undefined
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 describe('ACP manager routes', () => {
+  it('登录终端只运行所选 CLI 的固定登录命令，停稳后才释放连接操作', async () => {
+    await boot()
+    const terminal = loginTerminal()
+    const spawnTerminal = vi.fn(async (_spec: SubprocessTerminalSpawnSpec) => terminal)
+    ctx!.provide('subprocess', { spawnTerminal } as never)
+    const resolve = vi.spyOn(AcpChannels.prototype, 'resolveCli').mockResolvedValue({ executable: '/trusted/codex', version: '0.179.0' })
+    const options = { program: 'codex', source: 'managed', profile: { kind: 'isolated' } }
+    const { socket, frames } = loginSocket(options)
+    try {
+      await vi.waitFor(() => { expect(frames).toContainEqual({ type: 'ready' }) })
+      expect(resolve).toHaveBeenCalledWith(options, expect.any(AbortSignal))
+      expect(spawnTerminal).toHaveBeenCalledTimes(1)
+      const spec = spawnTerminal.mock.calls[0]![0]
+      expect(spec.argv).toEqual(expect.arrayContaining(['/usr/bin/env', '-u', 'NO_BROWSER', '/trusted/codex', 'login']))
+      expect(spec).toMatchObject({ cwd: root, env: { CODEX_HOME: join(root!, 'profiles', 'codex') }, cols: 80, rows: 24 })
+      expect((await change('connect', options)).status).toBe(409)
+      expect((await change('profile', { program: 'opencode' })).status).toBe(200)
+      terminal.output.write('Sign in in the browser')
+      await vi.waitFor(() => { expect(frames).toContainEqual({ type: 'output', data: 'Sign in in the browser' }) })
+      socket.send(JSON.stringify({ type: 'input', data: 'example-input' }))
+      socket.send(JSON.stringify({ type: 'resize', cols: 70, rows: 16 }))
+      await vi.waitFor(() => { expect(terminal.write).toHaveBeenCalledWith('example-input'); expect(terminal.resize).toHaveBeenCalledWith(70, 16) })
+      terminal.finish(0)
+      await vi.waitFor(() => { expect(frames).toContainEqual({ type: 'result', state: 'completed' }) })
+      expect(terminal.terminate).toHaveBeenCalledTimes(1)
+      expect((await change('profile', { program: 'codex' })).status).toBe(200)
+    } finally { socket.terminate() }
+  })
+
+  it('拒绝跨源及任意命令，取消 OpenCode 登录并保留所选配置', async () => {
+    await boot()
+    const terminal = loginTerminal()
+    const spawnTerminal = vi.fn(async (_spec: SubprocessTerminalSpawnSpec) => terminal)
+    ctx!.provide('subprocess', { spawnTerminal } as never)
+    vi.spyOn(AcpChannels.prototype, 'resolveCli').mockResolvedValue({ executable: '/trusted/opencode', version: '1.19.6' })
+    const options = { program: 'opencode', source: 'system', profile: { kind: 'isolated' } }
+    for (const [selection, site, status] of [[options, 'http://evil.example', 403],
+      [{ ...options, command: 'other' }, origin, 400]] as const) {
+      const { socket } = loginSocket(selection, site)
+      await expect(new Promise((_, reject) => { socket.once('error', reject) })).rejects.toThrow(String(status))
+    }
+    expect(spawnTerminal).not.toHaveBeenCalled()
+    const { socket, frames } = loginSocket(options)
+    try {
+      await vi.waitFor(() => { expect(frames).toContainEqual({ type: 'ready' }) })
+      const directory = join(root!, 'profiles', 'opencode')
+      expect(spawnTerminal).toHaveBeenCalledTimes(1)
+      const spec = spawnTerminal.mock.calls[0]![0]
+      expect(spec.argv).toEqual(expect.arrayContaining(['/trusted/opencode', 'auth', 'login']))
+      expect(spec.env).toMatchObject({ OPENCODE_CONFIG: join(directory, 'opencode.json'), XDG_DATA_HOME: join(directory, 'data') })
+      socket.send(JSON.stringify({ type: 'cancel' }))
+      await vi.waitFor(() => { expect(frames).toContainEqual({ type: 'result', state: 'cancelled' }) })
+      expect(terminal.terminate).toHaveBeenCalledTimes(1)
+      expect((await change('profile', { program: 'opencode' })).status).toBe(200)
+    } finally { socket.terminate() }
+  })
+
+  it('关闭登录 WebSocket 会回收进程并允许重试', async () => {
+    await boot()
+    const first = loginTerminal()
+    const second = loginTerminal()
+    const spawnTerminal = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    ctx!.provide('subprocess', { spawnTerminal } as never)
+    vi.spyOn(AcpChannels.prototype, 'resolveCli').mockResolvedValue({ executable: '/trusted/codex', version: '0.179.0' })
+    const options = { program: 'codex', source: 'system' }
+    const { socket, frames } = loginSocket(options)
+    await vi.waitFor(() => { expect(frames).toContainEqual({ type: 'ready' }) })
+    socket.close()
+    await vi.waitFor(() => { expect(first.terminate).toHaveBeenCalledTimes(1) })
+    const retry = loginSocket(options)
+    try { await vi.waitFor(() => { expect(retry.frames).toContainEqual({ type: 'ready' }) }) }
+    finally { retry.socket.close() }
+  })
+
+  it('使用 CLI 的登录查询，只投影本机状态，不回显凭据或提供方信息', async () => {
+    await boot()
+    function outcome(exitCode: number, stdout: string, stderr = '') {
+      const stream = (text: string) => ({ readFrom: () => ({ text, lossy: false }) })
+      return { done: Promise.resolve({ exitCode, signal: null }), collected: { stdout: stream(stdout), stderr: stream(stderr) },
+        terminate: vi.fn(), waitForExit: vi.fn(async () => true) }
+    }
+    const spawn = vi.fn<(spec: SubprocessSpawnSpec) => ReturnType<typeof outcome>>().mockReturnValueOnce(outcome(1, '', 'Not logged in\n'))
+      .mockReturnValueOnce(outcome(0, 'Logged in using ChatGPT'))
+      .mockReturnValueOnce(outcome(0, '┌  Credentials /private/auth.json\n│\n●  PrivateProvider api\n└  1 credentials\n'))
+      .mockReturnValueOnce(outcome(0, 'unrecognized response'))
+    ctx!.provide('subprocess', { spawn } as never)
+    vi.spyOn(AcpChannels.prototype, 'resolveCli').mockImplementation(async ({ program }) => ({ executable: '/trusted/' + program, version: '1.19.6' }))
+    const codex = { program: 'codex', source: 'system', profile: { kind: 'isolated' } }
+    const opencode = { ...codex, program: 'opencode' }
+    expect((await change('login-status', codex)).body).toEqual({ ok: true, value: { program: 'codex', state: 'unknown' } })
+    expect(spawn).not.toHaveBeenCalled()
+    expect((await change('profile', { program: 'codex' })).status).toBe(200)
+    expect((await change('profile', { program: 'opencode' })).status).toBe(200)
+    expect((await change('login-status', codex)).body).toEqual({ ok: true, value: { program: 'codex', state: 'missing' } })
+    expect((await change('login-status', codex)).body).toEqual({ ok: true, value: { program: 'codex', state: 'configured' } })
+    expect((await change('login-status', opencode)).body).toEqual({ ok: true, value: { program: 'opencode', state: 'configured' } })
+    expect((await change('login-status', opencode)).body).toEqual({ ok: true, value: { program: 'opencode', state: 'unknown' } })
+    expect(spawn.mock.calls[0]![0]).toMatchObject({ argv: ['/trusted/codex', 'login', 'status'],
+      env: { CODEX_HOME: join(root!, 'profiles', 'codex') } })
+    expect(spawn.mock.calls[2]![0]).toMatchObject({ argv: ['/trusted/opencode', 'auth', 'list'],
+      env: { XDG_DATA_HOME: join(root!, 'profiles', 'opencode', 'data') } })
+  })
+
   it('projects system, managed and connection states without paths or raw errors', async () => {
     await boot()
     const response = await request('/api/acp/status')

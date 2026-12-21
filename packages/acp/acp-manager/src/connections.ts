@@ -221,7 +221,13 @@ export class AcpChannels {
     }
   }
 
-  private async resolveCli({ program, source }: AcpChannelOptions, signal: AbortSignal): Promise<Cli> {
+  /**
+   * 解析用于连接、登录和登录状态查询的同一来源的 CLI。
+   * @param options 用户选定的程序和来源。
+   * @param signal 终止本机探测的信号。
+   * @returns Host 确认的可执行文件与版本，不向浏览器返回路径。
+   */
+  async resolveCli({ program, source }: AcpChannelOptions, signal: AbortSignal): Promise<Cli> {
     if (source === 'system') {
       const status = await detectSystemCli(program, signal, this.config.nodePath)
       if (status.state === 'installed') {

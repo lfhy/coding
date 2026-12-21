@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { IconChevronDownOutline14 } from 'coding-client-ui-icons'
-import { Button } from 'coding-client-ui-primitives'
+import { Button, Modal } from 'coding-client-ui-primitives'
 import {
   parseAcpConnectResponse,
   parseAcpDisconnectResponse,
@@ -11,6 +11,7 @@ import {
   parseAcpVersionsResponse,
 } from './acp-protocol.ts'
 import { AcpProfileFields, type AcpDirectories } from './AcpProfileFields.tsx'
+import { AcpLoginSection } from './AcpLoginSection.tsx'
 import type { AcpProfile, AcpProgram, AcpProgramStatus } from './acp-protocol.ts'
 import type { en } from './locales.ts'
 import styles from './AcpConnectDialog.module.css'
@@ -120,10 +121,11 @@ function useOfficialVersions(program: AcpProgram, enabled: boolean, refresh: num
  * @param props 本地化文案、进入管理页的程序和本地目录操作。
  * @returns ACP 选择、版本和操作视图。
  */
-export function AcpConnectDialog({ t, initialProgram, directories }: {
+export function AcpConnectDialog({ t, initialProgram, directories, onClose }: {
   t: Translate
   initialProgram: AcpProgram
   directories: AcpDirectories | undefined
+  onClose: () => void
 }): ReactNode {
   const [program, setProgram] = useState<AcpProgram>(initialProgram)
   const [sources, setSources] = useState<Partial<Record<AcpProgram, AcpSource>>>({})
@@ -137,6 +139,8 @@ export function AcpConnectDialog({ t, initialProgram, directories }: {
   const [busy, setBusy] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const [editingProfile, setEditingProfile] = useState(false)
+  const [loggingIn, setLoggingIn] = useState(false)
+  const [preparedProfile, setPreparedProfile] = useState<string>()
   const [error, setError] = useState<ErrorKey | undefined>()
   const firstChoice = useRef<HTMLInputElement>(null)
   const mounted = useRef(false)
@@ -222,11 +226,15 @@ export function AcpConnectDialog({ t, initialProgram, directories }: {
   const selectedSource = sources[program] ?? connected?.source ?? (systemAvailable || !managedSelectable ? 'system' : 'managed')
   const selectedSourceReady = selectedSource === 'system' ? systemAvailable : current?.managed.state === 'ready'
   const validVersion = exact ? /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(version) : version !== ''
-  const changing = connecting || editingProfile
+  const selection = JSON.stringify({ program, source: selectedSource, profile })
+  const profileKey = JSON.stringify({ program, profile })
+  const profileValid = profile.kind !== 'directory' || profile.directory.startsWith('/')
+  const changing = connecting || editingProfile || loggingIn
+  const canLogin = fresh && !loading && !installing && !connecting && !editingProfile && selectedSourceReady && profileValid
   const canInstall = selectedSource === 'managed' && fresh && !loading && !installing && !changing && validVersion
     && !alreadyInstalled && current !== undefined && (current.canUpgrade || current.canInstall)
   const canConnect = fresh && !loading && !installing && !changing && selectedSourceReady
-    && current?.connection.state !== 'blocked' && (profile.kind !== 'directory' || profile.directory.startsWith('/'))
+    && current?.connection.state !== 'blocked' && profileValid
   const changed = connected !== undefined && (connected.source !== selectedSource || connected.profile.kind !== profile.kind
     || (profile.kind === 'directory' && connected.profile.kind === 'directory' && profile.directory !== connected.profile.directory))
   const setSource = (source: AcpSource): void => {
@@ -331,138 +339,159 @@ export function AcpConnectDialog({ t, initialProgram, directories }: {
     })()
   }
 
-  return (
+  const actions = <div className={styles.actions}>
+    {loggingIn ? null : <Button variant="outline" disabled={loading || busy || changing}
+      onClick={() => {
+        setRefreshes(previous => ({ ...previous, [program]: (previous[program] ?? 0) + 1 }))
+        void loadStatus()
+      }}>{t('acpRefresh')}</Button>}
+    <div className={styles.primaryActions}>
+      {loggingIn || selectedSource === 'system' ? null : <Button variant="outline" disabled={!canInstall} onClick={install}>
+        {installing ? installPhaseText(current?.progress ?? null, t)
+          : alreadyInstalled ? t('acpCurrentVersion')
+            : current?.managed.state === 'ready' ? t('acpSwitchVersion') : t('acpInstall')}
+      </Button>}
+      {connected && !loggingIn ? <Button variant="outline" disabled={changing || installing} onClick={disconnect}>
+        {t('acpDisconnect')}
+      </Button> : null}
+      <Button variant="primary" disabled={!canConnect} onClick={connect}>
+        {connecting ? t('acpConnecting') : t(connected ? changed ? 'acpApply' : 'acpReload' : 'acpConnect')}
+      </Button>
+    </div>
+  </div>
+
+  return <Modal open trapFocus onClose={onClose} title={t('acpConnect')} closeLabel={t('close')} description={loggingIn ? '' : t('acpDescription')}
+    className={styles.dialog as string} contentClassName={styles.dialogContent as string} footer={actions}>
     <div className={styles.root}>
-      <fieldset className={styles.programs} disabled={busy || changing}>
-        <legend className={styles.label}>{t('acpProgram')}</legend>
-        <div className={styles.programGrid}>
-          {PROGRAMS.map((item) => {
-            const status = programs?.find(entry => entry.program === item)
-            return <label key={item} className={styles.program} data-selected={program === item ? 'true' : undefined}>
-              <input ref={item === initialProgram ? firstChoice : undefined} type="radio" name="acp-program" value={item}
-                checked={program === item} onChange={() => { setProgram(item); setError(undefined) }} />
-              <span className={styles.programText}>
-                <span className={styles.programName}>{PROGRAM_LABELS[item]}</span>
-                {status === undefined ? null : <span className={styles.programStatus}>{status.connection.state === 'connected'
-                  ? connectionText(status.connection, t) : status.managed.state === 'ready'
-                    ? managedText(status.managed, t) : systemText(status.system, t)}</span>}
-              </span>
-            </label>
-          })}
-        </div>
-      </fieldset>
-
-      {loading ? <p className={styles.hint} role="status">{t('acpStatusLoading')}</p> : null}
-      {error === undefined ? null : <p className={styles.error} role="alert">{t(error)}</p>}
-
-      {current === undefined ? null : <>
-        <fieldset className={styles.sourceField} disabled={installing || connecting}>
-          <legend className={styles.label}>{t('acpSource')}</legend>
-          <div className={styles.sourceGrid}>
-            <label className={styles.source} data-selected={selectedSource === 'system' ? 'true' : undefined}>
-              <input type="radio" name="acp-source" value="system" checked={selectedSource === 'system'}
-                disabled={current.system.state !== 'installed'}
-                onChange={() => { setSource('system') }} />
-              <span className={styles.sourceText}>
-                <span className={styles.sourceName}>{t('acpSystemSource')}</span>
-                <span className={styles.sourceStatus}>{systemText(current.system, t)}</span>
-              </span>
-            </label>
-            <label className={styles.source} data-selected={selectedSource === 'managed' ? 'true' : undefined}>
-              <input type="radio" name="acp-source" value="managed" checked={selectedSource === 'managed'}
-                disabled={current.managed.state === 'unsupported' || current.managed.state === 'blocked'}
-                onChange={() => { setSource('managed') }} />
-              <span className={styles.sourceText}>
-                <span className={styles.sourceName}>{t('acpManagedSource')}</span>
-                <span className={styles.sourceStatus}>{managedText(current.managed, t)}</span>
-              </span>
-            </label>
+      <div className={styles.setup} hidden={loggingIn}>
+        <fieldset className={styles.programs} disabled={busy || changing}>
+          <legend className={styles.label}>{t('acpProgram')}</legend>
+          <div className={styles.programGrid}>
+            {PROGRAMS.map((item) => {
+              const status = programs?.find(entry => entry.program === item)
+              return <label key={item} className={styles.program} data-selected={program === item ? 'true' : undefined}>
+                <input ref={item === initialProgram ? firstChoice : undefined} type="radio" name="acp-program" value={item}
+                  checked={program === item} onChange={() => { setProgram(item); setError(undefined) }} />
+                <span className={styles.programText}>
+                  <span className={styles.programName}>{PROGRAM_LABELS[item]}</span>
+                  {status === undefined ? null : <span className={styles.programStatus}>{status.connection.state === 'connected'
+                    ? connectionText(status.connection, t) : status.managed.state === 'ready'
+                      ? managedText(status.managed, t) : systemText(status.system, t)}</span>}
+                </span>
+              </label>
+            })}
           </div>
         </fieldset>
-        {checkingVersions && !exact ? <p role="status" className={styles.hint}>{t('acpCheckingVersions')}</p> : null}
-        {selectedSource === 'system' && availableVersions[0] ? <div className={styles.connection}>
-          <p className={styles.label}>{t('acpLatest').replace('{version}', availableVersions[0])}</p>
-          <p className={styles.hint}>{t('acpSystemHint')}</p>
-        </div> : null}
-        {checkOnline && !checkingVersions && !availableVersions.length
-          ? <p className={styles.hint}>{t('acpNoVersions')}</p> : null}
-        {selectedSource === 'managed' && managedSelectable && (!checkingVersions || exact) ? <div className={styles.versionField}>
-          <label className={styles.versionField}>
-            <span className={styles.label}>{t('acpVersion')}</span>
-            <span className={styles.selectWrap}>
-              <select className={styles.selectInput} value={exact ? 'exact' : version}
-                disabled={loading || installing || connecting || !fresh}
-                onChange={(event) => {
-                  const value = event.target.value
-                  setVersions(previous => ({ ...previous, [program]: value }))
+
+        {loading ? <p className={styles.hint} role="status">{t('acpStatusLoading')}</p> : null}
+        {error === undefined ? null : <p className={styles.error} role="alert">{t(error)}</p>}
+
+        {current === undefined ? null : <>
+          <fieldset className={styles.sourceField} disabled={installing || changing}>
+            <legend className={styles.label}>{t('acpSource')}</legend>
+            <div className={styles.sourceGrid}>
+              <label className={styles.source} data-selected={selectedSource === 'system' ? 'true' : undefined}>
+                <input type="radio" name="acp-source" value="system" checked={selectedSource === 'system'}
+                  disabled={current.system.state !== 'installed'}
+                  onChange={() => { setSource('system') }} />
+                <span className={styles.sourceText}>
+                  <span className={styles.sourceName}>{t('acpSystemSource')}</span>
+                  <span className={styles.sourceStatus}>{systemText(current.system, t)}</span>
+                </span>
+              </label>
+              <label className={styles.source} data-selected={selectedSource === 'managed' ? 'true' : undefined}>
+                <input type="radio" name="acp-source" value="managed" checked={selectedSource === 'managed'}
+                  disabled={current.managed.state === 'unsupported' || current.managed.state === 'blocked'}
+                  onChange={() => { setSource('managed') }} />
+                <span className={styles.sourceText}>
+                  <span className={styles.sourceName}>{t('acpManagedSource')}</span>
+                  <span className={styles.sourceStatus}>{managedText(current.managed, t)}</span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+          {checkingVersions && !exact ? <p role="status" className={styles.hint}>{t('acpCheckingVersions')}</p> : null}
+          {selectedSource === 'system' && availableVersions[0] ? <div className={styles.connection}>
+            <p className={styles.label}>{t('acpLatest').replace('{version}', availableVersions[0])}</p>
+            <p className={styles.hint}>{t('acpSystemHint')}</p>
+          </div> : null}
+          {checkOnline && !checkingVersions && !availableVersions.length
+            ? <p className={styles.hint}>{t('acpNoVersions')}</p> : null}
+          {selectedSource === 'managed' && managedSelectable && (!checkingVersions || exact) ? <div className={styles.versionField}>
+            <label className={styles.versionField}>
+              <span className={styles.label}>{t('acpVersion')}</span>
+              <span className={styles.selectWrap}>
+                <select className={styles.selectInput} value={exact ? 'exact' : version}
+                  disabled={loading || installing || changing || !fresh}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    setVersions(previous => ({ ...previous, [program]: value }))
+                    setError(undefined)
+                  }}>
+                  {availableVersions.length ? null : <option value="" disabled>{t('acpSourceUnavailable')}</option>}
+                  {availableVersions.map((item, index) => <option key={item} value={item}>
+                    {index === 0 ? t('acpLatest').replace('{version}', item) : item}
+                  </option>)}
+                  <option value="exact">{t('acpExact')}</option>
+                </select>
+                <IconChevronDownOutline14 size={14} className={styles.selectChevron} />
+              </span>
+            </label>
+            {exact ? <>
+              <input value={version} className={styles.textInput} aria-label={t('acpExactVersion')} autoComplete="off"
+                disabled={installing || changing} maxLength={64} placeholder="1.2.3" onChange={(event) => {
+                  const value = event.target.value.trim()
+                  setCustomVersions(previous => ({ ...previous, [program]: value }))
                   setError(undefined)
-                }}>
-                {availableVersions.length ? null : <option value="" disabled>{t('acpSourceUnavailable')}</option>}
-                {availableVersions.map((item, index) => <option key={item} value={item}>
-                  {index === 0 ? t('acpLatest').replace('{version}', item) : item}
-                </option>)}
-                <option value="exact">{t('acpExact')}</option>
-              </select>
-              <IconChevronDownOutline14 size={14} className={styles.selectChevron} />
-            </span>
-          </label>
-          {exact ? <>
-            <input value={version} className={styles.textInput} aria-label={t('acpExactVersion')} autoComplete="off"
-              disabled={installing || connecting} maxLength={64} placeholder="1.2.3" onChange={(event) => {
-                const value = event.target.value.trim()
-                setCustomVersions(previous => ({ ...previous, [program]: value }))
-                setError(undefined)
-              }} />
-            <p className={styles.hint}>{t('acpExactHint')}</p>
-          </> : null}
-        </div> : null}
-        {installing ? <div className={styles.installProgress} role="status">
-          <div className={styles.installProgressMeta}>
-            <span>{installPhaseText(current.progress, t)}</span>
-            <span>{current.progress === null ? '' : `${String(current.progress.percent)}%`}</span>
-          </div>
-          <div className={styles.installProgressTrack} role="progressbar"
-            aria-valuemin={0} aria-valuemax={100}
-            {...current.progress === null ? {} : { 'aria-valuenow': current.progress.percent }}>
-            <span className={styles.installProgressValue}
-              style={{ width: `${String(current.progress?.percent ?? 12)}%` }} />
-          </div>
-        </div> : null}
-        <AcpProfileFields key={program} program={program} profile={profile} directories={directories}
-          disabled={installing || connecting} onBusy={setEditingProfile} t={t} onChange={(value) => {
-            setProfiles(previous => ({ ...previous, [program]: value }))
-            setError(undefined)
-          }} />
+                }} />
+              <p className={styles.hint}>{t('acpExactHint')}</p>
+            </> : null}
+          </div> : null}
+          {installing ? <div className={styles.installProgress} role="status">
+            <div className={styles.installProgressMeta}>
+              <span>{installPhaseText(current.progress, t)}</span>
+              <span>{current.progress === null ? '' : `${String(current.progress.percent)}%`}</span>
+            </div>
+            <div className={styles.installProgressTrack} role="progressbar"
+              aria-valuemin={0} aria-valuemax={100}
+              {...current.progress === null ? {} : { 'aria-valuenow': current.progress.percent }}>
+              <span className={styles.installProgressValue}
+                style={{ width: `${String(current.progress?.percent ?? 12)}%` }} />
+            </div>
+          </div> : null}
+          <AcpProfileFields key={program} program={program} profile={profile} directories={directories}
+            disabled={installing || connecting || loggingIn} onBusy={setEditingProfile} t={t}
+            onPrepared={() => { setPreparedProfile(profileKey) }} onChange={(value) => {
+              setProfiles(previous => ({ ...previous, [program]: value }))
+              setPreparedProfile(undefined)
+              setError(undefined)
+            }} />
+        </>}
+      </div>
+
+      {current === undefined ? null : <>
+        {loggingIn ? <p className={styles.loginContext}>{PROGRAM_LABELS[program]} · {t(selectedSource === 'system' ? 'acpSystemSource' : 'acpManagedSource')} · {t(
+          profile.kind === 'default' ? 'acpUserProfile' : profile.kind === 'directory' ? 'acpDirectoryProfile' : 'acpIsolatedProfile')}</p> : null}
+        <AcpLoginSection key={selection} program={program} selection={selection} enabled={canLogin}
+          prepared={profile.kind === 'default' || preparedProfile === profileKey || (connected !== undefined && !changed)}
+          refresh={refreshes[program] ?? 0} onBusy={(active) => {
+            if (active) {
+              setSources(previous => ({ ...previous, [program]: selectedSource }))
+              setProfiles(previous => ({ ...previous, [program]: profile }))
+              setError(undefined)
+            }
+            setLoggingIn(active)
+          }} t={t} />
         <div className={styles.connection} role="status">
           <span className={styles.label}>{t('acpConnection')}</span>
-          <p className={styles.hint}>{connectionText(current.connection, t)}</p>
-          {connected ? <>
+          <p className={styles.hint}>{loggingIn ? t('acpConnectAfterLogin') : connectionText(current.connection, t)}</p>
+          {connected && !loggingIn ? <>
             <p className={styles.hint}>{t('acpModelCount').replace('{count}', String(connected.modelCount))}</p>
             <p className={styles.hint}>{t(changed ? 'acpChangeHint' : 'acpChannelHint')}</p>
           </> : null}
         </div>
       </>}
 
-      <div className={styles.actions}>
-        <Button variant="outline" disabled={loading || busy || changing}
-          onClick={() => {
-            setRefreshes(previous => ({ ...previous, [program]: (previous[program] ?? 0) + 1 }))
-            void loadStatus()
-          }}>{t('acpRefresh')}</Button>
-        <div className={styles.primaryActions}>
-          {selectedSource === 'system' ? null : <Button variant="outline" disabled={!canInstall} onClick={install}>
-            {installing ? installPhaseText(current?.progress ?? null, t)
-              : alreadyInstalled ? t('acpCurrentVersion')
-                : current?.managed.state === 'ready' ? t('acpSwitchVersion') : t('acpInstall')}
-          </Button>}
-          {connected ? <Button variant="outline" disabled={changing || installing} onClick={disconnect}>
-            {t('acpDisconnect')}
-          </Button> : null}
-          <Button variant="primary" disabled={!canConnect} onClick={connect}>
-            {connecting ? t('acpStatusLoading') : t(connected ? changed ? 'acpApply' : 'acpReload' : 'acpConnect')}
-          </Button>
-        </div>
-      </div>
     </div>
-  )
+  </Modal>
 }

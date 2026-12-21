@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   parseAcpConnectResponse,
   parseAcpInstallResponse,
+  parseAcpLoginFrame,
+  parseAcpLoginState,
   parseAcpStatusResponse,
   parseAcpProfileResponse,
   parseAcpVersionsResponse,
@@ -26,6 +28,15 @@ const status = (program: 'codex' | 'opencode'): AcpProgramStatus => ({
 const response = (programs: readonly unknown[]) => ({ ok: true, value: { programs } })
 
 describe('ACP status protocol', () => {
+  it('登录状态和交互帧只接受已知的脱敏回执', () => {
+    expect(parseAcpLoginState({ ok: true, value: { program: 'codex', state: 'configured' } }, 'codex')).toBe('configured')
+    expect(parseAcpLoginState({ ok: true, value: { program: 'opencode', state: 'configured' } }, 'codex')).toBeUndefined()
+    expect(parseAcpLoginState({ ok: true, value: { program: 'codex', state: 'configured', token: 'private' } }, 'codex')).toBeUndefined()
+    expect(parseAcpLoginFrame('{"type":"ready"}')).toEqual({ type: 'ready' })
+    expect(parseAcpLoginFrame('{"type":"result","state":"cancelled"}')).toEqual({ type: 'result', state: 'cancelled' })
+    expect(parseAcpLoginFrame('{"type":"result","state":"configured"}')).toBeUndefined()
+    expect(parseAcpLoginFrame('{"type":"output","data":"prompt","command":"other"}')).toBeUndefined()
+  })
   it('accepts both programs and returns a stable order', () => {
     expect(parseAcpStatusResponse(response([status('opencode'), status('codex')]))).toEqual([status('codex'), status('opencode')])
   })

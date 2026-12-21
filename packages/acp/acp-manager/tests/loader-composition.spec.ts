@@ -6,15 +6,18 @@
  * 形状、依赖注入和配置表达式的误接线，因此这里使用测试专用 cordis.yml。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import WebServer from 'coding-host-webserver'
+import WebSocket from 'ws'
+import type { SubprocessTerminalSpawnSpec } from 'coding-subprocess'
 import * as AcpManager from '../src/index.ts'
 
 const mocks = vi.hoisted(() => ({
@@ -57,7 +60,7 @@ afterEach(async () => {
 })
 
 async function loadComposition(): Promise<{ ctx: Context; origin: string }> {
-  root = await mkdtemp(join(tmpdir(), 'coding-acp-manager-loader-'))
+  root = await realpath(await mkdtemp(join(tmpdir(), 'coding-acp-manager-loader-')))
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
     '- id: connection',
@@ -117,5 +120,36 @@ describe('acp-manager 真实装配', () => {
     await ctx.fiber.dispose()
     context = undefined
     await expect(fetch(`${origin}/api/acp/status`)).rejects.toThrow()
+  })
+
+  it('装配后的 ACP 登录路由使用选中的 CLI 并在退出后回收终端', async () => {
+    const { ctx, origin } = await loadComposition()
+    mocks.status.mockResolvedValue({ program: 'opencode', state: 'ready', version: '1.19.6', executable: '/trusted/opencode' })
+    const output = new PassThrough()
+    output.end('provider authorization finished')
+    const terminate = vi.fn(async () => {})
+    const spawnTerminal = vi.fn(async (_spec: SubprocessTerminalSpawnSpec) => ({
+      output, done: Promise.resolve({ exitCode: 0, signal: null }), terminate,
+    }))
+    ctx.provide('subprocess', { spawnTerminal } as never)
+    const url = new URL('/api/acp/login', origin)
+    url.protocol = 'ws:'
+    const selection = { program: 'opencode', source: 'managed', profile: { kind: 'isolated' } }
+    url.search = new URLSearchParams({ selection: JSON.stringify(selection), cols: '80', rows: '24' }).toString()
+    const socket = new WebSocket(url, { origin })
+    const frames: unknown[] = []
+    try {
+      socket.on('message', (data) => {
+        const bytes = Array.isArray(data) ? Buffer.concat(data) : data instanceof ArrayBuffer ? Buffer.from(data) : data
+        frames.push(JSON.parse(bytes.toString('utf8')) as unknown)
+      })
+      await vi.waitFor(() => { expect(frames).toContainEqual({ type: 'result', state: 'completed' }) })
+      expect(frames).toContainEqual({ type: 'output', data: 'provider authorization finished' })
+      expect(spawnTerminal).toHaveBeenCalledTimes(1)
+      const spec = spawnTerminal.mock.calls[0]![0]
+      expect(spec.argv).toEqual(expect.arrayContaining(['/trusted/opencode', 'auth', 'login']))
+      expect(spec.env).toMatchObject({ XDG_DATA_HOME: join(root!, 'profiles', 'opencode', 'data') })
+      expect(terminate).toHaveBeenCalledTimes(1)
+    } finally { socket.terminate() }
   })
 })

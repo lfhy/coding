@@ -21,7 +21,8 @@
   "license": "MIT",
   "dependencies": {
     "@agentclientprotocol/codex-acp": "2.15.0",
-    "@deepseek-ai/schemastery": "workspace:^"
+    "@deepseek-ai/schemastery": "workspace:^",
+    "ws": "^8.21.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:^",
@@ -42,6 +43,7 @@
     "@deepseek-ai/cordis": "workspace:^",
     "@deepseek-ai/cordis-plugin-include": "workspace:^",
     "@deepseek-ai/cordis-plugin-loader": "workspace:^",
+    "@types/ws": "^8.18.1",
     "coding-acp-client": "workspace:^",
     "coding-acp-execution": "workspace:^",
     "coding-acp-managed-install": "workspace:^",

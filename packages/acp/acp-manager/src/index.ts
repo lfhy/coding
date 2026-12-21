@@ -6,7 +6,8 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { SavedChannel } from './channel.ts'
 import { AcpChannels, codexAcpPath } from './connections.ts'
-import { parseProfile, profilePaths } from './profile.ts'
+import { AcpLoginGateway } from './login.ts'
+import { parseChannelOptions, parseProfile, profilePaths } from './profile.ts'
 import { ensureInstallRoot, pathIsSafe, rootExists } from './storage.ts'
 import { trusted } from 'coding-browser-ego-host'
 import { createManagedInstaller, detectSystemCli } from 'coding-acp-managed-install'
@@ -14,7 +15,6 @@ import type { ManagedInstallStatus, ManagedInstaller } from 'coding-acp-managed-
 import type {} from 'coding-host-webserver'
 import { isSupportedPlatform } from './platform.ts'
 import type {
-  AcpChannelOptions,
   AcpConnectionStatus,
   AcpInstallProgress,
   AcpManagedProgram,
@@ -32,6 +32,7 @@ export type {
   AcpConnectionModel,
   AcpConnectionStatus,
   AcpInstallProgress,
+  AcpLoginState,
   AcpManagedProgram,
   AcpManagerError,
   AcpProgramStatus,
@@ -55,8 +56,10 @@ export interface Config {
   readonly nodePath: string
   /** 单次下载、解包和探测操作的 Host 上限（毫秒）。 */
   readonly installTimeoutMs: number
-  /** 建立 ACP 协议会话及确认模型的上限（毫秒）。 */
+  /** 建立 ACP 协议会话、确认模型或查询登录状态的上限（毫秒）。 */
   readonly connectTimeoutMs: number
+  /** 用户在连接弹窗完成交互式登录的上限（毫秒）。 */
+  readonly loginTimeoutMs: number
   /** 查询官方版本的等待上限（毫秒）。 */
   readonly metadataTimeoutMs: number
 }
@@ -66,6 +69,7 @@ export const Config: z<Config> = z.object({
   nodePath: z.string().required(),
   installTimeoutMs: z.number().step(1).min(1_000).max(1_800_000).default(600_000),
   connectTimeoutMs: z.number().step(1).min(1_000).max(1_800_000).default(120_000),
+  loginTimeoutMs: z.number().step(1).min(1_000).max(1_800_000).default(600_000),
   metadataTimeoutMs: z.number().step(1).min(1_000).max(120_000).default(10_000),
 })
 
@@ -189,14 +193,6 @@ function parseInstallBody(value: unknown): { program: AcpManagedProgram; version
   return { program: body.program as AcpManagedProgram, version: body.version, exact: body.exact === true }
 }
 
-function parseConnectBody(value: unknown): AcpChannelOptions | undefined {
-  const body = record(value)
-  if (!body || Object.keys(body).some(key => !['program', 'source', 'profile'].includes(key))
-    || !PROGRAMS.includes(body.program as AcpManagedProgram) || (body.source !== 'system' && body.source !== 'managed')) return undefined
-  const profile = parseProfile(body.profile === undefined ? { kind: 'default' } : body.profile)
-  return profile ? { program: body.program as AcpManagedProgram, source: body.source, profile } : undefined
-}
-
 function parseProfileBody(value: unknown) {
   const body = record(value)
   if (!body || Object.keys(body).some(key => key !== 'program' && key !== 'profile')
@@ -237,6 +233,11 @@ export class AcpManager extends Service {
     this.installer = createManagedInstaller({ root: this.config.root, nodePath: this.config.nodePath })
     this.channels = new AcpChannels(ctx, this.config, this.installer, this.disposeController.signal, PROGRAMS)
     ctx.inject(['webServer', 'connection'], (webCtx) => {
+      const login = new AcpLoginGateway(webCtx, this.config, this.channels, this.disposeController.signal, (program) => {
+        if (this.busy.has(program) || this.changing.has(program)) return undefined
+        this.changing.add(program)
+        return () => { this.changing.delete(program) }
+      })
       const register = (path: string, handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>): void => {
         webCtx.effect(() => webCtx.webServer.register({ kind: 'exact', path, handler: (req: IncomingMessage, res: ServerResponse) => {
           if (requestAllowed(webCtx, req, res)) void handler(req, res)
@@ -245,6 +246,13 @@ export class AcpManager extends Service {
       register('/api/acp/status', (req, res) => this.handleStatus(req, res))
       register('/api/acp/versions', (req, res) => this.handleVersions(req, res))
       register('/api/acp/install', (req, res) => this.handleInstall(webCtx, req, res))
+      register('/api/acp/login-status', (req, res) => this.handleLoginStatus(login, req, res))
+      webCtx.effect(() => {
+        const unregister = webCtx.webServer.registerUpgrade({ path: '/api/acp/login', handler: (req, socket, head) => {
+          login.handle(req, socket, head)
+        } })
+        return async () => { unregister(); await login.close() }
+      }, 'acp-manager: login')
       for (const action of ['profile', 'connect', 'disconnect'] as const) {
         register('/api/acp/' + action, (req, res) => this.handleChange(action, req, res))
       }
@@ -431,7 +439,7 @@ export class AcpManager extends Service {
     const linked = linkedSignal([request.signal, this.disposeController.signal])
     try {
       const value = await readJson(req)
-      const body = action === 'connect' ? parseConnectBody(value)
+      const body = action === 'connect' ? parseChannelOptions(value)
         : action === 'profile' ? parseProfileBody(value) : parseProgramBody(value)
       if (!body) { send(res, 400, errorResponse('invalid-request')); return }
       const { program } = body
@@ -469,6 +477,28 @@ export class AcpManager extends Service {
       linked.dispose()
       request.dispose()
     }
+  }
+
+  private async handleLoginStatus(login: AcpLoginGateway, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== 'POST') { send(res, 405, errorResponse('method-not-allowed')); return }
+    const request = requestSignal(req, res)
+    const signal = AbortSignal.any([request.signal, this.disposeController.signal, AbortSignal.timeout(this.config.connectTimeoutMs)])
+    try {
+      const options = parseChannelOptions(await readJson(req))
+      if (!options) { send(res, 400, errorResponse('invalid-request')); return }
+      if (this.busy.has(options.program) || this.changing.has(options.program)) { send(res, 409, errorResponse('busy')); return }
+      const operation = login.status(options, signal)
+      this.active.add(operation)
+      try {
+        const state = await operation
+        send(res, 200, { ok: true, value: { program: options.program, state } })
+      } finally { this.active.delete(operation) }
+    } catch (error) {
+      if (error instanceof RequestBodyTooLarge) {
+        send(res, 413, errorResponse('invalid-request'))
+        req.destroy()
+      } else if (!request.signal.aborted) send(res, 500, errorResponse('failed'))
+    } finally { request.dispose() }
   }
 }
 

@@ -13,10 +13,48 @@ import { en } from '../src/client/locales.ts'
 import { ModelsSettingsStore } from '../src/client/store.ts'
 import { settingsSchema } from './settings-schema.client.ts'
 
+const terminalMocks = vi.hoisted(() => ({ writes: [] as string[], input: undefined as ((value: string) => void) | undefined }))
+
+vi.mock('@xterm/xterm', () => ({ Terminal: class {
+  cols = 80
+  rows = 24
+  options = {}
+  textarea: HTMLTextAreaElement | undefined
+  loadAddon(): void {}
+  open(node: HTMLElement): void { this.textarea = document.createElement('textarea'); node.append(this.textarea) }
+  attachCustomKeyEventHandler(): void {}
+  onData(input: (data: string) => void) { terminalMocks.input = input; return { dispose: vi.fn() } }
+  write(value: string): void { terminalMocks.writes.push(value) }
+  focus(): void {}
+  dispose(): void { this.textarea?.remove() }
+} }))
+vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit(): void {} } }))
+
+class LoginSocket {
+  static OPEN = 1
+  static CONNECTING = 0
+  static instances: LoginSocket[] = []
+  readonly sent: unknown[] = []
+  readonly listeners = new Map<string, ((event: { data?: string }) => void)[]>()
+  readyState = 1
+  constructor(readonly url: URL) { LoginSocket.instances.push(this) }
+  addEventListener(name: string, listener: (event: { data?: string }) => void): void {
+    this.listeners.set(name, [...this.listeners.get(name) ?? [], listener])
+  }
+  emit(frame: unknown): void {
+    for (const listener of this.listeners.get('message') ?? []) listener({ data: JSON.stringify(frame) })
+  }
+  send(data: string): void { this.sent.push(JSON.parse(data) as unknown) }
+  close(): void { this.readyState = 3 }
+}
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  LoginSocket.instances = []
+  terminalMocks.writes = []
+  terminalMocks.input = undefined
 })
 
 function programs(): AcpProgramStatus[] {
@@ -58,8 +96,14 @@ function requestPath(input: RequestInfo | URL): string {
   return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 }
 
-async function mount(fetcher: typeof fetch, writable = true, withAcp = false, directories?: AcpDirectories) {
-  vi.stubGlobal('fetch', fetcher)
+async function mount(fetcher: typeof fetch, writable = true, withAcp = false, directories?: AcpDirectories,
+  loginStatus?: typeof fetch) {
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    if (requestPath(input) !== '/api/acp/login-status') return fetcher(input, init)
+    if (loginStatus) return loginStatus(input, init)
+    const { program } = JSON.parse(typeof init?.body === 'string' ? init.body : '') as { program: string }
+    return Promise.resolve(json({ ok: true, value: { program, state: 'unknown' } }))
+  })
   const profile = { apiKeyEnv: 'READY_API_KEY', baseURL: 'https://ready.test' }
   const namespace: SettingsNamespaceView = {
     ns: 'llm-pi-ai',
@@ -112,6 +156,82 @@ function open(): { trigger: HTMLButtonElement; dialog: HTMLElement } {
 }
 
 describe('模型管理 ACP 入口', () => {
+  it('在同一个弹窗完成独立 Codex 登录、取消重试和后续连接', async () => {
+    vi.stubGlobal('WebSocket', LoginSocket)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} })
+    let loggedIn = false
+    let connected = false
+    const profile = { kind: 'isolated' }
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestPath(input)
+      if (path === '/api/acp/status?local=1') return statusResponse(programs().map(item => item.program === 'codex' ? {
+        ...item, connection: connected ? { state: 'connected', source: 'system', version: '0.177.4', profile: { kind: 'isolated' }, modelCount: 1 }
+          : { state: 'available', source: 'system', version: '0.177.4' },
+      } : item))
+      if (path === '/api/acp/profile') return json({ ok: true, value: { program: 'codex', directory: '/private/acp/codex' } })
+      expect(path).toBe('/api/acp/connect')
+      expect(JSON.parse(typeof init?.body === 'string' ? init.body : '')).toEqual({ program: 'codex', source: 'system', profile })
+      connected = true
+      return json({ ok: true, value: { connectionId: 'codex-system-isolated', program: 'codex', source: 'system',
+        version: '0.177.4', models: [{ id: 'gpt', name: 'GPT' }] } })
+    })
+    const loginStatus = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const { program } = JSON.parse(typeof init?.body === 'string' ? init.body : '') as { program: string }
+      return json({ ok: true, value: { program, state: loggedIn ? 'configured' : 'missing' } })
+    })
+    await mount(fetcher, true, false, undefined, loginStatus)
+    const { dialog } = open()
+    const panel = within(dialog)
+    fireEvent.change(await panel.findByLabelText(en.acpProfile), { target: { value: 'isolated' } })
+    fireEvent.click(panel.getByRole('button', { name: en.acpPrepare }))
+    await panel.findByText(en.acpCodexNotLoggedIn)
+    fireEvent.click(panel.getByRole('button', { name: en.acpCodexSignIn }))
+    const first = LoginSocket.instances[0]!
+    expect(JSON.parse(first.url.searchParams.get('selection')!)).toEqual({ program: 'codex', source: 'system', profile })
+    expect(panel.getByRole<HTMLButtonElement>('button', { name: en.acpConnect }).disabled).toBe(true)
+    expect(panel.queryByRole('radio', { name: /^OpenCode/ })).toBeNull()
+    expect(panel.getByText(`Codex · ${en.acpSystemSource} · ${en.acpIsolatedProfile}`)).toBeTruthy()
+    act(() => { first.emit({ type: 'ready' }); first.emit({ type: 'output', data: 'Authorization prompt' }) })
+    expect(panel.getByLabelText(en.acpLoginTerminal)).toBeTruthy()
+    expect(terminalMocks.writes).toEqual(['Authorization prompt'])
+    fireEvent.click(panel.getByRole('button', { name: en.acpLoginCancel }))
+    expect(first.sent).toContainEqual({ type: 'cancel' })
+    act(() => { first.emit({ type: 'result', state: 'cancelled' }) })
+    await panel.findByText(en.acpLoginCancelled)
+    expect(first.readyState).toBe(3)
+    await panel.findByText(en.acpCodexNotLoggedIn)
+    fireEvent.click(panel.getByRole('button', { name: en.acpCodexSignIn }))
+    const second = LoginSocket.instances[1]!
+    loggedIn = true
+    act(() => { second.emit({ type: 'ready' }); second.emit({ type: 'result', state: 'completed' }) })
+    await panel.findByText(en.acpCodexLoggedIn)
+    expect(panel.getByText(en.acpLoginCompleted)).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: en.acpConnect })).toBe(dialog)
+    fireEvent.click(panel.getByRole('button', { name: en.acpConnect }))
+    await panel.findByText(en.acpModelCount.replace('{count}', '1'))
+  })
+
+  it('OpenCode 登录提示接收终端输入，关闭弹窗会断开登录连接', async () => {
+    vi.stubGlobal('WebSocket', LoginSocket)
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} })
+    const fetcher = vi.fn(async () => statusResponse(programs().map(item => item.program === 'opencode' ? {
+      ...item, managed: { state: 'ready', version: '1.19.6' },
+      connection: { state: 'available', source: 'managed', version: '1.19.6' },
+    } : item)))
+    await mount(fetcher)
+    const { dialog } = open()
+    const panel = within(dialog)
+    fireEvent.click(await panel.findByRole('radio', { name: /^OpenCode/ }))
+    fireEvent.click(panel.getByRole('button', { name: en.acpOpenCodeSignIn }))
+    const socket = LoginSocket.instances[0]!
+    expect(JSON.parse(socket.url.searchParams.get('selection')!)).toEqual({ program: 'opencode', source: 'managed', profile: { kind: 'default' } })
+    act(() => { socket.emit({ type: 'ready' }); terminalMocks.input?.('example') })
+    expect(socket.sent).toContainEqual({ type: 'input', data: 'example' })
+    fireEvent.click(panel.getByRole('button', { name: en.close }))
+    expect(screen.queryByRole('dialog', { name: en.acpConnect })).toBeNull()
+    expect(socket.readyState).toBe(3)
+  })
+
   it('从已保存的 OpenCode 渠道打开管理页，程序与目录互不覆盖', async () => {
     const directories = { pickDirectory: vi.fn(async () => '/local/custom'), openPath: vi.fn(async () => {}) }
     let connected = true
@@ -151,7 +271,7 @@ describe('模型管理 ACP 入口', () => {
     expect(source(en.acpManagedSource)).toBe(true)
     expect(profile().value).toBe('isolated')
     fireEvent.click(dialog.getByRole('button', { name: en.acpPrepare }))
-    expect((await dialog.findByLabelText<HTMLInputElement>('XDG_DATA_HOME')).value).toBe('/app/data')
+    expect((await dialog.findByLabelText<HTMLInputElement>(en.acpLoginDirectory)).value).toBe('/app/data')
     fireEvent.click(dialog.getByRole('button', { name: en.acpOpen }))
     await waitFor(() => { expect(directories.openPath).toHaveBeenCalledWith('/app/config') })
     fireEvent.change(profile(), { target: { value: 'directory' } })

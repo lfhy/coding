@@ -535,12 +535,8 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
               void closeLogin(provider ?? committedRoute.current)
             }} /> : null}
         </Modal>
-        <Modal open={acpOpen} trapFocus onClose={() => { setAcpProgram(undefined) }} title={t('acpConnect')}
-          closeLabel={t('close')} description={t('acpDescription')}
-          className={styles['acpDialog'] as string}
-          contentClassName={styles['customChannelContent'] as string}>
-          {acpProgram ? <AcpConnectDialog t={t} initialProgram={acpProgram} directories={injected.directories} /> : null}
-        </Modal>
+        {acpProgram ? <AcpConnectDialog t={t} initialProgram={acpProgram} directories={injected.directories}
+          onClose={() => { setAcpProgram(undefined) }} /> : null}
         <Modal open={deleteTarget !== undefined} onClose={closeDelete}
           title={deleteTarget === undefined ? '' : providerCopy(t('deleteTitle'), deleteTarget)} closeLabel={t('close')}
           description={deleteTarget === undefined ? '' : providerCopy(deleteTarget.credentialRef === undefined

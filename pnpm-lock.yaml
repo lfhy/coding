@@ -997,6 +997,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      ws:
+        specifier: ^8.21.0
+        version: 8.21.0
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:^
@@ -1007,6 +1010,9 @@ importers:
       '@deepseek-ai/cordis-plugin-loader':
         specifier: workspace:^
         version: link:../../../vendor/loader
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
       coding-acp-client:
         specifier: workspace:^
         version: link:../acp-client
@@ -4004,6 +4010,13 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   packages/client/ui-settings-models:
+    dependencies:
+      '@xterm/addon-fit':
+        specifier: ^0.11.0
+        version: 0.11.0
+      '@xterm/xterm':
+        specifier: ^6.0.0
+        version: 6.0.0
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:^

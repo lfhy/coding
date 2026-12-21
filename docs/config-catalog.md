@@ -186,14 +186,16 @@ export interface Config {
   readonly nodePath: string
   /** 单次下载、解包和探测操作的 Host 上限（毫秒）。 */
   readonly installTimeoutMs: number
-  /** 建立 ACP 协议会话及确认模型的上限（毫秒）。 */
+  /** 建立 ACP 协议会话、确认模型或查询登录状态的上限（毫秒）。 */
   readonly connectTimeoutMs: number
+  /** 用户在连接弹窗完成交互式登录的上限（毫秒）。 */
+  readonly loginTimeoutMs: number
   /** 查询官方版本的等待上限（毫秒）。 */
   readonly metadataTimeoutMs: number
 }
 ```
 
-Source: [`packages/acp/acp-manager/src/index.ts:51`](../packages/acp/acp-manager/src/index.ts)
+Source: [`packages/acp/acp-manager/src/index.ts:52`](../packages/acp/acp-manager/src/index.ts)
 
 <a id="coding-agent-default-model"></a>
 

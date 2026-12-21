@@ -12,6 +12,7 @@ interface Config {
   readonly nodePath: string
   readonly installTimeoutMs: number
   readonly connectTimeoutMs: number
+  readonly loginTimeoutMs: number
   readonly metadataTimeoutMs: number
 }
 ```
@@ -21,10 +22,11 @@ interface Config {
 | 配置项 | 用途 | 默认值 | 允许范围 |
 |---|---|---:|---:|
 | `installTimeoutMs` | 下载、解包与安装检查 | 600000（10 分钟） | 1000–1800000 |
-| `connectTimeoutMs` | 启动程序并完成 ACP 握手 | 120000（2 分钟） | 1000–1800000 |
+| `connectTimeoutMs` | 完成 ACP 握手或查询本机登录状态 | 120000（2 分钟） | 1000–1800000 |
+| `loginTimeoutMs` | 在连接弹窗进行交互式登录 | 600000（10 分钟） | 1000–1800000 |
 | `metadataTimeoutMs` | 查询状态时读取官方发行元数据，超时仍可查看本机状态 | 10000（10 秒） | 1000–120000 |
 
-管理路由要求回环同源，写入请求只接受最多 16 KiB 的 JSON。程序标识为 `codex` 或 `opencode`，同一程序的安装、配置目录操作和连接变更互斥，冲突返回 HTTP 409 和 `busy`。浏览器不能指定可执行文件、下载地址、命令行或凭据。面板可查看所选配置的目录，不接收文件内容、进程环境或底层异常。
+管理路由要求回环同源，写入请求只接受最多 16 KiB 的 JSON。程序标识为 `codex` 或 `opencode`，同一程序的安装、配置目录操作、交互式登录和连接变更互斥，冲突返回 `busy`。CLI 路径、固定登录命令和下载地址由 Host 决定。配置、状态和连接回执不包含凭据、文件内容、进程环境或底层异常，交互式登录的输入和输出仅在本次登录连接上传输。
 
 | 接口 | 行为 |
 |---|---|
@@ -32,6 +34,8 @@ interface Config {
 | `GET /api/acp/versions?program=opencode` | 单独查询 `program` 指定程序的官方最新版本。设置页切换程序时独立查询，点**检查更新**时加 `&refresh=1` 跳过缓存。 |
 | `POST /api/acp/install` | 接收 `{ program, version, exact? }`。默认校验所选版本与官方最新版本一致，`exact: true` 按指定的三段数字稳定版查询。 |
 | `POST /api/acp/profile` | 接收 `{ program, profile? }`。省略 `profile` 或传 `{ kind: "isolated" }` 时创建或查看应用独立配置目录。传 `{ kind: "directory", directory }` 时校验已有目录。不接受 `default`。返回 `{ program, directory }`，OpenCode 还会返回独立数据目录 `dataHome`。 |
+| `POST /api/acp/login-status` | 接收与连接相同的 `{ program, source, profile? }`，返回 `{ program, state }`。`state` 为 `configured`、`missing` 或 `unknown`。 |
+| `WS /api/acp/login` | 以 `selection`（连接参数的 JSON）、`cols`、`rows` 建立专用登录终端。仅接受 `input`、`resize` 和 `cancel` 帧，返回 `ready`、`output` 和最终 `result`。 |
 | `POST /api/acp/connect` | 接收 `{ program, source, profile? }`，握手成功后发布新连接或刷新现有目录。省略 `profile` 时使用用户默认配置。 |
 | `POST /api/acp/disconnect` | 接收 `{ program }`，移除该程序的渠道记录并停止关联进程，保留安装、配置、登录数据和另一个程序的连接。 |
 
@@ -53,7 +57,11 @@ Codex 使用已有目录或独立配置时，将所选目录传为 `CODEX_HOME`�
 
 OpenCode 默认优先使用指向绝对路径的 `OPENCODE_CONFIG`。未指定时依次查找 `OPENCODE_CONFIG_DIR`、`~/.opencode`、`$XDG_CONFIG_HOME/opencode`（未设置时为 `~/.config/opencode`），跳过非绝对目录。每个目录内按 `opencode.jsonc`、`opencode.json`、`config.json` 顺序取首个匹配文件。非默认配置只查所选目录，找不到支持的文件则拒绝连接。
 
-OpenCode 以 `acp --hostname 127.0.0.1 --port 0 --mdns=false --pure` 启动，使用独立 HOME、配置、缓存和状态目录。Host 通过 `OPENCODE_CONFIG` 传入选定文件，关闭项目配置、自动更新、自动获取模型列表和分享，隔离用户插件目录，限制依赖安装。独立登录所需环境变量见[用户指南](../../../docs/user/guide/providers.md#使用独立配置登录)。
+OpenCode 以 `acp --hostname 127.0.0.1 --port 0 --mdns=false --pure` 启动，使用独立 HOME、配置、缓存和状态目录。Host 通过 `OPENCODE_CONFIG` 传入选定文件，关闭项目配置、自动更新、自动获取模型列表和分享，隔离用户插件目录，限制依赖安装。
+
+[登录网关](src/login.ts)复用连接时的 CLI 来源和配置环境，由 Host 启动 `codex login` 或 `opencode auth login` 的本机交互进程。CLI 自己负责浏览器授权、提供方选择和凭据保存。每条连接独占一个登录进程，关闭弹窗、取消登录、超时或卸载时回收进程。登录进程退出并停稳后才允许同一程序继续连接或安装。用户输入及输出不会写入应用日志、会话或渠道记录。输入帧限 16 KiB，一次登录的终端输出总量限 2 MiB，终端尺寸支持 2–500 列与 1–200 行。
+
+登录状态由本机 CLI 的 `login status` 或 `auth list` 查询，只投影是否发现登录凭据。查询不会初始化独立配置文件。配置尚未准备或回执无法识别时为 `unknown`。登录进程正常退出仅表示流程结束，不保证凭据在线有效。匿名模型和自定义配置仍可直接连接。[用户指南](../../../docs/user/guide/providers.md#使用独立配置登录)说明弹窗操作。
 
 ## 渠道与会话生命周期
 
@@ -98,4 +106,4 @@ DSH_OPENCODE_ACP_FREE_MODEL=opencode/deepseek-v4.1-flash-free pnpm run test:e2e 
 ## Known Limitations and Deferred Work
 
 - 渠道状态反映最近成功的握手。实际执行仍需程序及登录可用，续聊还依赖原渠道、原模型和可恢复的线程。
-- OpenCode 只选取一份用户配置，不承诺合并全部配置层、加载项目插件或复现终端环境。应用独立配置不提供页面内登录，需使用对应 CLI 登录或自行编辑配置文件。
+- OpenCode 只选取一份用户配置，不承诺合并全部配置层、加载项目插件或复现终端环境。可用登录方式取决于所选 CLI 版本及提供方。

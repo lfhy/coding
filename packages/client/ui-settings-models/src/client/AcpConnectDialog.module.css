@@ -1,9 +1,19 @@
-.root {
+.dialog {
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 48px);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+.dialogContent { min-height: 0; overflow: hidden; }
+.dialogContent > :not(:last-child) { flex-shrink: 0; }
+.dialogContent > :last-child { min-height: 0; overflow-y: auto; }
+.root, .setup {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
 }
+.setup[hidden] { display: none; }
 
 .programs {
   min-width: 0;
@@ -118,6 +128,22 @@
 .selectChevron { position: absolute; top: 11px; right: 12px; color: var(--dsw-alias-label-secondary); pointer-events: none; }
 
 .connection { display: flex; flex-direction: column; gap: 4px; }
+.loginSection { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.loginContext { margin: 0; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xs-13); overflow-wrap: anywhere; }
+.loginRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.loginRow > .connection { flex: 1 1 160px; min-width: 0; }
+.loginTerminal {
+  box-sizing: border-box;
+  height: clamp(200px, 34dvh, 280px);
+  min-width: 0;
+  padding: 8px;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+}
+.loginTerminal:focus-within { border-color: var(--dsw-alias-state-business-primary); }
 .hint, .error { margin: 0; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .hint { color: var(--dsw-alias-label-secondary); }
 .error { color: var(--dsw-alias-state-error-primary); }
@@ -138,7 +164,8 @@
   transition: width 180ms ease-out;
 }
 
-.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.actions > .primaryActions { margin-left: auto; }
 .primaryActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 480px) {

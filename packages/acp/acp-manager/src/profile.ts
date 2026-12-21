@@ -23,6 +23,21 @@ export function parseProfile(value: unknown): AcpProfile | undefined {
 }
 
 /**
+ * 校验连接、登录及登录状态查询共用的程序和配置选择。
+ * @param value 浏览器提交的未知 JSON。
+ * @returns 合法的选择，省略配置时沿用用户默认配置。
+ */
+export function parseChannelOptions(value: unknown): AcpChannelOptions | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const body = value as Record<string, unknown>
+  if (Object.keys(body).some(key => !['program', 'source', 'profile'].includes(key))
+    || (body.program !== 'codex' && body.program !== 'opencode')
+    || (body.source !== 'system' && body.source !== 'managed')) return undefined
+  const profile = parseProfile(body.profile === undefined ? { kind: 'default' } : body.profile)
+  return profile ? { program: body.program, source: body.source, profile } : undefined
+}
+
+/**
  * 配置切换不复用旧线程，同一目录再次连接可恢复原来的会话。
  * @param profile 已校验的配置选择。
  * @returns 不含路径的稳定后缀。默认配置沿用已有渠道标识。
@@ -70,10 +85,19 @@ export async function prepareIsolatedProfile(root: string, program: AcpManagedPr
   return directory
 }
 
-async function selectedDirectory(root: string, options: Pick<AcpChannelOptions, 'program' | 'profile'>): Promise<string | undefined> {
+async function selectedDirectory(root: string, options: Pick<AcpChannelOptions, 'program' | 'profile'>,
+  prepare = true): Promise<string | undefined> {
   const { program, profile } = options
   if (profile.kind === 'default') return undefined
-  if (profile.kind === 'isolated') return prepareIsolatedProfile(root, program)
+  if (profile.kind === 'isolated') {
+    if (prepare) return prepareIsolatedProfile(root, program)
+    const directory = join(root, 'profiles', program)
+    await privateDirectory(directory)
+    if (!await fileExists(join(directory, program === 'codex' ? 'config.toml' : 'opencode.json'), true)) {
+      throw new Error('ACP 独立配置尚未准备')
+    }
+    return directory
+  }
   await privateDirectory(profile.directory, true)
   if (program === 'codex') {
     const config = await fileExists(join(profile.directory, 'config.toml'), true)
@@ -127,11 +151,12 @@ export async function profilePaths(root: string, program: AcpManagedProgram, pro
  * 为协议进程准备环境覆盖。OpenCode 通过指定配置文件读取用户设置，依赖安装目录单独设为只读。
  * @param root 应用私有根。
  * @param options 目标程序与已确认的配置。
+ * @param prepare 是否允许创建独立配置文件，登录状态查询传 false。
  * @returns 仅交给本机进程的覆盖项，禁止记录或返回浏览器。
  */
-export async function profileEnvironment(root: string, options: AcpChannelOptions): Promise<NodeJS.ProcessEnv> {
+export async function profileEnvironment(root: string, options: AcpChannelOptions, prepare = true): Promise<NodeJS.ProcessEnv> {
   await privateDirectory(root)
-  const directory = await selectedDirectory(root, options)
+  const directory = await selectedDirectory(root, options, prepare)
   const env: NodeJS.ProcessEnv = { NO_BROWSER: '1' }
   for (const key of Object.keys(process.env)) {
     if (key.startsWith('OPENCODE_') || (key.startsWith('CODEX_') && (directory || options.program !== 'codex'))) {

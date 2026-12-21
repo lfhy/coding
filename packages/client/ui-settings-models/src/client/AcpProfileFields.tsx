@@ -16,6 +16,7 @@ interface Props {
   profile: AcpProfile
   onChange: (value: AcpProfile) => void
   onBusy: (active: boolean) => void
+  onPrepared: () => void
   directories: AcpDirectories | undefined
   disabled: boolean
   t: (key: keyof typeof en) => string
@@ -26,7 +27,7 @@ interface Props {
  * @param props 当前程序独有的草稿和本机目录能力。
  * @returns 配置来源及其相关操作。
  */
-export function AcpProfileFields({ program, profile, onChange, onBusy, directories, disabled, t }: Props): ReactNode {
+export function AcpProfileFields({ program, profile, onChange, onBusy, onPrepared, directories, disabled, t }: Props): ReactNode {
   const [paths, setPaths] = useState<AcpProfilePaths>()
   const [error, setError] = useState<'acpProfileFailed' | 'acpPickFailed' | 'acpOpenFailed'>()
   const [busy, setBusy] = useState(false)
@@ -61,7 +62,7 @@ export function AcpProfileFields({ program, profile, onChange, onBusy, directori
         if (!value || (profile.kind === 'directory' && value.directory !== profile.directory)) {
           throw new Error('ACP 配置准备失败')
         }
-        if (!controller.signal.aborted) setPaths(value)
+        if (!controller.signal.aborted) { setPaths(value); onPrepared() }
       }
     } catch {
       if (!controller.signal.aborted) {
@@ -113,9 +114,10 @@ export function AcpProfileFields({ program, profile, onChange, onBusy, directori
               onFocus={(event) => { event.target.select() }} />
             {directories ? <Button variant="outline" onClick={() => { void run('open') }}>{t('acpOpen')}</Button> : null}
           </div>
-          <p className={styles.hint}>{t(program === 'opencode' ? 'acpOpenCodeLogin' : 'acpCodexLogin')}</p>
-          {paths.dataHome ? <input className={styles.textInput} value={paths.dataHome} aria-label="XDG_DATA_HOME"
-            readOnly onFocus={(event) => { event.target.select() }} /> : null}
+          {paths.dataHome ? <label className={styles.versionField}>
+            <span className={styles.hint}>{t('acpLoginDirectory')}</span>
+            <input className={styles.textInput} value={paths.dataHome} readOnly onFocus={(event) => { event.target.select() }} />
+          </label> : null}
         </> : <div className={styles.fieldRow}>
           <Button variant="outline" disabled={custom && !profile.directory.startsWith('/')}
             onClick={() => { void run('prepare') }}>{t(custom ? 'acpCheckDirectory' : 'acpPrepare')}</Button>

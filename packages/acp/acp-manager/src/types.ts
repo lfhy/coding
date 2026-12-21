@@ -18,6 +18,9 @@ export interface AcpChannelOptions {
   readonly profile: AcpProfile
 }
 
+/** 所选配置的本机登录情况；不代表远端凭据在线有效。 */
+export type AcpLoginState = 'configured' | 'missing' | 'unknown'
+
 /** 当前 Host PATH 中系统 CLI 的版本事实。 */
 export type SystemCliStatus =
   | { readonly state: 'installed'; readonly version: string }

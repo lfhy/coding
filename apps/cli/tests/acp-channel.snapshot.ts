@@ -43,7 +43,8 @@ async function start(root: string, prefix: string) {
     return spawnSubprocess({ ...spec, argv: [process.execPath, fixture],
       env: { MOCK_NEW_THREAD: prefix + String(starts.length), MOCK_PROGRAM: opencode ? 'opencode' : 'codex' } })
   })
-  await ctx.plugin(AcpManager, { root: join(root, 'acp'), nodePath: process.execPath, installTimeoutMs: 10000, connectTimeoutMs: 10000, metadataTimeoutMs: 10000 }).await()
+  await ctx.plugin(AcpManager, { root: join(root, 'acp'), nodePath: process.execPath, installTimeoutMs: 10000, connectTimeoutMs: 10000,
+    loginTimeoutMs: 10000, metadataTimeoutMs: 10000 }).await()
   const control = async (action: 'connect' | 'disconnect', program = 'codex', profile?: object, expected = 200) => {
     const response = await fetch(`http://127.0.0.1:${ctx.webServer.port}/api/acp/${action}`, {
       method: 'POST', headers: { 'content-type': 'application/json' },

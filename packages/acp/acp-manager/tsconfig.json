@@ -13,6 +13,7 @@
     { "path": "../../attachment/attachment" },
     { "path": "../../interaction/user-approval" },
     { "path": "../../browser/browser-ego-host" },
+    { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../../host/webserver" },
     { "path": "../../subprocess/subprocess" },
     { "path": "../../runtime-diagnostics/invariants" }
