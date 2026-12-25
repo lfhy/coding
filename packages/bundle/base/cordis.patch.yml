@@ -84,6 +84,16 @@
     - id: settings
       name: 'coding-settings-file'
 
+    # User-managed MCP connections. The manager turns the settings list into
+    # live coding-mcp-client fibers and resolves header/env references through
+    # the credential provider before spawning or connecting.
+    - id: mcp-manager
+      name: 'coding-mcp-manager'
+
+    # The model can persist the same MCP configuration that the Settings page edits.
+    - id: tool-mcp-config
+      name: 'coding-tool-mcp-config'
+
     # Credential sources: inherited environment over the managed
     # `$DSH_HOME/.credentials.yaml`, with project and user `.env` fallbacks.
     # Adapters resolve references per request; the Models page writes only the

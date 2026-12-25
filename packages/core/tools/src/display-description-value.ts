@@ -22,6 +22,7 @@ const STATIC_SUMMARY_TOOLS = new Set([
   'coding_session_list', 'coding_session_detail',
   'remote_host_list', 'remote_host_exec', 'notes_tabs',
   'team_task_create', 'workflow',
+  'mcp_configure',
 ])
 
 /**
@@ -30,7 +31,7 @@ const STATIC_SUMMARY_TOOLS = new Set([
  * @returns 允许注入展示摘要时为 true。
  */
 export function supportsToolSummary(name: string): boolean {
-  return !name.startsWith('mcp__') && !DESCRIPTION_TOOLS.has(name) && !STATIC_SUMMARY_TOOLS.has(name)
+  return !DESCRIPTION_TOOLS.has(name) && !STATIC_SUMMARY_TOOLS.has(name)
 }
 
 /** 已有面向用户的逐次说明字段时直接复用，不让多余的 `summary` 抢占它。 */
@@ -62,7 +63,7 @@ export const TOOL_SUMMARY_SCHEMA = {
  */
 export function toolDisplayDescription(args: unknown, toolName?: string): string | undefined {
   if (toolName !== undefined) {
-    if (toolName === 'structured_output' || toolName.startsWith('mcp__')
+    if (toolName === 'structured_output'
       || ['wait_agent', 'list_agents', 'list_subagent_models', 'memory_list', 'ask_user_question'].includes(toolName)) return undefined
     const existing = existingToolDescription(args, toolName)
     if (existing !== undefined) return existing

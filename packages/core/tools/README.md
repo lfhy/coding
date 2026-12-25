@@ -30,13 +30,13 @@ tools:
 
 ### 模型调用的操作说明
 
-`ToolRuntime.schemaOf` 只对缺少友好逐次说明且动作不能静态描述的对象根工具，在模型可见的原生 schema 和 Code Mode SDK 绑定中加入可选字符串 `summary`，供模型描述本次动作。已有 `description` 的工具及 `workflow.meta.description`、`team_task_create.subject`、`cordis_define.purpose`、`computer_confirm.reason` 等现成业务说明直接用于展示；等待、列表、浏览器截图等固定动作使用静态说明，不需模型填写。`ask_user_question` 使用自身等待和回答状态，`render_ui` 使用卡片 `spec.title` 和静态状态，均不注入额外摘要。`set_status` 固定显示「更新当前进度」，进度正文只用于当前运行状态，不额外要求动作摘要。动态 `structured_output` 和全部 MCP 工具免注入，保留其业务参数（包括业务 `summary`）的原有含义。注入字段不代替必需的业务参数；说明只用于展示，空白、超长或非字符串一律按“没有说明”处理并从业务参数里剥离，绝不因为展示字段让调用失败。说明仅用于展示，不应包含密钥、原始 JSON 或内部标识，也不能作为授权依据；模型工具自带的展示 `description`（`bash`、`exec_command`、`pwsh`、`run_code`、`subagent` 等）同样只用于展示、可以省略，缺省时回退到调用自身的内容（命令或程序首行）。
+`ToolRuntime.schemaOf` 只对缺少友好逐次说明且动作不能静态描述的对象根工具，在模型可见的原生 schema 和 Code Mode SDK 绑定中加入可选字符串 `summary`，供模型描述本次动作。已有 `description` 的工具及 `workflow.meta.description`、`team_task_create.subject`、`cordis_define.purpose`、`computer_confirm.reason` 等现成业务说明直接用于展示；等待、列表、浏览器截图等固定动作使用静态说明，不需模型填写。`ask_user_question` 使用自身等待和回答状态，`render_ui` 使用卡片 `spec.title` 和静态状态，均不注入额外摘要。`set_status` 固定显示「更新当前进度」，进度正文只用于当前运行状态，不额外要求动作摘要。动态 `structured_output` 免注入，MCP 工具使用通用展示 `summary`，MCP schema 中的同名业务字段会在模型侧映射为别名。注入字段不代替必需的业务参数；说明只用于展示，空白、超长或非字符串一律按“没有说明”处理并从业务参数里剥离，绝不因为展示字段让调用失败。说明仅用于展示，不应包含密钥、原始 JSON 或内部标识，也不能作为授权依据；模型工具自带的展示 `description`（`bash`、`exec_command`、`pwsh`、`run_code`、`subagent` 等）同样只用于展示、可以省略，缺省时回退到调用自身的内容（命令或程序首行）。
 
 工具定义可显式设置 `summaryParameter: false`，阻止为原始载荷工具自动注入展示用 `summary`；`defineTool()` 也接受该选项及可选 `inputFormat`。`inputFormat` 限定为 `{ type: 'grammar', syntax: 'lark', definition: <非空字符串>, description?: string }`，原始 `register()` 同样校验并将其安全快照到工具 schema；普通 JSON 参数声明仍用于执行与回退，语法不会放宽审批或文件系统权限。
 
 新增模型工具时，展示与注册属于同一交付面：在 [`tool-action-title.ts`](./src/tool-action-title.ts) 的 `ACTION_TITLES` 登记用户可见动作标题，能从业务参数取出目标的工具再在 `PREVIEW_KEYS` 登记参数键（如 `remote_host_exec` 的命令、`read` 的路径）；固定动作、列表与等待类工具同时加入 [`display-description-value.ts`](./src/display-description-value.ts) 的 `STATIC_SUMMARY_TOOLS`，模型就不必为它们填写 `summary`。未登记标题的工具在对话工具行与轨迹里只剩工具名或「Tool call」兜底。
 
-agent loop 将模型给出的原始参数写入 `tool/call`；Code Mode 子调用也在 `tool/code-dispatch-start`／`tool/code-dispatch` 中保存原始参数以供回放。注册表在并发分类和执行开始前只剥离符合注入规则的展示 `summary`，因此前置策略、审批、守卫、工具主体、输出投影与后置观测只接收业务参数；Host 的调用／结果呈现器也使用业务参数。未注入时业务参数保持原样，包括 `structured_output` 与 MCP 的业务 `summary`。Client 按工具名读取：适用的新调用优先取有效 `summary`，旧日志兼容读取 `display_description`；GenUI 工具行仅回放已结算旧日志中的 `display_description`，不读取新 `summary`。对话与轨迹共用已知工具的动作标题和缺省对象提取；补丁调用显示目标文件而非补丁正文，后台会话、子代理通信与主机清单调用区分动作与受控回执，不从命令输出或消息正文生成折叠摘要；其余无有效说明时不把脚本或完整 JSON 放进折叠行，详情中的原始调用参数不受影响。
+agent loop 将模型给出的原始参数写入 `tool/call`；Code Mode 子调用也在 `tool/code-dispatch-start`／`tool/code-dispatch` 中保存原始参数以供回放。注册表在并发分类和执行开始前只剥离符合注入规则的展示 `summary`，因此前置策略、审批、守卫、工具主体、输出投影与后置观测只接收业务参数；Host 的调用／结果呈现器也使用业务参数。未注入时业务参数保持原样，例如 `structured_output` 仍可使用业务 `summary`，MCP 的展示 `summary` 会在执行前剥离并将冲突业务字段映射回原名。Client 按工具名读取：适用的新调用优先取有效 `summary`，旧日志兼容读取 `display_description`；GenUI 工具行仅回放已结算旧日志中的 `display_description`，不读取新 `summary`。对话与轨迹共用已知工具的动作标题和缺省对象提取；补丁调用显示目标文件而非补丁正文，后台会话、子代理通信与主机清单调用区分动作与受控回执，不从命令输出或消息正文生成折叠摘要；其余无有效说明时不把脚本或完整 JSON 放进折叠行，详情中的原始调用参数不受影响。
 
 ### 取消
 

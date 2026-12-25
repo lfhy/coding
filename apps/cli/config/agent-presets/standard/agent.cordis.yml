@@ -98,6 +98,9 @@
 - id: skill-project-init
   name: 'coding-skill-project-init'
 
+- id: skill-mcp
+  name: 'coding-skill-mcp'
+
 - id: skill-go-backend
   name: 'coding-skill-go-backend'
 

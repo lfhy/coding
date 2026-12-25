@@ -15,6 +15,7 @@ This table connects model-visible tool names to the plugin package and service s
 
 | Tool package | Model-visible names | Requires | Writes / affects | Shipped aliases | Deployment note |
 | --- | --- | --- | --- | --- | --- |
+| `coding-tool-mcp-config` | `mcp_configure` | `ctx.tools`, `ctx.mcpManager` | `tool/call`, `persistent MCP settings and credential references`, `tool/result` | - | The live Host implementation is coding-mcp-manager. Catalog collection uses an inert manager because schema registration never mutates settings or starts an MCP process. |
 | `coding-tool-memory` | `memory_compact`, `memory_delete`, `memory_list`, `memory_read`, `memory_save`, `memory_update` | `ctx.tools`, `ctx.memory` | `tool/call`, `tool/result for project-scoped memory reads and writes` | - | The memory tools take no path: the owning session decides which project they read and write, and each call resolves it from the session cwd. |
 | `coding-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after a UI/provider answers the question` | - | ask_user_question pauses the tool call until the active UI provider returns a human answer. |
 | `coding-tool-browser` | `browser_act`, `browser_click`, `browser_close`, `browser_fill`, `browser_navigate`, `browser_screenshot`, `browser_scroll`, `browser_snapshot`, `browser_upload`, `browser_viewport` | `ctx.tools`, `ctx.browserUse`, `ctx.attachments`, `ctx.approval and a calling Agent at execution time` | `tool/call`, `durable attachment on screenshot`, `tool/result` | - | Each operation is bound to the active tab and session revision. Full access with approval prompts disabled proceeds directly; otherwise only allowed-once approval proceeds if that target remains current. A remote workspace is rejected. Only explicit screenshots save a PNG attachment and render an image block. The browser provider owns URL/network policy and session tab lifetime. |
@@ -53,6 +54,49 @@ This table connects model-visible tool names to the plugin package and service s
 | `coding-tool-status` | `set_status` | `ctx.tools`, `owning Agent session with an open turn` | `tool/call`, `status/set`, `tool/result` | - | set_status records a short current-turn progress report. null restores automatic progress; todo updates and turn boundaries clear the override. The optional turnStatus projection replays the latest same-turn report. |
 | `coding-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
 | `coding-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
+
+<a id="coding-tool-mcp-config"></a>
+
+## `coding-tool-mcp-config`
+
+### `mcp_configure`
+
+Manage user MCP connections in Harness. Use action "list" to inspect configured servers. Use "upsert" with a server object to add or replace one connection. Use transport "stdio" with command/args or "streamable-http" with url. Put plain header and environment values in headerValues/envValues so they are stored write-only in the credentials vault, and use headers/env for existing credential references. Use "import_json" with the standard {"mcpServers": {...}} document for several servers. Use "remove" with name to disconnect and delete its saved references. Only add servers the user requested.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "list",
+        "upsert",
+        "remove",
+        "import_json"
+      ]
+    },
+    "server": {
+      "description": "Server object for upsert."
+    },
+    "name": {
+      "type": "string",
+      "description": "Server namespace for remove."
+    },
+    "json": {
+      "type": "string",
+      "description": "Standard mcpServers JSON document for import_json."
+    }
+  },
+  "required": [
+    "action"
+  ]
+}
+```
+
+Source: [`packages/mcp/tool-mcp-config/src/index.ts`](../packages/mcp/tool-mcp-config/src/index.ts)
+
+The live Host implementation is coding-mcp-manager. Catalog collection uses an inert manager because schema registration never mutates settings or starts an MCP process.
 
 <a id="coding-tool-memory"></a>
 

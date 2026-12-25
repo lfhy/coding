@@ -1779,6 +1779,24 @@ export interface ReconnectConfig {
 
 Source: [`packages/mcp/mcp-client/src/index.ts:98`](../packages/mcp/mcp-client/src/index.ts)
 
+<a id="coding-mcp-manager"></a>
+
+## `coding-mcp-manager`
+
+Requires: `credentials`
+
+```ts config-catalog
+/** `mcp` settings namespace 的值，配置拥有者定义在本包内。 */
+export interface McpSettings {
+  /** 用户保存的 MCP 服务器列表。 */
+  servers: McpServerConfig[]
+}
+```
+
+Depends on: [`McpServerConfig`](../packages/mcp/mcp-config/src/index.ts)
+
+Source: [`packages/mcp/mcp-manager/src/index.ts:22`](../packages/mcp/mcp-manager/src/index.ts)
+
 <a id="coding-message-feedback"></a>
 
 ## `coding-message-feedback`
@@ -4001,6 +4019,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `coding-skill-browser-use` — requires `skills` · `fs` ([`packages/skill/skill-browser-use/src/index.ts`](../packages/skill/skill-browser-use/src/index.ts))
 - `coding-skill-frontend-development` — requires `skills` · `fs` ([`packages/skill/skill-frontend-development/src/index.ts`](../packages/skill/skill-frontend-development/src/index.ts))
 - `coding-skill-go-backend` — requires `skills` · `fs` ([`packages/skill/skill-go-backend/src/index.ts`](../packages/skill/skill-go-backend/src/index.ts))
+- `coding-skill-mcp` — requires `skills` · `fs` ([`packages/skill/skill-mcp/src/index.ts`](../packages/skill/skill-mcp/src/index.ts))
 - `coding-skill-note-export` — requires `skills` · `fs` ([`packages/skill/skill-note-export/src/index.ts`](../packages/skill/skill-note-export/src/index.ts))
 - `coding-skill-project-init` — requires `skills` · `fs` ([`packages/skill/skill-project-init/src/index.ts`](../packages/skill/skill-project-init/src/index.ts))
 - `coding-storage` ([`packages/storage/storage/src/index.ts`](../packages/storage/storage/src/index.ts))
@@ -4015,6 +4034,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `coding-tool-computer-use` — requires `tools` · `skills` · `agents` · `computerUse` ([`packages/computer-use/tool-computer-use/src/index.ts`](../packages/computer-use/tool-computer-use/src/index.ts))
 - `coding-tool-context-compact` — requires `tools` · `compaction` ([`packages/compaction/tool-context-compact/src/index.ts`](../packages/compaction/tool-context-compact/src/index.ts))
 - `coding-tool-cordis` — requires `tools` · `systemPrompt` · `dynamicCordisRunner` · `cordisInspect` ([`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts))
+- `coding-tool-mcp-config` — requires `tools` · `mcpManager` ([`packages/mcp/tool-mcp-config/src/index.ts`](../packages/mcp/tool-mcp-config/src/index.ts))
 - `coding-tool-memory` — requires `tools` · `memory` ([`packages/memory/tool-memory/src/index.ts`](../packages/memory/tool-memory/src/index.ts))
 - `coding-tool-notes-tabs` — requires `tools` · `sessions` · `agents` · `fileLibrary` · `sandboxPolicy` ([`packages/notes/tool-notes-tabs/src/index.ts`](../packages/notes/tool-notes-tabs/src/index.ts))
 - `coding-tool-ppt` — requires `tools` · `llm` · `attachments` ([`packages/ppt/tool-ppt/src/index.ts`](../packages/ppt/tool-ppt/src/index.ts))
@@ -4074,6 +4094,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 - `coding-launch-environment` ([`packages/util/launch-environment/src/index.ts`](../packages/util/launch-environment/src/index.ts))
 - `coding-llm-mock-server` ([`packages/test-support/llm-mock-server/src/index.ts`](../packages/test-support/llm-mock-server/src/index.ts))
 - `coding-loader-smoke` ([`packages/test-support/loader-smoke/src/index.ts`](../packages/test-support/loader-smoke/src/index.ts))
+- `coding-mcp-config` ([`packages/mcp/mcp-config/src/index.ts`](../packages/mcp/mcp-config/src/index.ts))
 - `coding-memory` ([`packages/memory/memory/src/index.ts`](../packages/memory/memory/src/index.ts))
 - `coding-native-command` ([`packages/util/native-command/src/index.ts`](../packages/util/native-command/src/index.ts))
 - `coding-output-retention` ([`packages/util/output-retention/src/index.ts`](../packages/util/output-retention/src/index.ts))

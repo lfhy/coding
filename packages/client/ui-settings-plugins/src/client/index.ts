@@ -16,6 +16,7 @@ import type {} from 'coding-client-locale/client'
 // through the service, never a value import (client bundle purity gate).
 import type {} from 'coding-client-ui-settings/client'
 import type { ClientContext } from 'coding-client-runtime/client'
+import type { ConnectionHandle } from 'coding-api-remotes/client'
 import { resolveSlotLabel } from 'coding-client-ui-slots'
 // Type-only: the ctx.remote Context merge and the forwarded-event key face.
 import type {} from 'coding-api-remotes/client'
@@ -28,6 +29,8 @@ import { AGENT_LOOP_NS, AgentLoopCardController } from './agent-loop-card-contro
 import { SHELL_NS, BashCardController } from './bash-card-controller.ts'
 import { ConfigurablePluginsTabController } from './tab-store.ts'
 import { en, zh } from './locales.ts'
+import { McpSettingsTab } from './McpSettingsTab.tsx'
+import { decodeMcpSettings, McpSettingsController } from './mcp-controller.ts'
 
 export type { PluginsSettingsSectionInjected, PluginsSettingsSectionProps } from './PluginsSettingsSection.tsx'
 export type { ConfigurablePluginsTabProps } from './ConfigurablePluginsTab.tsx'
@@ -45,7 +48,7 @@ export type { BashCardFace, BashCardState } from './bash-card-controller.ts'
 const NS = 'settings.plugins'
 
 /** Required services (cordis fiber inject). */
-export const inject = ['slots', 'locale', 'settingsScope']
+export const inject = ['slots', 'locale', 'settingsScope', 'connection']
 
 /**
  * Mount the plugin configuration section and the cards this package ships.
@@ -57,6 +60,11 @@ export function apply(ctx: ClientContext): void {
 
   const bash = new BashCardController(ctx.settingsScope.bind({ namespace: SHELL_NS }))
   const agentLoop = new AgentLoopCardController(ctx.settingsScope.bind({ namespace: AGENT_LOOP_NS }))
+  const mcp = new McpSettingsController(
+    ctx.settingsScope.bind({ namespace: 'mcp', decode: decodeMcpSettings }),
+    (ctx.get('connection') as ConnectionHandle).api,
+  )
+  ctx.effect(() => () => { mcp.dispose() }, 'ui-settings-plugins: MCP controller')
 
   // Which namespaces the Host serves comes from the shared describe mirror,
   // whose owning plugin already refreshes it on document commits and
@@ -128,6 +136,15 @@ export function apply(ctx: ClientContext): void {
     inject: () => configurable.inject(),
     children: { 'settings.plugin.item': { kind: 'keyed', scope: 'root' } },
   }, ConfigurablePluginsTab))
+
+  ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
+    name: 'settings.plugins.tab',
+    id: 'mcp',
+    order: 5,
+    label: () => t('mcpTab'),
+    locale: NS,
+    inject: () => mcp.inject(),
+  }, McpSettingsTab))
 
   ctx.slots.inject('settings.plugin.item', function* () {
     yield ctx.slots.register({

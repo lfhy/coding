@@ -48,6 +48,7 @@ const ACTION_TITLES: Readonly<Record<string, string>> = {
   cordis_run: 'Run Cordis Plugin',
   cordis_stop: 'Stop Cordis Plugin',
   cordis_undefine: 'Remove Cordis Plugin',
+  mcp_configure: 'Configure MCP connection',
   pwsh: 'Pwsh',
   ask_user_question: 'Ask question',
   bash: 'Bash',

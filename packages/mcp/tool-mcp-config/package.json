@@ -1,0 +1,32 @@
+{
+  "name": "coding-tool-mcp-config",
+  "description": "Model-facing tools for configuring user MCP connections",
+  "version": "0.1.0-rc.8",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": { "types": "./lib/types/index.d.ts", "default": "./lib/index.js" },
+    "./invariant": { "types": "./lib/types/invariant.d.ts", "default": "./lib/invariant.js" },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib/index.js", "lib/invariant.js", "lib/types/**/*.d.ts"],
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:^",
+    "coding-mcp-config": "workspace:^",
+    "coding-mcp-manager": "workspace:^",
+    "coding-session": "workspace:^",
+    "coding-tools": "workspace:^",
+    "coding-invariants": "workspace:^"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:^",
+    "coding-mcp-config": "workspace:^",
+    "coding-mcp-manager": "workspace:^",
+    "coding-session": "workspace:^",
+    "coding-tools": "workspace:^",
+    "coding-invariants": "workspace:^"
+  }
+}

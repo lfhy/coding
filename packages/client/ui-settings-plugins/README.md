@@ -8,6 +8,10 @@
 
 本包自带的卡片覆盖 shell 执行器（`bash`）和 agent 循环的工具调用并行度（`agent-loop`）。联网搜索由独立的[搜索设置](../ui-settings-search/README.md)分区管理。
 
+## MCP 标签页
+
+MCP 连接支持 STDIO 和 Streamable HTTP。HTTP 地址、命令、参数和工作目录存入 `mcp` namespace；自定义标头和 STDIO 环境变量的值通过凭据服务写入，只在连接请求时由 Host 解析，设置读取不会回显明文。导入框接受标准 `{ "mcpServers": { ... } }` JSON，导入时会把值拆成凭据引用。保存后 Host 动态装载或重连 MCP 客户端，模型工具名称保持为 `mcp__<server>__<tool>`。
+
 ## 扩展点
 
 本分区声明根级列表 slot `settings.plugins.tab`，其标签会成为有序标签页。某个标签页首次被选择后会保持挂载，因此本地草稿与只读快照在切换标签页时不会丢失。本包注册自己的 `configurable` 贡献，由它声明嵌套的 `settings.plugin.item` slot——以卡片所编辑的 settings 命名空间为键。带浏览器半侧的插件把自己的卡片注册在自己的命名空间上，并拥有它的全部：外观、控件与文案。以命名空间为键，正是在本仓库之外分发的插件能出现在这里的原因——它在 Host 上注册命名空间、在浏览器里注册卡片，由标签页把两者配对，而无需知道命名空间意味着什么。标签页遵循贡献的 `order`；卡片遵循注册顺序。

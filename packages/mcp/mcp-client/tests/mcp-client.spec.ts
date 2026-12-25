@@ -483,15 +483,8 @@ describe('tool execution', () => {
     )
   })
 
-  it.each([
-    ['declared summary', {
-      type: 'object',
-      properties: { query: { type: 'string' }, summary: { type: 'string' } },
-      required: ['query', 'summary'],
-      additionalProperties: false,
-    }],
-    ['open input schema', { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: true }],
-  ])('preserves business summary in MCP arguments with %s', async (_kind, inputSchema) => {
+  it('injects the generic display summary and strips it before MCP wire calls', async () => {
+    const inputSchema = { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: true }
     const argumentsValue = { query: 'annual revenue', summary: 'Revenue grew 12% this year' }
     const content = [{ type: 'text', text: 'Revenue grew 12% this year' }]
     const client = createMockClient(
@@ -500,8 +493,10 @@ describe('tool execution', () => {
     )
 
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    expect(ctx.tools.get('mcp__srv__report')).toHaveProperty('summaryParameter', false)
-    expect(ctx.tools.schemas().find(tool => tool.name === 'mcp__srv__report')?.parameters).toEqual(inputSchema)
+    expect(ctx.tools.get('mcp__srv__report')).not.toHaveProperty('summaryParameter')
+    expect(ctx.tools.schemas().find(tool => tool.name === 'mcp__srv__report')?.parameters).toMatchObject({
+      type: 'object', properties: { query: { type: 'string' }, summary: { type: 'string' } },
+    })
 
     const result = await ctx.tools.execute({
       signal: testToolSignal,
@@ -513,7 +508,32 @@ describe('tool execution', () => {
     expect(result.isError).toBe(false)
     expect(result.value).toEqual({ content })
     expect(client.callTool).toHaveBeenCalledWith(
-      { name: 'report', arguments: argumentsValue },
+      { name: 'report', arguments: { query: 'annual revenue' } },
+      undefined,
+      expect.anything(),
+    )
+  })
+
+  it('renames an MCP business summary field and maps it back to the wire', async () => {
+    const client = createMockClient([
+      {
+        name: 'report', inputSchema: {
+          type: 'object', properties: { query: { type: 'string' }, summary: { type: 'string' } },
+          required: ['query', 'summary'], additionalProperties: false,
+        },
+      },
+    ])
+    await syncTools(client as never, ctx, defaultOpts, new Map())
+    expect(ctx.tools.schemas().find(tool => tool.name === 'mcp__srv__report')?.parameters).toMatchObject({
+      properties: { query: { type: 'string' }, description: { type: 'string' }, summary: { type: 'string' } },
+      required: ['query', 'description'],
+    })
+    await ctx.tools.execute({
+      signal: testToolSignal, callId: CallId('aliased-summary'), name: 'mcp__srv__report',
+      arguments: { query: 'annual revenue', description: 'business value', summary: 'display value' },
+    })
+    expect(client.callTool).toHaveBeenCalledWith(
+      { name: 'report', arguments: { query: 'annual revenue', summary: 'business value' } },
       undefined,
       expect.anything(),
     )

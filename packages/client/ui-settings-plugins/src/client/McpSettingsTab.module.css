@@ -1,0 +1,26 @@
+.page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; }
+.heading { margin: 0; flex: 1 1 100%; font-size: 18px; }
+.intro, .importBox p { margin: 0; color: var(--dsw-alias-content-secondary, #6b7280); font-size: 13px; line-height: 1.5; }
+.actions { margin-left: auto; }
+.primary { background: var(--dsw-alias-state-business-primary, #5264e8); color: white; border: 0; border-radius: 8px; padding: 8px 12px; }
+.list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 12px; border: 1px solid var(--dsw-alias-line-subtle, #e5e7eb); border-radius: 10px; }
+.rowText { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.rowText strong, .rowText span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rowText span { color: var(--dsw-alias-content-secondary, #6b7280); font-size: 12px; }
+.rowText small { color: var(--dsw-alias-content-tertiary, #9ca3af); }
+.rowActions { display: flex; gap: 8px; }
+.rowActions button, .importBox button, .dialogActions button { border: 1px solid var(--dsw-alias-line-subtle, #d1d5db); border-radius: 7px; padding: 6px 10px; background: transparent; }
+.empty { margin: 0; color: var(--dsw-alias-content-secondary, #6b7280); }
+.error { margin: 0; color: var(--dsw-alias-state-danger, #b42318); font-size: 13px; }
+.importBox { display: grid; gap: 8px; border-top: 1px solid var(--dsw-alias-line-subtle, #e5e7eb); padding-top: 16px; }
+.importBox h3 { margin: 0; font-size: 15px; }
+.importBox textarea { min-height: 120px; resize: vertical; width: 100%; box-sizing: border-box; border: 1px solid var(--dsw-alias-line-subtle, #d1d5db); border-radius: 8px; padding: 8px; font: inherit; }
+.dialogBackdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, black 35%, transparent); }
+.dialog { width: min(560px, 100%); max-height: min(720px, 90dvh); overflow: auto; display: grid; gap: 12px; padding: 20px; border-radius: 12px; background: var(--dsw-alias-surface-primary, white); box-shadow: 0 12px 40px rgb(0 0 0 / 22%); }
+.dialog h3 { margin: 0; }
+.dialog label { display: grid; gap: 5px; font-size: 13px; }
+.dialog input, .dialog select { min-height: 34px; box-sizing: border-box; border: 1px solid var(--dsw-alias-line-subtle, #d1d5db); border-radius: 7px; padding: 6px 8px; font: inherit; background: transparent; }
+.dialogActions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+@media (prefers-reduced-motion: reduce) { .dialogBackdrop { transition: none; } }

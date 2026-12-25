@@ -194,11 +194,12 @@ describe('tool-call-model', () => {
     }
   })
 
-  it.each(['structured_output', 'mcp__server__tool'])('%s keeps summary as business data, not a friendly description', (name) => {
+  it('uses summary for MCP tools as the friendly display description', () => {
+    const name = 'mcp__server__tool'
     const argsRaw = JSON.stringify({ summary: '业务参数', display_description: '历史说明' })
     const model = toolRowModel(name, running({ name, argsRaw }))
-    expect(model.summary).toBe('')
-    expect(model.displayDescription).toBeUndefined()
+    expect(model.summary).toBe('业务参数')
+    expect(model.displayDescription).toBe('业务参数')
     expect(model.body).toContain('"summary": "业务参数"')
   })
 

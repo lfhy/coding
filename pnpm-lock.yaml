@@ -196,6 +196,12 @@ importers:
       coding-mcp-client:
         specifier: workspace:^
         version: link:../../packages/mcp/mcp-client
+      coding-mcp-config:
+        specifier: workspace:^
+        version: link:../../packages/mcp/mcp-config
+      coding-mcp-manager:
+        specifier: workspace:^
+        version: link:../../packages/mcp/mcp-manager
       coding-persona:
         specifier: workspace:^
         version: link:../../packages/preset/persona
@@ -238,6 +244,9 @@ importers:
       coding-skill-go-backend:
         specifier: workspace:^
         version: link:../../packages/skill/skill-go-backend
+      coding-skill-mcp:
+        specifier: workspace:^
+        version: link:../../packages/skill/skill-mcp
       coding-skill-note-export:
         specifier: workspace:^
         version: link:../../packages/skill/skill-note-export
@@ -295,6 +304,9 @@ importers:
       coding-tool-jobs:
         specifier: workspace:^
         version: link:../../packages/jobs/tool-jobs
+      coding-tool-mcp-config:
+        specifier: workspace:^
+        version: link:../../packages/mcp/tool-mcp-config
       coding-tool-notes-tabs:
         specifier: workspace:^
         version: link:../../packages/notes/tool-notes-tabs
@@ -1600,6 +1612,12 @@ importers:
       coding-llm-vision-fallback:
         specifier: workspace:^
         version: link:../../llm/llm-vision-fallback
+      coding-mcp-config:
+        specifier: workspace:^
+        version: link:../../mcp/mcp-config
+      coding-mcp-manager:
+        specifier: workspace:^
+        version: link:../../mcp/mcp-manager
       coding-memory-context:
         specifier: workspace:^
         version: link:../../memory/memory-context
@@ -1720,6 +1738,9 @@ importers:
       coding-tool-jobs:
         specifier: workspace:^
         version: link:../../jobs/tool-jobs
+      coding-tool-mcp-config:
+        specifier: workspace:^
+        version: link:../../mcp/tool-mcp-config
       coding-tool-memory:
         specifier: workspace:^
         version: link:../../memory/tool-memory
@@ -8002,6 +8023,58 @@ importers:
         specifier: workspace:^
         version: link:../../core/tools
 
+  packages/mcp/mcp-config:
+    devDependencies:
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+
+  packages/mcp/mcp-manager:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      coding-credentials:
+        specifier: workspace:^
+        version: link:../../credentials/credentials
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      coding-mcp-client:
+        specifier: workspace:^
+        version: link:../mcp-client
+      coding-mcp-config:
+        specifier: workspace:^
+        version: link:../mcp-config
+      coding-settings:
+        specifier: workspace:^
+        version: link:../../settings/settings
+
+  packages/mcp/tool-mcp-config:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      coding-mcp-config:
+        specifier: workspace:^
+        version: link:../mcp-config
+      coding-mcp-manager:
+        specifier: workspace:^
+        version: link:../mcp-manager
+      coding-session:
+        specifier: workspace:^
+        version: link:../../core/session
+      coding-tools:
+        specifier: workspace:^
+        version: link:../../core/tools
+
   packages/memory/memory:
     dependencies:
       '@deepseek-ai/schemastery':
@@ -9756,6 +9829,21 @@ importers:
         version: link:../skill
 
   packages/skill/skill-go-backend:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      coding-fs:
+        specifier: workspace:^
+        version: link:../../fs/fs
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      coding-skill:
+        specifier: workspace:^
+        version: link:../skill
+
+  packages/skill/skill-mcp:
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:^

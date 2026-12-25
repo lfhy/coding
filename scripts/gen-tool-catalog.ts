@@ -32,6 +32,7 @@ import type { BrowserCapture, BrowserCommand, BrowserExpectedTarget, BrowserHuma
 import EgoBrowserHost from 'coding-browser-ego-host'
 import LocalMemory from 'coding-memory-local'
 import * as ToolMemory from 'coding-tool-memory'
+import * as ToolMcpConfig from 'coding-tool-mcp-config'
 import UserQuestionService from 'coding-user-questions'
 import ApprovalService from 'coding-user-approval'
 import PlanModeController from 'coding-plan-mode'
@@ -283,6 +284,23 @@ export interface ToolPackage {
  * guard proves it is exhaustive against the on-disk glob.
  */
 const TOOL_PACKAGES: ToolPackage[] = [
+  {
+    pkg: 'coding-tool-mcp-config',
+    dir: 'tool-mcp-config',
+    source: 'packages/mcp/tool-mcp-config/src/index.ts',
+    requires: ['ctx.tools', 'ctx.mcpManager'],
+    writes: ['tool/call', 'persistent MCP settings and credential references', 'tool/result'],
+    async mount(ctx) {
+      ctx.provide('mcpManager', {
+        list: () => [],
+        upsert: () => Promise.reject(new Error('tool catalog MCP manager is inert')),
+        remove: () => Promise.reject(new Error('tool catalog MCP manager is inert')),
+        importJson: () => Promise.reject(new Error('tool catalog MCP manager is inert')),
+      } as never)
+      await ctx.plugin(ToolMcpConfig)
+    },
+    note: 'The live Host implementation is coding-mcp-manager. Catalog collection uses an inert manager because schema registration never mutates settings or starts an MCP process.',
+  },
   {
     pkg: 'coding-tool-memory',
     dir: 'tool-memory',

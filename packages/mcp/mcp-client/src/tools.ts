@@ -54,6 +54,54 @@ const HASH_LENGTH = 12
 
 /** 旧展示字段仍在 MCP 同步边界拒绝，避免外部 schema 意外改变已有工具契约。 */
 const LEGACY_DISPLAY_DESCRIPTION_KEY = 'display_description'
+/** MCP 业务字段与模型侧字段之间的可逆别名表。 */
+type ParameterAliases = Record<string, string>
+
+interface NormalizedParameters {
+  schema: Record<string, unknown>
+  aliases: ParameterAliases
+}
+
+/**
+ * 为 MCP 原始 schema 中与 Harness 展示字段冲突的业务 `summary` 选择模型侧别名。
+ * `description` 优先，已占用时使用稳定的 `mcp_summary` 及递增后缀。
+ */
+function normalizeParameters(parameters: Record<string, unknown>): NormalizedParameters {
+  const properties = parameters.properties
+  if (typeof properties !== 'object' || properties === null || Array.isArray(properties)
+    || !Object.hasOwn(properties, 'summary')) return { schema: parameters, aliases: {} }
+  const source = properties as Record<string, unknown>
+  const candidates = ['description', 'mcp_summary', 'mcp_business_summary']
+  let alias = candidates.find(candidate => !Object.hasOwn(source, candidate))
+  let suffix = 2
+  while (alias === undefined) {
+    const candidate = `mcp_summary_${String(suffix)}`
+    if (!Object.hasOwn(source, candidate)) alias = candidate
+    suffix += 1
+  }
+  const nextProperties = { ...source, [alias]: source.summary }
+  delete nextProperties.summary
+  const next: Record<string, unknown> = { ...parameters, properties: nextProperties }
+  const required = parameters.required
+  if (Array.isArray(required)) {
+    const requiredValues: unknown[] = required
+    next.required = requiredValues.map((value: unknown) => typeof value === 'string' && value === 'summary' ? alias : value)
+  }
+  return { schema: next, aliases: { [alias]: 'summary' } }
+}
+
+/** 把模型侧业务别名映射回 MCP wire 参数名。 */
+function wireArguments(args: Record<string, unknown>, aliases: ParameterAliases): Record<string, unknown> {
+  if (Object.keys(aliases).length === 0) return args
+  const result: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(args)) {
+    if (!Object.hasOwn(aliases, key)) result[key] = value
+  }
+  for (const [publicKey, rawKey] of Object.entries(aliases)) {
+    if (Object.hasOwn(args, publicKey)) result[rawKey] = args[publicKey]
+  }
+  return result
+}
 
 /** Raw result record: the bridge owns JSON-value validation after transport. */
 const RawCallToolResultSchema = z.record(z.string(), z.unknown())
@@ -157,13 +205,15 @@ export async function syncTools(
           `mcp-client(${opts.serverName}): tool "${tool.name}" declares reserved input field ${LEGACY_DISPLAY_DESCRIPTION_KEY} — invalid tool list`,
         )
       }
+      const normalizedParameters = normalizeParameters(tool.inputSchema)
       definitions.set(publicName, createDefinition(
         client,
         ctx,
         publicName,
         tool.name,
         tool.description ?? '',
-        tool.inputSchema,
+        normalizedParameters.schema,
+        normalizedParameters.aliases,
         supportedOutputSchema(tool.outputSchema),
         tool.execution?.taskSupport === 'required',
         opts,
@@ -255,6 +305,7 @@ function createDefinition(
   rawName: string,
   description: string,
   parameters: Record<string, unknown>,
+  aliases: ParameterAliases,
   structuredSchema: JsonSchemaNode | undefined,
   taskRequired: boolean,
   opts: ToolBridgeOptions,
@@ -264,9 +315,8 @@ function createDefinition(
     name: publicName,
     description,
     parameters,
-    summaryParameter: false,
     output: createOutput(rawName, structuredSchema),
-    execute: createExecutor(client, ctx, rawName, taskRequired, opts, projections),
+    execute: createExecutor(client, ctx, rawName, taskRequired, opts, projections, aliases),
     finalizeContent(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>) {
       const projection = projections.get(exec)
       if (projection === undefined) return undefined
@@ -314,6 +364,7 @@ function createExecutor(
   taskRequired: boolean,
   opts: ToolBridgeOptions,
   projections: WeakMap<ToolExecution, PreparedProjection>,
+  aliases: ParameterAliases,
 ): ToolDefinition['execute'] {
   return async (args: unknown, exec: ToolExecution) => {
     if (taskRequired) {
@@ -324,7 +375,7 @@ function createExecutor(
     // string/number/null). Fallback to {} lets the MCP server produce a
     // specific "missing required param" error the model can learn from.
     const argsObj = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>
-    const result = await callToolUncached(client, rawName, argsObj, exec, opts)
+    const result = await callToolUncached(client, rawName, wireArguments(argsObj, aliases), exec, opts)
 
     // The SDK may return a legacy `toolResult` shape; normalize to content array.
     if (!Array.isArray(result.content)) {

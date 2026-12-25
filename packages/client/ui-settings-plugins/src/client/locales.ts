@@ -8,6 +8,11 @@ export type PluginsSettingsLocaleKey =
   | 'bashTitle' | 'bashDescription' | 'bashTimeoutMs' | 'bashTimeoutMsHint'
   | 'bashMaxOutputBytes' | 'bashMaxOutputBytesHint'
   | 'agentLoopTitle' | 'agentLoopDescription' | 'agentLoopMaxParallel' | 'agentLoopMaxParallelHint'
+  | 'mcpTab' | 'mcpTitle' | 'mcpDescription' | 'mcpAdd' | 'mcpEmpty' | 'mcpEnabled' | 'mcpDisabled'
+  | 'mcpEdit' | 'mcpRemove' | 'mcpImportTitle' | 'mcpImportHint' | 'mcpImportPlaceholder' | 'mcpImport'
+  | 'mcpName' | 'mcpTransport' | 'mcpCommand' | 'mcpArgs' | 'mcpCwd' | 'mcpUrl'
+  | 'mcpHeaderName' | 'mcpHeaderValue' | 'mcpEnvName' | 'mcpEnvValue'
+  | 'mcpInvalidName' | 'mcpCommandRequired' | 'mcpUrlRequired'
 
 /** English copy. */
 export const en: Record<PluginsSettingsLocaleKey, string> = {
@@ -38,6 +43,32 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   agentLoopDescription: 'How the agent dispatches tool calls.',
   agentLoopMaxParallel: 'Parallel tool calls',
   agentLoopMaxParallelHint: 'Upper bound on parallel-safe calls running at once within one step.',
+  mcpTab: 'MCP connections',
+  mcpTitle: 'MCP connections',
+  mcpDescription: 'Connect external tools through STDIO or Streamable HTTP. Credentials stay in the vault.',
+  mcpAdd: 'Add connection',
+  mcpEmpty: 'No MCP connections are configured.',
+  mcpEnabled: 'Enabled',
+  mcpDisabled: 'Disabled',
+  mcpEdit: 'Edit',
+  mcpRemove: 'Remove',
+  mcpImportTitle: 'Import mcpServers JSON',
+  mcpImportHint: 'Paste a standard MCP configuration to create several connections at once.',
+  mcpImportPlaceholder: '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}',
+  mcpImport: 'Import JSON',
+  mcpName: 'Name',
+  mcpTransport: 'Transport',
+  mcpCommand: 'Command',
+  mcpArgs: 'Arguments',
+  mcpCwd: 'Working directory',
+  mcpUrl: 'Streamable HTTP URL',
+  mcpHeaderName: 'Header name',
+  mcpHeaderValue: 'Header value',
+  mcpEnvName: 'Environment variable',
+  mcpEnvValue: 'Environment value',
+  mcpInvalidName: 'Use 1–32 letters, numbers, hyphens, or underscores.',
+  mcpCommandRequired: 'Enter a command for STDIO.',
+  mcpUrlRequired: 'Enter a Streamable HTTP URL.',
 }
 
 /** Simplified Chinese copy. */
@@ -69,4 +100,30 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   agentLoopDescription: 'Agent 如何派发工具调用。',
   agentLoopMaxParallel: '并行工具调用数',
   agentLoopMaxParallelHint: '同一步内最多同时运行多少个可并行的调用。',
+  mcpTab: 'MCP 连接',
+  mcpTitle: 'MCP 连接',
+  mcpDescription: '通过 STDIO 或 Streamable HTTP 连接外部工具，凭据只保存在凭据库。',
+  mcpAdd: '添加连接',
+  mcpEmpty: '还没有配置 MCP 连接。',
+  mcpEnabled: '已启用',
+  mcpDisabled: '已停用',
+  mcpEdit: '编辑',
+  mcpRemove: '删除',
+  mcpImportTitle: '导入 mcpServers JSON',
+  mcpImportHint: '粘贴标准 MCP 配置，一次创建多个连接。',
+  mcpImportPlaceholder: '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}',
+  mcpImport: '导入 JSON',
+  mcpName: '名称',
+  mcpTransport: '传输方式',
+  mcpCommand: '命令',
+  mcpArgs: '参数',
+  mcpCwd: '工作目录',
+  mcpUrl: 'Streamable HTTP 地址',
+  mcpHeaderName: '标头名称',
+  mcpHeaderValue: '标头值',
+  mcpEnvName: '环境变量',
+  mcpEnvValue: '环境变量值',
+  mcpInvalidName: '请使用 1 到 32 个字母、数字、连字符或下划线。',
+  mcpCommandRequired: '请输入 STDIO 命令。',
+  mcpUrlRequired: '请输入 Streamable HTTP 地址。',
 }

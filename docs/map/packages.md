@@ -3,7 +3,7 @@
 
 # 包清单
 
-workspace 共 295 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
+workspace 共 299 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
 
 模型可见工具的名称与 schema 见 [tool-catalog.md](../tool-catalog.md)，插件可配置项见 [config-catalog.md](../config-catalog.md)，依赖边见 [module-graph.md](../module-graph.md)。
 
@@ -274,6 +274,9 @@ workspace 共 295 个包，按 group 分节。每行给出包目录、职责（R
 ## packages/mcp
 
 - `packages/mcp/mcp-client` — MCP 客户端桥接插件：连接外部 Model Context Protocol 服务器，把它们的工具注册到 `ctx.tools`… 入口 `src/index.ts`（tests 4）
+- `packages/mcp/mcp-config` — （README 缺首段） 入口 `src/index.ts`（tests 1）
+- `packages/mcp/mcp-manager` — Host 侧的用户 MCP 连接管理器 入口 `src/index.ts`（tests 1）
+- `packages/mcp/tool-mcp-config` — （README 缺首段） 入口 `src/index.ts`
 
 ## packages/memory
 
@@ -378,6 +381,7 @@ workspace 共 295 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/skill/skill-filesystem` — 该包实现一个 skill（技能）来源 入口 `src/index.ts`（tests 2）
 - `packages/skill/skill-frontend-development` — 前端开发技能提供方，向 `ctx.skills` 登记 `frontend-development` 入口 `src/index.ts`（tests 1）
 - `packages/skill/skill-go-backend` — 随包分发 `go-backend` 技能：写 Go 服务端时的默认约定 入口 `src/index.ts`（tests 1）
+- `packages/skill/skill-mcp` — （README 缺首段） 入口 `src/index.ts`
 - `packages/skill/skill-note-export` — 随包分发 `note-export` 技能：把笔记导出成 Word（`.docx`）、PDF 或图片（`.png`） 入口 `src/index.ts`（tests 1）
 - `packages/skill/skill-project-init` — 随包分发 `project-init` 技能：在改动业务代码之前先定地基与可回滚的版本基线 入口 `src/index.ts`（tests 1）
 - `packages/skill/tool-skill` — 面向模型的 skill（技能）目录、`skill` 加载工具与 `skill_read` 资源读取工具 入口 `src/index.ts`（tests 1）
