@@ -169,6 +169,9 @@ importers:
       coding-compaction-tool-result-pruner:
         specifier: workspace:^
         version: link:../../packages/compaction/compaction-tool-result-pruner
+      coding-continuous-mode:
+        specifier: workspace:^
+        version: link:../../packages/experimental/continuous-mode
       coding-cordis-client-runner:
         specifier: workspace:^
         version: link:../../packages/extensions/cordis-client-runner
@@ -1573,6 +1576,9 @@ importers:
       coding-computer-use:
         specifier: workspace:^
         version: link:../../computer-use/computer-use
+      coding-continuous-mode:
+        specifier: workspace:^
+        version: link:../../experimental/continuous-mode
       coding-credentials-local:
         specifier: workspace:^
         version: link:../../credentials/credentials-local
@@ -5863,6 +5869,34 @@ importers:
       coding-subagent-spawn-in-process:
         specifier: workspace:^
         version: link:../../subagent/subagent-spawn-in-process
+
+  packages/experimental/continuous-mode:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      coding-agent:
+        specifier: workspace:^
+        version: link:../../core/agent
+      coding-goal:
+        specifier: workspace:^
+        version: link:../../goal/goal
+      coding-host-webserver:
+        specifier: workspace:^
+        version: link:../../host/webserver
+      coding-invariants:
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      coding-system-prompt:
+        specifier: workspace:^
+        version: link:../../core/system-prompt
+      coding-tools:
+        specifier: workspace:^
+        version: link:../../core/tools
 
   packages/experimental/tool-agent-team:
     dependencies:

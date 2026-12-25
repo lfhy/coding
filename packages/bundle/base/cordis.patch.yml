@@ -94,6 +94,11 @@
     - id: tool-mcp-config
       name: 'coding-tool-mcp-config'
 
+    # Built-in persistent quality mode with the model-menu infinity control,
+    # native goal rounds, reasoning boost, and independent review.
+    - id: continuous-mode
+      name: 'coding-continuous-mode'
+
     # Credential sources: inherited environment over the managed
     # `$DSH_HOME/.credentials.yaml`, with project and user `.env` fallbacks.
     # Adapters resolve references per request; the Models page writes only the

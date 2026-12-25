@@ -43,6 +43,7 @@
     "coding-mcp-client": "workspace:^",
     "coding-mcp-config": "workspace:^",
     "coding-mcp-manager": "workspace:^",
+    "coding-continuous-mode": "workspace:^",
     "coding-home-paths": "workspace:^",
     "coding-persona": "workspace:^",
     "coding-plan-mode": "workspace:^",

@@ -1187,7 +1187,9 @@ function AssistantToolCalls({
               </span>
               {(() => {
                 try {
-                  const description = toolDisplayDescription(JSON.parse(call.content), call.toolName)
+                  const description = call.toolName?.startsWith('mcp__')
+                    ? undefined
+                    : toolDisplayDescription(JSON.parse(call.content), call.toolName)
                   const preview = toolCallPreview(call.toolName ?? '', call.content, description)
                   return preview === undefined ? null : <span className={css.assistantToolCallArgs}>{preview}</span>
                 } catch {

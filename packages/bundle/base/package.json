@@ -72,6 +72,7 @@
     "coding-llm-vision-fallback": "workspace:^",
     "coding-memory-context": "workspace:^",
     "coding-memory-local": "workspace:^",
+    "coding-continuous-mode": "workspace:^",
     "coding-mcp-config": "workspace:^",
     "coding-mcp-manager": "workspace:^",
     "coding-permission-presets": "workspace:^",

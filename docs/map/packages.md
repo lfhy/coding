@@ -3,7 +3,7 @@
 
 # 包清单
 
-workspace 共 299 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
+workspace 共 300 个包，按 group 分节。每行给出包目录、职责（README 首段）、源码入口与 `tests/` 下的 spec 文件数；标 `client` 的包导出 `./client` 浏览器半，标 `bundle` 的包是 profile/bundle 装配层。
 
 模型可见工具的名称与 schema 见 [tool-catalog.md](../tool-catalog.md)，插件可配置项见 [config-catalog.md](../config-catalog.md)，依赖边见 [module-graph.md](../module-graph.md)。
 
@@ -165,6 +165,7 @@ workspace 共 299 个包，按 group 分节。每行给出包目录、职责（R
 ## packages/experimental
 
 - `packages/experimental/agent-team` — 隐式 Root Agent Teams 领域 入口 `src/index.ts`（tests 4）
+- `packages/experimental/continuous-mode` — Coding 内置的持续质量模式 [client] 入口 `src/index.ts`、`src/client/index.ts`
 - `packages/experimental/tool-agent-team` — `ctx.agentTeams` 的 scoped 模型适配器 入口 `src/index.ts`（tests 1）
 
 ## packages/extensions

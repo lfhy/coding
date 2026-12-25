@@ -11,11 +11,12 @@ import {
   IconWarningOutline16,
 } from 'coding-client-ui-icons'
 import { Toast } from 'coding-client-ui-primitives'
-import type { PropsLocale } from 'coding-client-ui-slots'
+import type { PropsLocale, PropsRenderSlots } from 'coding-client-ui-slots'
 import type { ModelSelectInjected } from './slots.ts'
 import css from './ModelSelect.module.css'
 
 type Pane = 'effort' | 'models'
+type ModelChildSlots = Pick<PropsRenderSlots<'conversation.input.model.options' | 'conversation.input.model.label'>, 'renderSlot'>
 
 interface MenuPlacement {
   left: number
@@ -51,9 +52,10 @@ function measureMenuPlacement(root: HTMLElement, wide: boolean): MenuPlacement {
  * @returns 触发器及打开时的推理强度或模型选择面板。
  */
 export function ModelSelect(
-  { locked, available, directory, load, reconnect, select, openModelSettings, t }:
-  ModelSelectInjected & { locked: boolean } & PropsLocale<'model'>,
+  { locked, available, directory, load, reconnect, select, openModelSettings, t, renderSlot }:
+  ModelSelectInjected & { locked: boolean } & PropsLocale<'model'> & Partial<ModelChildSlots>,
 ) {
+  const renderChildren = renderSlot ?? (() => null)
   const state = useSyncExternalStore(
     fn => directory.subscribe(fn),
     () => directory.getSnapshot(),
@@ -300,6 +302,9 @@ export function ModelSelect(
     : currentChoice?.model.name ?? t('trigger.fallback')
   const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
   const visibleTriggerLabel = open ? t('trigger.strength') : modelLabel
+  const triggerLabelExtension = renderChildren('conversation.input.model.label', {
+    model: { name: modelLabel }, placement: 'trigger',
+  })
   const triggerAria = currentChoice === undefined
     ? t('trigger.selectAria')
     : effortLabel === undefined
@@ -325,7 +330,7 @@ export function ModelSelect(
           }
         }}
       >
-        <span className={css.triggerLabel}>{visibleTriggerLabel}</span>
+        <span className={css.triggerLabel}>{triggerLabelExtension ?? visibleTriggerLabel}</span>
         {!open && effortLabel !== undefined && <span className={css.triggerEffort}>{effortLabel}</span>}
         <IconChevronDownOutline14 className={clsx(css.chevron, open && css.chevronOpen)} />
       </button>
@@ -336,6 +341,7 @@ export function ModelSelect(
           className={clsx(css.menu, pane === 'models' ? css.wideMenu : css.effortMenu, pane === 'effort' && effortTone)}
           style={menuPlacement === null ? undefined : { left: menuPlacement.left, width: menuPlacement.width }}
           role="dialog"
+          data-model-menu="true"
           aria-modal="false"
           aria-label={pane === 'models' ? t('models.aria') : t('effort.aria')}
           aria-busy={state.status === 'loading' || busy}
@@ -424,6 +430,7 @@ export function ModelSelect(
                   )}
                 </div>
               )}
+              {renderChildren('conversation.input.model.options', {})}
               {effortStops.length === 1 && effortStops[0] !== undefined && (
                 <button
                   ref={(node) => { effortControlRef.current = node }}

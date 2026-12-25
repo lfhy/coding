@@ -259,6 +259,10 @@ declare module 'coding-client-ui-slots' {
      * a model here.
      */
     'conversation.input.model': { kind: 'single'; scope: 'session'; owner: InputControlOwnerProps }
+    /** Optional built-in quality controls rendered inside the model menu. */
+    'conversation.input.model.options': { kind: 'list'; scope: 'session' }
+    /** Optional built-in marker rendered beside the current model label. */
+    'conversation.input.model.label': { kind: 'list'; scope: 'session' }
   }
 
   /**

@@ -572,6 +572,7 @@
 - `settings` → `coding-settings-file`
 - `mcp-manager` → `coding-mcp-manager`
 - `tool-mcp-config` → `coding-tool-mcp-config`
+- `continuous-mode` → `coding-continuous-mode`
 - `credentials` → `coding-credentials-local`
 - `llm-pi-ai` → `coding-llm-pi-ai`
 - `proxy-pool` → `coding-proxy-pool`

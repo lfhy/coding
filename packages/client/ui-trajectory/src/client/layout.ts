@@ -1062,7 +1062,10 @@ function summarizeCall(
 ): Pick<TrajectoryCellProps, 'text' | 'previewMarkdown'> {
   let description: string | undefined
   try {
-    description = toolDisplayDescription(JSON.parse(argsRaw), name)
+    // 轨迹需要兼容改名前的 MCP 记录，不能只凭原始载荷区分业务
+    // `summary` 与通用展示字段。工具行仍可展示模型侧的通用说明，轨迹
+    // 则保守隐藏外部工具的同名字段，避免业务内容进入折叠行。
+    description = name.startsWith('mcp__') ? undefined : toolDisplayDescription(JSON.parse(argsRaw), name)
   } catch {
     // 流式参数尚未闭合或旧日志无法解析时，只显示安全的通用动作。
   }

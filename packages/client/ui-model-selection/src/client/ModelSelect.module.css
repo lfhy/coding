@@ -202,6 +202,12 @@
   padding: 13px 12px 0;
 }
 
+/* 持续模式把原生推理滑杆折叠进统一的星云轨道，避免同一菜单出现两条强度控件。 */
+.effortMenu:has(:global(.dsh-continuous-chip--menu)) .sliderGroup,
+.effortMenu:has(:global(.dsh-continuous-chip--menu)) .singleEffort {
+  display: none;
+}
+
 .sliderRail {
   position: relative;
   height: 24px;

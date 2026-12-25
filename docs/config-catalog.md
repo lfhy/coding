@@ -762,6 +762,32 @@ export interface ToolResultPruneConfig {
 
 Source: [`packages/compaction/compaction-tool-result-pruner/src/types.ts:4`](../packages/compaction/compaction-tool-result-pruner/src/types.ts)
 
+<a id="coding-continuous-mode"></a>
+
+## `coding-continuous-mode`
+
+Requires: `agents` · `goals` · `systemPrompt` · `webServer` · `tools`
+
+```ts config-catalog
+/** Built-in continuous mode deployment controls. */
+export interface ContinuousModeConfig {
+  /** 允许模型在复杂任务中自动开启持续模式。 */
+  autoEnable?: boolean
+  /** 独立复核未通过后的整改轮次上限。 */
+  maxIterations?: number
+  /** 单次持续模式的最长墙钟时间。 */
+  maxWallMinutes?: number
+  /** 跨整改目标累计的自动工作轮次上限。 */
+  maxTotalRounds?: number
+  /** 独立复核失败的最大尝试次数。 */
+  maxReviewFailures?: number
+  /** 单次独立复核的最长等待时间。 */
+  reviewTimeoutMinutes?: number
+}
+```
+
+Source: [`packages/experimental/continuous-mode/src/index.ts:13`](../packages/experimental/continuous-mode/src/index.ts)
+
 <a id="coding-cordis-host-runner"></a>
 
 ## `coding-cordis-host-runner`
