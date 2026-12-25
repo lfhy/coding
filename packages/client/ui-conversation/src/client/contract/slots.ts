@@ -259,9 +259,9 @@ declare module 'coding-client-ui-slots' {
      * a model here.
      */
     'conversation.input.model': { kind: 'single'; scope: 'session'; owner: InputControlOwnerProps }
-    /** Optional built-in quality controls rendered inside the model menu. */
+    /** 渲染在原生推理滑杆右侧的扩展控件（如持续模式 ∞ 开关）。 */
     'conversation.input.model.options': { kind: 'list'; scope: 'session' }
-    /** Optional built-in marker rendered beside the current model label. */
+    /** 输入框模型名旁的状态标记。 */
     'conversation.input.model.label': { kind: 'list'; scope: 'session' }
   }
 

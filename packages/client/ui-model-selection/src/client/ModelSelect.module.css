@@ -202,9 +202,20 @@
   padding: 13px 12px 0;
 }
 
-/* 持续模式把原生推理滑杆折叠进统一的星云轨道，避免同一菜单出现两条强度控件。 */
-.effortMenu:has(:global(.dsh-continuous-chip--menu)) .sliderGroup,
-.effortMenu:has(:global(.dsh-continuous-chip--menu)) .singleEffort {
+.sliderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.sliderRow .sliderRail {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 持续模式开启时，原生滑杆让位给同一行内的星光轨道。 */
+.sliderRow:has(:global(.dsh-continuous-chip__starlight)) .sliderRail {
   display: none;
 }
 

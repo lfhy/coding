@@ -544,6 +544,41 @@ describe('ModelSelect reasoning effort', () => {
     expect(screen.getByRole('searchbox')).toBeTruthy()
   })
 
+  it('原生滑杆与右侧扩展开关同行渲染，滑杆照常提交档位选择', async () => {
+    const directory = createSnapshotStore(state({
+      current: { provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'max' },
+    }))
+    const select = vi.fn(async () => true)
+    const renderSlot: ComponentProps<typeof ModelSelect>['renderSlot'] = name => (
+      name === 'conversation.input.model.options' ? <button type="button" aria-label="开启持续模式">∞</button> : null
+    )
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={select}
+      t={t}
+      renderSlot={renderSlot}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
+    const menu = screen.getByRole('dialog')
+    const sliders = within(menu).getAllByRole('slider')
+    expect(sliders).toHaveLength(1)
+    const infinity = within(menu).getByRole('button', { name: '开启持续模式' })
+    expect(infinity.parentElement).toBe(sliders[0]!.parentElement?.parentElement)
+
+    fireEvent.change(sliders[0]!, { target: { value: '0' } })
+    fireEvent.keyUp(sliders[0]!, { key: 'ArrowLeft' })
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({
+        provider: 'deepseek-official',
+        model: 'deepseek-v4-flash',
+        reasoningEffort: 'off',
+      })
+    })
+  })
+
   it('renders no Agent-bound control for an addressed subagent session', () => {
     const load = vi.fn()
     render(<ModelSelect

@@ -341,7 +341,6 @@ export function ModelSelect(
           className={clsx(css.menu, pane === 'models' ? css.wideMenu : css.effortMenu, pane === 'effort' && effortTone)}
           style={menuPlacement === null ? undefined : { left: menuPlacement.left, width: menuPlacement.width }}
           role="dialog"
-          data-model-menu="true"
           aria-modal="false"
           aria-label={pane === 'models' ? t('models.aria') : t('effort.aria')}
           aria-busy={state.status === 'loading' || busy}
@@ -386,51 +385,56 @@ export function ModelSelect(
                   </div>
                 ))}
               </div>
-              {effortStops.length > 1 && (
-                <div className={css.sliderGroup}>
+              <div className={css.sliderGroup}>
+                {effortStops.length > 1 && (
                   <label htmlFor={`${id}-effort`} className={css.visuallyHidden}>{t('effort.adjust')}</label>
-                  <div
-                    className={clsx(css.sliderRail, effortIndex < 0 && draftIndex === null && css.sliderUnspecified)}
-                    style={sliderStyle}
-                  >
-                    <span className={css.sliderFill} aria-hidden="true" />
-                    <span className={css.railDots} aria-hidden="true">
-                      {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
-                    </span>
-                    <span className={clsx(css.railDots, css.railDotsActive)} aria-hidden="true">
-                      {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
-                    </span>
-                    <input
-                      ref={(node) => { effortControlRef.current = node }}
-                      id={`${id}-effort`}
-                      className={css.slider}
-                      type="range"
-                      min={0}
-                      max={effortStops.length - 1}
-                      step={1}
-                      value={draftIndex ?? Math.max(0, effortIndex)}
-                      aria-valuetext={activeEffort?.label ?? effortLabel}
-                      aria-describedby={activeEffort?.description === undefined ? undefined : `${id}-effort-description`}
-                      disabled={busy}
-                      onChange={(event) => { setDraftIndex(Number(event.currentTarget.value)) }}
-                      onPointerUp={(event) => { commitEffort(Number(event.currentTarget.value)) }}
-                      onPointerCancel={() => { setDraftIndex(null) }}
-                      onKeyUp={(event) => {
-                        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
-                          commitEffort(Number(event.currentTarget.value))
-                        }
-                      }}
-                      onBlur={(event) => {
-                        if (draftIndex !== null) commitEffort(Number(event.currentTarget.value))
-                      }}
-                    />
-                  </div>
-                  {activeEffort?.description !== undefined && (
-                    <div id={`${id}-effort-description`} className={css.visuallyHidden}>{activeEffort.description}</div>
+                )}
+                {/* 原生推理滑杆与右侧 ∞ 持续开关同一行；开启持续模式时插件在此行渲染星光轨道接替原生滑杆。 */}
+                <div className={css.sliderRow}>
+                  {effortStops.length > 1 && (
+                    <div
+                      className={clsx(css.sliderRail, effortIndex < 0 && draftIndex === null && css.sliderUnspecified)}
+                      style={sliderStyle}
+                    >
+                      <span className={css.sliderFill} aria-hidden="true" />
+                      <span className={css.railDots} aria-hidden="true">
+                        {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
+                      </span>
+                      <span className={clsx(css.railDots, css.railDotsActive)} aria-hidden="true">
+                        {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
+                      </span>
+                      <input
+                        ref={(node) => { effortControlRef.current = node }}
+                        id={`${id}-effort`}
+                        className={css.slider}
+                        type="range"
+                        min={0}
+                        max={effortStops.length - 1}
+                        step={1}
+                        value={draftIndex ?? Math.max(0, effortIndex)}
+                        aria-valuetext={activeEffort?.label ?? effortLabel}
+                        aria-describedby={activeEffort?.description === undefined ? undefined : `${id}-effort-description`}
+                        disabled={busy}
+                        onChange={(event) => { setDraftIndex(Number(event.currentTarget.value)) }}
+                        onPointerUp={(event) => { commitEffort(Number(event.currentTarget.value)) }}
+                        onPointerCancel={() => { setDraftIndex(null) }}
+                        onKeyUp={(event) => {
+                          if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+                            commitEffort(Number(event.currentTarget.value))
+                          }
+                        }}
+                        onBlur={(event) => {
+                          if (draftIndex !== null) commitEffort(Number(event.currentTarget.value))
+                        }}
+                      />
+                    </div>
                   )}
+                  {renderChildren('conversation.input.model.options', {})}
                 </div>
-              )}
-              {renderChildren('conversation.input.model.options', {})}
+                {effortStops.length > 1 && activeEffort?.description !== undefined && (
+                  <div id={`${id}-effort-description`} className={css.visuallyHidden}>{activeEffort.description}</div>
+                )}
+              </div>
               {effortStops.length === 1 && effortStops[0] !== undefined && (
                 <button
                   ref={(node) => { effortControlRef.current = node }}

@@ -1,6 +1,6 @@
 {
   "name": "coding-continuous-mode",
-  "description": "Built-in persistent quality mode with integrated reasoning effort and starfield model control",
+  "description": "Built-in persistent quality mode with an infinity toggle beside the native reasoning slider",
   "version": "0.1.0-rc.8",
   "type": "module",
   "main": "lib/index.js",
