@@ -21,6 +21,7 @@
   "files": [
     "lib/index.js",
     "lib/invariant.js",
+    "lib/fast-mode-*.js",
     "src/client/index.ts",
     "README.md",
     "LICENSE",
