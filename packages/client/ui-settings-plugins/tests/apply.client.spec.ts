@@ -8,6 +8,7 @@ import { LocaleRuntime } from 'coding-client-locale/client'
 import { TestRemote } from 'coding-client-test-runtime'
 import { apply as settingsApply, inject as settingsInject } from 'coding-client-ui-settings/client'
 import { apply, inject } from 'coding-client-ui-settings-plugins/client'
+import type { McpSettingsFace } from '../src/client/mcp-controller.ts'
 import type {
   ConfigurablePluginsTabFace, PluginsSettingsSectionInjected,
 } from 'coding-client-ui-settings-plugins/client'
@@ -65,7 +66,7 @@ describe('ui-settings-plugins apply', () => {
     expect(inject).toEqual(['slots', 'locale', 'settingsScope', 'connection'])
   })
 
-  it('registers one Plugins section and declares the tab and card slots', async () => {
+  it('将插件和 MCP 连接注册为两个独立分区，插件标签只保留配置入口', async () => {
     const { ctx, slots } = await bench()
     declareRoot(slots)
 
@@ -73,8 +74,17 @@ describe('ui-settings-plugins apply', () => {
 
     const section = slots.entries('settings.section')[0]!
     expect(section.options).toMatchObject({ id: 'plugins', order: 15 })
-    // The nav label is a locale-following thunk; owners resolve it at read time.
-    expect(resolveSlotLabel(section.options.label)).toBe('插件')
+    const sections = slots.entries('settings.section')
+    expect(sections.map(entry => entry.options.id)).toEqual(['plugins', 'mcp'])
+    const mcp = (sections[1]!.inject as unknown as () => McpSettingsFace)()
+    expect(mcp.hooks.mcp.getSnapshot().writable).toBe(false)
+    expect(mcp.hooks.mcpBusy.getSnapshot()).toBe(false)
+    const labels = () => sections.map(entry => resolveSlotLabel(entry.options.label))
+    expect(labels()).toEqual(['插件', 'MCP 连接'])
+    ctx.locale.setLocale('en')
+    expect(labels()).toEqual(['Plugins', 'MCP connections'])
+    ctx.locale.setLocale('zh')
+    expect(slots.entries('settings.plugins.tab')).toHaveLength(1)
     expect(slots.spec('settings.plugins.tab')).toMatchObject({ kind: 'list', scope: 'root' })
     const tab = slots.entries('settings.plugins.tab')[0]!
     expect(tab.options).toMatchObject({ id: 'configurable', order: 0 })
@@ -93,7 +103,6 @@ describe('ui-settings-plugins apply', () => {
     const initialTabs = sectionFace.hooks.tabs.getSnapshot()
     expect(initialTabs).toEqual([
       { id: 'configurable', order: 0, label: '插件配置' },
-      { id: 'mcp', order: 5, label: 'MCP 连接' },
     ])
     expect(sectionFace.hooks.tabs.getSnapshot()).toBe(initialTabs)
 
@@ -103,7 +112,6 @@ describe('ui-settings-plugins apply', () => {
     expect(sectionFace.hooks.tabs.getSnapshot()).toEqual([
       { id: 'configurable', order: 0, label: '插件配置' },
       { id: 'plain', order: 0, label: '' },
-      { id: 'mcp', order: 5, label: 'MCP 连接' },
     ])
     unsubscribe()
 
@@ -175,7 +183,7 @@ describe('ui-settings-plugins apply', () => {
 
     declareRoot(slots)
 
-    await vi.waitFor(() => { expect(slots.entries('settings.section')).toHaveLength(1) })
+    await vi.waitFor(() => { expect(slots.entries('settings.section')).toHaveLength(2) })
   })
 
   it('collapses every contribution on teardown', async () => {

@@ -8,7 +8,7 @@ import clsx from 'clsx'
 import { Tooltip } from 'coding-client-ui-primitives'
 import {
   IconAgentPresetOutline16, IconBrowseOutline16, IconChevronLeftOutline14, IconDataOutline16,
-  IconPersonalizationOutline16, IconSettingsOutline16, IconSparkle16,
+  IconLinkOutline16, IconPersonalizationOutline16, IconSettingsOutline16, IconSparkle16,
 } from 'coding-client-ui-icons'
 import type { SettingsRootComponentProps, SettingsSectionRow } from './shell-contract.ts'
 import css from './SettingsRoot.module.css'
@@ -19,6 +19,7 @@ function navIcon(id: string) {
   if (id === 'vision-understanding') return <IconSparkle16 className={css.navIcon} size={16} />
   if (id === 'agent-presets') return <IconAgentPresetOutline16 className={css.navIcon} size={16} />
   if (id === 'plugins') return <IconPersonalizationOutline16 className={css.navIcon} size={16} />
+  if (id === 'mcp') return <IconLinkOutline16 className={css.navIcon} size={16} />
   if (id === 'computer-use') return <IconBrowseOutline16 className={css.navIcon} size={16} />
   return <IconSettingsOutline16 className={css.navIcon} size={16} />
 }
@@ -53,6 +54,7 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose, trigger 
 
   useEffect(() => {
     const page = pageRef.current
+    /* v8 ignore next -- 设置页始终挂载 main，空引用保护只用于防止异常卸载时把整个页面设为 inert。 */
     if (page === null) return
     const siblings = Array.from(document.body.children).filter(
       (element): element is HTMLElement => element instanceof HTMLElement

@@ -4160,6 +4160,9 @@ importers:
       coding-client-test-runtime:
         specifier: workspace:^
         version: link:../../test-support/client-runtime
+      coding-client-ui-icons:
+        specifier: workspace:^
+        version: link:../ui-icons
       coding-client-ui-primitives:
         specifier: workspace:^
         version: link:../ui-primitives
@@ -4172,6 +4175,9 @@ importers:
       coding-invariants:
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
+      coding-mcp-config:
+        specifier: workspace:^
+        version: link:../../mcp/mcp-config
       react:
         specifier: ^18.2.0
         version: 18.3.1

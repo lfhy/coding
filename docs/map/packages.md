@@ -90,7 +90,7 @@ workspace 共 300 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/client/ui-settings-general` — 设置外壳与无特定功能归属文案 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 8）
 - `packages/client/ui-settings-models` — 模型设置、视觉理解目标与首次使用模型配置引导插件 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 22）
 - `packages/client/ui-settings-plugin-inventory` — Web 设置中的只读**插件列表**标签页 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 3）
-- `packages/client/ui-settings-plugins` — **插件**设置分区及其**插件配置**标签页 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 5）
+- `packages/client/ui-settings-plugins` — 本包在 `settings.section` 注册两个独立分区，分别是**插件**（`plugins`）和 **MCP 连接**（`mcp`） [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 6）
 - `packages/client/ui-settings-proxy-pool` — 代理池设置分区：向 `settings.section` 注册一页（`proxy-pool`，模型分区之后），管理代理池节点… [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 1）
 - `packages/client/ui-settings-search` — 独立的「联网搜索」设置分区 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 3）
 - `packages/client/ui-sidebar` — 侧边栏外壳插件：负责顶部入口区（新对话、画图等可选整行入口）、布局持有的折叠控件、可感知滚动的区域 seat，以及页脚动作 seat [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 7）

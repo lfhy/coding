@@ -95,9 +95,9 @@ describe('client bundle purity gate', () => {
     expect(resolveId('coding-brand')).toBeNull()
   })
 
-  it('inlines the shared pure PPT data model but not its plugin entry', () => {
-    expect(resolveId('coding-ppt-model')).toBeNull()
-    expect(() => resolveId('coding-ppt-model/invariant')).toThrow(/purity/)
+  it.each(['coding-ppt-model', 'coding-mcp-config'])('只内联 %s 的纯数据入口', (name) => {
+    expect(resolveId(name)).toBeNull()
+    expect(() => resolveId(`${name}/invariant`)).toThrow(/purity/)
   })
 
   it('lets exact generated Remote contributions inline without admitting their package implementation', () => {

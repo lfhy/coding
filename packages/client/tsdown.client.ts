@@ -54,10 +54,10 @@ function styleInjectionModule(
 
 /**
  * 浏览器 bundle 可内联的 wire／类型层和纯数据模块：它们不需要共享运行时身份。
- * PPT 数据模型在 Host 与 Client 各自使用自己的副本，不经过插件模块表。
+ * PPT 数据模型和 MCP 配置解析器在 Host 与 Client 各自使用自己的副本。
  * 其余工作区值导入必须请求精确模块表项，否则由纯度检查拒绝。
  */
-export const INLINE_SAFE = /^(?:coding-(host-apiproxy|file-reference|session|llm|tools|brand)(\/|$)|coding-host-open-in-app\/shared$|coding-ppt-model$)/
+export const INLINE_SAFE = /^(?:coding-(host-apiproxy|file-reference|session|llm|tools|brand)(\/|$)|coding-host-open-in-app\/shared$|coding-(ppt-model|mcp-config)$)/
 
 /**
  * Vendored framework libraries: rescoped into @deepseek-ai, so the gate below

@@ -9,4 +9,4 @@
 | [`mcp-manager/`](mcp-manager/README.md) | 设置驱动的动态连接管理、凭据引用和生命周期 |
 | [`tool-mcp-config/`](tool-mcp-config/package.json) | 基础工具 `mcp_configure`，供模型创建、导入、查看和删除连接 |
 
-浏览器设置在 [`ui-settings-plugins`](../client/ui-settings-plugins/README.md) 的 MCP 标签页中提供 STDIO、Streamable HTTP、自定义标头和 JSON 导入。
+在[设置 → MCP 连接](../client/ui-settings-plugins/README.md#mcp-连接)中可添加 STDIO 或 Streamable HTTP 连接，配置环境变量或自定义标头，也可批量导入 JSON。

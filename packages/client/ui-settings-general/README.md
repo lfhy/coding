@@ -1,6 +1,6 @@
 # coding-client-ui-settings-general
 
-设置外壳与无特定功能归属文案。它在 [ui-layout](../ui-layout/README.md) 声明的 root scope `shell.settings` 注册触发控件和独立的全视口设置页面；外层窄导航底部传入 `wide: false`，触发控件以图标显示，不依赖内层侧栏的展开状态。它把 `settings.section` 账本投影成导航、把 `settings.onboarding` 账本投影成每次只挂载一个步骤的引导流程，并在设置页面上注册所有不属于单一功能的内容：触发器、标题栏与返回控件文案、本地配置文件操作，「通用」分区及其 `settings.general.item` slot，以及 `settings` 字典。设置领域 slot 类型归 ui-settings 底座所有，外壳引用 ui-layout 的设置入口契约，底座不得依赖任何 `ui-*` 包。归具体功能所有的行（「权限」、「语言」、「外观」）、分区（「模型」、「图片识别」）和条件式首次使用引导步骤仍由各自的功能包提供。
+设置外壳与无特定功能归属文案。它在 [ui-layout](../ui-layout/README.md) 声明的 root scope `shell.settings` 注册触发控件和独立的全视口设置页面；外层窄导航底部传入 `wide: false`，触发控件以图标显示，不依赖内层侧栏的展开状态。它把 `settings.section` 账本投影成导航、把 `settings.onboarding` 账本投影成每次只挂载一个步骤的引导流程，并在设置页面上注册所有不属于单一功能的内容：触发器、标题栏与返回控件文案、本地配置文件操作，「通用」分区及其 `settings.general.item` slot，以及 `settings` 字典。设置领域 slot 类型归 ui-settings 底座所有，外壳引用 ui-layout 的设置入口契约，底座不得依赖任何 `ui-*` 包。归具体功能所有的行（「权限」、「语言」、「外观」）、分区（「模型」、「图片识别」、[「MCP 连接」](../ui-settings-plugins/README.md#mcp-连接)）和条件式首次使用引导步骤仍由各自的功能包提供。
 
 设置页以全视口画布呈现，不使用遮罩、圆角弹窗或右上角关闭按钮；左上角返回按钮和 Escape 返回原工作台，打开时聚焦返回按钮，离开后恢复触发器焦点。页面暂时将其他 body 子树设为 `inert`，卸载时恢复它们原有状态；内层弹窗和菜单通过 portal 挂在 body 下且保持可操作，Escape 先交给内层处理。分区共用 250px 导航列，内容独立滚动；模型分区由模型插件绘制提供方与详情两列。Electron macOS 窗口注入的 `--app-safe-area-inset-top` 只增加导航顶部内边距，使返回按钮和分区列表避开左上角窗口控件；普通 Web 缺省为 `0px`，保持原页面间距。在不超过 620px 的窄屏下，导航移至内容区上方并可横向滚动，同时保留顶部避让。设置页通过 React portal 挂在 `document.body`，保留原 slot 与 hook 上下文，同时避开外层窄导航祖先的裁切和层叠上下文；具体布局见[客户端设计规范](../UI_DESIGN.md#页面层级)。
 

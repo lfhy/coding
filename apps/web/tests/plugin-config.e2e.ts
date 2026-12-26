@@ -7,6 +7,7 @@ import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { join } from 'node:path'
+import { credentialRef } from 'coding-credentials'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
@@ -57,7 +58,7 @@ describe('web e2e: plugin configuration section', () => {
     return settingsPage
   }
 
-  /** The settings document as the Host has written it so far. */
+  /** 读取测试 Host 已落盘的设置。 */
   async function settingsDocument(): Promise<string> {
     return readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8').catch(() => '')
   }
@@ -88,6 +89,83 @@ describe('web e2e: plugin configuration section', () => {
     expect(await page.getByRole('menuitem', { name: /DeepSeek 官方/ }).count()).toBe(1)
     await page.keyboard.press('Escape')
     expect(await dialog.getByRole('tab', { name: '插件配置' }).count()).toBe(0)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('从设置导航独立管理 MCP 连接，重开后保留配置且不回显凭据', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-mcp-settings'))
+    const settings = await openPlugins()
+    expect(await settings.getByRole('tab', { name: 'MCP 连接' }).count()).toBe(0)
+    const nav = settings.getByRole('navigation').getByRole('button', { name: 'MCP 连接', exact: true })
+    await nav.click()
+    const section = settings.getByRole('region', { name: 'MCP 连接' })
+    await section.getByText('暂无 MCP 连接').waitFor()
+    expect(await nav.getAttribute('aria-current')).toBe('true')
+    expect(await settings.getByRole('tablist').count()).toBe(0)
+    await section.getByRole('button', { name: '添加连接' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('名称', { exact: true }).fill('docs')
+    await dialog.getByLabel('服务器地址').fill('https://example.test/mcp')
+    // 禁用测试连接，真实设置写入不应发起外部请求。
+    await dialog.getByLabel('保存后启用').uncheck()
+    await dialog.getByRole('button', { name: '添加', exact: true }).click()
+    await dialog.getByLabel('标头名称').fill('Authorization')
+    await dialog.getByLabel('标头值').fill('local-test-value')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+    await section.getByText('已停用').waitFor({ timeout: 10_000 })
+    const stored = await settingsDocument()
+    const ref = credentialRef('MCP_DOCS_HEADER_AUTHORIZATION')
+    expect(stored).toContain(ref)
+    expect(stored).not.toContain('local-test-value')
+    expect(await scaffold.ctx.credentials.describe(ref)).toMatchObject({ configured: true })
+
+    await page.reload()
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    await nav.click()
+    await section.getByRole('button', { name: '编辑 docs' }).click()
+    expect(await dialog.getByLabel('服务器地址').inputValue()).toBe('https://example.test/mcp')
+    expect(await dialog.getByLabel('标头值').inputValue()).toBe('')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    expect(await nav.getAttribute('aria-current')).toBe('true')
+    await section.getByRole('button', { name: '删除 docs' }).click()
+    await dialog.getByRole('button', { name: '删除', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+    await section.getByText('暂无 MCP 连接').waitFor()
+    expect(await settingsDocument()).not.toContain(ref)
+    expect(await scaffold.ctx.credentials.describe(ref)).toMatchObject({ configured: false })
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('导入的 STDIO 连接在启停时注册和撤下本地 MCP 工具', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-mcp-stdio'))
+    const settings = await openPlugins()
+    await settings.getByRole('button', { name: 'MCP 连接', exact: true }).click()
+    const section = settings.getByRole('region', { name: 'MCP 连接' })
+    await section.getByRole('button', { name: '导入 JSON' }).click()
+    const dialog = page.getByRole('dialog')
+    const fixture = fileURLToPath(new URL('../../../packages/mcp/mcp-client/tests/fixture-server.ts', import.meta.url))
+    await dialog.getByLabel('mcpServers JSON').fill(JSON.stringify({ mcpServers: {
+      local: { command: 'node', args: [fixture], disabled: true },
+      docs: { url: 'https://example.test/mcp', disabled: true },
+    } }))
+    await dialog.getByRole('button', { name: '导入', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+    const toggle = section.getByRole('switch', { name: '启用 local' })
+    const hasTool = () => scaffold.ctx.tools.get('mcp__local__add') !== undefined
+    expect(await toggle.isChecked()).toBe(false)
+    expect(hasTool()).toBe(false)
+    await toggle.click()
+    await expect.poll(hasTool, { timeout: 10_000 }).toBe(true)
+    expect(await toggle.isChecked()).toBe(true)
+    if (process.env.DSH_SCREENSHOT_DIR !== undefined) {
+      await page.screenshot({ path: join(process.env.DSH_SCREENSHOT_DIR, 'mcp-connections.png') })
+    }
+    await toggle.click()
+    await expect.poll(hasTool, { timeout: 10_000 }).toBe(false)
+    expect(await toggle.isChecked()).toBe(false)
+    expect(await section.getByRole('listitem').count()).toBe(2)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 

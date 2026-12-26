@@ -1,6 +1,6 @@
-/** Locale bundles for the plugin configuration section and its plugin cards. */
+/** 插件配置与 MCP 连接分区的中英文文案。 */
 
-/** Locale keys these surfaces render. */
+/** 两个分区共用的文案键。 */
 export type PluginsSettingsLocaleKey =
   | 'nav' | 'title' | 'intro' | 'tabs' | 'configurableTab' | 'empty'
   | 'overridden' | 'reset' | 'readOnly' | 'expand' | 'collapse'
@@ -8,13 +8,16 @@ export type PluginsSettingsLocaleKey =
   | 'bashTitle' | 'bashDescription' | 'bashTimeoutMs' | 'bashTimeoutMsHint'
   | 'bashMaxOutputBytes' | 'bashMaxOutputBytesHint'
   | 'agentLoopTitle' | 'agentLoopDescription' | 'agentLoopMaxParallel' | 'agentLoopMaxParallelHint'
-  | 'mcpTab' | 'mcpTitle' | 'mcpDescription' | 'mcpAdd' | 'mcpEmpty' | 'mcpEnabled' | 'mcpDisabled'
-  | 'mcpEdit' | 'mcpRemove' | 'mcpImportTitle' | 'mcpImportHint' | 'mcpImportPlaceholder' | 'mcpImport'
-  | 'mcpName' | 'mcpTransport' | 'mcpCommand' | 'mcpArgs' | 'mcpCwd' | 'mcpUrl'
-  | 'mcpHeaderName' | 'mcpHeaderValue' | 'mcpEnvName' | 'mcpEnvValue'
-  | 'mcpInvalidName' | 'mcpCommandRequired' | 'mcpUrlRequired'
+  | 'mcpTitle' | 'mcpDescription' | 'mcpAdd' | 'mcpEmpty' | 'mcpEmptyHint' | 'mcpUnavailable'
+  | 'mcpEnabled' | 'mcpDisabled' | 'mcpEnable' | 'mcpEnableOnSave' | 'mcpEdit' | 'mcpRemove' | 'mcpRemoveHint'
+  | 'mcpImportHint' | 'mcpImport' | 'mcpImportSubmit' | 'mcpInvalidJson'
+  | 'mcpName' | 'mcpTransport' | 'mcpCommand' | 'mcpArgs' | 'mcpArgsHint' | 'mcpCwd' | 'mcpUrl'
+  | 'mcpHeaders' | 'mcpHeaderName' | 'mcpHeaderValue' | 'mcpEnv' | 'mcpEnvName' | 'mcpEnvValue'
+  | 'mcpAddField' | 'mcpRemoveField' | 'mcpKeepValue' | 'mcpSecretHint' | 'mcpInvalidField'
+  | 'mcpInvalidName' | 'mcpDuplicateName' | 'mcpCommandRequired' | 'mcpInvalidUrl'
+  | 'mcpSaveFailed' | 'mcpCredentialFailed' | 'mcpCredentialConflict'
 
-/** English copy. */
+/** 英文文案。 */
 export const en: Record<PluginsSettingsLocaleKey, string> = {
   nav: 'Plugins',
   title: 'Plugins',
@@ -43,35 +46,51 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   agentLoopDescription: 'How the agent dispatches tool calls.',
   agentLoopMaxParallel: 'Parallel tool calls',
   agentLoopMaxParallelHint: 'Upper bound on parallel-safe calls running at once within one step.',
-  mcpTab: 'MCP connections',
   mcpTitle: 'MCP connections',
-  mcpDescription: 'Connect external tools through STDIO or Streamable HTTP. Credentials stay in the vault.',
+  mcpDescription: 'Connect external tools over Streamable HTTP or STDIO.',
   mcpAdd: 'Add connection',
-  mcpEmpty: 'No MCP connections are configured.',
+  mcpEmpty: 'No MCP connections yet',
+  mcpEmptyHint: 'Add a server or import an existing configuration.',
+  mcpUnavailable: 'MCP settings are unavailable on this client.',
   mcpEnabled: 'Enabled',
   mcpDisabled: 'Disabled',
-  mcpEdit: 'Edit',
-  mcpRemove: 'Remove',
-  mcpImportTitle: 'Import mcpServers JSON',
-  mcpImportHint: 'Paste a standard MCP configuration to create several connections at once.',
-  mcpImportPlaceholder: '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}',
+  mcpEnable: 'Enable {name}',
+  mcpEnableOnSave: 'Enable after saving',
+  mcpEdit: 'Edit connection',
+  mcpRemove: 'Delete connection',
+  mcpRemoveHint: 'Delete “{name}” and its saved configuration? To keep the settings, disable the connection instead.',
   mcpImport: 'Import JSON',
+  mcpImportHint: 'Paste a configuration with an mcpServers object. This replaces connections with the same name. Check commands before importing.',
+  mcpImportSubmit: 'Import',
+  mcpInvalidJson: 'Check the JSON, server names and each server’s command or HTTP address.',
   mcpName: 'Name',
   mcpTransport: 'Transport',
   mcpCommand: 'Command',
   mcpArgs: 'Arguments',
+  mcpArgsHint: 'One argument per line. Spaces are preserved.',
   mcpCwd: 'Working directory',
-  mcpUrl: 'Streamable HTTP URL',
+  mcpUrl: 'Server URL',
+  mcpHeaders: 'HTTP headers',
   mcpHeaderName: 'Header name',
   mcpHeaderValue: 'Header value',
-  mcpEnvName: 'Environment variable',
-  mcpEnvValue: 'Environment value',
-  mcpInvalidName: 'Use 1–32 letters, numbers, hyphens, or underscores.',
-  mcpCommandRequired: 'Enter a command for STDIO.',
-  mcpUrlRequired: 'Enter a Streamable HTTP URL.',
+  mcpEnv: 'Environment variables',
+  mcpEnvName: 'Variable name',
+  mcpEnvValue: 'Variable value',
+  mcpAddField: 'Add',
+  mcpRemoveField: 'Remove field',
+  mcpKeepValue: 'Leave blank to keep',
+  mcpSecretHint: 'Values are stored in the credential vault and hidden after saving.',
+  mcpInvalidField: 'Use a unique name and a value for each new field.',
+  mcpInvalidName: 'Use 1–32 letters, numbers, hyphens or underscores.',
+  mcpDuplicateName: 'This name is in use. Choose another name or edit the existing connection.',
+  mcpCommandRequired: 'Enter the STDIO command.',
+  mcpInvalidUrl: 'Enter an HTTP(S) URL without credentials, a query string or a fragment.',
+  mcpSaveFailed: 'Could not save the connection settings. Check the configuration and try again.',
+  mcpCredentialFailed: 'Could not save credentials. Check the values and try again.',
+  mcpCredentialConflict: 'Multiple fields would write to the same credential. Change the connection or field name.',
 }
 
-/** Simplified Chinese copy. */
+/** 简体中文文案。 */
 export const zh: Record<PluginsSettingsLocaleKey, string> = {
   nav: '插件',
   title: '插件',
@@ -100,30 +119,46 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   agentLoopDescription: 'Agent 如何派发工具调用。',
   agentLoopMaxParallel: '并行工具调用数',
   agentLoopMaxParallelHint: '同一步内最多同时运行多少个可并行的调用。',
-  mcpTab: 'MCP 连接',
   mcpTitle: 'MCP 连接',
-  mcpDescription: '通过 STDIO 或 Streamable HTTP 连接外部工具，凭据只保存在凭据库。',
+  mcpDescription: '通过 Streamable HTTP 或 STDIO 接入外部工具。',
   mcpAdd: '添加连接',
-  mcpEmpty: '还没有配置 MCP 连接。',
+  mcpEmpty: '暂无 MCP 连接',
+  mcpEmptyHint: '添加服务器，或从已有的 JSON 配置导入。',
+  mcpUnavailable: '当前客户端无法使用 MCP 连接设置。',
   mcpEnabled: '已启用',
   mcpDisabled: '已停用',
-  mcpEdit: '编辑',
-  mcpRemove: '删除',
-  mcpImportTitle: '导入 mcpServers JSON',
-  mcpImportHint: '粘贴标准 MCP 配置，一次创建多个连接。',
-  mcpImportPlaceholder: '{"mcpServers":{"example":{"url":"https://example.test/mcp"}}}',
+  mcpEnable: '启用 {name}',
+  mcpEnableOnSave: '保存后启用',
+  mcpEdit: '编辑连接',
+  mcpRemove: '删除连接',
+  mcpRemoveHint: '确定要删除「{name}」及其配置吗？如需保留配置，可以先停用连接。',
   mcpImport: '导入 JSON',
+  mcpImportHint: '粘贴包含 mcpServers 的配置。同名连接会被替换，请先核对启动命令。',
+  mcpImportSubmit: '导入',
+  mcpInvalidJson: '请检查 JSON 格式、连接名称，以及各连接的命令或 HTTP 地址。',
   mcpName: '名称',
   mcpTransport: '传输方式',
   mcpCommand: '命令',
   mcpArgs: '参数',
+  mcpArgsHint: '每行一个参数，保留参数内的空格。',
   mcpCwd: '工作目录',
-  mcpUrl: 'Streamable HTTP 地址',
+  mcpUrl: '服务器地址',
+  mcpHeaders: 'HTTP 标头',
   mcpHeaderName: '标头名称',
   mcpHeaderValue: '标头值',
-  mcpEnvName: '环境变量',
-  mcpEnvValue: '环境变量值',
-  mcpInvalidName: '请使用 1 到 32 个字母、数字、连字符或下划线。',
-  mcpCommandRequired: '请输入 STDIO 命令。',
-  mcpUrlRequired: '请输入 Streamable HTTP 地址。',
+  mcpEnv: '环境变量',
+  mcpEnvName: '变量名',
+  mcpEnvValue: '变量值',
+  mcpAddField: '添加',
+  mcpRemoveField: '移除字段',
+  mcpKeepValue: '留空保留原值',
+  mcpSecretHint: '值会存入凭据库，保存后不再显示。',
+  mcpInvalidField: '请填写新增字段的名称和值，名称不能重复。',
+  mcpInvalidName: '请使用 1 到 32 个英文字母、数字、连字符或下划线。',
+  mcpDuplicateName: '该名称已被使用，请换一个名称或编辑已有连接。',
+  mcpCommandRequired: '请输入 STDIO 启动命令。',
+  mcpInvalidUrl: '请输入 HTTP 或 HTTPS 地址，不能包含凭据、查询参数或片段。',
+  mcpSaveFailed: '未能保存连接设置，请检查配置后重试。',
+  mcpCredentialFailed: '未能保存凭据，请检查填写的值后重试。',
+  mcpCredentialConflict: '多个字段会写入同一凭据，请换一个连接名称或字段名称。',
 }

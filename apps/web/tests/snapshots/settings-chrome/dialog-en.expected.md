@@ -28,6 +28,9 @@
     - button "Plugins":
       - img
       - text: Plugins
+    - button "MCP connections":
+      - img
+      - text: MCP connections
     - button "代理池":
       - img
       - text: 代理池

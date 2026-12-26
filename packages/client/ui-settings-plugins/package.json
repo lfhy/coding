@@ -1,6 +1,6 @@
 {
   "name": "coding-client-ui-settings-plugins",
-  "description": "Plugins settings section with feature-owned tabs and configurable host-plane plugin cards",
+  "description": "Plugin settings and MCP connections in separate settings sections",
   "version": "0.1.0-rc.8",
   "publishConfig": {
     "access": "public"
@@ -53,7 +53,8 @@
     "coding-client-locale": "workspace:^",
     "coding-client-runtime": "workspace:^",
     "coding-client-ui-settings": "workspace:^",
-    "coding-invariants": "workspace:^"
+    "coding-invariants": "workspace:^",
+    "coding-mcp-config": "workspace:^"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:^",
@@ -62,10 +63,12 @@
     "coding-client-locale": "workspace:^",
     "coding-client-runtime": "workspace:^",
     "coding-client-test-runtime": "workspace:^",
+    "coding-client-ui-icons": "workspace:^",
     "coding-client-ui-primitives": "workspace:^",
     "coding-client-ui-settings": "workspace:^",
     "coding-client-ui-slots": "workspace:^",
     "coding-invariants": "workspace:^",
+    "coding-mcp-config": "workspace:^",
     "@types/react": "~18.3.1",
     "react": "^18.2.0"
   },

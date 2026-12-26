@@ -21,6 +21,12 @@
       "path": "../../test-support/client-runtime"
     },
     {
+      "path": "../../mcp/mcp-config"
+    },
+    {
+      "path": "../ui-icons"
+    },
+    {
       "path": "../ui-primitives"
     },
     {

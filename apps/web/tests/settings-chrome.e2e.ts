@@ -212,7 +212,7 @@ describe('web e2e: settings page and General preferences', () => {
       await page.getByRole('button', { name: '设置', exact: true }).click()
       const navigation = dialog.getByRole('navigation')
       const general = navigation.getByRole('button', { name: '通用设置', exact: true })
-      const sections = ['通用设置', '模型', '图片识别', '联网搜索', '插件', 'Agent 预设']
+      const sections = ['通用设置', '模型', '图片识别', '联网搜索', '插件', 'MCP 连接', 'Agent 预设']
       for (const viewport of [
         { width: 1920, height: 1080 }, { width: 1024, height: 768 },
         { width: 768, height: 1024 }, { width: 375, height: 812 },
@@ -238,6 +238,19 @@ describe('web e2e: settings page and General preferences', () => {
           if (viewport.width > 620) expect(await general.boundingBox()).toEqual(firstButton)
           expect(await dialog.evaluate(node => node.scrollWidth - node.clientWidth),
             `${viewport.width}×${viewport.height}px ${section} 设置外框横向溢出`).toBeLessThanOrEqual(1)
+          if (section === 'MCP 连接') {
+            const mcp = dialog.getByRole('region', { name: section })
+            for (const name of ['添加连接', '导入 JSON']) {
+              const action = mcp.getByRole('button', { name, exact: true })
+              await action.click()
+              const modal = page.getByRole('dialog', { name, exact: true })
+              await modal.waitFor({ timeout: 5_000 })
+              expect(await modal.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
+              await page.keyboard.press('Escape')
+              await modal.waitFor({ state: 'hidden', timeout: 5_000 })
+              expect(await action.evaluate(node => document.activeElement === node)).toBe(true)
+            }
+          }
           if (section === '模型') {
             await dialog.getByRole('complementary', { name: '提供方' }).getByRole('button', { name: /^DeepSeek/ }).click()
             const modelId = dialog.getByRole('textbox', { name: '模型 ID 1', exact: true })
@@ -259,7 +272,8 @@ describe('web e2e: settings page and General preferences', () => {
             expect((await modelId.inputValue()).trim().length).toBeGreaterThan(0)
             for (const button of [
               dialog.getByRole('button', { name: '模型设置 1', exact: true }),
-              dialog.getByRole('button', { name: '保存', exact: true }),
+              // 模型列表逐项即时保存，底部常驻操作是添加模型。
+              dialog.getByRole('button', { name: '添加模型', exact: true }),
             ]) {
               await button.scrollIntoViewIfNeeded()
               expect(await button.isVisible()).toBe(true)

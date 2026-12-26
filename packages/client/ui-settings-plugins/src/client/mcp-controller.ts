@@ -1,261 +1,166 @@
-/** MCP 设置标签页的状态与写入控制器。 */
-
+/** MCP 连接只从设置镜像读取，明文凭据仅在用户提交时交给凭据服务。 */
 import type { IApiClient } from 'coding-api-remotes/client'
-import type { SettingsScope, SnapshotStore } from 'coding-client-runtime/client'
-import { createSnapshotStore } from 'coding-client-runtime/client'
+import { createSnapshotStore, shallowEqual, type SettingsScope, type SettingsScopeSnapshot } from 'coding-client-runtime/client'
+import type { HostObservable } from 'coding-client-ui-slots'
+import {
+  credentialRefFor, parseMcpJson, validateMcpServer,
+  type McpImportResult, type McpServerConfig, type McpSettings,
+} from 'coding-mcp-config'
 
-export interface McpServerConfig {
-  name: string
-  enabled: boolean
-  transport: 'stdio' | 'streamable-http'
-  command?: string
-  args?: string[]
-  cwd?: string
-  url?: string
-  headers?: Record<string, string>
-  env?: Record<string, string>
-  toolCallTimeoutMs?: number
-  failOnStartupError?: boolean
+/** 编辑器只接收已保存的引用，新值留在弹窗中直至提交。 */
+export interface McpCredentialField {
+  key: string
+  ref?: string
+  value: string
 }
 
-interface McpSettings { servers: McpServerConfig[] }
+/** 操作失败时由发起操作的页面或弹窗显示本地化说明。 */
+export type McpWriteError = 'mcpSaveFailed' | 'mcpCredentialFailed' | 'mcpCredentialConflict' | 'mcpInvalidJson'
 
-interface ImportedSecret { ref: string; value: string }
-
-function credentialPart(value: string): string {
-  const part = value.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
-  return (part === '' ? 'VALUE' : part).slice(0, 40)
-}
-
-function credentialRefFor(serverName: string, kind: 'header' | 'env', key: string): string {
-  return `MCP_${credentialPart(serverName)}_${kind.toUpperCase()}_${credentialPart(key)}`
-}
-
-/** 浏览器导入器只做 JSON 结构解析和凭据拆分，Host 仍会再次校验。 */
-function parseMcpJson(source: string): { servers: McpServerConfig[]; secrets: ImportedSecret[] } {
-  const root = JSON.parse(source) as Record<string, unknown>
-  const collection: unknown = root.mcpServers ?? root.servers ?? root
-  if (typeof collection !== 'object' || collection === null) throw new Error('MCP JSON must contain an object of servers')
-  if (Array.isArray(collection)) throw new Error('MCP JSON must contain an object of servers')
-  const servers: McpServerConfig[] = []
-  const secrets: ImportedSecret[] = []
-  for (const [name, value] of Object.entries(collection)) {
-    const normalizedName = name.trim().replace(/[^A-Za-z0-9_-]+/g, '_')
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(normalizedName)) throw new Error(`MCP server ${name} has an invalid name`)
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`MCP server ${name} must be an object`)
-    const row = value as Record<string, unknown>
-    const url = typeof row.url === 'string' ? row.url : typeof row.endpoint === 'string' ? row.endpoint : undefined
-    const transport: McpServerConfig['transport'] = url !== undefined || row.transport === 'streamable-http' || row.type === 'http' || row.type === 'sse' ? 'streamable-http' : 'stdio'
-    const command = typeof row.command === 'string' ? row.command : undefined
-    if (transport === 'stdio' && command === undefined) throw new Error(`MCP server ${name} needs command`)
-    if (transport === 'streamable-http' && url === undefined) throw new Error(`MCP server ${name} needs url`)
-    const headers: Record<string, string> = {}
-    const env: Record<string, string> = {}
-    for (const [key, entry] of Object.entries((row.headers ?? {}) as Record<string, unknown>)) {
-      if (typeof entry !== 'string') throw new Error(`MCP server ${name} header ${key} must be a string`)
-      const ref = credentialRefFor(normalizedName, 'header', key)
-      headers[key] = ref
-      secrets.push({ ref, value: entry })
-    }
-    for (const [key, entry] of Object.entries((row.env ?? {}) as Record<string, unknown>)) {
-      if (typeof entry !== 'string') throw new Error(`MCP server ${name} env ${key} must be a string`)
-      const ref = credentialRefFor(normalizedName, 'env', key)
-      env[key] = ref
-      secrets.push({ ref, value: entry })
-    }
-    servers.push({
-      name: normalizedName, enabled: row.disabled !== true && row.enabled !== false, transport,
-      ...(command === undefined ? {} : { command }),
-      args: Array.isArray(row.args) ? row.args.filter((entry): entry is string => typeof entry === 'string') : [],
-      ...(typeof row.cwd === 'string' ? { cwd: row.cwd } : {}),
-      ...(url === undefined ? {} : { url }),
-      ...(Object.keys(headers).length === 0 ? {} : { headers }),
-      ...(Object.keys(env).length === 0 ? {} : { env }),
-    })
-  }
-  if (servers.length === 0) throw new Error('MCP JSON contains no servers')
-  return { servers, secrets }
-}
-
-export interface McpSettingsState {
-  status: 'loading' | 'ready' | 'unavailable'
-  writable: boolean
-  servers: readonly McpServerConfig[]
-  busy: boolean
-  error: string | null
-}
-
+/** 设置分区的只读快照和写入操作。成功返回 undefined，失败返回供界面翻译的错误键。 */
 export interface McpSettingsFace {
-  hooks: { mcp: SnapshotStore<McpSettingsState> }
-  save: (server: McpServerConfig, headerValues?: Record<string, string>, envValues?: Record<string, string>) => Promise<void>
-  remove: (name: string) => Promise<void>
-  importJson: (text: string) => Promise<void>
-}
-
-export function decodeMcpSettings(value: unknown): McpSettings | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const servers = (value as Record<string, unknown>).servers
-  if (!Array.isArray(servers)) return { servers: [] }
-  const decoded: McpServerConfig[] = []
-  for (const item of servers) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
-    const row = item as Record<string, unknown>
-    if (typeof row.name !== 'string' || (row.transport !== 'stdio' && row.transport !== 'streamable-http')) continue
-    decoded.push({
-      name: row.name, enabled: row.enabled !== false, transport: row.transport,
-      ...(typeof row.command === 'string' ? { command: row.command } : {}),
-      ...(Array.isArray(row.args) ? { args: row.args.filter((arg): arg is string => typeof arg === 'string') } : {}),
-      ...(typeof row.cwd === 'string' ? { cwd: row.cwd } : {}),
-      ...(typeof row.url === 'string' ? { url: row.url } : {}),
-      ...(typeof row.headers === 'object' && row.headers !== null ? { headers: Object.fromEntries(Object.entries(row.headers).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) } : {}),
-      ...(typeof row.env === 'object' && row.env !== null ? { env: Object.fromEntries(Object.entries(row.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) } : {}),
-      ...(typeof row.toolCallTimeoutMs === 'number' ? { toolCallTimeoutMs: row.toolCallTimeoutMs } : {}),
-      ...(row.failOnStartupError === true ? { failOnStartupError: true } : {}),
-    })
+  hooks: {
+    mcp: HostObservable<SettingsScopeSnapshot<McpSettings>>
+    mcpBusy: HostObservable<boolean>
   }
-  return { servers: decoded }
+  save: (server: McpServerConfig, fields?: McpCredentialField[]) => Promise<McpWriteError | undefined>
+  remove: (name: string) => Promise<McpWriteError | undefined>
+  importJson: (text: string) => Promise<McpWriteError | undefined>
 }
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+/** Host 按 schema 顺序重建脱敏字段。逐项比较标量、参数数组和凭据引用表，忽略对象键顺序。 */
+function matchesSavedServers(user: unknown, servers: McpServerConfig[]): boolean {
+  if (typeof user !== 'object' || user === null || !('servers' in user)) return false
+  const saved = user.servers
+  return Array.isArray(saved) && saved.length === servers.length && servers.every((server, index) => {
+    const row: unknown = saved[index]
+    return typeof row === 'object' && row !== null && Object.keys(row).length === Object.keys(server).length
+      && Object.entries(server).every(([key, value]) => shallowEqual(value, (row as Record<string, unknown>)[key]))
+  })
 }
 
-/** 将 MCP 设置 scope 与只写凭据 API 绑定到一个响应式面。 */
+function serverUpdate(server: McpServerConfig, fields: McpCredentialField[]): McpImportResult {
+  const kind = server.transport === 'stdio' ? 'env' : 'header'
+  const secrets: McpImportResult['secrets'] = []
+  const refs = Object.fromEntries(fields.map(({ key, ref, value }) => {
+    const reference = ref && value === '' ? ref : credentialRefFor(server.name, kind, key)
+    if (value !== '') secrets.push({ ref: reference, value })
+    return [key, reference]
+  }))
+  const next = kind === 'env' ? { ...server, env: refs } : { ...server, headers: refs }
+  return { servers: [next], secrets }
+}
+
+/** 只清理此连接生成且没有被其他连接共用的凭据，外部引用由其所有者管理。 */
+function managedRefs(server: McpServerConfig): string[] {
+  const refs: string[] = []
+  for (const [key, ref] of Object.entries(server.headers ?? {})) {
+    if (ref === credentialRefFor(server.name, 'header', key)) refs.push(ref)
+  }
+  for (const [key, ref] of Object.entries(server.env ?? {})) {
+    if (ref === credentialRefFor(server.name, 'env', key)) refs.push(ref)
+  }
+  return refs
+}
+
+/** 连接列表、单条编辑和批量导入共享同一个写入状态。 */
 export class McpSettingsController {
-  private readonly store: SnapshotStore<McpSettingsState>
-  private current: McpSettings = { servers: [] }
-  private busy = false
-  private error: string | null = null
+  private readonly busy = createSnapshotStore(false)
   private disposed = false
 
+  /**
+   * @param scope - 由设置插件持有的 MCP 分节。
+   * @param api - 用于写入和清理凭据的 Host 接口。
+   */
   constructor(
     private readonly scope: SettingsScope<McpSettings>,
-    private readonly api: IApiClient,
-  ) {
-    this.store = createSnapshotStore(this.snapshot())
-    scope.subscribe(() => {
-      const value = scope.getSnapshot().value
-      if (value !== undefined) this.current = value
-      this.publish()
-    })
-  }
+    private readonly api: Pick<IApiClient, 'credentials'>,
+  ) {}
 
+  /**
+   * 在分区挂载期间订阅共享设置，避免复制连接列表。
+   * @returns 供设置分区绑定的快照与操作。
+   */
   inject(): McpSettingsFace {
     return {
-      hooks: { mcp: this.store },
-      save: (server, headerValues, envValues) => this.save(server, headerValues, envValues),
-      remove: name => this.remove(name),
-      importJson: text => this.importJson(text),
+      hooks: {
+        mcp: {
+          getSnapshot: () => this.scope.getSnapshot(),
+          subscribe: (listener: () => void) => this.scope.subscribe(listener),
+        },
+        mcpBusy: this.busy,
+      },
+      save: (server, fields) => {
+        const update = fields === undefined ? { servers: [server], secrets: [] } : serverUpdate(server, fields)
+        return this.commit(update)
+      },
+      remove: name => this.commit({ remove: name }),
+      importJson: async (text) => {
+        let update: McpImportResult
+        try {
+          update = parseMcpJson(text)
+          for (const server of update.servers) validateMcpServer(server)
+          if (new Set(update.servers.map(server => server.name)).size !== update.servers.length) return 'mcpInvalidJson'
+        } catch {
+          // JSON 解析错误可能包含用户粘贴的密钥片段。
+          return 'mcpInvalidJson'
+        }
+        return this.commit(update)
+      },
     }
   }
 
+  /** 组件所属插件卸载后，未完成的凭据请求不得继续提交设置。 */
   dispose(): void { this.disposed = true }
 
-  private snapshot(): McpSettingsState {
-    const scope = this.scope.getSnapshot()
-    return {
-      status: scope.status === 'ready' ? 'ready' : scope.status === 'unavailable' ? 'unavailable' : 'loading',
-      writable: scope.writable,
-      servers: this.current.servers,
-      busy: this.busy,
-      error: this.error,
+  private canWrite(revision: number | undefined): boolean {
+    const snapshot = this.scope.getSnapshot()
+    return !this.disposed && snapshot.writable && snapshot.status === 'ready' && snapshot.revision === revision
+  }
+
+  private async commit(update: McpImportResult | { remove: string }): Promise<McpWriteError | undefined> {
+    const current = this.scope.getSnapshot()
+    if (this.busy.getSnapshot() || !current.value || !this.canWrite(current.revision)) return 'mcpSaveFailed'
+    const byName = new Map(current.value.servers.map(server => [server.name, server]))
+    if ('remove' in update) {
+      byName.delete(update.remove)
+    } else {
+      for (const server of update.servers) byName.set(server.name, server)
     }
-  }
 
-  private publish(): void {
-    if (!this.disposed) this.store.set(this.snapshot())
-  }
-
-  private async setCredential(ref: string, value: string): Promise<void> {
-    const response = await this.api.credentials.set({ ref, value })
-    if (!response.result.ok) throw new Error(response.result.error.message)
-  }
-
-  private async unsetCredential(ref: string): Promise<void> {
-    const response = await this.api.credentials.unset({ ref })
-    if (!response.result.ok) throw new Error(response.result.error.message)
-  }
-
-  private async writeServers(servers: McpServerConfig[]): Promise<void> {
-    await this.scope.set('servers', servers)
-    this.current = { servers }
-  }
-
-  private async save(
-    server: McpServerConfig,
-    headerValues: Record<string, string> = {},
-    envValues: Record<string, string> = {},
-  ): Promise<void> {
-    if (this.busy) return
-    this.busy = true
-    this.error = null
-    this.publish()
-    try {
-      const headers = { ...(server.headers ?? {}) }
-      const env = { ...(server.env ?? {}) }
-      for (const [key, value] of Object.entries(headerValues)) {
-        if (value.trim() === '') continue
-        const ref = headers[key] ?? credentialRefFor(server.name, 'header', key)
-        await this.setCredential(ref, value)
-        headers[key] = ref
+    // 凭据名会归一化大小写和标点，两个不同的字段可能生成同一引用。
+    const servers = [...byName.values()]
+    const references = new Map<string, number>()
+    for (const server of servers) {
+      for (const ref of [...Object.values(server.headers ?? {}), ...Object.values(server.env ?? {})]) {
+        references.set(ref, (references.get(ref) ?? 0) + 1)
       }
-      for (const [key, value] of Object.entries(envValues)) {
-        if (value.trim() === '') continue
-        const ref = env[key] ?? credentialRefFor(server.name, 'env', key)
-        await this.setCredential(ref, value)
-        env[key] = ref
-      }
-      const next: McpServerConfig = {
-        ...server,
-        ...(Object.keys(headers).length === 0 ? {} : { headers }),
-        ...(Object.keys(env).length === 0 ? {} : { env }),
-      }
-      await this.writeServers([...this.current.servers.filter(row => row.name !== next.name), next])
-    } catch (error) {
-      this.error = message(error)
-      throw error
-    } finally {
-      this.busy = false
-      this.publish()
     }
-  }
+    const secrets = 'remove' in update ? [] : update.secrets
+    if (secrets.some(secret => references.get(secret.ref) !== 1)) return 'mcpCredentialConflict'
 
-  private async remove(name: string): Promise<void> {
-    if (this.busy) return
-    this.busy = true
-    this.error = null
-    this.publish()
+    this.busy.set(true)
     try {
-      const current = this.current.servers.find(row => row.name === name)
-      for (const ref of [...Object.values(current?.headers ?? {}), ...Object.values(current?.env ?? {})]) {
-        await this.unsetCredential(ref).catch(() => undefined)
+      for (const secret of secrets) {
+        if (!this.canWrite(current.revision)) return 'mcpSaveFailed'
+        const response = await this.api.credentials.set(secret)
+        if (!response.result.ok) return 'mcpCredentialFailed'
       }
-      await this.writeServers(this.current.servers.filter(row => row.name !== name))
-    } catch (error) {
-      this.error = message(error)
-      throw error
-    } finally {
-      this.busy = false
-      this.publish()
-    }
-  }
+      if (!this.canWrite(current.revision)) return 'mcpSaveFailed'
+      await this.scope.set('servers', servers)
+      // scope 在写入被拒时重读文档，Promise 完成并不表示保存成功。
+      const saved = this.scope.getSnapshot()
+      if (this.disposed || !matchesSavedServers(saved.user, servers)) return 'mcpSaveFailed'
 
-  private async importJson(text: string): Promise<void> {
-    const parsed = parseMcpJson(text)
-    const byName = new Map(this.current.servers.map(row => [row.name, row]))
-    this.busy = true
-    this.error = null
-    this.publish()
-    try {
-      for (const secret of parsed.secrets) await this.setCredential(secret.ref, secret.value)
-      for (const server of parsed.servers) byName.set(server.name, server)
-      await this.writeServers([...byName.values()])
-    } catch (error) {
-      this.error = message(error)
-      throw error
+      for (const ref of current.value.servers.flatMap(managedRefs)) {
+        if (!this.canWrite(saved.revision) || references.has(ref)) continue
+        await this.api.credentials.unset({ ref }).catch(() => undefined)
+      }
+      return undefined
+    } catch {
+      return 'mcpSaveFailed'
     } finally {
-      this.busy = false
-      this.publish()
+      this.busy.set(false)
     }
   }
 }

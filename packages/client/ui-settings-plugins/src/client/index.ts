@@ -1,25 +1,11 @@
-/**
- * Plugins settings surface, browser half — one section whose feature-owned
- * tabs include configurable Host plugin cards and read-only inventory.
- *
- * The section declares `settings.plugins.tab`; its own `configurable` tab then
- * declares `settings.plugin.item` and renders whatever cards were registered
- * into it. The three cards this package ships are the host-plane sections the
- * deployment already exposes; each binds its namespace through the client
- * settings scope, which keeps them unaware of one another and of other tabs.
- */
+/** 插件与 MCP 连接各自注册设置分区，只有插件分区承载扩展标签页和配置卡片。 */
 
-// Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from 'coding-client-locale/client'
-// Type-only: the settings shell's SlotMap merge (the 'settings.section' entry)
-// and the ctx.settingsScope Context merge. Cross-plugin collaboration goes
-// through the service, never a value import (client bundle purity gate).
 import type {} from 'coding-client-ui-settings/client'
 import type { ClientContext } from 'coding-client-runtime/client'
 import type { ConnectionHandle } from 'coding-api-remotes/client'
+import type { McpSettings } from 'coding-mcp-config'
 import { resolveSlotLabel } from 'coding-client-ui-slots'
-// Type-only: the ctx.remote Context merge and the forwarded-event key face.
-import type {} from 'coding-api-remotes/client'
 import { AgentLoopCard } from './AgentLoopCard.tsx'
 import { BashCard } from './BashCard.tsx'
 import { ConfigurablePluginsTab } from './ConfigurablePluginsTab.tsx'
@@ -29,8 +15,8 @@ import { AGENT_LOOP_NS, AgentLoopCardController } from './agent-loop-card-contro
 import { SHELL_NS, BashCardController } from './bash-card-controller.ts'
 import { ConfigurablePluginsTabController } from './tab-store.ts'
 import { en, zh } from './locales.ts'
-import { McpSettingsTab } from './McpSettingsTab.tsx'
-import { decodeMcpSettings, McpSettingsController } from './mcp-controller.ts'
+import { McpSettingsSection } from './McpSettingsSection.tsx'
+import { McpSettingsController } from './mcp-controller.ts'
 
 export type { PluginsSettingsSectionInjected, PluginsSettingsSectionProps } from './PluginsSettingsSection.tsx'
 export type { ConfigurablePluginsTabProps } from './ConfigurablePluginsTab.tsx'
@@ -44,15 +30,16 @@ export type {
 export type { AgentLoopCardFace, AgentLoopCardState } from './agent-loop-card-controller.ts'
 export type { BashCardFace, BashCardState } from './bash-card-controller.ts'
 
-/** Dictionary namespace owned by this plugin. */
+/** 两个分区共用的文案字典。 */
 const NS = 'settings.plugins'
 
-/** Required services (cordis fiber inject). */
+/** 注册分区、读取设置与管理连接凭据所需的服务。 */
 export const inject = ['slots', 'locale', 'settingsScope', 'connection']
 
 /**
- * Mount the plugin configuration section and the cards this package ships.
- * @param ctx - the browser plugin context.
+ * 注册插件与 MCP 连接的导航入口、插件标签页和配置卡片。
+ * @param ctx - 浏览器插件上下文。
+ * @returns 无返回值，注册项随插件卸载一并移除。
  */
 export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
@@ -61,18 +48,16 @@ export function apply(ctx: ClientContext): void {
   const bash = new BashCardController(ctx.settingsScope.bind({ namespace: SHELL_NS }))
   const agentLoop = new AgentLoopCardController(ctx.settingsScope.bind({ namespace: AGENT_LOOP_NS }))
   const mcp = new McpSettingsController(
-    ctx.settingsScope.bind({ namespace: 'mcp', decode: decodeMcpSettings }),
+    ctx.settingsScope.bind<McpSettings>({ namespace: 'mcp' }),
     (ctx.get('connection') as ConnectionHandle).api,
   )
   ctx.effect(() => () => { mcp.dispose() }, 'ui-settings-plugins: MCP controller')
 
-  // Which namespaces the Host serves comes from the shared describe mirror,
-  // whose owning plugin already refreshes it on document commits and
-  // reconnects — the tab only derives.
+  // 卡片目录复用设置镜像，命名空间的读取与重连刷新由镜像负责。
   const configurable = new ConfigurablePluginsTabController(
     ctx.settingsScope.describe(), () => ctx.slots.entries('settings.plugin.item'))
   ctx.effect(() => () => { configurable.dispose() }, 'ui-settings-plugins: tab directory')
-  // A card registered after the first read joins the list without a wire call.
+  // 晚注册的卡片只需更新目录。
   ctx.effect(
     () => ctx.slots.subscribe('settings.plugin.item', () => { configurable.refresh() }),
     'ui-settings-plugins: card ledger',
@@ -92,7 +77,7 @@ export function apply(ctx: ClientContext): void {
             tabsRevision = revision
             tabs = ctx.slots.entries('settings.plugins.tab')
               .map(entry => ({
-                /* v8 ignore next -- list-slot registration requires id */
+                /* v8 ignore next -- 列表槽在注册时已要求提供 id */
                 id: entry.options.id ?? '',
                 order: entry.options.order ?? 0,
                 label: resolveSlotLabel(entry.options.label) ?? '',
@@ -113,20 +98,26 @@ export function apply(ctx: ClientContext): void {
     },
   })
 
-  // This package owns the one Plugins navigation entry and the tab chrome;
-  // feature plugins contribute pages without competing for Settings nav rows.
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
-    id: 'plugins',
-    order: 15,
-    label: () => t('nav'),
-    locale: NS,
-    inject: sectionInjected,
-    children: { 'settings.plugins.tab': { kind: 'list', scope: 'root' } },
-  }, PluginsSettingsSection))
+  ctx.slots.inject('settings.section', function* () {
+    yield ctx.slots.register({
+      name: 'settings.section',
+      id: 'plugins',
+      order: 15,
+      label: () => t('nav'),
+      locale: NS,
+      inject: sectionInjected,
+      children: { 'settings.plugins.tab': { kind: 'list', scope: 'root' } },
+    }, PluginsSettingsSection)
+    yield ctx.slots.register({
+      name: 'settings.section',
+      id: 'mcp',
+      order: 15,
+      label: () => t('mcpTitle'),
+      locale: NS,
+      inject: () => mcp.inject(),
+    }, McpSettingsSection)
+  })
 
-  // The existing configuration page is one ordinary tab. It keeps ownership
-  // of the card slot and the shipped card contributions below.
   ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
     name: 'settings.plugins.tab',
     id: 'configurable',
@@ -136,15 +127,6 @@ export function apply(ctx: ClientContext): void {
     inject: () => configurable.inject(),
     children: { 'settings.plugin.item': { kind: 'keyed', scope: 'root' } },
   }, ConfigurablePluginsTab))
-
-  ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
-    name: 'settings.plugins.tab',
-    id: 'mcp',
-    order: 5,
-    label: () => t('mcpTab'),
-    locale: NS,
-    inject: () => mcp.inject(),
-  }, McpSettingsTab))
 
   ctx.slots.inject('settings.plugin.item', function* () {
     yield ctx.slots.register({

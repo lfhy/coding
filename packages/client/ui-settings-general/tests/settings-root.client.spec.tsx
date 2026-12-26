@@ -279,13 +279,17 @@ describe('SettingsRoot page', () => {
       { id: 'vision-understanding', order: 15, label: 'Image recognition' },
       { id: 'agent-presets', order: 20, label: 'Agent presets' },
       { id: 'plugins', order: 30, label: 'Plugins' },
+      { id: 'mcp', order: 31, label: 'MCP connections' },
+      { id: 'computer-use', order: 32, label: 'Computer use' },
       { id: 'contributed', order: 40, label: 'Contributed' },
     ] })
     openPage()
-    const glyphs = ['General', 'Models', 'Image recognition', 'Agent presets', 'Plugins', 'Contributed']
+    const glyphs = ['General', 'Models', 'Image recognition', 'Agent presets', 'Plugins', 'MCP connections', 'Computer use', 'Contributed']
       .map(name => screen.getByRole('button', { name }).querySelector('svg')?.innerHTML)
-    expect(new Set(glyphs.slice(0, 5)).size).toBe(5)
-    expect(glyphs[5]).toBe(glyphs[0])
+    expect(new Set(glyphs.slice(0, -1)).size).toBe(glyphs.length - 1)
+    expect(glyphs.at(-1)).toBe(glyphs[0])
+    fireEvent.click(screen.getByRole('button', { name: 'MCP connections' }))
+    expect(screen.getByTestId('section-mcp')).toBeTruthy()
   })
 
   it('renders an empty section column and releases the ledger subscription on unmount', () => {
@@ -301,7 +305,8 @@ describe('SettingsRoot page', () => {
     const { renderSlot } = mount()
     const first = renderSlot.mock.calls.find(call => call[0] === 'settings.onboarding')
     expect(first?.[1]).toMatchObject({ stepId: 'first-step' })
-    act(() => { (first?.[1] as { complete: () => void }).complete() })
+    const { complete } = first?.[1] as { complete: () => void }
+    act(() => { complete(); complete() })
     const second = renderSlot.mock.calls.filter(call => call[0] === 'settings.onboarding').at(-1)
     expect(second?.[1]).toMatchObject({ stepId: 'credential' })
     act(() => { (second?.[1] as { openSection: (id: string) => void }).openSection('models') })
