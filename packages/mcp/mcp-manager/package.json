@@ -16,15 +16,20 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:^",
     "@deepseek-ai/schemastery": "workspace:^",
+    "coding-client-connection": "workspace:^",
     "coding-credentials": "workspace:^",
     "coding-mcp-client": "workspace:^",
     "coding-mcp-config": "workspace:^",
     "coding-settings": "workspace:^",
     "coding-invariants": "workspace:^"
   },
+  "peerDependenciesMeta": { "coding-client-connection": { "optional": true } },
   "devDependencies": {
+    "coding-system-prompt": "workspace:^",
+    "coding-tools": "workspace:^",
     "@deepseek-ai/cordis": "workspace:^",
     "@deepseek-ai/schemastery": "workspace:^",
+    "coding-client-connection": "workspace:^",
     "coding-credentials": "workspace:^",
     "coding-mcp-client": "workspace:^",
     "coding-mcp-config": "workspace:^",

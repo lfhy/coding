@@ -1654,6 +1654,55 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'mcpManager',
+    summary: 'Host 运行时的 MCP 连接目录。设置提交或凭据更新后，连接会以新的 transport 配置重建，旧工具世代由 mcp-client 自己清理。',
+    description: 'Host 运行时的 MCP 连接目录。设置提交或凭据更新后，连接会以新的 transport 配置重建，旧工具世代由 mcp-client 自己清理。',
+    methods: [
+      {
+        signature: 'list(): McpConnectionSummary[]',
+        description: '为配置工具读取脱敏连接目录，连接是否可用以实际握手和工具发现为准。',
+        parameters: [],
+        returns: '保留传输方式和字段名，不包含标头值或环境变量值。',
+      },
+      {
+        signature: 'status(): McpServerStatus[]',
+        description: '读取当前常驻连接，配置刚切换时不能使用同名旧实例的工具。',
+        parameters: [],
+        returns: '每台已保存服务器的状态及已发现工具。',
+      },
+      {
+        signature: 'async testConnection(name: string, signal: AbortSignal): Promise<McpTestResult>',
+        description: '只测试已保存的配置。同一名称的检测合并，临时连接不注册工具或写回设置。',
+        parameters: [{ name: 'name', description: '设置中的连接名称。' }, { name: 'signal', description: '请求取消时停止本次工具发现。' }],
+        returns: '工具清单或可安全展示的错误类别。',
+      },
+      {
+        signature: 'async upsert( input: McpServerConfig & { headerValues?: Record<string, string>; envValues?: Record<string, string> }, ): Promise<McpConnectionSummary>',
+        description: '添加或替换一条连接，将标头和环境变量值写入凭据存储。',
+        parameters: [{ name: 'input', description: '连接配置和只写凭据。' }],
+        returns: '保存后的脱敏配置，连接可能尚在启动。',
+      },
+      {
+        signature: 'async remove(name: string): Promise<void>',
+        description: '删除连接配置并清理其托管凭据。',
+        parameters: [{ name: 'name', description: '连接名称。' }],
+        returns: '设置提交后完成。',
+      },
+      {
+        signature: 'async importJson(source: unknown): Promise<McpConnectionSummary[]>',
+        description: '导入标准 mcpServers JSON，按名称合并连接。',
+        parameters: [{ name: 'source', description: '配置对象或 JSON 字符串。' }],
+        returns: '合并后的脱敏连接目录。',
+      },
+      {
+        signature: 'async ready(): Promise<void>',
+        description: '等待当前连接首次同步结束，后续重试由各自的客户端独立管理。',
+        parameters: [],
+        returns: '所有已装配实例完成启动尝试后结束。',
+      },
+    ],
+  },
+  {
     key: 'memory',
     summary: '项目记忆服务。Provider 实现四个存储原语，本类负责校验、限额与渲染，因此工具与 提示词两个消费方共享同一套语义。',
     description: '项目记忆服务。Provider 实现四个存储原语，本类负责校验、限额与渲染，因此工具与 提示词两个消费方共享同一套语义。',
@@ -3577,6 +3626,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'options', description: 'the full request. A LOOP-built request carries the process-local {@link markAgentLoopRequest} identity and arrives deep-frozen (mutation throws): its content is a pure function of the session log (the reconstructability design record), so listeners read it, never rewrite it. Hand-built calls do not carry that marker; their messages already obey the immutable creation contract.' }],
   },
   {
+    name: 'mcp/connections-updated',
+    mode: 'emit',
+    signature: '\'mcp/connections-updated\'(): void',
+    summary: 'MCP 连接状态或工具目录发生变化，回环客户端可按需重读。',
+    description: 'MCP 连接状态或工具目录发生变化，回环客户端可按需重读。',
+    parameters: [],
+  },
+  {
     name: 'proxy-pool/node',
     mode: 'emit',
     signature: '\'proxy-pool/node\'(event: ProxyPoolNodeEvent): void',
@@ -4851,6 +4908,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ManualCompactAgentContext',
     declaration: 'export interface ManualCompactAgentContext extends CompactionAgentContext {\n    runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;\n}',
+  },
+  {
+    name: 'McpConnectionIssue',
+    declaration: 'export type McpConnectionIssue = \'connect\' | \'closed\' | \'tools\' | \'conflict\' | \'timeout\' | \'credentials\' | \'unavailable\';',
+  },
+  {
+    name: 'McpConnectionStatus',
+    declaration: 'export type McpConnectionStatus = {\n    state: \'disabled\' | \'connecting\';\n} | {\n    state: \'connected\';\n    tools: McpToolInfo[];\n} | {\n    state: \'reconnecting\' | \'failed\';\n    issue: McpConnectionIssue;\n};',
+  },
+  {
+    name: 'McpConnectionSummary',
+    declaration: 'export type McpConnectionSummary = {\n    name: string;\n    enabled: boolean;\n    transport: McpTransport;\n    command?: string;\n    url?: string;\n    headerNames: string[];\n    envNames: string[];\n    connected: boolean;\n};',
+  },
+  {
+    name: 'McpServerConfig',
+    declaration: 'export interface McpServerConfig {\n    name: string;\n    enabled: boolean;\n    transport: McpTransport;\n    command?: string;\n    args?: string[];\n    cwd?: string;\n    url?: string;\n    headers?: Record<string, string>;\n    env?: Record<string, string>;\n    toolCallTimeoutMs?: number;\n    failOnStartupError?: boolean;\n}',
+  },
+  {
+    name: 'McpServerStatus',
+    declaration: 'export type McpServerStatus = McpConnectionStatus & {\n    name: string;\n};',
+  },
+  {
+    name: 'McpTestResult',
+    declaration: 'export type McpTestResult = {\n    ok: true;\n    tools: McpToolInfo[];\n} | {\n    ok: false;\n    issue: McpConnectionIssue;\n};',
+  },
+  {
+    name: 'McpToolInfo',
+    declaration: 'export interface McpToolInfo {\n    name: string;\n    description: string;\n}',
+  },
+  {
+    name: 'McpTransport',
+    declaration: 'export type McpTransport = \'stdio\' | \'streamable-http\';',
   },
   {
     name: 'MemoryCompactRequest',

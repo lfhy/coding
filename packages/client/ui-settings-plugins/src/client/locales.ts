@@ -9,12 +9,17 @@ export type PluginsSettingsLocaleKey =
   | 'bashMaxOutputBytes' | 'bashMaxOutputBytesHint'
   | 'agentLoopTitle' | 'agentLoopDescription' | 'agentLoopMaxParallel' | 'agentLoopMaxParallelHint'
   | 'mcpTitle' | 'mcpDescription' | 'mcpAdd' | 'mcpEmpty' | 'mcpEmptyHint' | 'mcpUnavailable'
-  | 'mcpEnabled' | 'mcpDisabled' | 'mcpEnable' | 'mcpEnableOnSave' | 'mcpEdit' | 'mcpRemove' | 'mcpRemoveHint'
+  | 'mcpDisabled' | 'mcpEnable' | 'mcpEnableOnSave' | 'mcpEdit' | 'mcpRemove' | 'mcpRemoveHint'
   | 'mcpImportHint' | 'mcpImport' | 'mcpImportSubmit' | 'mcpInvalidJson'
   | 'mcpName' | 'mcpTransport' | 'mcpCommand' | 'mcpArgs' | 'mcpArgsHint' | 'mcpCwd' | 'mcpUrl'
   | 'mcpHeaders' | 'mcpHeaderName' | 'mcpHeaderValue' | 'mcpEnv' | 'mcpEnvName' | 'mcpEnvValue'
   | 'mcpAddField' | 'mcpRemoveField' | 'mcpKeepValue' | 'mcpSecretHint' | 'mcpInvalidField'
   | 'mcpInvalidName' | 'mcpDuplicateName' | 'mcpCommandRequired' | 'mcpInvalidUrl'
+  | 'mcpConnecting' | 'mcpConnected' | 'mcpReconnecting' | 'mcpFailed' | 'mcpUnknown'
+  | 'mcpTest' | 'mcpTesting' | 'mcpCancelTest' | 'mcpTestOk' | 'mcpTestFailed'
+  | 'mcpShowTools' | 'mcpTools' | 'mcpToolsCount' | 'mcpOneTool' | 'mcpNoTools' | 'mcpDisabledHint' | 'mcpWaiting'
+  | 'mcpConnectIssue' | 'mcpClosedIssue' | 'mcpToolsIssue' | 'mcpConflictIssue' | 'mcpTimeoutIssue'
+  | 'mcpCredentialsIssue' | 'mcpStatusIssue'
   | 'mcpSaveFailed' | 'mcpCredentialFailed' | 'mcpCredentialConflict'
 
 /** 英文文案。 */
@@ -52,7 +57,30 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   mcpEmpty: 'No MCP connections yet',
   mcpEmptyHint: 'Add a server or import an existing configuration.',
   mcpUnavailable: 'MCP settings are unavailable on this client.',
-  mcpEnabled: 'Enabled',
+  mcpConnecting: 'Connecting',
+  mcpConnected: 'Connected',
+  mcpReconnecting: 'Reconnecting',
+  mcpFailed: 'Failed',
+  mcpUnknown: 'Unknown',
+  mcpTest: 'Test connection',
+  mcpTesting: 'Testing connection…',
+  mcpCancelTest: 'Cancel test',
+  mcpTestOk: 'Test passed',
+  mcpTestFailed: 'Test failed',
+  mcpShowTools: 'View tools for {name}',
+  mcpTools: 'Tools from {name}',
+  mcpToolsCount: '{count} tools',
+  mcpOneTool: '1 tool',
+  mcpNoTools: 'This server provides no tools.',
+  mcpDisabledHint: 'Test the saved connection to inspect its tools without enabling it.',
+  mcpWaiting: 'Waiting for the server to return its tools…',
+  mcpConnectIssue: 'Could not connect. Check the command or server URL and credentials.',
+  mcpClosedIssue: 'The server closed the connection.',
+  mcpToolsIssue: 'Could not read the tool list. Check the server’s MCP support and permissions.',
+  mcpConflictIssue: 'A tool name is already registered. Check for duplicate servers.',
+  mcpTimeoutIssue: 'The connection test timed out. Check the server and try again.',
+  mcpCredentialsIssue: 'A saved credential is unavailable. Enter it again and save the connection.',
+  mcpStatusIssue: 'Cannot read the connection status. Check the local host and try again.',
   mcpDisabled: 'Disabled',
   mcpEnable: 'Enable {name}',
   mcpEnableOnSave: 'Enable after saving',
@@ -125,7 +153,30 @@ export const zh: Record<PluginsSettingsLocaleKey, string> = {
   mcpEmpty: '暂无 MCP 连接',
   mcpEmptyHint: '添加服务器，或从已有的 JSON 配置导入。',
   mcpUnavailable: '当前客户端无法使用 MCP 连接设置。',
-  mcpEnabled: '已启用',
+  mcpConnecting: '连接中',
+  mcpConnected: '已连接',
+  mcpReconnecting: '重连中',
+  mcpFailed: '连接失败',
+  mcpUnknown: '状态未知',
+  mcpTest: '测试连接',
+  mcpTesting: '正在测试连接…',
+  mcpCancelTest: '取消测试',
+  mcpTestOk: '测试通过',
+  mcpTestFailed: '测试失败',
+  mcpShowTools: '查看 {name} 的工具',
+  mcpTools: '{name} 提供的工具',
+  mcpToolsCount: '{count} 个工具',
+  mcpOneTool: '1 个工具',
+  mcpNoTools: '该服务器没有提供工具。',
+  mcpDisabledHint: '点击「测试连接」可临时查看工具，连接会保持停用。',
+  mcpWaiting: '正在等待服务器返回工具清单…',
+  mcpConnectIssue: '无法连接，请检查启动命令、服务器地址或凭据。',
+  mcpClosedIssue: '服务器已断开连接。',
+  mcpToolsIssue: '无法读取工具清单，请检查服务的 MCP 支持和访问权限。',
+  mcpConflictIssue: '工具名称冲突，请检查是否重复配置了同一服务。',
+  mcpTimeoutIssue: '测试超时，请检查服务是否可用后重试。',
+  mcpCredentialsIssue: '连接所需的凭据不可用，请重新填写并保存。',
+  mcpStatusIssue: '无法读取连接状态，请检查本机服务后重试。',
   mcpDisabled: '已停用',
   mcpEnable: '启用 {name}',
   mcpEnableOnSave: '保存后启用',

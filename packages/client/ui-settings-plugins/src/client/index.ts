@@ -34,7 +34,7 @@ export type { BashCardFace, BashCardState } from './bash-card-controller.ts'
 const NS = 'settings.plugins'
 
 /** 注册分区、读取设置与管理连接凭据所需的服务。 */
-export const inject = ['slots', 'locale', 'settingsScope', 'connection']
+export const inject = ['slots', 'locale', 'settingsScope', 'connection', 'remote']
 
 /**
  * 注册插件与 MCP 连接的导航入口、插件标签页和配置卡片。
@@ -49,9 +49,15 @@ export function apply(ctx: ClientContext): void {
   const agentLoop = new AgentLoopCardController(ctx.settingsScope.bind({ namespace: AGENT_LOOP_NS }))
   const mcp = new McpSettingsController(
     ctx.settingsScope.bind<McpSettings>({ namespace: 'mcp' }),
-    (ctx.get('connection') as ConnectionHandle).api,
+    ctx.get('connection') as ConnectionHandle,
   )
-  ctx.effect(() => () => { mcp.dispose() }, 'ui-settings-plugins: MCP controller')
+  ctx.effect(() => {
+    const off = ctx.remote.$on('mcp/connections-updated', () => { mcp.refreshStatus() })
+    return () => {
+      off()
+      mcp.dispose()
+    }
+  }, 'ui-settings-plugins: MCP controller')
 
   // 卡片目录复用设置镜像，命名空间的读取与重连刷新由镜像负责。
   const configurable = new ConfigurablePluginsTabController(

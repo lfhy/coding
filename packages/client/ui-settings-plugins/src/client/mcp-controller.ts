@@ -1,5 +1,6 @@
 /** MCP 连接只从设置镜像读取，明文凭据仅在用户提交时交给凭据服务。 */
-import type { IApiClient } from 'coding-api-remotes/client'
+import type { ConnectionHandle } from 'coding-api-remotes/client'
+import { McpRuntime, type McpRuntimeView } from './mcp-runtime.ts'
 import { createSnapshotStore, shallowEqual, type SettingsScope, type SettingsScopeSnapshot } from 'coding-client-runtime/client'
 import type { HostObservable } from 'coding-client-ui-slots'
 import {
@@ -22,7 +23,10 @@ export interface McpSettingsFace {
   hooks: {
     mcp: HostObservable<SettingsScopeSnapshot<McpSettings>>
     mcpBusy: HostObservable<boolean>
+    mcpRuntime: HostObservable<McpRuntimeView>
   }
+  testConnection: (name: string) => Promise<void>
+  refreshStatus: () => void
   save: (server: McpServerConfig, fields?: McpCredentialField[]) => Promise<McpWriteError | undefined>
   remove: (name: string) => Promise<McpWriteError | undefined>
   importJson: (text: string) => Promise<McpWriteError | undefined>
@@ -67,15 +71,21 @@ function managedRefs(server: McpServerConfig): string[] {
 export class McpSettingsController {
   private readonly busy = createSnapshotStore(false)
   private disposed = false
+  private readonly runtime: McpRuntime
 
   /**
    * @param scope - 由设置插件持有的 MCP 分节。
-   * @param api - 用于写入和清理凭据的 Host 接口。
+   * @param connection - 连接凭据、运行状态与测试使用的 Host 通道。
    */
   constructor(
     private readonly scope: SettingsScope<McpSettings>,
-    private readonly api: Pick<IApiClient, 'credentials'>,
-  ) {}
+    private readonly connection: ConnectionHandle,
+  ) {
+    this.runtime = new McpRuntime(scope, connection)
+  }
+
+  /** 处理 Host 的状态和工具列表失效通知。 */
+  refreshStatus(): void { this.runtime.refresh() }
 
   /**
    * 在分区挂载期间订阅共享设置，避免复制连接列表。
@@ -89,7 +99,10 @@ export class McpSettingsController {
           subscribe: (listener: () => void) => this.scope.subscribe(listener),
         },
         mcpBusy: this.busy,
+        mcpRuntime: this.runtime.view,
       },
+      testConnection: name => this.runtime.test(name),
+      refreshStatus: () => { this.refreshStatus() },
       save: (server, fields) => {
         const update = fields === undefined ? { servers: [server], secrets: [] } : serverUpdate(server, fields)
         return this.commit(update)
@@ -111,7 +124,10 @@ export class McpSettingsController {
   }
 
   /** 组件所属插件卸载后，未完成的凭据请求不得继续提交设置。 */
-  dispose(): void { this.disposed = true }
+  dispose(): void {
+    this.disposed = true
+    this.runtime.dispose()
+  }
 
   private canWrite(revision: number | undefined): boolean {
     const snapshot = this.scope.getSnapshot()
@@ -143,7 +159,7 @@ export class McpSettingsController {
     try {
       for (const secret of secrets) {
         if (!this.canWrite(current.revision)) return 'mcpSaveFailed'
-        const response = await this.api.credentials.set(secret)
+        const response = await this.connection.api.credentials.set(secret)
         if (!response.result.ok) return 'mcpCredentialFailed'
       }
       if (!this.canWrite(current.revision)) return 'mcpSaveFailed'
@@ -154,7 +170,7 @@ export class McpSettingsController {
 
       for (const ref of current.value.servers.flatMap(managedRefs)) {
         if (!this.canWrite(saved.revision) || references.has(ref)) continue
-        await this.api.credentials.unset({ ref }).catch(() => undefined)
+        await this.connection.api.credentials.unset({ ref }).catch(() => undefined)
       }
       return undefined
     } catch {

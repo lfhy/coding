@@ -1,5 +1,6 @@
 /** Host 侧的 MCP 设置与动态连接管理器。 */
 
+import { aborted, isDeepStrictEqual } from 'node:util'
 import { Service } from '@deepseek-ai/cordis'
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -9,24 +10,20 @@ import {
   credentialRefFor, parseMcpJson, validateMcpServer,
 } from 'coding-mcp-config'
 import type {
-  McpImportResult, McpServerConfig, McpTransport,
+  McpConnectionStatus, McpImportResult, McpServerConfig, McpServerStatus, McpSettings, McpTestResult, McpToolInfo, McpTransport,
 } from 'coding-mcp-config'
 import { settingsNamespace } from 'coding-settings'
 import type { SettingsScope } from 'coding-settings'
 import type {} from 'coding-settings/types'
+import { registerMcpRpc } from './rpc.ts'
 
 export { credentialRefFor, parseMcpJson, validateMcpServer }
-export type { McpImportResult, McpServerConfig, McpTransport }
-
-/** `mcp` settings namespace 的值，配置拥有者定义在本包内。 */
-export interface McpSettings {
-  /** 用户保存的 MCP 服务器列表。 */
-  servers: McpServerConfig[]
-}
+export type { McpImportResult, McpServerConfig, McpSettings, McpTransport }
 
 /** 设置文档中的命名空间。 */
 export const MCP_SETTINGS_NAMESPACE = settingsNamespace('mcp')
 
+const DEFAULT_TIMEOUT_MS = 60_000
 const HeaderRefs = z.dict(z.string().role('credential-ref')).default({})
 const ServerSchema = z.object({
   name: z.string().required(),
@@ -38,26 +35,43 @@ const ServerSchema = z.object({
   url: z.string(),
   headers: HeaderRefs,
   env: HeaderRefs,
-  toolCallTimeoutMs: z.number().min(1).max(900_000).default(60_000),
+  toolCallTimeoutMs: z.number().min(1).max(900_000).default(DEFAULT_TIMEOUT_MS),
   failOnStartupError: z.boolean().default(false),
 })
 
-/** MCP settings schema, exposed to the settings UI through settings.describe. */
+/** 通过 settings.describe 提供给设置页的连接配置。 */
 export const Config: z<McpSettings> = z.object({
   servers: z.array(ServerSchema).default([]),
 })
 
+/** 配置工具使用的脱敏摘要，connected 指当前客户端已完成握手和工具发现。 */
+export type McpConnectionSummary = {
+  name: string
+  enabled: boolean
+  transport: McpTransport
+  command?: string
+  url?: string
+  headerNames: string[]
+  envNames: string[]
+  connected: boolean
+}
+
 type McpClientConfig = McpClient.Config
 
 interface LiveConnection {
-  configKey: string
-  fiber: Fiber
+  server: McpServerConfig
   resolved: McpClientConfig
+  fiber: Fiber
+  started: Promise<void>
+  monitor: { handle?: McpClient.ConnectionHandle; failed?: boolean }
 }
 
-/** 返回设置值的稳定比较键，不包含凭据明文。 */
-function configKey(server: McpServerConfig, resolved: McpClientConfig): string {
-  return JSON.stringify({ server, resolved })
+/** 即使服务端在工具说明中回显了请求头或环境变量，也不把已知密钥发送到设置页。 */
+function visibleTools(config: McpClientConfig, tools: McpToolInfo[]): McpToolInfo[] {
+  const values = Object.values(config.transport === 'stdio' ? config.env : config.headers)
+    .filter(Boolean).sort((a, b) => b.length - a.length)
+  const redact = (text: string): string => values.reduce((result, value) => result.replaceAll(value, '•••'), text)
+  return tools.map(tool => ({ name: redact(tool.name), description: redact(tool.description) }))
 }
 
 function recordOf(value: unknown): Record<string, string> {
@@ -72,48 +86,55 @@ function recordOf(value: unknown): Record<string, string> {
 export class McpManager extends Service {
   static inject = ['credentials']
 
-  private current: () => McpSettings = () => ({ servers: [] })
+  private readonly base: McpSettings
   private settingsScope: SettingsScope<McpSettings> | undefined
   private readonly live = new Map<string, LiveConnection>()
+  private readonly setupFailures = new Map<string, 'credentials' | 'unavailable'>()
+  private readonly tests = new Map<string, { abort: AbortController; done: Promise<McpTestResult> }>()
   private reconcileTail: Promise<void> = Promise.resolve()
   private disposed = false
 
-  /** @param ctx - 提供凭据和可选设置服务的 Host 上下文。 */
+  /**
+   * @param ctx - 提供凭据和可选设置服务的 Host 上下文。
+   * @param entry - 部署层提供的初始连接。
+   */
   constructor(ctx: Context, entry: McpSettings = { servers: [] }) {
     super(ctx, 'mcpManager')
-    const normalized = normalizeSettings(entry)
-    this.current = () => normalized
+    this.base = normalizeSettings(entry)
     ctx.inject(['settings'], (sctx) => {
       const scope = sctx.settings.register(MCP_SETTINGS_NAMESPACE, Config, {
-        base: normalized,
+        base: this.base,
         validate: validateSettings,
       })
       this.settingsScope = scope
-      this.current = () => scope.get()
       this.scheduleReconcile()
       sctx.effect(() => scope.watch(() => { this.scheduleReconcile() }), 'mcp-manager: settings changes')
       sctx.effect(() => () => {
-        if (this.settingsScope === scope) this.settingsScope = undefined
+        this.settingsScope = undefined
+        this.scheduleReconcile()
       }, 'mcp-manager: settings scope')
     })
-    ctx.on('credentials/updated', () => { this.scheduleReconcile() })
+    ctx.on('credentials/updated', (ref) => {
+      if (this.current().servers.some(server =>
+        [...Object.values(server.headers ?? {}), ...Object.values(server.env ?? {})].includes(ref))) this.scheduleReconcile()
+    })
+    registerMcpRpc(ctx, this)
     ctx.effect(() => () => {
       this.disposed = true
-      void this.disposeConnections()
+      for (const test of this.tests.values()) test.abort.abort()
+      return this.disposeConnections()
     }, 'mcp-manager: connections')
   }
 
-  /** @returns 当前设置的脱敏快照，供配置工具使用。 */
-  list(): Array<{
-    name: string
-    enabled: boolean
-    transport: McpTransport
-    command?: string
-    url?: string
-    headerNames: string[]
-    envNames: string[]
-    connected: boolean
-  }> {
+  private current(): McpSettings {
+    return this.settingsScope?.get() ?? this.base
+  }
+
+  /**
+   * 为配置工具读取脱敏连接目录，连接是否可用以实际握手和工具发现为准。
+   * @returns 保留传输方式和字段名，不包含标头值或环境变量值。
+   */
+  list(): McpConnectionSummary[] {
     return this.current().servers.map(server => ({
       name: server.name,
       enabled: server.enabled,
@@ -122,12 +143,97 @@ export class McpManager extends Service {
       ...(server.url === undefined ? {} : { url: server.url }),
       headerNames: Object.keys(server.headers ?? {}),
       envNames: Object.keys(server.env ?? {}),
-      connected: this.live.has(server.name),
+      connected: this.statusOf(server).state === 'connected',
     }))
   }
 
-  /** 添加或替换一条 MCP 配置，并把明文 header/env 写入凭据存储。 */
-  async upsert(input: McpServerConfig & { headerValues?: Record<string, string>; envValues?: Record<string, string> }): Promise<ReturnType<McpManager['list']>[number]> {
+  /**
+   * 读取当前常驻连接，配置刚切换时不能使用同名旧实例的工具。
+   * @returns 每台已保存服务器的状态及已发现工具。
+   */
+  status(): McpServerStatus[] {
+    return this.current().servers.map(server => ({ name: server.name, ...this.statusOf(server) }))
+  }
+
+  private statusOf(server: McpServerConfig): McpConnectionStatus {
+    if (!server.enabled) return { state: 'disabled' }
+    const issue = this.setupFailures.get(server.name)
+    if (issue) return { state: 'failed', issue }
+    const live = this.live.get(server.name)
+    if (!live || !isDeepStrictEqual(server, live.server)) return { state: 'connecting' }
+    if (live.monitor.failed) return { state: 'failed', issue: 'connect' }
+    const state = live.monitor.handle?.snapshot() ?? { state: 'connecting' }
+    return state.state === 'connected' ? { ...state, tools: visibleTools(live.resolved, state.tools) } : state
+  }
+
+  /**
+   * 只测试已保存的配置。同一名称的检测合并，临时连接不注册工具或写回设置。
+   * @param name - 设置中的连接名称。
+   * @param signal - 请求取消时停止本次工具发现。
+   * @returns 工具清单或可安全展示的错误类别。
+   */
+  async testConnection(name: string, signal: AbortSignal): Promise<McpTestResult> {
+    const server = this.current().servers.find(row => row.name === name)
+    if (!server || this.disposed || signal.aborted) return { ok: false, issue: 'unavailable' }
+    const running = this.tests.get(name)
+    if (running) return running.done
+
+    const abort = new AbortController()
+    const deadline = AbortSignal.timeout(Math.ceil(server.toolCallTimeoutMs ?? DEFAULT_TIMEOUT_MS))
+    const combined = AbortSignal.any([signal, abort.signal, deadline])
+    const done = this.check(server, combined)
+    this.tests.set(name, { abort, done })
+    try {
+      return await done
+    } finally {
+      this.tests.delete(name)
+    }
+  }
+
+  private async check(server: McpServerConfig, signal: AbortSignal): Promise<McpTestResult> {
+    try {
+      await this.reconcileTail
+      if (signal.aborted) return { ok: false, issue: 'unavailable' }
+      const live = this.live.get(server.name)
+      if (server.enabled) {
+        const issue = this.setupFailures.get(server.name)
+        if (issue) return { ok: false, issue }
+        if (!live || !isDeepStrictEqual(server, live.server)) return { ok: false, issue: 'unavailable' }
+        if (live.monitor.failed) return await this.restart(live, signal)
+        if (!live.monitor.handle) return { ok: false, issue: 'unavailable' }
+        const result = await live.monitor.handle.test(signal)
+        return result.ok ? { ok: true, tools: visibleTools(live.resolved, result.tools) } : result
+      }
+      const config = await this.resolveClientConfig(server)
+      const result = await McpClient.probeConnection(config, signal)
+      return result.ok ? { ok: true, tools: visibleTools(config, result.tools) } : result
+    } catch {
+      return { ok: false, issue: server.enabled ? 'connect' : 'credentials' }
+    }
+  }
+
+  /** 严格启动失败后 Cordis 已回滚客户端，显式测试应恢复常驻工具，不能只返回临时探测成功。 */
+  private async restart(live: LiveConnection, signal: AbortSignal): Promise<McpTestResult> {
+    const { server, resolved } = live
+    await live.fiber.dispose()
+    if (signal.aborted) return { ok: false, issue: 'unavailable' }
+    this.live.delete(server.name)
+    const retry = this.startClient(server, resolved)
+    this.changed()
+    await Promise.race([retry.started, aborted(signal, retry)])
+    const state = this.statusOf(server)
+    return state.state === 'connected' ? { ok: true, tools: state.tools }
+      : { ok: false, issue: 'issue' in state ? state.issue : 'timeout' }
+  }
+
+  /**
+   * 添加或替换一条连接，将标头和环境变量值写入凭据存储。
+   * @param input - 连接配置和只写凭据。
+   * @returns 保存后的脱敏配置，连接可能尚在启动。
+   */
+  async upsert(
+    input: McpServerConfig & { headerValues?: Record<string, string>; envValues?: Record<string, string> },
+  ): Promise<McpConnectionSummary> {
     const server = normalizeServerInput(input)
     const headerValues = recordOf(input.headerValues)
     const envValues = recordOf(input.envValues)
@@ -156,7 +262,11 @@ export class McpManager extends Service {
     return result
   }
 
-  /** 删除连接配置并清理其托管凭据。 */
+  /**
+   * 删除连接配置并清理其托管凭据。
+   * @param name - 连接名称。
+   * @returns 设置提交后完成。
+   */
   async remove(name: string): Promise<void> {
     const current = this.current().servers.find(server => server.name === name)
     if (current !== undefined) {
@@ -167,61 +277,101 @@ export class McpManager extends Service {
     await this.replaceSettings(this.current().servers.filter(server => server.name !== name))
   }
 
-  /** 导入标准 mcpServers JSON，返回新增连接的脱敏列表。 */
-  async importJson(source: unknown): Promise<ReturnType<McpManager['list']>> {
+  /**
+   * 导入标准 mcpServers JSON，按名称合并连接。
+   * @param source - 配置对象或 JSON 字符串。
+   * @returns 合并后的脱敏连接目录。
+   */
+  async importJson(source: unknown): Promise<McpConnectionSummary[]> {
     const parsed = parseMcpJson(source)
     const byRef = new Map(parsed.secrets.map(secret => [secret.ref, secret.value]))
+    const values = (refs: Record<string, string> = {}): Record<string, string> =>
+      Object.fromEntries(Object.entries(refs)
+        .map(([key, ref]) => [key, byRef.get(ref)])
+        .filter((entry): entry is [string, string] => !!entry[1]))
     for (const server of parsed.servers) {
-      const headerValues = Object.fromEntries(Object.values(server.headers ?? {}).map(ref => [
-        Object.entries(server.headers ?? {}).find(entry => entry[1] === ref)?.[0] ?? ref, byRef.get(ref) ?? '',
-      ]).filter((entry): entry is [string, string] => entry[1] !== ''))
-      const envValues = Object.fromEntries(Object.values(server.env ?? {}).map(ref => [
-        Object.entries(server.env ?? {}).find(entry => entry[1] === ref)?.[0] ?? ref, byRef.get(ref) ?? '',
-      ]).filter((entry): entry is [string, string] => entry[1] !== ''))
-      await this.upsert({ ...server, headerValues, envValues })
+      await this.upsert({ ...server, headerValues: values(server.headers), envValues: values(server.env) })
     }
     return this.list()
   }
 
-  /** 等待当前所有连接的重建队列。 */
-  ready(): Promise<void> { return this.reconcileTail }
+  /**
+   * 等待当前连接首次同步结束，后续重试由各自的客户端独立管理。
+   * @returns 所有已装配实例完成启动尝试后结束。
+   */
+  async ready(): Promise<void> {
+    await this.reconcileTail
+    await Promise.all([...this.live.values()].map(live => live.started))
+  }
 
   private async replaceSettings(servers: McpServerConfig[]): Promise<void> {
     if (this.settingsScope === undefined) throw new Error('MCP settings are not writable in this deployment')
     await this.settingsScope.replace({ servers })
   }
 
+  private changed(source?: Pick<LiveConnection, 'server' | 'monitor'>): void {
+    // 已被移除或替换的客户端可能在关闭时才完成握手，不能通知页面重读旧实例。
+    if (this.disposed || (source && this.live.get(source.server.name)?.monitor !== source.monitor)) return
+    this.ctx.emit('mcp/connections-updated')
+  }
+
   private scheduleReconcile(): void {
-    this.reconcileTail = this.reconcileTail.then(() => this.reconcile()).catch((error: unknown) => {
+    const pending = [...this.tests.values()]
+    for (const test of pending) test.abort.abort()
+    this.reconcileTail = this.reconcileTail.then(async () => {
+      // 临时 STDIO 进程必须先退出，再按新配置启动常驻进程。
+      await Promise.all(pending.map(test => test.done))
+      if (!this.disposed) await this.reconcile()
+    }).catch((error: unknown) => {
       this.ctx.logger.error(`mcp-manager: failed to reconcile connections: ${String(error)}`)
     })
   }
 
   private async reconcile(): Promise<void> {
-    if (this.disposed) return
-    const desired = new Map<string, { server: McpServerConfig; resolved: McpClientConfig; key: string }>()
+    const desired = new Map<string, { server: McpServerConfig; resolved: McpClientConfig }>()
+    this.setupFailures.clear()
     for (const server of this.current().servers) {
-      validateMcpServer(server)
       if (!server.enabled) continue
-      const resolved = await this.resolveClientConfig(server)
-      desired.set(server.name, { server, resolved, key: configKey(server, resolved) })
+      try {
+        desired.set(server.name, { server, resolved: await this.resolveClientConfig(server) })
+      } catch {
+        this.setupFailures.set(server.name, 'credentials')
+      }
     }
-    for (const [name, live] of [...this.live]) {
+    for (const [name, live] of this.live) {
       const want = desired.get(name)
-      if (want !== undefined && want.key === live.configKey) continue
+      if (want && isDeepStrictEqual(want.server, live.server) && isDeepStrictEqual(want.resolved, live.resolved)) continue
       this.live.delete(name)
       await live.fiber.dispose()
     }
-    for (const [name, want] of desired) {
-      if (this.live.has(name)) continue
-      const fiber = ctxPlugin(this.ctx, want.resolved)
-      this.live.set(name, { configKey: want.key, fiber, resolved: want.resolved })
+    if (this.disposed) return
+    for (const { server, resolved } of desired.values()) {
+      if (this.live.has(server.name)) continue
       try {
-        await fiber
+        this.startClient(server, resolved)
       } catch (error) {
-        this.ctx.logger.error(`mcp-manager: failed to start ${name}: ${String(error)}`)
+        this.setupFailures.set(server.name, 'unavailable')
+        this.ctx.logger.error(`mcp-manager: failed to start ${server.name}: ${String(error)}`)
       }
     }
+    this.changed()
+  }
+
+  // 显式重试可能由其他插件经服务代理调用，子插件始终挂在管理器的上下文下。
+  private readonly startClient = (server: McpServerConfig, resolved: McpClientConfig): LiveConnection => {
+    const { name } = server
+    const monitor: LiveConnection['monitor'] = {}
+    const changed = (): void => { this.changed({ server, monitor }) }
+    const plugin = McpClient.managedClient((handle) => { monitor.handle = handle }, changed)
+    const fiber = this.ctx.plugin(plugin, resolved)
+    // 避免一台服务器的握手阻塞其他连接或停用请求。
+    const started = Promise.resolve(fiber).then(() => {}, () => {
+      monitor.failed = true
+      changed()
+    })
+    const live = { server, resolved, fiber, started, monitor }
+    this.live.set(name, live)
+    return live
   }
 
   private async resolveClientConfig(server: McpServerConfig): Promise<McpClientConfig> {
@@ -229,13 +379,14 @@ export class McpManager extends Service {
       const result: Record<string, string> = {}
       for (const [key, ref] of Object.entries(refs ?? {})) {
         const resolved = await this.ctx.credentials.resolve(credentialRef(ref))
-        if (resolved?.value !== undefined) result[key] = resolved.value
+        if (resolved?.value === undefined) throw new Error('MCP 凭据不可用')
+        result[key] = resolved.value
       }
       return result
     }
     const base = {
       serverName: server.name,
-      toolCallTimeoutMs: server.toolCallTimeoutMs ?? 60_000,
+      toolCallTimeoutMs: server.toolCallTimeoutMs ?? DEFAULT_TIMEOUT_MS,
       failOnStartupError: server.failOnStartupError ?? false,
     }
     if (server.transport === 'stdio') {
@@ -245,6 +396,8 @@ export class McpManager extends Service {
   }
 
   private async disposeConnections(): Promise<void> {
+    await Promise.all([...this.tests.values()].map(test => test.done))
+    await this.reconcileTail
     for (const [name, live] of [...this.live]) {
       this.live.delete(name)
       await live.fiber.dispose().catch((error: unknown) => {
@@ -254,14 +407,10 @@ export class McpManager extends Service {
   }
 }
 
-function ctxPlugin(ctx: Context, config: McpClientConfig): Fiber & PromiseLike<Fiber> {
-  return ctx.plugin(McpClient, config)
-}
-
 function normalizeServerInput(input: McpServerConfig): McpServerConfig {
   const server: McpServerConfig = {
     name: input.name,
-    enabled:  input.enabled,
+    enabled: input.enabled,
     transport: input.transport,
     ...(input.command === undefined ? {} : { command: input.command }),
     ...(input.args === undefined ? {} : { args: input.args }),
@@ -277,7 +426,7 @@ function normalizeServerInput(input: McpServerConfig): McpServerConfig {
 }
 
 function normalizeSettings(value: McpSettings): McpSettings {
-  const servers = Array.isArray(value.servers) ? value.servers.map(normalizeServerInput) : []
+  const servers = value.servers.map(normalizeServerInput)
   const seen = new Set<string>()
   for (const server of servers) {
     if (seen.has(server.name)) throw new TypeError(`MCP server "${server.name}" is configured more than once`)
@@ -300,7 +449,12 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Cordis namespace plugin entry. */
+/**
+ * 在宿主提供 MCP 连接管理器。
+ * @param ctx - 服务所属上下文。
+ * @param config - 部署提供的连接配置。
+ * @returns 与本插件生命周期绑定的管理器。
+ */
 export function apply(ctx: Context, config: McpSettings = { servers: [] }): McpManager {
   return new McpManager(ctx, config)
 }

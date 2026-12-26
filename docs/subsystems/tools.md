@@ -473,6 +473,65 @@ type ObjectJsonSchema = JsonSchemaNode & { type: 'object' }
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog`; regenerate with `pnpm run gen-cordis-catalog`) — this section is byte-identical in both language sides of the page. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxmcpmanager--mcpmanager"></a>
+
+### `ctx.mcpManager` — `McpManager`
+
+Host 运行时的 MCP 连接目录。设置提交或凭据更新后，连接会以新的 transport 配置重建，旧工具世代由 mcp-client 自己清理。
+
+```ts cordis-catalog
+/**
+ * 为配置工具读取脱敏连接目录，连接是否可用以实际握手和工具发现为准。
+ * @returns 保留传输方式和字段名，不包含标头值或环境变量值。
+ */
+list(): McpConnectionSummary[]
+
+/**
+ * 读取当前常驻连接，配置刚切换时不能使用同名旧实例的工具。
+ * @returns 每台已保存服务器的状态及已发现工具。
+ */
+status(): McpServerStatus[]
+
+/**
+ * 只测试已保存的配置。同一名称的检测合并，临时连接不注册工具或写回设置。
+ * @param name - 设置中的连接名称。
+ * @param signal - 请求取消时停止本次工具发现。
+ * @returns 工具清单或可安全展示的错误类别。
+ */
+async testConnection(name: string, signal: AbortSignal): Promise<McpTestResult>
+
+/**
+ * 添加或替换一条连接，将标头和环境变量值写入凭据存储。
+ * @param input - 连接配置和只写凭据。
+ * @returns 保存后的脱敏配置，连接可能尚在启动。
+ */
+async upsert( input: McpServerConfig & { headerValues?: Record<string, string>; envValues?: Record<string, string> }, ): Promise<McpConnectionSummary>
+
+/**
+ * 删除连接配置并清理其托管凭据。
+ * @param name - 连接名称。
+ * @returns 设置提交后完成。
+ */
+async remove(name: string): Promise<void>
+
+/**
+ * 导入标准 mcpServers JSON，按名称合并连接。
+ * @param source - 配置对象或 JSON 字符串。
+ * @returns 合并后的脱敏连接目录。
+ */
+async importJson(source: unknown): Promise<McpConnectionSummary[]>
+
+/**
+ * 等待当前连接首次同步结束，后续重试由各自的客户端独立管理。
+ * @returns 所有已装配实例完成启动尝试后结束。
+ */
+async ready(): Promise<void>
+```
+
+Types: [McpConnectionSummary](../../packages/mcp/mcp-manager/README.md) · [McpServerConfig](../../packages/mcp/mcp-config/README.md) · [McpServerStatus](../../packages/mcp/mcp-config/README.md) · [McpTestResult](../../packages/mcp/mcp-config/README.md)
+
+Source: [`packages/mcp/mcp-manager/src/index.ts:86`](../../packages/mcp/mcp-manager/src/index.ts)
+
 <a id="ctxtools--toolruntime"></a>
 
 ### `ctx.tools` — `ToolRuntime`
@@ -569,6 +628,26 @@ async execute(exec: ToolExecutionInput): Promise<ToolExecutionResult>
 Types: [ScopeKey](scope.md)
 
 Source: [`packages/core/tools/src/index.ts:789`](../../packages/core/tools/src/index.ts)
+
+<a id="mcp-events"></a>
+
+### `mcp/*` events
+
+<a id="mcpconnections-updated--emit"></a>
+
+#### `mcp/connections-updated` — emit
+
+MCP 连接状态或工具目录发生变化，回环客户端可按需重读。
+
+```ts cordis-catalog
+/**
+ * MCP 连接状态或工具目录发生变化，回环客户端可按需重读。
+ * @mode emit
+ */
+'mcp/connections-updated'(): void
+```
+
+Source: [`packages/mcp/mcp-config/src/runtime.ts:34`](../../packages/mcp/mcp-config/src/runtime.ts)
 
 <a id="tools-events"></a>
 

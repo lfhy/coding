@@ -26,6 +26,7 @@ export const API_REMOTE_FORWARDED_EVENTS = [
   'cordis/inspect-query',
   'cordis/inspect-query-resolved',
   'llm/adapters-updated',
+  'mcp/connections-updated',
   'proxy-pool/node',
   'settings/document-updated',
 ] as const

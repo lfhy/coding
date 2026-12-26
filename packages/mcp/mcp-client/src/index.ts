@@ -15,14 +15,16 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { MCP_SERVER_NAME_PATTERN } from 'coding-mcp-config'
 import { MAX_TIMER_DELAY_MS } from 'coding-timeout'
 import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from './connection.ts'
-import type { ReconnectConfig } from './connection.ts'
-// Side-effect type import: declaration-merges `ctx.tools` onto Context.
+import type { ConnectionHandle, ReconnectConfig } from './connection.ts'
+// 工具服务提供 ctx.tools 的类型合并。
 import type {} from 'coding-tools'
 
 export type { McpResult } from './tools.ts'
-export type { ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
+export { probeConnection } from './connection.ts'
+export type { ConnectionHandle, ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'mcp-client'
@@ -32,9 +34,6 @@ export const inject = ['tools']
 
 /** Default timeout for individual MCP tool calls (ms). */
 const DEFAULT_TOOL_CALL_TIMEOUT_MS = 60_000
-
-/** Valid `serverName`, kept below the public tool-name budget. */
-const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 
 /**
  * Live `serverName` reservations per app, keyed off `ctx.root` (multiple apps
@@ -107,7 +106,7 @@ const Reconnect: z<ReconnectConfig> = z.object({
 export const Config = z.union([
   z.object({
     transport: z.const('stdio'),
-    serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+    serverName: z.string().required().pattern(MCP_SERVER_NAME_PATTERN),
     command: z.string().required(),
     args: z.array(String).default([]),
     env: z.dict(String).default({}),
@@ -118,7 +117,7 @@ export const Config = z.union([
   }),
   z.object({
     transport: z.const('streamable-http'),
-    serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+    serverName: z.string().required().pattern(MCP_SERVER_NAME_PATTERN),
     url: z.string().required(),
     headers: z.dict(String).default({}),
     toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),
@@ -127,24 +126,40 @@ export const Config = z.union([
   }),
 ]) as unknown as z<Config>
 
-// ---- Plugin apply ----
-
 /**
- * Connect one MCP server and publish its initial tool generation before activation.
- * This entry remains explicitly `async`: Cordis treats a prototype-bearing
- * ordinary function as a constructor, whose returned Promise is not startup work.
- * @param ctx - plugin context carrying the tool registry.
- * @param config - resolved transport and server namespace configuration.
- * @returns startup readiness after connection and initial tool discovery settle.
+ * 启动单台 MCP 服务器，首轮连接与工具同步结束后完成注册。
+ * @param ctx - 提供工具注册表的插件上下文。
+ * @param config - 传输、工具命名和重试配置。
+ * @returns 首轮完成的信号，严格启动模式下将错误交给 Cordis 回滚。
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  // Fail loud at load: reconnect misconfiguration (including programmatic
-  // construction that bypassed Schemastery) rejects THIS instance before any
-  // effect registers.
+  await mount(ctx, config)
+}
+
+/**
+ * 为设置管理器创建独立插件，观察者只收到自己创建的连接，不能按同名访问其他插件的客户端。
+ * @param onStart - 连接开始时交付该实例的检测句柄。
+ * @param onChange - 连接状态或工具列表变化时通知管理器。
+ * @returns 与独立 MCP 插件共享装配和销毁逻辑的 Cordis 插件。
+ */
+export function managedClient(onStart: (handle: ConnectionHandle) => void, onChange: () => void): {
+  name: string
+  inject: string[]
+  Config: typeof Config
+  apply: typeof apply
+} {
+  return {
+    name, inject, Config,
+    async apply(ctx, config) { await mount(ctx, config, { onStart, onChange }) },
+  }
+}
+
+async function mount(
+  ctx: Context, config: Config, monitor?: { onStart: (handle: ConnectionHandle) => void; onChange: () => void },
+): Promise<void> {
   const reconnect = resolveReconnectPolicy(config.reconnect, `mcp-client(${config.serverName}): reconnect`)
 
-  // Reserve the namespace next: a duplicate `serverName` fails THIS instance
-  // at load with an actionable error and leaves the earlier instance intact.
+  // 同名保留与实例生命周期一致，防止两个插件争用同一组模型工具。
   ctx.effect(() => {
     let names = activeServerNames.get(ctx.root)
     if (!names) {
@@ -160,20 +175,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return () => void names.delete(config.serverName)
   }, 'mcp-client.serverName')
 
-  // The supervisor owns the client/transport generations, the reconnect
-  // loop, and the live tool registrations; disposal stops reconnection,
-  // quiesces in-flight work, and unregisters the current generation.
-  const connection = startConnection(ctx, config, reconnect)
-
-  ctx.effect(() => {
-    return () => connection.dispose()
-  }, 'mcp-client.connection')
-
-  // Block plugin activation on the initial connection + tool discovery so
-  // Cordis consumers observe the tools immediately after the fiber activates.
-  // When failOnStartupError is true, a failed initial attempt rejects the
-  // fiber (Cordis rolls it back); otherwise the error is logged and the
-  // supervisor enters its reconnect loop.
+  const connection = startConnection(ctx, config, reconnect, monitor?.onChange)
+  ctx.effect(() => () => connection.dispose(), 'mcp-client.connection')
+  monitor?.onStart(connection)
   const outcome = await connection.ready
   if (outcome.error !== undefined && config.failOnStartupError) {
     throw new Error(`mcp-client(${config.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error })

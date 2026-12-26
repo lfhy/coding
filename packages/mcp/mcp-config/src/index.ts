@@ -1,5 +1,9 @@
 /** MCP 配置的 Host／Client 共享契约，以及标准 mcpServers JSON 导入器。 */
 
+export { MCP_CONNECTION_CHANNEL } from './runtime.ts'
+export type { McpConnectionIssue, McpConnectionStatus, McpServerStatus, McpTestResult, McpToolInfo } from './runtime.ts'
+
+/** 已保存的连接支持本地标准输入输出或 Streamable HTTP。 */
 export type McpTransport = 'stdio' | 'streamable-http'
 
 /** 设置文档中持久化的一条 MCP 连接。密钥字段只保存凭据引用。 */
@@ -45,15 +49,26 @@ export interface McpImportResult {
   secrets: McpImportedSecret[]
 }
 
-const NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
+/** 连接名称也是工具命名空间，表单、RPC 和插件配置共用相同的字符与长度限制。 */
+export const MCP_SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 
-/** 将任意配置键转换为稳定的凭据引用片段。 */
+/**
+ * 将配置键转换为凭据引用片段。
+ * @param value - 连接名称或字段名。
+ * @returns 归一化后的大写片段，截断到 40 个字符，空片段使用 VALUE。
+ */
 export function credentialPart(value: string): string {
   const part = value.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
   return part === '' ? 'VALUE' : part.slice(0, 40)
 }
 
-/** 为一个 MCP 服务器的环境变量或标头生成凭据引用。 */
+/**
+ * 为一个 MCP 服务器的环境变量或标头生成凭据引用。
+ * @param serverName - 已保存的连接名称。
+ * @param kind - 字段所属的凭据类别。
+ * @param key - 标头名称或环境变量名称。
+ * @returns 凭据存储键。大小写或标点不同的名称可能对应相同的键。
+ */
 export function credentialRefFor(serverName: string, kind: 'header' | 'env', key: string): string {
   return `MCP_${credentialPart(serverName)}_${kind.toUpperCase()}_${credentialPart(key)}`
 }
@@ -85,7 +100,7 @@ function stringMap(value: unknown, label: string): Record<string, string> {
 
 function normalizeName(raw: string): string {
   const name = raw.trim().replace(/[^A-Za-z0-9_-]+/g, '_')
-  if (!NAME_PATTERN.test(name)) throw new TypeError(`MCP server name "${raw}" must match ${String(NAME_PATTERN)}`)
+  if (!MCP_SERVER_NAME_PATTERN.test(name)) throw new TypeError(`MCP server name "${raw}" must match ${String(MCP_SERVER_NAME_PATTERN)}`)
   return name
 }
 
@@ -163,9 +178,13 @@ export function parseMcpJson(source: unknown): McpImportResult {
   return { servers, secrets }
 }
 
-/** 校验一条已规范化的设置记录，供 Host 工具和设置层复用。 */
+/**
+ * 校验连接名称、传输配置和凭据引用，非法记录抛出 TypeError。
+ * @param server - 已归一化、仅保存凭据引用的配置。
+ * @returns 校验通过时无返回值。
+ */
 export function validateMcpServer(server: McpServerConfig): void {
-  if (!NAME_PATTERN.test(server.name)) throw new TypeError(`MCP server name "${server.name}" is invalid`)
+  if (!MCP_SERVER_NAME_PATTERN.test(server.name)) throw new TypeError(`MCP server name "${server.name}" is invalid`)
   const transport = server.transport as string
   if (transport === 'stdio') {
     if (typeof server.command !== 'string' || server.command.trim() === '') throw new TypeError(`MCP server ${server.name} needs command`)

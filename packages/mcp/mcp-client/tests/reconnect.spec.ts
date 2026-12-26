@@ -34,6 +34,7 @@ const { mockConnect, mockClose, mockListTools, mockCallTool, mockSetNotification
   })
   class MockClient {
     onclose: (() => void) | undefined
+    getServerCapabilities = () => ({ tools: {} })
     connect = mockConnect
     close = mockClose
     request = mockRequest
@@ -59,7 +60,7 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
 // vi.mock is hoisted above static imports, so the modules under test see the
 // mocked SDK even through a static import.
 import { apply } from 'coding-mcp-client/src/index.ts'
-import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from 'coding-mcp-client/src/connection.ts'
+import { probeConnection, RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from 'coding-mcp-client/src/connection.ts'
 
 // ---- Helpers ----
 
@@ -135,6 +136,197 @@ describe('reconnect supervisor', () => {
     mockListTools.mockResolvedValue(listing('remote'))
     mockCallTool.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] })
     ctx = await mountRegistry()
+  })
+
+  it('按完成握手和同步的当前世代报告状态，测试不执行工具或重复启动', async () => {
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers()
+    mockConnect.mockReturnValueOnce(gate.promise)
+    const changed = vi.fn()
+    const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'), changed)
+    const pending = handle.test(testToolSignal)
+    expect(handle.snapshot()).toEqual({ state: 'connecting' })
+    mockListTools.mockResolvedValueOnce(listing())
+    gate.resolve()
+    await handle.ready
+    expect(await pending).toEqual({ ok: true, tools: [] })
+    expect(handle.snapshot()).toEqual({ state: 'connected', tools: [] })
+
+    mockListTools.mockResolvedValueOnce({
+      tools: [{ name: 'admin.reset', description: 'Reset a record', inputSchema: { type: 'object' } }],
+      nextCursor: 'next',
+    }).mockResolvedValueOnce(listing('greet'))
+    const tools = [{ name: 'admin.reset', description: 'Reset a record' }, { name: 'greet', description: '' }]
+    expect(await handle.test(testToolSignal)).toEqual({ ok: true, tools })
+    expect(handle.snapshot()).toEqual({ state: 'connected', tools })
+    expect(mockListTools).toHaveBeenLastCalledWith({ cursor: 'next' })
+    expect(mockConnect).toHaveBeenCalledTimes(1)
+    expect(mockCallTool).not.toHaveBeenCalled()
+    expect(changed).toHaveBeenCalledTimes(2)
+    await handle.dispose()
+  })
+
+  it('目录变化时刷新工具，失败后不把旧工具当作当前目录，重新测试可恢复', async () => {
+    const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
+    await handle.ready
+    const changed = mockSetNotificationHandler.mock.calls[0]![1] as () => Promise<void>
+    mockListTools.mockResolvedValue(listing('new_tool'))
+    await changed()
+    expect(handle.snapshot()).toMatchObject({ state: 'connected', tools: [{ name: 'new_tool' }] })
+    const registered = ctx.tools.get('mcp__srv__new_tool')
+    mockListTools.mockRejectedValueOnce(new Error('private server error'))
+    await changed()
+    expect(handle.snapshot()).toEqual({ state: 'failed', issue: 'tools' })
+    mockListTools.mockRejectedValueOnce(new Error('not authorized'))
+    expect(await handle.test(testToolSignal)).toEqual({ ok: false, issue: 'tools' })
+    expect(await handle.test(testToolSignal)).toMatchObject({ ok: true })
+    expect(ctx.tools.get('mcp__srv__new_tool')).toBe(registered)
+    await handle.dispose()
+  })
+
+  it('断线后手动测试提前结束退避，不能把上代晚到的目录当作成功', async () => {
+    const policy = resolveReconnectPolicy({ initialDelayMs: 10_000 }, 'reconnect')
+    const handle = startConnection(ctx, stdioConfig(), policy)
+    await handle.ready
+    const gate: PromiseWithResolvers<unknown> = Promise.withResolvers()
+    mockListTools.mockReturnValueOnce(gate.promise)
+    const pending = handle.test(testToolSignal)
+    await vi.waitFor(() => { expect(mockListTools).toHaveBeenCalledTimes(2) })
+    instances[0]!.onclose?.()
+    expect(handle.snapshot()).toEqual({ state: 'reconnecting', issue: 'closed' })
+    gate.resolve(listing('expired'))
+    expect(await pending).toEqual({ ok: false, issue: 'closed' })
+    expect(ctx.tools.get('mcp__srv__expired')).toBeUndefined()
+    mockListTools.mockResolvedValueOnce(listing('fresh'))
+    expect(await handle.test(testToolSignal)).toMatchObject({ ok: true, tools: [{ name: 'fresh' }] })
+    expect(mockConnect).toHaveBeenCalledTimes(2)
+    expect(handle.snapshot()).toMatchObject({ state: 'connected' })
+    await handle.dispose()
+    expect(await handle.test(testToolSignal)).toEqual({ ok: false, issue: 'unavailable' })
+  })
+
+  it('取消读取后不提交迟到的测试结果，也不关闭已连接的服务', async () => {
+    const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
+    await handle.ready
+    const gate: PromiseWithResolvers<unknown> = Promise.withResolvers()
+    mockListTools.mockReturnValueOnce(gate.promise)
+    const abort = new AbortController()
+    const pending = handle.test(abort.signal)
+    await vi.waitFor(() => { expect(mockListTools).toHaveBeenCalledTimes(2) })
+    abort.abort()
+    expect((await pending).ok).toBe(false)
+    expect((await handle.test(abort.signal)).ok).toBe(false)
+    gate.resolve(listing('late'))
+    await handle.test(testToolSignal)
+    expect(ctx.tools.get('mcp__srv__late')).toBeUndefined()
+    expect(handle.snapshot()).toMatchObject({ state: 'connected', tools: [{ name: 'remote' }] })
+    expect(mockClose).not.toHaveBeenCalled()
+    await handle.dispose()
+  })
+
+  it('临时测试只做握手与工具发现，成功、失败和取消都释放传输', async () => {
+    expect(await probeConnection(stdioConfig(), testToolSignal)).toMatchObject({ ok: true, tools: [{ name: 'remote' }] })
+    mockClose.mockRejectedValueOnce(new Error('already closed'))
+    mockConnect.mockRejectedValueOnce(new Error('private path'))
+    expect(await probeConnection(stdioConfig(), testToolSignal)).toEqual({ ok: false, issue: 'connect' })
+    mockListTools.mockRejectedValueOnce(new Error('secret header'))
+    expect(await probeConnection(stdioConfig(), testToolSignal)).toEqual({ ok: false, issue: 'tools' })
+    expect(await probeConnection(stdioConfig(), AbortSignal.abort())).toMatchObject({ ok: false })
+    expect(mockClose).toHaveBeenCalledTimes(4)
+    expect(mockCallTool).not.toHaveBeenCalled()
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+  })
+
+  it('测试超时归为失败，用户取消和传输主动关闭不会覆盖随后恢复的状态', async () => {
+    const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
+    await handle.ready
+    const gate = Promise.withResolvers<unknown>()
+    mockListTools.mockReturnValueOnce(gate.promise)
+    const cancel = new AbortController()
+    const checking = handle.test(cancel.signal)
+    await vi.waitFor(() => { expect(mockListTools).toHaveBeenCalledTimes(2) })
+    cancel.abort(new DOMException('deadline', 'TimeoutError'))
+    expect(await checking).toEqual({ ok: false, issue: 'timeout' })
+    expect(handle.snapshot()).toEqual({ state: 'failed', issue: 'timeout' })
+    gate.reject(new Error('aborted'))
+    expect(await handle.test(testToolSignal)).toMatchObject({ ok: true })
+    mockListTools.mockImplementationOnce(() => {
+      instances[0]!.onclose?.()
+      return Promise.reject(new Error('closed'))
+    })
+    expect((await handle.test(testToolSignal)).ok).toBe(false)
+    expect(handle.snapshot()).toEqual({ state: 'reconnecting', issue: 'closed' })
+    mockConnect.mockRejectedValueOnce(new Error('connection refused'))
+    expect(await handle.test(testToolSignal)).toEqual({ ok: false, issue: 'connect' })
+    await handle.dispose()
+    expect(handle.snapshot()).toEqual({ state: 'disabled' })
+  })
+
+  it('注册表冲突不能被显示为已连接但没有工具', async () => {
+    const foreign = ctx.tools.register({
+      name: 'mcp__srv__remote', description: 'occupied', parameters: { type: 'object' },
+      output: { schema: { type: 'string' }, render: () => [] }, execute: async () => 'occupied',
+    })
+    const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
+    await handle.ready
+    expect(handle.snapshot()).toEqual({ state: 'failed', issue: 'conflict' })
+    expect(await handle.test(testToolSignal)).toEqual({ ok: false, issue: 'conflict' })
+    foreign()
+    expect(await handle.test(testToolSignal)).toMatchObject({ ok: true })
+    await handle.dispose()
+  })
+
+  it('握手取消时不把已卸载的客户端当作测试成功', async () => {
+    const gate: PromiseWithResolvers<void> = Promise.withResolvers()
+    mockConnect.mockReturnValueOnce(gate.promise)
+    mockClose.mockResolvedValueOnce(undefined)
+    const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
+    const pending = handle.test(testToolSignal)
+    const disposed = handle.dispose()
+    gate.resolve()
+    expect(await pending).toEqual({ ok: false, issue: 'unavailable' })
+    instances[0]!.onclose?.()
+    await disposed
+    expect(mockListTools).not.toHaveBeenCalled()
+  })
+
+  it('测试排队期间和工具注册提交期间断线都不再发布已连接', async () => {
+    const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'))
+    await handle.ready
+    const queued = handle.test(testToolSignal)
+    instances[0]!.onclose?.()
+    expect(await queued).toEqual({ ok: false, issue: 'closed' })
+    expect(await handle.test(testToolSignal)).toMatchObject({ ok: true })
+    const registry = ctx.tools
+    const register = registry.register.bind(registry)
+    const registration = vi.spyOn(registry, 'register').mockImplementationOnce((definition) => {
+      const off = register(definition)
+      queueMicrotask(() => { instances.at(-1)!.onclose?.() })
+      return off
+    })
+    try {
+      mockListTools.mockResolvedValueOnce(listing('replacement'))
+      expect(await handle.test(testToolSignal)).toEqual({ ok: false, issue: 'closed' })
+      expect(handle.snapshot()).toEqual({ state: 'reconnecting', issue: 'closed' })
+    } finally {
+      registration.mockRestore()
+      await handle.dispose()
+    }
+  })
+
+  it('工具读取期间卸载先于传输关闭通知，不能发布新的在线状态', async () => {
+    const catalog = Promise.withResolvers<unknown>()
+    mockListTools.mockReturnValueOnce(catalog.promise)
+    mockClose.mockResolvedValueOnce(undefined)
+    const changed = vi.fn()
+    const handle = startConnection(ctx, stdioConfig(), resolveReconnectPolicy(undefined, 'reconnect'), changed)
+    await vi.waitFor(() => { expect(mockListTools).toHaveBeenCalledOnce() })
+    const disposed = handle.dispose()
+    catalog.resolve(listing('late'))
+    await handle.ready
+    instances[0]!.onclose?.()
+    await disposed
+    expect(changed).not.toHaveBeenCalled()
+    expect(ctx.tools.get('mcp__srv__late')).toBeUndefined()
   })
 
   it('reconnects after a transport close, re-syncs tools through the new generation, and serves calls', async () => {

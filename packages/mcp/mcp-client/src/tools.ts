@@ -13,12 +13,13 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js'
+import { ListToolsResultSchema, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { Context } from '@deepseek-ai/cordis'
 import { admitEncodedImages, isImageAdmissionError } from 'coding-attachment'
 import type { AttachmentStore, EncodedImageAttachment, ImageAttachmentRef, ImageMediaType } from 'coding-attachment'
 import type { ContentBlock } from 'coding-llm'
+import type { McpToolInfo } from 'coding-mcp-config'
 import type { ToolDefinition, ToolExecution, ToolExecutionResult } from 'coding-tools'
 import { assertSupportedJsonSchema } from 'coding-tools'
 import type { JsonSchemaNode, JsonValue } from 'coding-tools'
@@ -114,12 +115,50 @@ const IMAGE_MEDIA_TYPES: readonly ImageMediaType[] = [
   'image/gif',
 ]
 
-/** List without mutating the SDK's per-page output-validator cache. */
-function listToolsUncached(client: Client, cursor?: string) {
-  return client.request(
-    { method: 'tools/list', ...cursor === undefined ? {} : { params: { cursor } } },
-    ListToolsResultSchema,
-  )
+/**
+ * 按游标读取完整工具目录，避免改写 SDK 的逐页输出校验缓存。临时测试与常驻连接共用预检。
+ * @param client - 已完成协议握手的客户端。
+ * @param serverName - 连接的工具命名空间。
+ * @param signal - 取消本次读取，不关闭常驻连接。
+ * @returns 按公开名称索引的原始工具。重名、保留字段或重复游标会拒绝整个目录。
+ */
+export async function discoverTools(client: Client, serverName: string, signal?: AbortSignal): Promise<Map<string, Tool>> {
+  const tools = new Map<string, Tool>()
+  const cursors = new Set<string>()
+  let cursor: string | undefined
+  do {
+    signal?.throwIfAborted()
+    const response = await client.request(
+      { method: 'tools/list', ...cursor === undefined ? {} : { params: { cursor } } },
+      ListToolsResultSchema,
+      signal === undefined ? undefined : { signal },
+    )
+    for (const tool of response.tools) {
+      const publicName = publicToolName(serverName, tool.name)
+      if (tools.has(publicName)) {
+        throw new Error(`mcp-client(${serverName}): server listed tool "${tool.name}" more than once — invalid tool list`)
+      }
+      if (Object.hasOwn(tool.inputSchema.properties ?? {}, LEGACY_DISPLAY_DESCRIPTION_KEY)) {
+        throw new Error(`mcp-client(${serverName}): tool "${tool.name}" declares reserved input field ${LEGACY_DISPLAY_DESCRIPTION_KEY} — invalid tool list`)
+      }
+      tools.set(publicName, tool)
+    }
+    cursor = response.nextCursor
+    if (cursor) {
+      if (cursors.has(cursor)) throw new Error(`mcp-client(${serverName}): server repeated a tools/list continuation cursor — invalid tool list`)
+      cursors.add(cursor)
+    }
+  } while (cursor)
+  return tools
+}
+
+/**
+ * 提取服务端工具的展示信息，保留会被模型命名规则改写的原始名称。
+ * @param tools - 已完成全部分页和预检的目录。
+ * @returns 仅包含名称和说明的清单。
+ */
+export function toolInfo(tools: ReadonlyMap<string, Tool>): McpToolInfo[] {
+  return Array.from(tools.values(), tool => ({ name: tool.name, description: tool.description ?? '' }))
 }
 
 /** Call without the SDK pre-validating an output schema the bridge may not support. */
@@ -161,76 +200,38 @@ export function publicToolName(serverName: string, rawName: string): string {
 }
 
 /**
- * Sync the MCP server's tool list into the harness ToolRuntime.
- * Two phases keep the swap safe:
- * 1. Fetch: drain uncached `tools/list` pagination and build the full next
- *    generation of `ToolDefinition`s under public names. Any failure here
- *    (network error, duplicate raw name, reserved parameter, repeated continuation cursor) rejects
- *    and leaves the previous generation registered untouched.
- * 2. Swap: dispose the previous generation, register the new one. A registry
- *    conflict here can only mean a foreign registration squats on this
- *    server's `mcp__<serverName>__` namespace — the partial generation is
- *    rolled back (zero tools from this server) and logged. Initial strict
- *    synchronization may propagate the conflict so its parent transaction
- *    rejects; ordinary clients and later re-syncs return an empty map.
- * @param client - Connected MCP Client instance used to list and call tools.
- * @param ctx - Cordis context providing the `tools` service for registration.
- * @param opts - Bridge options: server namespace and per-call timeout.
- * @param previous - Disposer map from the prior sync generation; disposed
- *   during the swap phase (only after the fetch phase succeeded).
- * @returns A map of registered public tool names to their unregister
- *   disposers — the exact set of live registrations owned by this server.
+ * 预检完整目录后替换该连接的工具。读取失败时保留原注册，注册冲突则撤销本次部分注册。
+ * @param client - 持有工具调用的客户端。
+ * @param ctx - 提供工具注册表的上下文。
+ * @param opts - 工具命名、超时与冲突策略。
+ * @param previous - 上次同步持有的注销函数。
+ * @param catalog - 当前连接已经读取并预检的工具目录，未提供时重新读取。
+ * @returns 本次注册的工具及注销函数。严格模式下注册冲突会抛出。
  */
 export async function syncTools(
   client: Client,
   ctx: Context,
   opts: ToolBridgeOptions,
   previous: ToolDisposers,
+  catalog?: ReadonlyMap<string, Tool>,
 ): Promise<ToolDisposers> {
-  // 预检完整列表；发现保留参数冲突时，旧世代的工具仍须可调用。
   const definitions = new Map<string, ToolDefinition>()
-  const seenCursors = new Set<string>()
-  let cursor: string | undefined
-  do {
-    const response = await listToolsUncached(client, cursor)
-    for (const tool of response.tools) {
-      const publicName = publicToolName(opts.serverName, tool.name)
-      if (definitions.has(publicName)) {
-        throw new Error(
-          `mcp-client(${opts.serverName}): server listed tool "${tool.name}" more than once — invalid tool list`,
-        )
-      }
-      if (Object.hasOwn(tool.inputSchema.properties ?? {}, LEGACY_DISPLAY_DESCRIPTION_KEY)) {
-        throw new Error(
-          `mcp-client(${opts.serverName}): tool "${tool.name}" declares reserved input field ${LEGACY_DISPLAY_DESCRIPTION_KEY} — invalid tool list`,
-        )
-      }
-      const normalizedParameters = normalizeParameters(tool.inputSchema)
-      definitions.set(publicName, createDefinition(
-        client,
-        ctx,
-        publicName,
-        tool.name,
-        tool.description ?? '',
-        normalizedParameters.schema,
-        normalizedParameters.aliases,
-        supportedOutputSchema(tool.outputSchema),
-        tool.execution?.taskSupport === 'required',
-        opts,
-      ))
-    }
-    cursor = response.nextCursor
-    if (cursor) {
-      if (seenCursors.has(cursor)) {
-        throw new Error(
-          `mcp-client(${opts.serverName}): server repeated a tools/list continuation cursor — invalid tool list`,
-        )
-      }
-      seenCursors.add(cursor)
-    }
-  } while (cursor)
+  for (const [publicName, tool] of catalog ?? await discoverTools(client, opts.serverName)) {
+    const normalizedParameters = normalizeParameters(tool.inputSchema)
+    definitions.set(publicName, createDefinition(
+      client,
+      ctx,
+      publicName,
+      tool.name,
+      tool.description ?? '',
+      normalizedParameters.schema,
+      normalizedParameters.aliases,
+      supportedOutputSchema(tool.outputSchema),
+      tool.execution?.taskSupport === 'required',
+      opts,
+    ))
+  }
 
-  // Phase 2: swap generations.
   for (const dispose of previous.values()) dispose()
   const disposers: ToolDisposers = new Map()
   try {
@@ -238,9 +239,7 @@ export async function syncTools(
       disposers.set(publicName, ctx.tools.register(definition))
     }
   } catch (error) {
-    // A conflict on an `mcp__<serverName>__`-qualified name means a foreign
-    // registration occupies this server's namespace. Roll back so the model
-    // sees either the full generation or none of it — never a partial set.
+    // 遇到外部同名注册时整体回滚，不让模型看到部分目录。
     for (const dispose of disposers.values()) dispose()
     ctx.logger.error(`mcp-client(${opts.serverName}): tool registration failed, no tools registered: ${String(error)}`)
     if (opts.registrationFailure === 'throw') throw error

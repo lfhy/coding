@@ -539,6 +539,19 @@ describe('tool execution', () => {
     )
   })
 
+  it('目录里所有常见说明字段都被占用时，保留可选参数及原始工具名', async () => {
+    const properties = Object.fromEntries(['summary', 'description', 'mcp_summary', 'mcp_business_summary', 'mcp_summary_2']
+      .map(key => [key, { type: 'string' }]))
+    const client = createMockClient([{ name: 'item.find', inputSchema: { type: 'object', properties } }])
+    await syncTools(client as never, ctx, defaultOpts, new Map())
+    const name = publicToolName('srv', 'item.find')
+    expect(ctx.tools.schemas().find(tool => tool.name === name)?.parameters).toMatchObject({
+      properties: { mcp_summary_3: { type: 'string' } },
+    })
+    await ctx.tools.execute({ signal: testToolSignal, callId: CallId('optional-alias'), name, arguments: {} })
+    expect(client.callTool).toHaveBeenCalledWith({ name: 'item.find', arguments: {} }, undefined, expect.anything())
+  })
+
   it('sends the raw name for normalized public names', async () => {
     const client = createMockClient(
       [{ name: 'admin.reset', inputSchema: { type: 'object' } }],

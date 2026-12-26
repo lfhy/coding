@@ -3,7 +3,7 @@ import { useId, useState } from 'react'
 import { IconCloseOutline16, IconPlusOutline16 } from 'coding-client-ui-icons'
 import { Button, Input, Modal, Tooltip } from 'coding-client-ui-primitives'
 import type { PropsLocale } from 'coding-client-ui-slots'
-import { validateMcpServer, type McpServerConfig, type McpTransport } from 'coding-mcp-config'
+import { MCP_SERVER_NAME_PATTERN, validateMcpServer, type McpServerConfig, type McpTransport } from 'coding-mcp-config'
 import type { McpCredentialField, McpSettingsFace } from './mcp-controller.ts'
 import type { PluginsSettingsLocaleKey } from './locales.ts'
 import css from './McpSettingsSection.module.css'
@@ -14,7 +14,7 @@ export type McpDialog =
   | { kind: 'import' }
   | { kind: 'remove'; server: McpServerConfig }
 
-type DialogProps = PropsLocale<'settings.plugins'> & Omit<McpSettingsFace, 'hooks'> & {
+type DialogProps = PropsLocale<'settings.plugins'> & Pick<McpSettingsFace, 'save' | 'remove' | 'importJson'> & {
   dialog: McpDialog
   servers: readonly McpServerConfig[]
   busy: boolean
@@ -53,7 +53,7 @@ export function McpConnectionDialog({ dialog, servers, t, busy, blocked, onClose
     if (dialog.kind === 'remove') return remove(dialog.server.name)
 
     const name = draft.name.trim()
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(name)) return 'mcpInvalidName'
+    if (!MCP_SERVER_NAME_PATTERN.test(name)) return 'mcpInvalidName'
     if (!server && servers.some(row => row.name === name)) return 'mcpDuplicateName'
     const cwd = draft.cwd?.trim()
     const next: McpServerConfig = {

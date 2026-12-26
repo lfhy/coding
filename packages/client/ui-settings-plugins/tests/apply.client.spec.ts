@@ -63,7 +63,7 @@ function declareRoot(slots: SlotRegistry): () => void {
 
 describe('ui-settings-plugins apply', () => {
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'settingsScope', 'connection'])
+    expect(inject).toEqual(['slots', 'locale', 'settingsScope', 'connection', 'remote'])
   })
 
   it('将插件和 MCP 连接注册为两个独立分区，插件标签只保留配置入口', async () => {
@@ -79,6 +79,8 @@ describe('ui-settings-plugins apply', () => {
     const mcp = (sections[1]!.inject as unknown as () => McpSettingsFace)()
     expect(mcp.hooks.mcp.getSnapshot().writable).toBe(false)
     expect(mcp.hooks.mcpBusy.getSnapshot()).toBe(false)
+    ctx.remote.$dispatch('mcp/connections-updated', [])
+    expect(mcp.hooks.mcpRuntime.getSnapshot().servers.size).toBe(0)
     const labels = () => sections.map(entry => resolveSlotLabel(entry.options.label))
     expect(labels()).toEqual(['插件', 'MCP 连接'])
     ctx.locale.setLocale('en')

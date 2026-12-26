@@ -16,6 +16,8 @@
 
 `acp/channels-updated` 在外部渠道连接、恢复和断开时通知模型目录及设置页重新读取渠道，不转发进程、凭据或会话内容。
 
+`mcp/connections-updated` 只通知连接状态或工具清单已变化，不携带名称、工具或凭据。已打开的 [MCP 连接分区](../../client/ui-settings-plugins/README.md#mcp-连接)通过[回环同源通道](../../mcp/mcp-manager/README.md#连接状态与测试)重读状态。
+
 ## 构建边界
 
 仓库中的普通包只属于一个 TypeScript face：Host 包登记在根 `tsconfig.host.json`，Client 包登记在根 `tsconfig.client.json`。`api-remotes` 是唯一刻意拆分的特例，因为它的 Host 入口要参与 Host Typert 图，而 `src/client/index.ts` 必须等 Host tsdown 生成业务包的 `/remote` 声明后才能编译。

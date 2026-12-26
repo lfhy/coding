@@ -1,26 +1,13 @@
-/**
- * Connection supervisor: owns the MCP client/transport generations for one
- * plugin instance, keeps the harness tool registry in sync with the live
- * generation, and — when the connection drops — restarts the configured
- * server with bounded exponential backoff.
- *
- * One outage shares one attempt budget (`maxAttempts` consecutive failed
- * attempts, delays doubling from `initialDelayMs` up to `maxDelayMs`). A
- * connection that stays up past the stability window closes the outage, so
- * the next disconnect starts a fresh budget while a crash-looping server —
- * even one whose connects briefly succeed — still exhausts the cap instead of
- * restarting forever. Exhaustion unregisters the server's tools and stops;
- * disposal (including HMR) is the only way back from that state.
- *
- * @module
- */
+/** 维护单台 MCP 服务的连接世代、串行工具同步和有界重连。手动检测复用存活客户端。 */
 
+import { isDeepStrictEqual } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { MAX_TIMER_DELAY_MS } from 'coding-timeout'
 import { createTransport } from './transport.ts'
-import { syncTools } from './tools.ts'
+import type { McpConnectionIssue, McpConnectionStatus, McpTestResult } from 'coding-mcp-config'
+import { discoverTools, syncTools, toolInfo } from './tools.ts'
 import type { ToolBridgeOptions, ToolDisposers } from './tools.ts'
 import type { Config } from './index.ts'
 
@@ -89,95 +76,145 @@ export function resolveReconnectPolicy(config: ReconnectConfig | undefined, path
   return Object.freeze({ enabled, initialDelayMs, maxDelayMs, maxAttempts })
 }
 
-/** Result from the initial connection attempt, for startup-await semantics. */
+/** 首轮连接结果供插件决定是否拒绝启动，不跨越 RPC 边界。 */
 export interface ConnectionOutcome {
-  /** If the initial connection or tool sync failed, the error; otherwise absent. */
+  /** 首轮连接或工具同步失败的原始错误。 */
   error?: unknown
 }
 
-/** Handle for one plugin instance's supervised connection. */
+/**
+ * 从当前连接状态返回检测结果。取消或世代切换不能复用上一轮的成功。
+ */
+function testResult(status: McpConnectionStatus): McpTestResult {
+  if (status.state === 'connected') return { ok: true, tools: status.tools }
+  return { ok: false, issue: 'issue' in status ? status.issue : 'unavailable' }
+}
+
+function interrupted(signal: AbortSignal): Extract<McpTestResult, { ok: false }> {
+  return { ok: false, issue: signal.reason instanceof Error && signal.reason.name === 'TimeoutError' ? 'timeout' : 'unavailable' }
+}
+
+/** 只提供资源或提示词的服务器没有 tools/list。手动检测时仍需确认现有连接能响应。 */
+async function readCatalog(client: Client, serverName: string, signal?: AbortSignal): ReturnType<typeof discoverTools> {
+  if (client.getServerCapabilities()?.tools) return discoverTools(client, serverName, signal)
+  if (signal) await client.ping({ signal })
+  return new Map()
+}
+
+/**
+ * 仅供停用的配置做一次握手和工具发现，不经过注册表，也不启动重连。
+ * @param config - Host 从已保存的配置解析出的传输选项。
+ * @param signal - 本次检测的取消信号。
+ * @returns 服务端的工具清单或不含远程错误原文的诊断。
+ */
+export async function probeConnection(config: Config, signal: AbortSignal): Promise<McpTestResult> {
+  const client = new Client({ name: 'dsh-mcp-client', version: '0.0.1' }, { capabilities: {} })
+  let issue: McpConnectionIssue = 'connect'
+  try {
+    signal.throwIfAborted()
+    await client.connect(createTransport(config), { signal })
+    if (client.getServerCapabilities()?.tools) issue = 'tools'
+    const tools = await readCatalog(client, config.serverName, signal)
+    return { ok: true, tools: toolInfo(tools) }
+  } catch {
+    return signal.aborted ? interrupted(signal) : { ok: false, issue }
+  } finally {
+    await client.close().catch(() => undefined)
+  }
+}
+
+/** 同一实例的实时状态、显式检测和关闭入口。 */
 export interface ConnectionHandle {
-  /**
-   * Settles when the first connection attempt completes (success or failure).
-   * The supervisor enters its reconnect loop regardless; the caller decides
-   * whether a failed startup is fatal via `failOnStartupError`.
-   */
+  /** 首次握手和同步结束，失败时带原始错误供启动流程处理。 */
   ready: Promise<ConnectionOutcome>
+  /** @returns 当前世代的状态，重连期间不报告旧工具。 */
+  snapshot(): McpConnectionStatus
   /**
-   * Stop reconnection, close the live client, wait for the in-flight attempt
-   * and queued tool syncs to quiesce, then unregister every tool this server
-   * still owns.
+   * 复用已建立的传输重读工具目录，退避中的连接提前重试。
+   * @param signal - 取消本次检测，不关闭正常工作的连接。
+   * @returns 本次读取或建连的结果。
    */
+  test(signal: AbortSignal): Promise<McpTestResult>
+  /** @returns 停止重连、关闭传输并清理工具后完成。 */
   dispose(): Promise<void>
 }
 
 /**
- * Start the supervised connection for one MCP server and keep it alive per
- * the reconnect policy.
- *
- * @param ctx - Cordis context providing the `tools` registry and logger.
- * @param config - Resolved plugin config selecting the transport and server identity.
- * @param policy - Resolved reconnect policy from {@link resolveReconnectPolicy}.
- * @returns Handle with a `ready` promise for startup-await and a `dispose` for teardown.
+ * 启动并维护一台服务器的 MCP 客户端。
+ * @param ctx - 持有工具注册表和日志的上下文。
+ * @param config - 连接选项。
+ * @param policy - 已校验的重连策略。
+ * @param onChange - 状态或工具列表变化时通知所属管理器。
+ * @returns 连接的状态与生命周期句柄。
  */
-export function startConnection(ctx: Context, config: Config, policy: ResolvedReconnectPolicy): ConnectionHandle {
+export function startConnection(
+  ctx: Context, config: Config, policy: ResolvedReconnectPolicy, onChange?: () => void,
+): ConnectionHandle {
   const label = `mcp-client(${config.serverName})`
   const opts: ToolBridgeOptions = {
     registrationFailure: 'contain',
     serverName: config.serverName,
     toolCallTimeoutMs: config.toolCallTimeoutMs,
   }
-  // The initial sync uses 'throw' when failOnStartupError is configured, so
-  // a registration conflict propagates to the startup-await path. Re-syncs
-  // and reconnect syncs always contain conflicts.
+  // 只有启动阶段按 failOnStartupError 决定是否将注册冲突传给插件装配方。
   const startupOpts: ToolBridgeOptions = config.failOnStartupError
     ? { ...opts, registrationFailure: 'throw' }
     : opts
 
   let disposed = false
-  /** Current generation: the connecting or connected client; undefined during backoff waits and after final failure. */
   let client: Client | undefined
-  /** Close signal paired with {@link client}; captured by dispose before current ownership is cleared. */
+  let initialized: Client | undefined
   let clientClosed: Promise<void> | undefined
-  /** Live tool registrations owned by this server; only {@link enqueueSync} and dispose swap it. */
   let disposers: ToolDisposers = new Map()
+  let catalog: Awaited<ReturnType<typeof discoverTools>> | undefined
   let reconnectTimer: NodeJS.Timeout | undefined
-  /** Consecutive failed connection attempts within the current outage. */
   let failedAttempts = 0
-  /** When the current generation finished connect + initial sync; undefined while down. */
   let connectedAt: number | undefined
-  /** The real error from the first connection attempt, for startup-await diagnostics. */
   let firstAttemptError: unknown
-
-  /** A generation may act only while it is the current one on a live plugin. */
+  let restartBlocked = false
+  let status: McpConnectionStatus = { state: 'connecting' }
   const isCurrent = (generation: Client): boolean => !disposed && client === generation
 
-  /**
-   * Serializes every syncTools call — initial syncs and notification re-syncs
-   * across all generations — so two syncs can never interleave their
-   * dispose-previous/register-next swap (which would double-dispose one
-   * generation and leak another).
-   */
+  function publish(next: McpConnectionStatus): void {
+    if (disposed || isDeepStrictEqual(status, next)) return
+    status = next
+    onChange?.()
+  }
+
+  // 首轮发现、目录通知与用户测试共用队列。跨越网络读取后再次判断世代，
+  // 防止刚断开的客户端把旧目录登记到已经重建的连接上。
   let syncChain: Promise<void> = Promise.resolve()
-  function enqueueSync(generation: Client, syncOpts: ToolBridgeOptions = opts): Promise<void> {
+  function enqueueSync(generation: Client, syncOpts: ToolBridgeOptions = opts, signal?: AbortSignal): Promise<void> {
     const run = syncChain.then(async () => {
       if (!isCurrent(generation)) return
-      disposers = await syncTools(generation, ctx, syncOpts, disposers)
+      const next = await readCatalog(generation, config.serverName, signal)
+      if (!isCurrent(generation) || initialized !== generation || signal?.aborted) return
+      if (!isDeepStrictEqual(catalog, next)) {
+        disposers = await syncTools(generation, ctx, syncOpts, disposers, next)
+        if (!isCurrent(generation)) return
+        if (disposers.size !== next.size) {
+          catalog = undefined
+          publish({ state: 'failed', issue: 'conflict' })
+          return
+        }
+        catalog = next
+      }
+      publish({ state: 'connected', tools: toolInfo(next) })
     })
-    // The chain tail must survive a failed sync; the enqueuing caller owns reporting.
     syncChain = run.catch(() => {})
     return run
   }
 
-  /** One disconnect decision per generation: the isCurrent guard makes racing close/error signals idempotent. */
-  function generationDown(generation: Client): void {
+  function generationDown(generation: Client, issue: McpConnectionIssue = 'closed'): void {
     if (!isCurrent(generation)) return
     client = undefined
+    initialized = undefined
     clientClosed = undefined
-    scheduleReconnect()
+    catalog = undefined
+    scheduleReconnect(issue)
   }
 
-  /** Wait for the transport-owned close signal without letting a broken transport wedge teardown forever. */
+  /** 等待传输关闭，超时后禁止并行启动另一个子进程。 */
   function waitForClose(closed: Promise<void>): Promise<boolean> {
     return new Promise((resolve) => {
       const timeout = setTimeout(() => { resolve(false) }, GENERATION_CLOSE_TIMEOUT_MS)
@@ -189,23 +226,23 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     })
   }
 
-  function scheduleReconnect(): void {
+  function scheduleReconnect(issue: McpConnectionIssue): void {
     const lostEstablishedConnection = connectedAt !== undefined
     if (!policy.enabled) {
+      publish({ state: 'failed', issue })
       const message = lostEstablishedConnection
         ? 'connection lost and reconnect is disabled — registered tools will fail until an HMR reload or Host restart'
         : 'connection failed and reconnect is disabled — no tools were registered; reload the plugin or restart the Host to connect'
       ctx.logger.error(`${label}: ${message}`)
       return
     }
-    // A connection that stayed up past the stability window (= maxDelayMs, the
-    // longest backoff spacing) ended the previous outage: start a fresh budget.
+    // 一个稳定运行窗口结束后重置重试预算，避免反复崩溃的进程无限重启。
     if (connectedAt !== undefined && Date.now() - connectedAt >= policy.maxDelayMs) failedAttempts = 0
     connectedAt = undefined
     failedAttempts += 1
     if (failedAttempts > policy.maxAttempts) {
-      // Enqueue the give-up disposal so it cannot race an in-flight sync's
-      // phase-2 swap (which checks isCurrent inside the queue).
+      publish({ state: 'failed', issue })
+      // 放弃时在同步队列里撤销工具，避免与正在提交的新目录交错。
       syncChain = syncChain.then(() => {
         for (const dispose of disposers.values()) dispose()
         disposers = new Map()
@@ -213,6 +250,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       ctx.logger.error(`${label}: giving up after ${policy.maxAttempts} consecutive failed reconnect attempts — tools unregistered; reload the plugin or restart the Host to reconnect`)
       return
     }
+    publish({ state: 'reconnecting', issue })
     const delayMs = Math.min(policy.maxDelayMs, policy.initialDelayMs * 2 ** (failedAttempts - 1))
     const action = lostEstablishedConnection ? 'connection lost; reconnecting' : 'connection failed; retrying'
     ctx.logger.warn(`${label}: ${action} in ${delayMs}ms (attempt ${failedAttempts}/${policy.maxAttempts})`)
@@ -220,26 +258,18 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       reconnectTimer = undefined
       settling = connectGeneration(false)
     }, delayMs)
-    // An armed reconnect timer must never hold the process open on its own.
+    // 重连等待本身不应阻止进程退出。
     reconnectTimer.unref()
   }
 
-  /**
-   * One connection attempt: fresh transport + client (the MCP SDK binds a
-   * Protocol to one transport for life), connect, then queue the initial tool
-   * sync. The startup flag belongs to the attempt rather than the shared sync
-   * queue, so an early notification cannot consume strict startup semantics.
-   * Every failure funnels through {@link generationDown}; success arms the
-   * onclose-driven disconnect path. Never rejects.
-   *
-   * @param startup - Whether this is the plugin's activation attempt.
-   */
+  /** 每轮独占一个 SDK 客户端和传输，关闭旧世代后才可以重试。 */
   async function connectGeneration(startup: boolean): Promise<void> {
     const generation = new Client(
       { name: 'dsh-mcp-client', version: '0.0.1' },
       { capabilities: {} },
     )
     const closed: PromiseWithResolvers<void> = Promise.withResolvers()
+    let issue: McpConnectionIssue = 'connect'
     let attemptSettled = false
     let closeObserved = false
     const hasClosed = (): boolean => closeObserved
@@ -247,13 +277,12 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     clientClosed = closed.promise
     generation.onclose = () => {
       closeObserved = true
+      if (initialized === generation) initialized = undefined
       closed.resolve()
-      // A failed connect owns its close barrier in the catch path below. An
-      // established generation can transition down directly from this signal.
+      // 握手中的关闭由本轮建连处理，握手完成后由关闭通知决定是否重连。
       if (attemptSettled) generationDown(generation)
     }
-    // Registered before connect so a list change during the initial sync is
-    // queued behind it rather than dropped.
+    // 首轮同步期间收到的目录变化也要排队。
     generation.setNotificationHandler(
       ToolListChangedNotificationSchema,
       async () => {
@@ -262,8 +291,8 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
         try {
           await enqueueSync(generation)
         } catch (error) {
-          // Fetch-phase failure: the previous generation is still registered
-          // and `disposers` still owns it — keep serving the last good list.
+          // 旧工具仍由注册表持有，但此时无法确认服务器的最新目录。
+          if (isCurrent(generation)) publish({ state: 'failed', issue: 'tools' })
           if (!disposed) ctx.logger.error(`${label}: tool re-sync failed: ${String(error)}`)
         }
       },
@@ -275,23 +304,27 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
         generationDown(generation)
         return
       }
+      if (!isCurrent(generation)) return
+      initialized = generation
+      issue = 'tools'
       await enqueueSync(generation, startup ? startupOpts : opts)
     } catch (error) {
       if (firstAttemptError === undefined) firstAttemptError = error
-      // Disposal clears current ownership before it closes the generation, so
-      // only a live supervisor reports an attempt failure.
+      // 只允许仍持有连接的实例报告故障。
       if (isCurrent(generation)) ctx.logger.warn(`${label}: connection attempt failed: ${String(error)}`)
-      try { await generation.close() } catch { /* transport already gone */ }
+      try { await generation.close() } catch { /* 传输可能已经关闭。 */ }
       const quiesced = hasClosed() || await waitForClose(closed.promise)
       attemptSettled = true
       if (!isCurrent(generation)) return
       if (!quiesced) {
+        restartBlocked = true
+        publish({ state: 'failed', issue })
         client = undefined
         clientClosed = undefined
         ctx.logger.error(`${label}: failed generation did not close within ${GENERATION_CLOSE_TIMEOUT_MS}ms — reconnect stopped to avoid overlapping server processes; reload the plugin or restart the Host to retry`)
         return
       }
-      generationDown(generation)
+      generationDown(generation, issue)
       return
     }
     attemptSettled = true
@@ -304,26 +337,60 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     if (failedAttempts > 0) ctx.logger.info(`${label}: reconnected and re-synced tools (attempt ${failedAttempts}/${policy.maxAttempts})`)
   }
 
-  /** The in-flight (or last settled) connection attempt; dispose awaits it for quiescence. */
+  // 正在握手的世代由实例管理，关闭面板只能取消等待，不能打断正常启动。
   let settling = connectGeneration(true)
-
-  // The ready promise settles when the first attempt finishes (regardless of
-  // success). If the first attempt fails and reconnect is enabled, the
-  // supervisor is already scheduling a retry — ready just reports the outcome.
   const ready: Promise<ConnectionOutcome> = settling.then(() => {
-    // After settling: if client is set the initial connect+sync succeeded.
-    // If not, the supervisor either scheduled a retry (error logged) or gave
-    // up (error logged). Either way the outcome is reported with the real error.
-    // Note: settling.then() is a microtask; stdio onclose is a macrotask — so
-    // a server that crashes AFTER a successful initial sync cannot flip client
-    // to undefined before this continuation runs.
     if (client !== undefined) return {}
-    /* v8 ignore next -- defensive: firstAttemptError is always set when connect/sync fails */
     return { error: firstAttemptError ?? new Error(`${label}: initial connection failed`) }
   })
 
+  async function check(signal: AbortSignal): Promise<McpTestResult> {
+    if (disposed || restartBlocked) return { ok: false, issue: 'unavailable' }
+    const current = client
+    if (current !== undefined && connectedAt !== undefined) {
+      try {
+        await enqueueSync(current, opts, signal)
+      } catch {
+        if (signal.aborted) return interrupted(signal)
+        const issue = current.getServerCapabilities()?.tools ? 'tools' : 'connect'
+        if (isCurrent(current)) publish({ state: 'failed', issue })
+        return { ok: false, issue }
+      }
+      if (!isCurrent(current)) return { ok: false, issue: 'closed' }
+    } else {
+      if (current === undefined) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = undefined
+        failedAttempts = 0
+        connectedAt = undefined
+        publish({ state: 'connecting' })
+        settling = connectGeneration(false)
+      }
+      await settling
+    }
+    return testResult(status)
+  }
+
   return {
     ready,
+    snapshot: () => disposed ? { state: 'disabled' } : status,
+    async test(signal) {
+      if (signal.aborted) return interrupted(signal)
+      const aborted: PromiseWithResolvers<McpTestResult> = Promise.withResolvers()
+      const cancel = (): void => {
+        const result = interrupted(signal)
+        if (result.issue === 'timeout' && status.state === 'connected') {
+          publish({ state: 'failed', issue: 'timeout' })
+        }
+        aborted.resolve(result)
+      }
+      signal.addEventListener('abort', cancel, { once: true })
+      try {
+        return await Promise.race([check(signal), aborted.promise])
+      } finally {
+        signal.removeEventListener('abort', cancel)
+      }
+    },
     async dispose(): Promise<void> {
       disposed = true
       if (reconnectTimer !== undefined) {
@@ -333,15 +400,15 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       const current = client
       const currentClosed = clientClosed
       client = undefined
+      initialized = undefined
       clientClosed = undefined
       if (current !== undefined) {
-        try { await current.close() } catch { /* transport already gone */ }
+        try { await current.close() } catch { /* 传输可能已经关闭。 */ }
         if (currentClosed !== undefined && !await waitForClose(currentClosed)) {
           ctx.logger.error(`${label}: generation did not close within ${GENERATION_CLOSE_TIMEOUT_MS}ms during disposal — server shutdown may be incomplete`)
         }
       }
-      // Quiesce, don't just request it: the in-flight attempt enqueues its
-      // sync before settling, so awaiting both leaves `disposers` final.
+      // 等待所有可能提交工具的任务结束，再清理最后的注册。
       await settling
       await syncChain
       for (const dispose of disposers.values()) dispose()

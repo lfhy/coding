@@ -51,6 +51,8 @@
       "coding-acp-managed-install/invariant": ["./packages/acp/managed-install/src/invariant.ts"],
       "coding-acp-outbound": ["./packages/net/acp-outbound/src/index.ts"],
       "coding-acp-outbound/invariant": ["./packages/net/acp-outbound/src/invariant.ts"],
+      "coding-mcp-client": ["./packages/mcp/mcp-client/src/index.ts"],
+      "coding-mcp-manager": ["./packages/mcp/mcp-manager/src/index.ts"],
       "coding-mcp-config": ["./packages/mcp/mcp-config/src/index.ts"],
       "coding-tool-call-timeout-policy": ["./packages/guard/timeout-policy/src"],
       "coding-ppt-model": ["./packages/ppt/model/src/index.ts"],

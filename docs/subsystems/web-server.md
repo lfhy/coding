@@ -70,7 +70,7 @@ async status(signal?: AbortSignal, lookup: 'local' | 'cached' | 'refresh' = 'cac
 
 Types: [AcpStatusResponse](../../packages/acp/acp-manager/README.md)
 
-Source: [`packages/acp/acp-manager/src/index.ts:218`](../../packages/acp/acp-manager/src/index.ts)
+Source: [`packages/acp/acp-manager/src/index.ts:214`](../../packages/acp/acp-manager/src/index.ts)
 
 <a id="ctxwebserver--webserver"></a>
 

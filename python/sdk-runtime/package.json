@@ -65,6 +65,7 @@
     "coding-llm-pi-ai": "workspace:^",
     "coding-llm-retry": "workspace:^",
     "coding-mcp-client": "workspace:^",
+    "coding-mcp-config": "workspace:^",
     "coding-message-feedback": "workspace:^",
     "coding-memory": "workspace:^",
     "coding-memory-context": "workspace:^",

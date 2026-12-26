@@ -8,6 +8,7 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { join } from 'node:path'
 import { credentialRef } from 'coding-credentials'
+import { CallId } from 'coding-llm'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
@@ -138,7 +139,7 @@ describe('web e2e: plugin configuration section', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('导入的 STDIO 连接在启停时注册和撤下本地 MCP 工具', async () => {
+  it('检测停用的 MCP 不注册工具，启用后按真实状态展示工具和原始名称', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-mcp-stdio'))
     const settings = await openPlugins()
     await settings.getByRole('button', { name: 'MCP 连接', exact: true }).click()
@@ -148,26 +149,75 @@ describe('web e2e: plugin configuration section', () => {
     const fixture = fileURLToPath(new URL('../../../packages/mcp/mcp-client/tests/fixture-server.ts', import.meta.url))
     await dialog.getByLabel('mcpServers JSON').fill(JSON.stringify({ mcpServers: {
       local: { command: 'node', args: [fixture], disabled: true },
-      docs: { url: 'https://example.test/mcp', disabled: true },
+      docs: { url: `${scaffold.baseUrl}/missing-mcp-service`, disabled: true },
     } }))
     await dialog.getByRole('button', { name: '导入', exact: true }).click()
     await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
     const toggle = section.getByRole('switch', { name: '启用 local' })
     const hasTool = () => scaffold.ctx.tools.get('mcp__local__add') !== undefined
+    const test = section.getByRole('button', { name: '测试连接 local' })
+    const details = section.getByRole('button', { name: '查看 local 的工具' })
+    const tools = section.getByRole('list', { name: 'local 提供的工具' })
+    await details.click()
+    const local = section.getByRole('listitem').filter({ has: page.getByRole('button', { name: '查看 local 的工具' }) })
+    await local.getByText(/点击「测试连接」可临时查看工具/).waitFor({ timeout: 5_000 })
+    await test.click()
+    await section.getByText('测试通过').waitFor({ timeout: 10_000 })
+    expect(await tools.getByRole('listitem').count()).toBe(6)
+    expect(await tools.getByText('admin.reset', { exact: true }).count()).toBe(1)
+    expect(await tools.getByText('Adds two numbers.').count()).toBe(1)
     expect(await toggle.isChecked()).toBe(false)
     expect(hasTool()).toBe(false)
+    await details.click()
+    expect(await tools.count()).toBe(0)
     await toggle.click()
     await expect.poll(hasTool, { timeout: 10_000 }).toBe(true)
+    await section.getByText('已连接', { exact: true }).waitFor({ timeout: 10_000 })
+    expect(await section.getByText('测试通过').count()).toBe(0)
+    const registered = scaffold.ctx.tools.get('mcp__local__add')
+    await details.click()
+    await tools.getByText('greet', { exact: true }).waitFor({ timeout: 5_000 })
+    expect(await details.getAttribute('aria-expanded')).toBe('true')
+    await test.click()
+    await section.getByText('测试通过').waitFor({ timeout: 5_000 })
+    expect(scaffold.ctx.tools.get('mcp__local__add')).toBe(registered)
     expect(await toggle.isChecked()).toBe(true)
     if (process.env.DSH_SCREENSHOT_DIR !== undefined) {
-      await page.screenshot({ path: join(process.env.DSH_SCREENSHOT_DIR, 'mcp-connections.png') })
+      await page.screenshot({ path: join(process.env.DSH_SCREENSHOT_DIR, 'mcp-tools.png') })
     }
+    // 夹具的 crash 回复后退出，用它验证无须用户刷新或再次测试就能看见断线和恢复。
+    await scaffold.ctx.tools.execute({
+      signal: AbortSignal.timeout(5_000), callId: CallId('mcp-settings-reconnect'), name: 'mcp__local__crash', arguments: {},
+    })
+    await local.getByText('重连中', { exact: true }).waitFor({ timeout: 5_000 })
+    expect(await tools.count()).toBe(0)
+    await local.getByText('已连接', { exact: true }).waitFor({ timeout: 10_000 })
+    expect(await tools.getByRole('listitem').count()).toBe(6)
+    expect(scaffold.ctx.tools.get('mcp__local__add')).not.toBe(registered)
     await toggle.click()
     await expect.poll(hasTool, { timeout: 10_000 }).toBe(false)
     expect(await toggle.isChecked()).toBe(false)
+    await section.getByRole('button', { name: '测试连接 docs' }).click()
+    await section.getByText(/测试失败/).waitFor({ timeout: 10_000 })
+    expect(await section.getByText('已停用').count()).toBe(2)
     expect(await section.getByRole('listitem').count()).toBe(2)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
+
+  it('MCP 状态和测试只允许回环同源调用，拒绝由请求指定命令或地址', async () => {
+    for (const endpoint of ['status', 'test']) {
+      const url = `${scaffold.baseUrl}/mcp-connections/${endpoint}`
+      const body = JSON.stringify({
+        type: 'client-request', method: endpoint, rpcId: 'mcp-boundary',
+        payload: { name: 'local', command: 'node', url: scaffold.baseUrl },
+      })
+      const headers = { 'content-type': 'application/json' }
+      const other = await fetch(url, { method: 'POST', headers: { ...headers, origin: 'https://other.test' }, body })
+      expect(other.status).toBe(403)
+      const local = await fetch(url, { method: 'POST', headers, body })
+      expect(await local.json()).toMatchObject({ result: { ok: false, error: { code: 'bad-request' } } })
+    }
+  })
 
   it('stages an edit and writes it only when saved', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-write'))

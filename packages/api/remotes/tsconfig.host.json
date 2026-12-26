@@ -29,6 +29,9 @@
       "path": "../../interaction/commands"
     },
     {
+      "path": "../../mcp/mcp-config"
+    },
+    {
       "path": "../../llm/llm"
     },
     {

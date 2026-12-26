@@ -32,7 +32,11 @@ function setup(servers: McpServerConfig[] = []) {
     set: vi.fn().mockResolvedValue({ result: { ok: true } }),
     unset: vi.fn().mockResolvedValue({ result: { ok: true } }),
   }
-  const controller = new McpSettingsController(host.scope, { credentials } as never)
+  const rpc = vi.fn().mockImplementation(() => new Promise(() => {}))
+  const controller = new McpSettingsController(host.scope, {
+    api: { credentials }, rpc: { call: rpc }, isLoopback: true,
+    state: { getSnapshot: () => 'connected', subscribe: () => () => {} },
+  } as never)
   const { hooks, ...actions } = controller.inject()
   const locale = new LocaleRuntime(new Context())
   locale.register('common', common)
@@ -41,9 +45,10 @@ function setup(servers: McpServerConfig[] = []) {
   const props = {
     ...actions, t: locale.bind('settings.plugins'),
     useMcp: bindSnapshotSelector(hooks.mcp), useMcpBusy: bindSnapshotSelector(hooks.mcpBusy),
+    useMcpRuntime: bindSnapshotSelector(hooks.mcpRuntime),
   } as McpSettingsSectionProps
   const view = render(<McpSettingsSection {...props} />)
-  return { host, credentials, controller, view, actions }
+  return { host, credentials, controller, view, actions, rpc }
 }
 
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
@@ -281,5 +286,121 @@ describe('MCP 连接设置分区', () => {
     controller.dispose()
     expect(await actions.remove('local')).toBe('mcpSaveFailed')
     expect(host.set).not.toHaveBeenCalled()
+  })
+})
+
+describe('连接状态与工具明细', () => {
+  const connected = {
+    name: 'docs', state: 'connected', tools: [
+      { name: 'lookup', description: '按名称查询项目' }, { name: 'admin.info', description: '' },
+    ],
+  }
+  const disabled = { name: 'local', state: 'disabled' }
+
+  it('展开当前服务的工具，断线、重连、空目录和凭据错误不会沿用过期的工具', async () => {
+    const { actions, rpc } = setup([docs, local])
+    const publish = async (row: unknown) => {
+      rpc.mockResolvedValueOnce({ ok: true, value: [row, disabled] })
+      await act(async () => { actions.refreshStatus() })
+    }
+    await publish({ name: 'docs', state: 'connecting' })
+    expect(screen.getByText(zh.mcpConnecting)).toBeTruthy()
+    const expand = button('查看 docs 的工具')
+    fireEvent.click(expand)
+    expect(screen.getByText(zh.mcpWaiting)).toBeTruthy()
+    await publish(connected)
+    expect(screen.getByText(zh.mcpConnected)).toBeTruthy()
+    expect(screen.getByText('2 个工具')).toBeTruthy()
+    const tools = screen.getByRole('list', { name: 'docs 提供的工具' })
+    expect(within(tools).getByText('按名称查询项目')).toBeTruthy()
+    expect(within(tools).getByText('admin.info')).toBeTruthy()
+    fireEvent.click(expand)
+    expect(screen.queryByText('admin.info')).toBeNull()
+    expect(expand.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(expand)
+    await publish({ name: 'docs', state: 'reconnecting', issue: 'closed' })
+    expect(screen.getByText(zh.mcpReconnecting)).toBeTruthy()
+    expect(screen.getByText(zh.mcpClosedIssue)).toBeTruthy()
+    expect(screen.queryByText('lookup')).toBeNull()
+    await publish({ name: 'docs', state: 'failed', issue: 'credentials' })
+    expect(screen.getByText(zh.mcpCredentialsIssue)).toBeTruthy()
+    await publish({ ...connected, tools: [] })
+    expect(screen.getByText(zh.mcpConnected)).toBeTruthy()
+    expect(screen.getByText(zh.mcpNoTools)).toBeTruthy()
+  })
+
+  it('测试停用的连接只显示本次结果，独立于另一台在线服务器，不写设置', async () => {
+    const { actions, rpc, host } = setup([docs, local])
+    rpc.mockResolvedValue({ ok: true, value: [connected, disabled] })
+    await act(async () => { actions.refreshStatus() })
+    fireEvent.click(button('查看 local 的工具'))
+    expect(screen.getByText(zh.mcpDisabledHint)).toBeTruthy()
+    rpc.mockResolvedValueOnce({ ok: true, value: { ok: true, tools: [{ name: 'local_tool', description: '本机测试' }] } })
+    await act(async () => { fireEvent.click(button('测试连接 local')) })
+    expect(rpc).toHaveBeenCalledWith('/mcp-connections', 'test', { name: 'local' }, expect.any(AbortSignal))
+    expect(screen.getByText(zh.mcpTestOk)).toBeTruthy()
+    expect(screen.getByText(zh.mcpOneTool)).toBeTruthy()
+    expect(screen.getByText('local_tool')).toBeTruthy()
+    expect(screen.getByText(zh.mcpDisabled)).toBeTruthy()
+    expect(screen.queryByText('lookup')).toBeNull()
+    expect(screen.getByRole<HTMLInputElement>('switch', { name: '启用 local' }).checked).toBe(false)
+    expect(host.set).not.toHaveBeenCalled()
+    act(() => { host.publish({ revision: 5 }) })
+    await waitFor(() => { expect(screen.queryByText('local_tool')).toBeNull() })
+    expect(screen.queryByText(zh.mcpTestOk)).toBeNull()
+  })
+
+  it('失败提示能跨过同一次测试的状态刷新，恢复后清除旧提示', async () => {
+    const { rpc, actions } = setup([docs])
+    rpc.mockResolvedValueOnce({ ok: true, value: [connected] })
+    await act(async () => { actions.refreshStatus() })
+    const failure = { ok: false, issue: 'tools' }
+    rpc.mockResolvedValueOnce({ ok: true, value: failure })
+      .mockResolvedValueOnce({ ok: true, value: [{ name: 'docs', state: 'failed', issue: 'tools' }] })
+    await act(async () => { fireEvent.click(button('测试连接 docs')) })
+    expect(screen.getByRole('alert').textContent).toContain(zh.mcpTestFailed)
+    expect(screen.getByRole('alert').textContent).toContain(zh.mcpToolsIssue)
+    expect(screen.queryByText('lookup')).toBeNull()
+    rpc.mockResolvedValueOnce({ ok: true, value: [connected] })
+    await act(async () => { actions.refreshStatus() })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('lookup')).toBeTruthy()
+    rpc.mockResolvedValueOnce({ ok: true, value: { ok: true, tools: connected.tools } })
+      .mockResolvedValueOnce({ ok: true, value: [{ name: 'docs', state: 'reconnecting', issue: 'closed' }] })
+    await act(async () => { fireEvent.click(button('测试连接 docs')) })
+    expect(screen.queryByText(zh.mcpTestOk)).toBeNull()
+    expect(screen.getByText(zh.mcpReconnecting)).toBeTruthy()
+  })
+
+  it('取消检测和离开分区会中止请求，迟到的工具不会重新出现', async () => {
+    const { rpc, view, host } = setup([local])
+    expect(rpc).not.toHaveBeenCalled()
+    const pending = Promise.withResolvers<unknown>()
+    rpc.mockReturnValueOnce(pending.promise)
+    fireEvent.click(button('测试连接 local'))
+    expect(screen.getByRole('status').textContent).toBe(zh.mcpTesting)
+    expect(button('编辑 local').disabled).toBe(true)
+    const signal = rpc.mock.calls[0]![3] as AbortSignal
+    fireEvent.click(button('取消测试 local'))
+    expect(signal.aborted).toBe(true)
+    await act(async () => { pending.resolve({ ok: true, value: { ok: true, tools: connected.tools } }) })
+    expect(screen.queryByText('lookup')).toBeNull()
+    fireEvent.click(button('测试连接 local'))
+    const next = rpc.mock.calls[1]![3] as AbortSignal
+    view.unmount()
+    expect(next.aborted).toBe(true)
+    expect(host.listenerCount()).toBe(0)
+  })
+
+  it('状态读取失败时可以重试，服务端错误内容不会进入界面', async () => {
+    const { rpc, actions } = setup([docs])
+    rpc.mockRejectedValueOnce(new Error('private details'))
+    await act(async () => { actions.refreshStatus() })
+    expect(screen.getByText(zh.mcpUnknown)).toBeTruthy()
+    expect(screen.queryByText('private details')).toBeNull()
+    rpc.mockResolvedValueOnce({ ok: true, value: [connected] })
+    await act(async () => { fireEvent.click(button('重试')) })
+    expect(screen.getByText(zh.mcpConnected)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

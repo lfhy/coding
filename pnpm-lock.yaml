@@ -1159,6 +1159,9 @@ importers:
       coding-llm:
         specifier: workspace:^
         version: link:../../llm/llm
+      coding-mcp-config:
+        specifier: workspace:^
+        version: link:../../mcp/mcp-config
       coding-message-feedback:
         specifier: workspace:^
         version: link:../../feedback/message-feedback
@@ -8053,6 +8056,9 @@ importers:
       coding-llm:
         specifier: workspace:^
         version: link:../../llm/llm
+      coding-mcp-config:
+        specifier: workspace:^
+        version: link:../mcp-config
       coding-subprocess:
         specifier: workspace:^
         version: link:../../subprocess/subprocess
@@ -8065,6 +8071,9 @@ importers:
 
   packages/mcp/mcp-config:
     devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
       coding-invariants:
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
@@ -8078,6 +8087,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:^
         version: link:../../../vendor/cordis
+      coding-client-connection:
+        specifier: workspace:^
+        version: link:../../client/connection
       coding-credentials:
         specifier: workspace:^
         version: link:../../credentials/credentials
@@ -8093,6 +8105,12 @@ importers:
       coding-settings:
         specifier: workspace:^
         version: link:../../settings/settings
+      coding-system-prompt:
+        specifier: workspace:^
+        version: link:../../core/system-prompt
+      coding-tools:
+        specifier: workspace:^
+        version: link:../../core/tools
 
   packages/mcp/tool-mcp-config:
     devDependencies:
@@ -12096,6 +12114,9 @@ importers:
       coding-mcp-client:
         specifier: workspace:^
         version: link:../../packages/mcp/mcp-client
+      coding-mcp-config:
+        specifier: workspace:^
+        version: link:../../packages/mcp/mcp-config
       coding-memory:
         specifier: workspace:^
         version: link:../../packages/memory/memory

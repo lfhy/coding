@@ -11,6 +11,8 @@
 
 import type { API_REMOTE_FORWARDED_EVENTS } from './remote-events.ts'
 import type {} from 'coding-agent/types'
+// 透传连接状态的事件声明，让依赖本包声明产物的 Host 与 Client 都能识别该键。
+export type {} from 'coding-mcp-config'
 // 类型面的 Events 合并：proxy-pool/node 事件由池包声明，这里引入以进入本编译面。
 import type {} from 'coding-proxy-pool'
 
