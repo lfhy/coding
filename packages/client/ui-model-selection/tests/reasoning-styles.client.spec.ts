@@ -21,8 +21,8 @@ describe('推理等级星点样式', () => {
     expect(styles).toMatch(/@keyframes dsh-reasoning-stars-twinkle\s*\{[^}]*opacity:/u)
   })
 
-  it('原生滑杆与开关同行，持续模式的轨道与圆钮之间没有空隙', () => {
-    expect(styles).toMatch(/\.sliderRow\s*\{[^}]*display:\s*flex/u)
-    expect(styles).toMatch(/\.tonePersistent \.sliderRow\s*\{[^}]*gap:\s*0/u)
+  it('末档标记不拦截滑块上的指针，触摸时保留纵向滚动', () => {
+    expect(styles).toMatch(/\.sliderRow \[data-continuous-stop\]\s*\{[^}]*pointer-events:\s*none/u)
+    expect(styles).toMatch(/\.slider\s*\{[^}]*touch-action:\s*pan-y/u)
   })
 })

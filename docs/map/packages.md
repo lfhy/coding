@@ -165,7 +165,7 @@ workspace 共 300 个包，按 group 分节。每行给出包目录、职责（R
 ## packages/experimental
 
 - `packages/experimental/agent-team` — 隐式 Root Agent Teams 领域 入口 `src/index.ts`（tests 4）
-- `packages/experimental/continuous-mode` — 点击模型弹层内原生滑杆右侧的 `∞` 可开启持续质量模式 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 1）
+- `packages/experimental/continuous-mode` — 当前模型有可调推理等级时，`∞` 位于同一滑轨的最右端 [client] 入口 `src/index.ts`、`src/client/index.ts`（tests 1）
 - `packages/experimental/tool-agent-team` — `ctx.agentTeams` 的 scoped 模型适配器 入口 `src/index.ts`（tests 1）
 
 ## packages/extensions

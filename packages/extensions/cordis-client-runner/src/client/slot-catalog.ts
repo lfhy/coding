@@ -891,8 +891,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'conversation.input.model.options',
     kind: 'list',
     scope: 'session',
-    summary: '模型扩展控件。菜单与常驻模型标签共用当前会话的模式和切换操作。',
-    doc: '模型扩展控件。菜单与常驻模型标签共用当前会话的模式和切换操作。',
+    summary: '有滑轨时扩展只绘制末档标记，指针与键盘交互由滑轨统一处理。',
+    doc: '有滑轨时扩展只绘制末档标记，指针与键盘交互由滑轨统一处理。',
     registerOptions: [
       {
         name: 'id',

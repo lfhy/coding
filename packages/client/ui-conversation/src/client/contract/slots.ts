@@ -259,11 +259,11 @@ declare module 'coding-client-ui-slots' {
      * a model here.
      */
     'conversation.input.model': { kind: 'single'; scope: 'session'; owner: InputControlOwnerProps }
-    /** 模型扩展控件。菜单与常驻模型标签共用当前会话的模式和切换操作。 */
+    /** 有滑轨时扩展只绘制末档标记，指针与键盘交互由滑轨统一处理。 */
     'conversation.input.model.options': {
       kind: 'list'
       scope: 'session'
-      owner: { mode: ModelEffortMode | null; locked: boolean }
+      owner: { mode: ModelEffortMode | null; locked: boolean; asStop: boolean }
     }
     /** 常驻的模型名。扩展可提供替代原生档位的模式，卸载时清除。 */
     'conversation.input.model.label': {
@@ -668,14 +668,15 @@ export interface InputControlOwnerProps {
   locked: boolean
 }
 
-/** 模型名和推理菜单共用的模式显示。关闭时 label 为空，显示模型原生档位。 */
+/** 模式名称同时供滑轨预览使用，只有已开启时才替代输入栏的原生档位。 */
 interface ModelEffortMode {
-  label: string | null
+  label: string
+  enabled: boolean
   fastMode: boolean
   pending: boolean
   title: string
   issue: boolean
-  /** 开关与重置共用同一次会话操作，失败由扩展恢复原状态并提供原因。 */
+  /** 滑轨与重置共用同一次会话操作，失败由扩展恢复原状态并提供原因。 */
   toggle: (enabled: boolean) => Promise<boolean>
   /** 快速模式独立于持续模式，不修改当前推理档位。 */
   setFastMode: (enabled: boolean) => Promise<boolean>

@@ -14,14 +14,16 @@ window.__ModuleLoader__.load({
 
     const COPY = {
       zh: {
-        onTitle: '持续模式已开启（深度工作）：自动续跑直到工作目标完成，然后继续进入独立复查与打磨阶段。再次点击 ∞ 可关闭并恢复原生推理档位',
-        auditTitle: '持续模式已开启（独立复查与打磨）：正在继续查漏补缺并验证。再次点击 ∞ 可关闭并恢复原生推理档位',
+        offTitle: '选中滑轨最右端的 ∞ 或按 End 开启持续模式',
+        onTitle: '持续模式已开启（深度工作）。向左拖动或点击其他档位即可退出',
+        auditTitle: '持续模式正在独立复查与打磨。向左拖动或点击其他档位即可退出',
         ariaOn: '关闭持续模式',
         ariaOff: '开启持续模式',
       },
       en: {
-        onTitle: 'Persistent mode is on. Click ∞ again to switch off and restore your reasoning setting',
-        auditTitle: 'Persistent mode is running its independent review. Click ∞ again to switch off and restore your reasoning setting',
+        offTitle: 'Select ∞ at the right end of the slider or press End to enable persistent mode.',
+        onTitle: 'Persistent mode is on. Drag left or choose another level to exit.',
+        auditTitle: 'Independent review in progress. Drag left or choose another level to exit.',
         ariaOn: 'Turn off persistent mode',
         ariaOff: 'Turn on persistent mode',
       },
@@ -51,13 +53,12 @@ window.__ModuleLoader__.load({
 
         const publish = (state, error = '') => {
           const copy = language()
-          const label = state.enabled ? 'Persistent' : null
-          const fastMode = state.fastMode === true
-          const title = error || (!state.enabled ? copy.ariaOff : state.phase === 'audit' ? copy.auditTitle : copy.onTitle)
-          if (presented && presented.label === label && presented.fastMode === fastMode
+          const { enabled, fastMode } = state
+          const title = error || (!enabled ? copy.offTitle : state.phase === 'audit' ? copy.auditTitle : copy.onTitle)
+          if (presented && presented.enabled === enabled && presented.fastMode === fastMode
             && presented.pending === pending && presented.title === title) return
           presented = {
-            label, fastMode, title, pending, issue: Boolean(error),
+            label: 'Persistent', enabled, fastMode, title, pending, issue: Boolean(error),
             toggle: enabled => change('toggle', enabled),
             setFastMode: enabled => change('fast-mode', enabled),
           }
@@ -149,9 +150,13 @@ window.__ModuleLoader__.load({
       return model.name
     }
 
-    function ContinuousChip({ sessionId, mode, locked }) {
+    function ContinuousChip({ sessionId, mode, locked, asStop }) {
       if (!sessionId || !mode) return null
-      const enabled = mode.label !== null
+      const { enabled } = mode
+      const icon = h(Icon, { name: 'model-infinity', size: 18 })
+      if (asStop) {
+        return h('span', { 'data-continuous-stop': '', 'aria-hidden': true }, icon)
+      }
       const switchLabel = enabled ? language().ariaOn : language().ariaOff
       return h(
         'button',
@@ -163,8 +168,8 @@ window.__ModuleLoader__.load({
           'data-continuous-issue': mode.issue ? 'true' : undefined,
           'aria-checked': enabled ? 'true' : 'false',
           'aria-label': switchLabel,
-          title: mode.title,
-          // 请求期间保留焦点，避免原生 disabled 触发失焦并关闭弹层。
+          title: mode.issue ? mode.title : switchLabel,
+          // 请求期间保留焦点，由点击处理器拦截重复操作。
           'aria-disabled': mode.pending || locked,
           disabled: locked,
           onClick: (event) => {
@@ -177,7 +182,7 @@ window.__ModuleLoader__.load({
             event.currentTarget.focus({ preventScroll: true })
           },
         },
-        h(Icon, { name: 'model-infinity', size: 18 }),
+        icon,
       )
     }
 

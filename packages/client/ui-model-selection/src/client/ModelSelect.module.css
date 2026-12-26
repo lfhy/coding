@@ -169,7 +169,7 @@
   flex-direction: column;
   align-items: center;
   gap: 0;
-  padding: 11px 26px 0;
+  padding: 9px 26px 0;
   text-align: center;
 }
 
@@ -240,14 +240,16 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 13px 12px 0;
+  padding: 7px 12px 0;
 }
 
 .sliderRow {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-height: 28px;
 }
 
 .sliderRow .sliderRail {
@@ -270,6 +272,7 @@
   overflow: hidden;
   border-radius: inherit;
   background: var(--reasoning-fill);
+  pointer-events: none;
 }
 
 /* 每层平铺两份相同的星点，向右移动一份后首尾相接。 */
@@ -340,14 +343,17 @@
 }
 
 .slider {
-  position: relative;
+  position: absolute;
+  inset: -2px 0;
   width: 100%;
-  height: 100%;
+  height: 28px;
   margin: 0;
+  padding: 0;
   appearance: none;
   border: 0;
   background: transparent;
   cursor: pointer;
+  touch-action: pan-y;
 }
 
 .slider::-webkit-slider-runnable-track {
@@ -473,22 +479,11 @@
   --reasoning-stars-near: var(--dsw-specific-reasoning-persistent-stars-near);
 }
 
-.tonePersistent .effortHeader {
-  padding-top: 9px;
-}
-
-.tonePersistent .sliderGroup {
-  padding-top: 7px;
-}
-
 .tonePersistent .sliderRow {
   gap: 0;
 }
 
-.tonePersistent .sliderRail {
-  --reasoning-fill-width: 100%;
-}
-
+.sliderRow [data-continuous-stop],
 .sliderRow [role='switch'] {
   position: relative;
   flex: none;
@@ -496,21 +491,35 @@
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 50%;
   background: var(--dsw-specific-reasoning-surface);
   color: var(--dsw-specific-reasoning-persistent);
+}
+
+/* 标记叠在末档中心，点按和拖动均由同一原生 range 接管。 */
+.sliderRow [data-continuous-stop] {
+  position: absolute;
+  right: 0;
+  pointer-events: none;
+}
+
+.tonePersistent [data-continuous-stop] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--dsw-specific-reasoning-infinity);
+}
+
+.sliderRow [role='switch'] {
   cursor: pointer;
 }
 
-/* 开启后开关本身成为滑块，圆心对齐填充终点。 */
+/* 没有原生档位可选时，仍可退出已经开启的持续模式。 */
 .sliderRow [role='switch'][aria-checked='true'] {
   margin-left: -14px;
-  width: 28px;
-  height: 28px;
   border-color: var(--dsw-specific-reasoning-thumb-border);
   background: var(--dsw-specific-reasoning-thumb);
   color: var(--dsw-specific-reasoning-infinity);

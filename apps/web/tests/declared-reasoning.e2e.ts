@@ -26,6 +26,16 @@ function starFill(effort: Locator) {
   return effort.locator('[class*="sliderFill"]')
 }
 
+/** 根据 28px 滑块的有效行程定位档位，保留浏览器真实的指针命中和拖动行为。 */
+async function railStops(slider: Locator) {
+  const bounds = await slider.boundingBox()
+  if (!bounds) throw new Error('推理滑轨不可见')
+  const max = Number(await slider.getAttribute('max'))
+  return (index: number): [number, number] => [
+    bounds.x + 14 + (bounds.width - 28) * index / max, bounds.y + bounds.height / 2,
+  ]
+}
+
 function starLayers(effort: Locator) {
   return starFill(effort).evaluate(fill =>
     ['::before', '::after'].map((pseudo) => {
@@ -91,6 +101,7 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
   let effortSnapshot: string
   const adapter = new ReferenceEffortAdapter()
   const selections: Array<Record<string, unknown>> = []
+  const modes: boolean[] = []
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({ extraOverlayPath: OVERLAY, localePreference: null })
@@ -120,6 +131,9 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     })
     tripwire = watchConsole(page)
     page.on('request', (request) => {
+      if (request.url().endsWith('/continuous-mode/api-v2/toggle')) {
+        modes.push((request.postDataJSON() as { enabled: boolean }).enabled)
+      }
       if (!request.url().endsWith('/api/session.selectModel')) return
       const envelope = request.postDataJSON() as { payload: Record<string, unknown> }
       selections.push(envelope.payload)
@@ -138,7 +152,7 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await scaffold?.close()
   })
 
-  it('offers exactly the declared slider levels and records the selected payload', async () => {
+  it('在模型公布的推理档位后追加持续模式，原生档位仍提交模型声明的值', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-declared-reasoning'))
     const trigger = page.getByRole('button', { name: /^选择模型/ })
     await trigger.waitFor({ timeout: 15_000 })
@@ -148,12 +162,13 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await expect.poll(() => effort.getAttribute('aria-busy'), { timeout: 10_000 }).toBe('false')
     const slider = effort.getByRole('slider', { name: '调整推理等级' })
     await slider.waitFor()
-    // 模型名插槽让触发器在打开菜单时仍显示当前模型名；菜单内只保留原生滑杆和右侧的持续模式开关。
+    // 关闭推理、High、Max 和 ∞ 共用一个滑块。
     expect(await trigger.textContent()).toBe('Acme Think')
     expect(await effort.getByRole('slider').count()).toBe(1)
-    expect(await effort.getByRole('switch', { name: '开启持续模式' }).isVisible()).toBe(true)
+    expect(await effort.getByRole('switch').count()).toBe(0)
+    expect(await effort.locator('[data-continuous-stop]').isVisible()).toBe(true)
     expect(await slider.getAttribute('min')).toBe('0')
-    expect(await slider.getAttribute('max')).toBe('2')
+    expect(await slider.getAttribute('max')).toBe('3')
     expect(await slider.getAttribute('step')).toBe('1')
     expect(await slider.getAttribute('aria-valuetext')).toBe('Max')
     await expectMovingStars(effort)
@@ -241,38 +256,92 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('持续模式让白色 ∞ 圆钮与星光轨道相接，重开菜单仍能退出并恢复 High', async () => {
+  it('∞ 是最后一档，点按和拖动不收起面板，向左一档选中 Max', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-persistent-effort'))
     const trigger = page.getByRole('button', { name: /^选择模型/ })
     const effort = page.getByRole('dialog', { name: '推理等级与当前模型' })
     await trigger.click()
-    await effort.getByRole('switch', { name: '开启持续模式' }).click()
-    const infinity = effort.getByRole('switch', { name: '关闭持续模式' })
-    await expect.poll(() => infinity.getAttribute('aria-disabled')).toBe('false')
-    expect(await infinity.evaluate(node => node === document.activeElement)).toBe(true)
-    expect(await effort.locator('strong').textContent()).toBe('Persistent')
+    const slider = effort.getByRole('slider')
+    const infinity = effort.locator('[data-continuous-stop]')
+    const settled = async (name: string) => {
+      await expect.poll(() => slider.getAttribute('aria-valuetext')).toBe(name)
+      await expect.poll(() => effort.getAttribute('aria-busy')).toBe('false')
+      expect(await effort.locator('strong').textContent()).toBe(name)
+    }
+    await settled('High')
+    const bounds = await effort.boundingBox()
+    if (!bounds) throw new Error('未找到推理面板')
+    const stop = await railStops(slider)
+    const control = await slider.elementHandle()
+    if (!control) throw new Error('未找到推理滑块')
+    await page.mouse.click(...stop(3))
+    await settled('Persistent')
+    expect(await effort.boundingBox()).toEqual(bounds)
+    await expect.poll(() => control.evaluate(node => node === document.activeElement)).toBe(true)
     expect(await trigger.textContent()).toBe('Acme ThinkPersistent')
-    expect(await effort.getByRole('slider').count()).toBe(0)
+    expect(await slider.count()).toBe(1)
     expect(await effort.locator('canvas').count()).toBe(0)
     const track = await starFill(effort).boundingBox()
     const knob = await infinity.boundingBox()
     expect(track).not.toBeNull()
     expect(knob).not.toBeNull()
     expect(Math.abs(track!.x + track!.width - (knob!.x + knob!.width / 2))).toBeLessThan(1)
-    expect(await infinity.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(255, 255, 255)')
+    expect(await slider.evaluate((node) => {
+      const rect = node.getBoundingClientRect()
+      return document.elementFromPoint(rect.right - 14, rect.y + rect.height / 2) === node
+    })).toBe(true)
 
     await expectMovingStars(effort)
     await expectStaticStars(page, effort)
     await expectMovingStars(effort)
-    expect(await effort.isVisible()).toBe(true)
+    const previous = selections.length
+    await page.mouse.click(...stop(3))
+    await settled('Persistent')
+    await page.mouse.move(...stop(3))
+    await page.mouse.down()
+    await page.mouse.move(...stop(2), { steps: 8 })
+    await expect.poll(() => effort.locator('strong').textContent()).toBe('Max')
+    expect(modes).toEqual([true])
+    expect(selections).toHaveLength(previous)
+    await page.mouse.up()
+    await settled('Max')
+    expect(modes).toEqual([true, false])
+    expect(selections.at(-1)?.reasoningEffort).toBe('max')
+    expect(await control.evaluate(node => node.isConnected)).toBe(true)
+    expect(await effort.boundingBox()).toEqual(bounds)
 
-    await page.keyboard.press('Escape')
+    await page.mouse.move(...stop(2))
+    await page.mouse.down()
+    await page.mouse.move(...stop(3), { steps: 8 })
+    await page.mouse.up()
+    await settled('Persistent')
+    await effort.locator('strong').click()
+    await page.mouse.move(bounds.x - 12, bounds.y + 18)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + 60, bounds.y + 18, { steps: 5 })
+    await page.mouse.up()
+    expect(await effort.isVisible()).toBe(true)
+    await page.mouse.move(8, 8)
+    await page.mouse.down()
+    expect(await effort.isVisible()).toBe(true)
+    await page.mouse.up()
     await effort.waitFor({ state: 'detached' })
     expect(await trigger.textContent()).toBe('Acme ThinkPersistent')
     await trigger.click()
-    await infinity.click()
-    await expect.poll(() => effort.getByRole('slider').getAttribute('aria-valuetext')).toBe('High')
-    expect(await effort.getByRole('switch').evaluate(node => node === document.activeElement)).toBe(true)
+    await settled('Persistent')
+    await slider.press('ArrowLeft')
+    await settled('Max')
+    await slider.press('End')
+    await settled('Persistent')
+    await page.mouse.move(...stop(3))
+    await page.mouse.down()
+    const [highX, y] = stop(1)
+    await page.mouse.move(highX, y - 150, { steps: 10 })
+    await page.mouse.up()
+    await settled('High')
+    expect(selections.at(-1)?.reasoningEffort).toBe('high')
+    expect(modes).toEqual([true, false, true, false, true, false])
+    await effort.locator('strong').click()
     await page.keyboard.press('Escape')
     await expect.poll(() => trigger.textContent()).toBe('Acme ThinkHigh')
     expect(tripwire.pageErrors).toEqual([])
@@ -380,12 +449,10 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
       await page.screenshot({ path: join(process.env.DSH_SCREENSHOT_DIR, 'reasoning-ultra-reference.png'), fullPage: false })
     }
 
-    const bounds = await slider.boundingBox()
-    expect(bounds).not.toBeNull()
-    const y = bounds!.y + bounds!.height / 2
-    await page.mouse.move(bounds!.x + bounds!.width - 14, y)
+    const stop = await railStops(slider)
+    await page.mouse.move(...stop(5))
     await page.mouse.down()
-    await page.mouse.move(bounds!.x + 14 + (bounds!.width - 28) * 4 / 5, y, { steps: 5 })
+    await page.mouse.move(...stop(4), { steps: 5 })
     await expect.poll(() => title.textContent()).toBe('Max')
     await expectMovingStars(effort)
     await expect.poll(() => title.evaluate(node => getComputedStyle(node).color)).toBe('rgb(24, 119, 238)')
@@ -472,7 +539,7 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     const trigger = page.getByRole('button', { name: /^选择模型/ })
     const effort = page.getByRole('dialog', { name: '推理等级与当前模型' })
     const fast = effort.getByRole('button', { name: '快速模式' })
-    const infinity = effort.getByRole('switch')
+    const slider = effort.getByRole('slider')
     const color = (control: Locator) => control.evaluate(element => getComputedStyle(element).color)
     const settled = () => expect.poll(() => effort.getAttribute('aria-busy')).toBe('false')
     const send = async (index: number) => {
@@ -505,15 +572,18 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     expect(bolt!.y - bubble!.y - bubble!.height).toBeCloseTo(4)
     const blue = await color(fast)
     await expectMovingStars(effort)
-    await infinity.click()
+    const stop = await railStops(slider)
+    await page.mouse.click(...stop(6))
     await settled()
+    expect(await slider.getAttribute('aria-valuetext')).toBe('Persistent')
     expect(await fast.getAttribute('aria-pressed')).toBe('true')
     expect(await color(fast)).not.toBe(blue)
     expect(await color(fast)).toBe(await color(effort.locator('strong')))
-    await infinity.click()
+    await page.mouse.click(...stop(4))
     await settled()
+    expect(await slider.getAttribute('aria-valuetext')).toBe('Max')
     expect(await color(fast)).toBe(blue)
-    await infinity.click()
+    await slider.press('End')
     await settled()
     await effort.getByRole('button', { name: '重置为默认' }).click()
     await expect.poll(() => effort.getByRole('slider').getAttribute('aria-valuetext')).toBe('Ultra')
