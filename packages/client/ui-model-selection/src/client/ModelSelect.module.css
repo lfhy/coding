@@ -43,8 +43,7 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.modelLink:hover,
-.reset:hover:not(:disabled) {
+.modelLink:hover {
   color: var(--dsw-specific-reasoning-hover);
 }
 
@@ -54,6 +53,7 @@
 
 .trigger:focus-visible,
 .modelLink:focus-visible,
+.fastMode:focus-visible,
 .provider:focus-visible,
 .option:focus-visible,
 .back:focus-visible,
@@ -67,7 +67,7 @@
 
 .trigger:disabled,
 .option:disabled,
-.reset:disabled,
+.reset[aria-disabled='true'],
 .singleEffort:disabled {
   color: var(--dsw-alias-label-dimmed);
   cursor: default;
@@ -85,6 +85,20 @@
 .triggerEffort {
   flex: 0 0 auto;
   color: var(--dsw-alias-label-caption);
+}
+
+.triggerPersistent {
+  justify-content: flex-start;
+  gap: 5px;
+  width: auto;
+  /* 窄屏保留模型名和模式，给发送按钮及其间距预留空间。 */
+  max-width: min(360px, max(45cqw, 160px), calc(100cqw - 46px));
+  padding: 0 10px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.triggerPersistent .triggerEffort {
+  color: var(--dsw-specific-reasoning-persistent);
 }
 
 .chevron,
@@ -159,6 +173,33 @@
   text-align: center;
 }
 
+.effortHeader :global([role='tooltip']) {
+  padding: 5px 12px;
+  border-radius: 999px;
+  box-shadow: var(--dsw-shadow-lv2);
+  font: var(--dsw-font-xs-strong-13);
+}
+
+.effortHeader :global([role='tooltip'][data-side='top']) {
+  margin-top: 4px;
+}
+
+.effortHeader :global([role='tooltip'][data-side='bottom']) {
+  margin-top: -4px;
+}
+
+.fastMode + :global([role='tooltip']) {
+  padding: 6px 13px;
+  border-radius: 16px;
+  color: color-mix(in srgb, var(--dsw-specific-reasoning-tip-text) 70%, transparent);
+  font: 500 13px/18px var(--dsw-font-family);
+  text-align: left;
+}
+
+.fastMode + :global([role='tooltip'])::first-line {
+  color: var(--dsw-specific-reasoning-tip-text);
+}
+
 .currentEffort {
   color: var(--reasoning-accent);
   font: 500 15px/22px var(--dsw-font-family);
@@ -214,12 +255,8 @@
   min-width: 0;
 }
 
-/* 持续模式开启时，原生滑杆让位给同一行内的星光轨道。 */
-.sliderRow:has(:global(.dsh-continuous-chip__starlight)) .sliderRail {
-  display: none;
-}
-
 .sliderRail {
+  --reasoning-fill-width: calc(14px + (100% - 28px) * var(--reasoning-position));
   position: relative;
   height: 24px;
   border-radius: 999px;
@@ -229,20 +266,43 @@
 .sliderFill {
   position: absolute;
   inset: 0 auto 0 0;
-  width: calc(14px + (100% - 28px) * var(--reasoning-position));
+  width: var(--reasoning-fill-width);
   overflow: hidden;
   border-radius: inherit;
   background: var(--reasoning-fill);
 }
 
-.toneUltra .sliderFill::after {
+/* 每层平铺两份相同的星点，向右移动一份后首尾相接。 */
+.starRail .sliderFill::before,
+.starRail .sliderFill::after {
   position: absolute;
-  inset: 0;
-  background: var(--dsw-specific-reasoning-stars);
+  inset: 0 0 0 -100%;
+  background-size: 50% 100%;
   content: '';
   pointer-events: none;
-  animation:
-    dsh-reasoning-stars-twinkle calc(var(--ds-transition-duration-slow) * 8) var(--ds-ease-in-out) infinite;
+}
+
+.starRail .sliderFill::before {
+  background-image: var(--reasoning-stars-far, var(--dsw-specific-reasoning-stars-far));
+}
+
+.starRail .sliderFill::after {
+  background-image: var(--reasoning-stars-near, var(--dsw-specific-reasoning-stars-near));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .starRail .sliderFill::before,
+  .starRail .sliderFill::after {
+    --twinkle-duration: calc(var(--ds-transition-duration-slow) * 8);
+    animation:
+      dsh-reasoning-stars-drift calc(var(--twinkle-duration) * 4) linear infinite,
+      dsh-reasoning-stars-twinkle var(--twinkle-duration) var(--ds-ease-in-out) infinite;
+  }
+
+  .starRail .sliderFill::before {
+    animation-duration: calc(var(--twinkle-duration) * 8), var(--twinkle-duration);
+    animation-delay: 0s, calc(var(--twinkle-duration) / -2);
+  }
 }
 
 .railDots {
@@ -263,14 +323,19 @@
 }
 
 .railDotsActive {
-  clip-path: inset(0 calc(100% - (14px + (100% - 28px) * var(--reasoning-position))) 0 0);
+  clip-path: inset(0 calc(100% - var(--reasoning-fill-width)) 0 0);
 }
 
 .railDotsActive > span {
   background: var(--dsw-specific-reasoning-dot-active);
 }
 
-.toneUltra .railDots {
+/* Max 之后还有更高档位时，保留滑块右侧的刻度。 */
+.starRail .railDots {
+  clip-path: inset(0 0 0 var(--reasoning-fill-width));
+}
+
+.starRail .railDotsActive {
   display: none;
 }
 
@@ -296,20 +361,22 @@
 }
 
 .slider::-webkit-slider-thumb {
+  box-sizing: border-box;
   width: 28px;
   height: 28px;
   margin-top: -2px;
   appearance: none;
-  border: 0;
+  border: 1px solid var(--dsw-specific-reasoning-thumb-border);
   border-radius: 50%;
   background: var(--dsw-specific-reasoning-thumb);
   box-shadow: var(--dsw-specific-reasoning-thumb-shadow);
 }
 
 .slider::-moz-range-thumb {
+  box-sizing: border-box;
   width: 28px;
   height: 28px;
-  border: 0;
+  border: 1px solid var(--dsw-specific-reasoning-thumb-border);
   border-radius: 50%;
   background: var(--dsw-specific-reasoning-thumb);
   box-shadow: var(--dsw-specific-reasoning-thumb-shadow);
@@ -335,20 +402,38 @@
   cursor: default;
 }
 
-.reset {
+.reset,
+.fastMode {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 7px;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--dsw-specific-reasoning-reset);
+  color: var(--dsw-alias-label-caption);
   cursor: pointer;
+}
+
+.reset {
+  right: 7px;
+}
+
+.fastMode {
+  left: 7px;
+}
+
+.reset:hover,
+.fastMode:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-specific-reasoning-reset);
+}
+
+.fastMode[aria-pressed='true'] {
+  color: var(--reasoning-accent);
 }
 
 .toneNeutral {
@@ -371,9 +456,79 @@
   --reasoning-fill: var(--dsw-specific-reasoning-max-fill);
 }
 
+.toneFastMax {
+  --reasoning-accent: var(--dsw-specific-reasoning-fast-max);
+  --reasoning-fill: var(--dsw-specific-reasoning-fast-max-fill);
+}
+
 .toneUltra {
   --reasoning-accent: var(--dsw-specific-reasoning-ultra);
   --reasoning-fill: var(--dsw-specific-reasoning-ultra-fill);
+}
+
+.tonePersistent {
+  --reasoning-accent: var(--dsw-specific-reasoning-persistent);
+  --reasoning-fill: var(--dsw-specific-reasoning-persistent-fill);
+  --reasoning-stars-far: var(--dsw-specific-reasoning-persistent-stars-far);
+  --reasoning-stars-near: var(--dsw-specific-reasoning-persistent-stars-near);
+}
+
+.tonePersistent .effortHeader {
+  padding-top: 9px;
+}
+
+.tonePersistent .sliderGroup {
+  padding-top: 7px;
+}
+
+.tonePersistent .sliderRow {
+  gap: 0;
+}
+
+.tonePersistent .sliderRail {
+  --reasoning-fill-width: 100%;
+}
+
+.sliderRow [role='switch'] {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 50%;
+  background: var(--dsw-specific-reasoning-surface);
+  color: var(--dsw-specific-reasoning-persistent);
+  cursor: pointer;
+}
+
+/* 开启后开关本身成为滑块，圆心对齐填充终点。 */
+.sliderRow [role='switch'][aria-checked='true'] {
+  margin-left: -14px;
+  width: 28px;
+  height: 28px;
+  border-color: var(--dsw-specific-reasoning-thumb-border);
+  background: var(--dsw-specific-reasoning-thumb);
+  color: var(--dsw-specific-reasoning-infinity);
+  box-shadow: var(--dsw-specific-reasoning-thumb-shadow);
+}
+
+.sliderRow [role='switch']:hover:not(:disabled) {
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+.sliderRow [role='switch']:focus-visible {
+  outline: 2px solid var(--dsw-specific-reasoning-focus);
+  outline-offset: 2px;
+}
+
+.sliderRow [role='switch']:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .singleEffort {
@@ -388,28 +543,15 @@
   cursor: pointer;
 }
 
-@keyframes dsh-reasoning-stars-twinkle {
-  0%,
-  100% {
-    opacity: 0.78;
-    filter: brightness(0.92);
-  }
-
-  38% {
-    opacity: 1;
-    filter: brightness(1.22);
-  }
-
-  64% {
-    opacity: 0.86;
-    filter: brightness(1.04);
+@keyframes dsh-reasoning-stars-drift {
+  to {
+    transform: translateX(50%);
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .toneUltra .sliderFill::after {
-    animation: none;
-    filter: none;
+@keyframes dsh-reasoning-stars-twinkle {
+  50% {
+    opacity: 0.42;
   }
 }
 

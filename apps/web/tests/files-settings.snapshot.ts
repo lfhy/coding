@@ -16,7 +16,13 @@ it('loads the Files settings section from the built plugin roster only after nav
       headers: { 'Content-Type': 'application/json' },
     })
   })
-  vi.stubGlobal('fetch', fetchFiles)
+  // 常驻模型标签会在进入设置前读取持续模式，文件列表仍须等用户打开文件分区才加载。
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (input === '/continuous-mode/api-v2/status?sessionId=fx-1' && init?.method === 'GET') {
+      return Response.json({ ok: true, state: { sessionId: 'fx-1', enabled: false, fastMode: false } })
+    }
+    return fetchFiles(input, init)
+  })
   mountAssembledApp()
 
   fireEvent.click(await screen.findByRole('button', { name: 'Settings' }, { timeout: 10_000 }))

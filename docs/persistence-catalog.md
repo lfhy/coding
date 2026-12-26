@@ -461,6 +461,19 @@ Types: [ContentBlock](subsystems/core.md) · [TokenUsage](subsystems/llm-streami
 
 Source: [`packages/compaction/compaction/src/types.ts:33`](../packages/compaction/compaction/src/types.ts)
 
+### `fast-mode/*`
+
+<a id="fast-modechange--log-only"></a>
+
+#### `fast-mode/change` — log-only
+
+```ts persistence-catalog
+/** 当前会话的快速模式开关，仅记录状态。最后一次选择生效，未选择时关闭。 */
+'fast-mode/change': { enabled: boolean }
+```
+
+Source: [`packages/experimental/continuous-mode/src/fast-mode.ts:7`](../packages/experimental/continuous-mode/src/fast-mode.ts)
+
 ### `feedback/*`
 
 <a id="feedbackrecord--log-only"></a>

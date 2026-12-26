@@ -6,10 +6,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
+import { FAST_MODE_PROMPT, FastMode } from './fast-mode.ts'
 
 export const name = 'coding-continuous-mode'
-export const inject = ['agents', 'goals', 'systemPrompt', 'webServer', 'tools']
-/** Built-in continuous mode deployment controls. */
+export const inject = ['agents', 'goals', 'systemPrompt', 'tools']
+/** 持续模式的部署选项。 */
 export interface ContinuousModeConfig {
   /** 允许模型在复杂任务中自动开启持续模式。 */
   autoEnable?: boolean
@@ -45,10 +46,11 @@ export const Config = z.object({
         .description('单次独立复核的最长等待时间（分钟），超时按复核失败重试。'),
     })
 
+// 保留声明文件到会话事件扩展的引用，供消费构建产物的应用读取。
+export type { FastModeChange } from './fast-mode.ts'
+
 const API_PREFIX = '/continuous-mode/api-v2'
-// Same-process coordination with the bundled task-reliability companion.
-// Symbol.for survives hot reloads and duplicate module instances, so a patched
-// companion can ask whether a session is already owned by continuous mode.
+// 配套插件通过全局符号查询会话归属，热重载和多份模块实例共享同一个注册表。
 const OWNERSHIP_REGISTRY = Symbol.for('dsh.continuous-mode.ownership.v1')
 const ownershipRegistry = globalThis[OWNERSHIP_REGISTRY] instanceof Set
   ? globalThis[OWNERSHIP_REGISTRY]
@@ -537,11 +539,7 @@ async function readJsonBody(request) {
   return parsed
 }
 
-/**
- * Owns the enabled-session ledger and bridges it to native DSH goals.
- * A record exists only while continuous mode is ON; the goal itself remains
- * owned and persisted by the native goal plugin.
- */
+/** 持续模式记录只在开启期间存在，目标由原生 Goal 插件持久化。快速模式单独从会话日志恢复。 */
 export class ContinuousModeService {
   constructor(ctx, options = {}) {
     this.ctx = ctx
@@ -549,7 +547,6 @@ export class ContinuousModeService {
     this.goals = ctx.goals
     this.agentTeams = options.agentTeams ?? (typeof ctx.get === 'function' ? ctx.get('agentTeams') : undefined)
     this.systemPrompt = ctx.systemPrompt
-    this.webServer = ctx.webServer
     this.tools = options.tools ?? ctx.tools ?? (typeof ctx.get === 'function' ? ctx.get('tools') : undefined)
     this.llm = options.llm ?? (typeof ctx.get === 'function' ? ctx.get('llm') : ctx.llm)
     const autoEnableOption = options.autoEnable
@@ -572,6 +569,7 @@ export class ContinuousModeService {
     this.stateDir = options.stateDir ?? join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'continuous-mode')
     this.stateFile = join(this.stateDir, 'state.json')
     this.records = new Map()
+    this.fastMode = new FastMode()
     this.suppressed = new Set()
     this.pendingTeamRestores = new Set()
     this.teamRestoreChains = new Map()
@@ -602,7 +600,6 @@ export class ContinuousModeService {
     }
     this.offFns = []
     this.unregisterPrompt = undefined
-    this.unregisterHttp = undefined
     this.unregisterTool = undefined
     this.writeChain = Promise.resolve()
     this.disposed = false
@@ -634,7 +631,6 @@ export class ContinuousModeService {
       this.ctx.on('agent/error', (payload) => this.whenReady(() => this.onAgentError(payload))),
       this.ctx.on('session/event', (session, event) => this.whenReady(() => this.onSessionEvent(session, event))),
     )
-    this.registerHttp()
   }
 
   whenReady(fn) {
@@ -682,6 +678,12 @@ export class ContinuousModeService {
         return rec.goalId === undefined ? SETUP_POLICY : CONTINUOUS_POLICY
       },
     })
+    this.offFns.push(this.systemPrompt.section({
+      name: 'continuous-mode:fast',
+      order: goalOrder + 2,
+      text: ({ agent }) => agent && !this.isDelegatedAgent(agent) && this.fastMode.enabled(agent.session)
+        ? FAST_MODE_PROMPT : '',
+    }))
   }
 
   isDelegatedAgent(agent) {
@@ -759,23 +761,6 @@ export class ContinuousModeService {
     } catch (error) {
       this.logger.warn?.(`[continuous-mode] could not register automatic enabling tool: ${errorText(error)}`)
     }
-  }
-
-  registerHttp() {
-    if (!this.webServer || typeof this.webServer.register !== 'function') {
-      this.logger.warn?.('[continuous-mode] webServer.register is unavailable; composer toggle API was not registered')
-      return
-    }
-    const unregister = this.webServer.register({
-      kind: 'prefix',
-      path: API_PREFIX,
-      handler: (request, response) => this.handleHttp(request, response),
-    })
-    this.unregisterHttp = typeof unregister === 'function'
-      ? unregister
-      : typeof unregister?.dispose === 'function'
-        ? () => unregister.dispose()
-        : undefined
   }
 
   async loadState() {
@@ -2065,6 +2050,7 @@ export class ContinuousModeService {
     return {
       sessionId,
       enabled: Boolean(rec),
+      fastMode: Boolean(agent && !this.isDelegatedAgent(agent) && this.fastMode.enabled(agent.session)),
       waiting,
       paused: rec?.suspended === true,
       phase: rec?.phase ?? null,
@@ -2392,19 +2378,30 @@ export class ContinuousModeService {
         writeJson(response, 200, { ok: true, state: await this.status(sessionId) })
         return
       }
-      if (path === `${API_PREFIX}/toggle`) {
+      if (path === `${API_PREFIX}/toggle` || path === `${API_PREFIX}/fast-mode`) {
         if (request.method !== 'POST') {
           response.setHeader?.('allow', 'POST')
           throw new HttpError(405, 'method not allowed')
         }
-        if (request.headers?.['x-continuous-mode'] !== 'toggle') {
+        const fast = path === `${API_PREFIX}/fast-mode`
+        if (request.headers?.['x-continuous-mode'] !== (fast ? 'fast-mode' : 'toggle')) {
           throw new HttpError(403, 'missing same-origin request header')
         }
         const body = await readJsonBody(request)
         const sessionId = validateSessionId(body.sessionId)
         if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean')
-        const state = await this.setEnabled(sessionId, body.enabled)
-        writeJson(response, 200, { ok: true, state })
+        if (fast) {
+          await this.ready
+          if (this.disposed) throw new HttpError(503, 'continuous mode service is stopping')
+          const agent = this.agents.get(sessionId)
+          if (!agent) throw new HttpError(404, 'session is not active')
+          if (this.isDelegatedAgent(agent)) throw new HttpError(403, 'fast mode is unavailable for delegated agents')
+          this.fastMode.set(agent.session, body.enabled)
+          writeJson(response, 200, { ok: true, state: await this.status(sessionId) })
+        } else {
+          const state = await this.setEnabled(sessionId, body.enabled)
+          writeJson(response, 200, { ok: true, state })
+        }
         return
       }
       if (path === `${API_PREFIX}/control`) {
@@ -2455,17 +2452,11 @@ export class ContinuousModeService {
       this.logger.warn?.(`[continuous-mode] prompt cleanup failed: ${errorText(error)}`)
     }
     try {
-      this.unregisterHttp?.()
-    } catch (error) {
-      this.logger.warn?.(`[continuous-mode] HTTP cleanup failed: ${errorText(error)}`)
-    }
-    try {
       this.unregisterTool?.()
     } catch (error) {
       this.logger.warn?.(`[continuous-mode] tool cleanup failed: ${errorText(error)}`)
     }
     this.unregisterPrompt = undefined
-    this.unregisterHttp = undefined
     this.unregisterTool = undefined
   }
 }
@@ -2494,8 +2485,6 @@ export function apply(ctx, config: ContinuousModeConfig = {}) {
     reviewTimeoutMinutes: config?.reviewTimeoutMinutes,
   })
   activeServices.set(ctx, service)
-  // Cordis owns effect cleanup. A raw ctx.on('dispose') is not a substitute:
-  // without an effect disposer the prefix route survives a hot reload.
   ctx.effect(() => {
     service.start()
     return () => {
@@ -2504,5 +2493,13 @@ export function apply(ctx, config: ContinuousModeConfig = {}) {
         activeServices.delete(ctx)
       }
     }
+  })
+  // 无界面宿主也要能按会话日志组装提示词。菜单路由仅随 Web 服务注册和卸载。
+  ctx.inject(['webServer'], (webCtx) => {
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'prefix',
+      path: API_PREFIX,
+      handler: (request, response) => service.handleHttp(request, response),
+    }), 'continuous-mode: model menu')
   })
 }

@@ -2,18 +2,48 @@ body {
   --dsw-linear-gradient-think: linear-gradient(180deg, #fff 20.19%, rgba(255, 255, 255, 0) 100%);
   --dsw-linear-think-select: linear-gradient(180deg, #f5f6f7 20.19%, rgba(245, 246, 247, 0) 100%);
   --dsw-linear-reasoning-ultra: linear-gradient(90deg, var(--dsw-static-indigo-600), var(--dsw-static-violet-400));
-  --dsw-linear-reasoning-stars:
-    radial-gradient(circle at 9% 69%, rgba(255, 255, 255, 0.88) 0 1px, transparent 1.7px),
+  --dsw-linear-reasoning-persistent:
+    radial-gradient(ellipse 44% 205% at 44% 115%, rgba(171, 119, 240, 0.55), transparent 80%),
+    radial-gradient(ellipse 36% 150% at 76% 0%, rgba(159, 125, 205, 0.34), transparent),
+    linear-gradient(105deg, #321d62, #503574 48%, #3b225f);
+  --dsw-linear-reasoning-stars-far:
     radial-gradient(circle at 14% 43%, rgba(255, 255, 255, 0.6) 0 1.3px, transparent 2px),
-    radial-gradient(circle at 19% 58%, rgba(255, 255, 255, 0.77) 0 0.8px, transparent 1.7px),
-    radial-gradient(circle at 29% 54%, rgba(255, 255, 255, 0.65) 0 1px, transparent 1.8px),
-    radial-gradient(circle at 42% 60%, rgba(255, 255, 255, 0.94) 0 1px, transparent 1.8px),
-    radial-gradient(circle at 49% 49%, rgba(255, 255, 255, 0.75) 0 1.3px, transparent 2px),
-    radial-gradient(circle at 55% 71%, rgba(255, 255, 255, 0.9) 0 0.9px, transparent 1.8px),
+    radial-gradient(circle at 29% 34%, rgba(255, 255, 255, 0.65) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 49% 41%, rgba(255, 255, 255, 0.75) 0 1.3px, transparent 2px),
     radial-gradient(circle at 58% 38%, rgba(255, 255, 255, 0.7) 0 0.9px, transparent 1.7px),
+    radial-gradient(circle at 81% 37%, rgba(255, 255, 255, 0.65) 0 1px, transparent 1.7px);
+  --dsw-linear-reasoning-stars-near:
+    radial-gradient(circle at 9% 69%, rgba(255, 255, 255, 0.88) 0 1px, transparent 1.7px),
+    radial-gradient(circle at 19% 58%, rgba(255, 255, 255, 0.77) 0 0.8px, transparent 1.7px),
+    radial-gradient(circle at 42% 60%, rgba(255, 255, 255, 0.94) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 55% 71%, rgba(255, 255, 255, 0.9) 0 0.9px, transparent 1.8px),
     radial-gradient(circle at 70% 57%, rgba(255, 255, 255, 0.8) 0 1.4px, transparent 2.2px),
-    radial-gradient(circle at 81% 37%, rgba(255, 255, 255, 0.65) 0 1px, transparent 1.7px),
     radial-gradient(circle at 91% 60%, rgba(255, 255, 255, 0.85) 0 1px, transparent 1.7px);
+  /* 持续模式保留 Max 的两层星点，在同一轨道上补入更细的星尘。 */
+  --dsw-linear-reasoning-persistent-stars-far:
+    var(--dsw-linear-reasoning-stars-far),
+    radial-gradient(circle at 2% 57%, rgba(255, 255, 255, 0.62) 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 21% 25%, rgba(255, 255, 255, 0.75) 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 31% 78%, rgba(255, 255, 255, 0.72) 0 0.4px, transparent 1px),
+    radial-gradient(circle at 39% 18%, rgba(255, 255, 255, 0.5) 0 0.6px, transparent 1.4px),
+    radial-gradient(circle at 46% 75%, rgba(255, 255, 255, 0.62) 0 0.9px, transparent 1.5px),
+    radial-gradient(circle at 53% 14%, rgba(255, 255, 255, 0.5) 0 0.4px, transparent 1px),
+    radial-gradient(circle at 63% 82%, rgba(255, 255, 255, 0.8) 0 0.6px, transparent 1.2px),
+    radial-gradient(circle at 73% 28%, rgba(255, 255, 255, 0.74) 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 83% 73%, rgba(255, 255, 255, 0.64) 0 0.5px, transparent 1.2px),
+    radial-gradient(circle at 96% 49%, rgba(255, 255, 255, 0.55) 0 0.7px, transparent 1.3px);
+  --dsw-linear-reasoning-persistent-stars-near:
+    var(--dsw-linear-reasoning-stars-near),
+    radial-gradient(circle at 7% 33%, rgba(255, 255, 255, 0.84) 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 22% 31%, rgba(255, 255, 255, 0.8) 0 0.5px, transparent 1.2px),
+    radial-gradient(circle at 30% 78%, rgba(255, 255, 255, 0.9) 0 0.4px, transparent 1px),
+    radial-gradient(circle at 36% 23%, rgba(255, 255, 255, 0.7) 0 0.6px, transparent 1.3px),
+    radial-gradient(circle at 44% 22%, rgba(255, 255, 255, 0.82) 0 0.9px, transparent 1.6px),
+    radial-gradient(circle at 54% 82%, rgba(255, 255, 255, 0.64) 0 0.7px, transparent 1.4px),
+    radial-gradient(circle at 62% 19%, rgba(255, 255, 255, 0.68) 0 0.5px, transparent 1.2px),
+    radial-gradient(circle at 69% 34%, rgba(255, 255, 255, 0.78) 0 0.7px, transparent 1.5px),
+    radial-gradient(circle at 79% 68%, rgba(255, 255, 255, 0.72) 0 0.6px, transparent 1.2px),
+    radial-gradient(circle at 87% 32%, rgba(255, 255, 255, 0.84) 0 1px, transparent 1.6px);
   /* 阴影 */
   --dsw-shadow-lv1: 0 2px 4px 0 rgba(0, 0, 0, 0.05);
   --dsw-shadow-lv1-blur: 0 4px 12px 0 rgba(0, 0, 0, 0.02);

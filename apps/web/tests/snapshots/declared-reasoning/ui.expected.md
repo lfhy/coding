@@ -1,7 +1,7 @@
 - dialog "推理等级与当前模型":
+  - button "快速模式"
   - strong: Max
-  - button "恢复模型默认等级" [disabled]:
-    - img
+  - button "重置为默认" [disabled]
   - button "当前模型 Acme Think":
     - text: Acme Think
     - img

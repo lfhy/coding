@@ -7,6 +7,7 @@ body {
   --dsw-static-amber-500: rgb(245, 158, 11);
   --dsw-static-amber-600: rgb(221, 134, 41);
   --dsw-static-amber-900: rgb(39, 36, 31);
+  --dsw-static-azure-500: rgb(0, 136, 255);
   --dsw-static-blue-100: rgb(219, 234, 254);
   --dsw-static-blue-300: rgb(147, 197, 253);
   --dsw-static-blue-400: rgb(96, 165, 250);
@@ -16,6 +17,7 @@ body {
   --dsw-static-blue-50: rgb(239, 246, 255);
   --dsw-static-blue-50p: rgb(234, 243, 255);
   --dsw-static-blue-600: rgb(37, 99, 235);
+  --dsw-static-blue-700: rgb(0, 99, 207);
   --dsw-static-blue-75: rgb(229, 240, 255);
   --dsw-static-blue-800: rgb(30, 64, 175);
   --dsw-static-blue-900: rgb(14, 48, 116);
@@ -78,8 +80,10 @@ body {
   --dsw-static-red-50: rgb(254, 242, 242);
   --dsw-static-red-600: rgb(236, 19, 19);
   --dsw-static-red-900: rgb(87, 12, 12);
+  --dsw-static-violet-300: rgb(201, 176, 255);
   --dsw-static-violet-400: rgb(194, 105, 255);
   --dsw-static-violet-500: rgb(179, 86, 249);
+  --dsw-static-violet-700: rgb(84, 42, 157);
 }
 
 body[data-ds-dark-theme] {
@@ -250,6 +254,8 @@ body {
   --dsw-specific-reasoning-border: var(--dsw-alias-border-l2);
   --dsw-specific-reasoning-dot: var(--dsw-static-neutral-bluish-400);
   --dsw-specific-reasoning-dot-active: rgba(255, 255, 255, 0.38);
+  --dsw-specific-reasoning-fast-max: var(--dsw-static-blue-700);
+  --dsw-specific-reasoning-fast-max-fill: var(--dsw-static-azure-500);
   --dsw-specific-reasoning-focus: var(--dsw-static-blue-500);
   --dsw-specific-reasoning-high: var(--dsw-static-blue-500);
   --dsw-specific-reasoning-high-fill: var(--dsw-static-blue-600);
@@ -260,13 +266,21 @@ body {
   --dsw-specific-reasoning-max-fill: var(--dsw-static-blue-500);
   --dsw-specific-reasoning-neutral: var(--dsw-static-neutral-bluish-700);
   --dsw-specific-reasoning-neutral-fill: var(--dsw-static-neutral-bluish-500);
+  --dsw-specific-reasoning-persistent: var(--dsw-static-violet-700);
+  --dsw-specific-reasoning-persistent-fill: var(--dsw-linear-reasoning-persistent);
+  --dsw-specific-reasoning-persistent-stars-far: var(--dsw-linear-reasoning-persistent-stars-far);
+  --dsw-specific-reasoning-persistent-stars-near: var(--dsw-linear-reasoning-persistent-stars-near);
+  --dsw-specific-reasoning-infinity: var(--dsw-static-violet-700);
   --dsw-specific-reasoning-rail: var(--dsw-static-neutral-200);
   --dsw-specific-reasoning-reset: var(--dsw-static-neutral-bluish-600);
-  --dsw-specific-reasoning-stars: var(--dsw-linear-reasoning-stars);
+  --dsw-specific-reasoning-stars-far: var(--dsw-linear-reasoning-stars-far);
+  --dsw-specific-reasoning-stars-near: var(--dsw-linear-reasoning-stars-near);
   --dsw-specific-reasoning-surface: var(--dsw-static-neutral-bluish-00);
   --dsw-specific-reasoning-text: var(--dsw-static-neutral-bluish-700);
   --dsw-specific-reasoning-thumb: var(--dsw-static-neutral-bluish-00);
+  --dsw-specific-reasoning-thumb-border: var(--dsw-static-neutral-bluish-300);
   --dsw-specific-reasoning-thumb-shadow: var(--dsw-shadow-lv1);
+  --dsw-specific-reasoning-tip-text: var(--dsw-static-neutral-bluish-00);
   --dsw-specific-reasoning-trigger: var(--dsw-static-neutral-bluish-75);
   --dsw-specific-reasoning-trigger-hover: var(--dsw-static-neutral-bluish-100);
   --dsw-specific-reasoning-trigger-label: var(--dsw-static-neutral-bluish-600);
@@ -370,6 +384,7 @@ body[data-ds-dark-theme] {
   --dsw-specific-reasoning-border: rgba(255, 255, 255, 0.13);
   --dsw-specific-reasoning-dot: rgba(255, 255, 255, 0.32);
   --dsw-specific-reasoning-dot-active: rgba(255, 255, 255, 0.32);
+  --dsw-specific-reasoning-fast-max: var(--dsw-static-blue-300);
   --dsw-specific-reasoning-focus: var(--dsw-static-neutral-bluish-00);
   --dsw-specific-reasoning-high: var(--dsw-static-blue-400);
   --dsw-specific-reasoning-hover: var(--dsw-static-neutral-bluish-00);
@@ -378,6 +393,7 @@ body[data-ds-dark-theme] {
   --dsw-specific-reasoning-max-fill: var(--dsw-static-blue-550);
   --dsw-specific-reasoning-neutral: var(--dsw-static-neutral-bluish-300);
   --dsw-specific-reasoning-neutral-fill: var(--dsw-static-neutral-bluish-600);
+  --dsw-specific-reasoning-persistent: var(--dsw-static-violet-300);
   --dsw-specific-reasoning-rail: var(--dsw-static-neutral-bluish-700);
   --dsw-specific-reasoning-reset: var(--dsw-static-neutral-bluish-500);
   --dsw-specific-reasoning-surface: var(--dsw-static-neutral-bluish-875);

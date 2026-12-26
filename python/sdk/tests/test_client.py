@@ -47,6 +47,14 @@ for line in sys.stdin:
             "method": "session.event",
             "params": {
                 "sessionId": params["sessionId"],
+                "event": {"type": "fast-mode/change", "seq": 1, "time": 0, "data": {"enabled": True}},
+            },
+        }), flush=True)
+        print(json.dumps({
+            "jsonrpc": "2.0",
+            "method": "session.event",
+            "params": {
+                "sessionId": params["sessionId"],
                 "event": {
                     "type": "assistant/message",
                     "data": {
@@ -109,6 +117,7 @@ for line in sys.stdin:
 
     assert result.final_response == "hello from runtime"
     assert result.finish_reason == "max-tokens"
+    assert result.events[1] == {"type": "fast-mode/change", "seq": 1, "time": 0, "data": {"enabled": True}}
     assert result.events[-1]["type"] == "turn/end"
     dumped_env = json.loads(env_dump.read_text())
     assert dumped_env["DEEPSEEK_API_KEY"] == "env-key"

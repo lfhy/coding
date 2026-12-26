@@ -1,12 +1,12 @@
-// 手动声明的 reasoningEfforts 进入 composer 的强度滑块；选择经会话 RPC
-// 提交并写入 Agent 默认设置。场景不调用模型，无需录制流式 fixture。
+// 通过真实模型菜单、会话与请求组装验证推理档位和模式。仅用本地适配器接收模型请求。
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import type { Browser, Page } from 'playwright'
+import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { LlmAdapter, ReasoningEffortId, type GenerateOptions, type StreamChunk } from 'coding-llm'
+import { foldRequestHeader, SessionId } from 'coding-session'
 import { settingsNamespace } from 'coding-settings'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
@@ -22,8 +22,41 @@ const MODE = webSnapshotMode()
 const VISUAL_PROVIDER = 'reference-efforts'
 const VISUAL_MODEL = 'astra'
 
+function starFill(effort: Locator) {
+  return effort.locator('[class*="sliderFill"]')
+}
+
+function starLayers(effort: Locator) {
+  return starFill(effort).evaluate(fill =>
+    ['::before', '::after'].map((pseudo) => {
+      const style = getComputedStyle(fill, pseudo)
+      return { stars: style.backgroundImage.includes('radial-gradient'), transform: style.transform }
+    }))
+}
+
+async function expectMovingStars(effort: Locator) {
+  const initial = await starLayers(effort)
+  expect(initial.every(layer => layer.stars)).toBe(true)
+  await expect.poll(async () => (await starLayers(effort)).every((layer, index) =>
+    layer.transform !== initial[index]?.transform)).toBe(true)
+}
+
+async function expectStaticStars(page: Page, effort: Locator) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  try {
+    expect(await starLayers(effort)).toEqual([
+      { stars: true, transform: 'none' },
+      { stars: true, transform: 'none' },
+    ])
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+  }
+}
+
 /** 为两种主题的强度面板提供含 Max 与 Ultra 的确切模型目录，不执行网络请求。 */
 class ReferenceEffortAdapter extends LlmAdapter {
+  readonly prompts: string[] = []
+
   override providerInfo(provider: string) { return { id: provider, name: 'Reference' } }
 
   override listModels(provider: string) {
@@ -42,8 +75,11 @@ class ReferenceEffortAdapter extends LlmAdapter {
     })
   }
 
-  override async *stream(_options: GenerateOptions): AsyncIterable<StreamChunk> {
-    throw new Error('reference effort adapter must not stream in this scenario')
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    this.prompts.push(options.system ?? '')
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: '已收到' } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
   }
 }
 
@@ -53,6 +89,7 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
   let effortSnapshot: string
+  const adapter = new ReferenceEffortAdapter()
   const selections: Array<Record<string, unknown>> = []
 
   beforeAll(async () => {
@@ -74,11 +111,13 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
       },
     })
     scaffold.ctx.effect(
-      () => scaffold.ctx.llm.registerAdapter([VISUAL_PROVIDER], new ReferenceEffortAdapter()),
+      () => scaffold.ctx.llm.registerAdapter([VISUAL_PROVIDER], adapter),
       'declared reasoning visual adapter',
     )
     browser = await chromium.launch()
-    page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE, colorScheme: 'dark' })
+    page = await browser.newPage({
+      viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE, colorScheme: 'dark', reducedMotion: 'no-preference',
+    })
     tripwire = watchConsole(page)
     page.on('request', (request) => {
       if (!request.url().endsWith('/api/session.selectModel')) return
@@ -117,6 +156,8 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     expect(await slider.getAttribute('max')).toBe('2')
     expect(await slider.getAttribute('step')).toBe('1')
     expect(await slider.getAttribute('aria-valuetext')).toBe('Max')
+    await expectMovingStars(effort)
+    await expectStaticStars(page, effort)
     expect(await effort.getByText('Max', { exact: true }).count()).toBe(1)
     expect(await effort.getByText('none', { exact: true }).count()).toBe(0)
     expect(await effort.getByRole('button', { name: /当前模型\s*Acme Think/ }).count()).toBe(1)
@@ -129,6 +170,7 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await slider.focus()
     await slider.press('ArrowLeft')
     await expect.poll(() => slider.getAttribute('aria-valuetext')).toBe('High')
+    expect((await starLayers(effort)).some(layer => layer.stars)).toBe(false)
     await expect.poll(() => selections.at(-1), { timeout: 10_000 }).toMatchObject({
       provider: 'acme-gateway', model: 'acme-think', reasoningEffort: 'high',
     })
@@ -196,6 +238,43 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     expect(await page.getByRole('button', { name: /^选择模型/ }).evaluate(node => node === document.activeElement)).toBe(true)
     expect(await page.getByRole('button', { name: /^选择模型/ }).textContent()).toBe('Acme ThinkHigh')
     expect(tripwire.warnings).toEqual([])
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('持续模式让白色 ∞ 圆钮与星光轨道相接，重开菜单仍能退出并恢复 High', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-persistent-effort'))
+    const trigger = page.getByRole('button', { name: /^选择模型/ })
+    const effort = page.getByRole('dialog', { name: '推理等级与当前模型' })
+    await trigger.click()
+    await effort.getByRole('switch', { name: '开启持续模式' }).click()
+    const infinity = effort.getByRole('switch', { name: '关闭持续模式' })
+    await expect.poll(() => infinity.getAttribute('aria-disabled')).toBe('false')
+    expect(await infinity.evaluate(node => node === document.activeElement)).toBe(true)
+    expect(await effort.locator('strong').textContent()).toBe('Persistent')
+    expect(await trigger.textContent()).toBe('Acme ThinkPersistent')
+    expect(await effort.getByRole('slider').count()).toBe(0)
+    expect(await effort.locator('canvas').count()).toBe(0)
+    const track = await starFill(effort).boundingBox()
+    const knob = await infinity.boundingBox()
+    expect(track).not.toBeNull()
+    expect(knob).not.toBeNull()
+    expect(Math.abs(track!.x + track!.width - (knob!.x + knob!.width / 2))).toBeLessThan(1)
+    expect(await infinity.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(255, 255, 255)')
+
+    await expectMovingStars(effort)
+    await expectStaticStars(page, effort)
+    await expectMovingStars(effort)
+    expect(await effort.isVisible()).toBe(true)
+
+    await page.keyboard.press('Escape')
+    await effort.waitFor({ state: 'detached' })
+    expect(await trigger.textContent()).toBe('Acme ThinkPersistent')
+    await trigger.click()
+    await infinity.click()
+    await expect.poll(() => effort.getByRole('slider').getAttribute('aria-valuetext')).toBe('High')
+    expect(await effort.getByRole('switch').evaluate(node => node === document.activeElement)).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect.poll(() => trigger.textContent()).toBe('Acme ThinkHigh')
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
@@ -292,8 +371,9 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await expect.poll(() => effort.getAttribute('aria-busy')).toBe('false')
     expect(await effort.getByRole('status').count()).toBe(0)
     await expect.poll(() => title.textContent()).toBe('Ultra')
+    await expectMovingStars(effort)
     expect(await title.evaluate(node => getComputedStyle(node).color)).toBe('rgb(179, 86, 249)')
-    expect(await effort.locator('[aria-hidden="true"]').first().evaluate(node => getComputedStyle(node).backgroundImage))
+    expect(await starFill(effort).evaluate(node => getComputedStyle(node).backgroundImage))
       .toContain('linear-gradient')
     expect(await effort.getByRole('button', { name: '当前模型 6 Astra' }).textContent()).toBe('6 Astra')
     if (process.env.DSH_SCREENSHOT_DIR !== undefined) {
@@ -307,6 +387,7 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await page.mouse.down()
     await page.mouse.move(bounds!.x + 14 + (bounds!.width - 28) * 4 / 5, y, { steps: 5 })
     await expect.poll(() => title.textContent()).toBe('Max')
+    await expectMovingStars(effort)
     await expect.poll(() => title.evaluate(node => getComputedStyle(node).color)).toBe('rgb(24, 119, 238)')
     expect(selections.at(-1)?.reasoningEffort).toBe('ultra')
     await page.mouse.up()
@@ -320,7 +401,7 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     expect(await effort.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(255, 255, 255)')
     expect(await title.evaluate(node => getComputedStyle(node).color)).toBe('rgb(59, 130, 246)')
     expect(await rail.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(229, 229, 229)')
-    expect(await rail.locator(':scope > span').first().evaluate(node => getComputedStyle(node).backgroundColor))
+    expect(await starFill(effort).evaluate(node => getComputedStyle(node).backgroundColor))
       .toBe('rgb(59, 130, 246)')
     expect(await trigger.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(241, 243, 245)')
     if (process.env.DSH_SCREENSHOT_DIR !== undefined) {
@@ -356,11 +437,106 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('悬停重置按钮时在上方显示提示，点击后保持弹层并回到模型默认的 Ultra', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-reset-effort'))
+    const trigger = page.getByRole('button', { name: /^选择模型/ })
+    const effort = page.getByRole('dialog', { name: '推理等级与当前模型' })
+    const reset = effort.getByRole('button', { name: '重置为默认' })
+    const slider = effort.getByRole('slider')
+    await trigger.click()
+    await reset.hover()
+    const tip = page.getByRole('tooltip')
+    await tip.waitFor({ timeout: 3000 })
+    expect(await tip.textContent()).toBe('重置为默认')
+    const bubble = await tip.boundingBox()
+    const button = await reset.boundingBox()
+    expect(button!.y - bubble!.y - bubble!.height).toBeCloseTo(4)
+    await reset.click()
+    await tip.waitFor({ state: 'hidden' })
+    await expect.poll(() => slider.getAttribute('aria-valuetext')).toBe('Ultra')
+    expect(await reset.isDisabled()).toBe(true)
+    expect(selections.at(-1)).not.toHaveProperty('reasoningEffort')
+    await slider.press('ArrowLeft')
+    await expect.poll(() => trigger.textContent()).toBe('6 Astra')
+    await expect.poll(() => reset.isEnabled()).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect.poll(() => trigger.textContent()).toBe('6 AstraMax')
+  }, 60_000)
+
+  it('闪电跟随 Max 和 Persistent 的颜色，按会话开关控制实际请求，并可从日志重建', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-fast-mode'))
+    const id = selections.at(-1)?.sessionId
+    if (typeof id !== 'string') throw new Error('缺少模型选择所属会话')
+    const agent = scaffold.ctx.agents.get(SessionId(id))
+    if (!agent) throw new Error('当前会话尚未加载')
+    const trigger = page.getByRole('button', { name: /^选择模型/ })
+    const effort = page.getByRole('dialog', { name: '推理等级与当前模型' })
+    const fast = effort.getByRole('button', { name: '快速模式' })
+    const infinity = effort.getByRole('switch')
+    const color = (control: Locator) => control.evaluate(element => getComputedStyle(element).color)
+    const settled = () => expect.poll(() => effort.getAttribute('aria-busy')).toBe('false')
+    const send = async (index: number) => {
+      await page.keyboard.press('Escape')
+      const input = page.locator('textarea:visible:enabled').first()
+      await input.fill(`验证快速模式 ${String(index)}`)
+      await input.press('Enter')
+      await expect.poll(() => adapter.prompts.length, { timeout: 15_000 }).toBe(index)
+      await agent.whenIdle()
+      const prompt = adapter.prompts[index - 1]
+      if (prompt === undefined) throw new Error('本地适配器未收到预期的请求')
+      expect(foldRequestHeader(agent.session.events)?.system).toBe(prompt)
+      return prompt
+    }
+    await page.emulateMedia({ colorScheme: 'light' })
+    await trigger.click()
+    await settled()
+    expect(await fast.getAttribute('aria-pressed')).toBe('false')
+    await fast.click()
+    await settled()
+    expect(await fast.getAttribute('aria-pressed')).toBe('true')
+    expect(await color(fast)).toBe(await color(effort.locator('strong')))
+    await page.mouse.move(0, 0)
+    await fast.hover()
+    const tip = page.getByRole('tooltip')
+    await tip.waitFor({ timeout: 3000 })
+    expect(await tip.innerText()).toBe('1.5 倍速度\n用量更多')
+    const bubble = await tip.boundingBox()
+    const bolt = await fast.boundingBox()
+    expect(bolt!.y - bubble!.y - bubble!.height).toBeCloseTo(4)
+    const blue = await color(fast)
+    await expectMovingStars(effort)
+    await infinity.click()
+    await settled()
+    expect(await fast.getAttribute('aria-pressed')).toBe('true')
+    expect(await color(fast)).not.toBe(blue)
+    expect(await color(fast)).toBe(await color(effort.locator('strong')))
+    await infinity.click()
+    await settled()
+    expect(await color(fast)).toBe(blue)
+    await infinity.click()
+    await settled()
+    await effort.getByRole('button', { name: '重置为默认' }).click()
+    await expect.poll(() => effort.getByRole('slider').getAttribute('aria-valuetext')).toBe('Ultra')
+    expect(await fast.getAttribute('aria-pressed')).toBe('true')
+    const on = await send(1)
+    await trigger.click()
+    await settled()
+    expect(await fast.getAttribute('aria-pressed')).toBe('true')
+    await fast.click()
+    await settled()
+    expect(await fast.getAttribute('aria-pressed')).toBe('false')
+    const off = await send(2)
+    const extra = on.split('\n\n').filter(section => !off.includes(section))
+    expect(extra).toHaveLength(1)
+    await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'fast-mode.expected.md'), extra.join('\n\n'), MODE)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
   it('matches the refreshed accessible snapshot', async () => {
     await compareOrRefreshGolden(UI_EXPECTED, effortSnapshot, MODE)
   })
 
   it('keeps its snapshot inventory closed', async () => {
-    await assertFixtureInventory(SNAPSHOT_DIR, ['ui.expected.md'])
+    await assertFixtureInventory(SNAPSHOT_DIR, ['ui.expected.md', 'fast-mode.expected.md'])
   })
 })

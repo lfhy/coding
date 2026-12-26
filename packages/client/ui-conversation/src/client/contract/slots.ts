@@ -259,10 +259,23 @@ declare module 'coding-client-ui-slots' {
      * a model here.
      */
     'conversation.input.model': { kind: 'single'; scope: 'session'; owner: InputControlOwnerProps }
-    /** 渲染在原生推理滑杆右侧的扩展控件（如持续模式 ∞ 开关）。 */
-    'conversation.input.model.options': { kind: 'list'; scope: 'session' }
-    /** 输入框模型名旁的状态标记。 */
-    'conversation.input.model.label': { kind: 'list'; scope: 'session' }
+    /** 模型扩展控件。菜单与常驻模型标签共用当前会话的模式和切换操作。 */
+    'conversation.input.model.options': {
+      kind: 'list'
+      scope: 'session'
+      owner: { mode: ModelEffortMode | null; locked: boolean }
+    }
+    /** 常驻的模型名。扩展可提供替代原生档位的模式，卸载时清除。 */
+    'conversation.input.model.label': {
+      kind: 'list'
+      scope: 'session'
+      owner: {
+        model: { name: string }
+        placement: 'trigger'
+        onModeChange: (mode: ModelEffortMode | null) => void
+        refreshModel: () => void
+      }
+    }
   }
 
   /**
@@ -653,6 +666,19 @@ export interface ComposerBarInjected {
 export interface InputControlOwnerProps {
   /** Session-removed lock (the bar's chrome disable state). */
   locked: boolean
+}
+
+/** 模型名和推理菜单共用的模式显示。关闭时 label 为空，显示模型原生档位。 */
+interface ModelEffortMode {
+  label: string | null
+  fastMode: boolean
+  pending: boolean
+  title: string
+  issue: boolean
+  /** 开关与重置共用同一次会话操作，失败由扩展恢复原状态并提供原因。 */
+  toggle: (enabled: boolean) => Promise<boolean>
+  /** 快速模式独立于持续模式，不修改当前推理档位。 */
+  setFastMode: (enabled: boolean) => Promise<boolean>
 }
 
 /** Full composer-bar props: standard kit & owner share & control-seat render share & injected share (hooks bound) & locale seat. */

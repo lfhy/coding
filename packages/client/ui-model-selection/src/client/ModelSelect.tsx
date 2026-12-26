@@ -6,12 +6,12 @@ import {
 import clsx from 'clsx'
 import type { ModelSelection } from 'coding-api-remotes/client'
 import {
-  IconCheckOutline16, IconChevronDownOutline14, IconChevronLeftOutline14,
-  IconChevronRightOutline14, IconRefreshOutline16, IconSearchOutline16, IconSettingsOutline16,
+  Icon, IconCheckOutline16, IconChevronDownOutline14, IconChevronLeftOutline14,
+  IconChevronRightOutline14, IconSearchOutline16, IconSettingsOutline16,
   IconWarningOutline16,
 } from 'coding-client-ui-icons'
-import { Toast } from 'coding-client-ui-primitives'
-import type { PropsLocale, PropsRenderSlots } from 'coding-client-ui-slots'
+import { Toast, Tooltip } from 'coding-client-ui-primitives'
+import type { OwnerOf, PropsLocale, PropsRenderSlots } from 'coding-client-ui-slots'
 import type { ModelSelectInjected } from './slots.ts'
 import css from './ModelSelect.module.css'
 
@@ -65,6 +65,8 @@ export function ModelSelect(
   const [providerId, setProviderId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [draftIndex, setDraftIndex] = useState<number | null>(null)
+  const [mode, setMode] = useState<OwnerOf<'conversation.input.model.options'>['mode']>(null)
+  const modeActive = mode?.label != null
   // 选择失败通过 Toast 提示，目录加载失败才在菜单内保留重试入口。
   const lastActionRef = useRef<'load' | 'select'>('load')
   const [toast, setToast] = useState<{ seq: number; text: string } | null>(null)
@@ -123,16 +125,21 @@ export function ModelSelect(
   const activeEffortName = activeEffort?.label.toLowerCase()
   const previewIndex = draftIndex ?? Math.max(0, effortIndex)
   const isHighestEffort = effortStops.length > 1 && previewIndex === effortStops.length - 1
-  const effortTone = isHighestEffort
+  const ultra = isHighestEffort
     || activeEffortName === 'ultra' || activeEffortId === 'ultra' || activeEffortId === 'xhigh'
-    ? css.toneUltra
-    : activeEffortId === 'max' ? css.toneMax
-      : activeEffortId === 'high' || activeEffortId === 'medium' ? css.toneHigh
-        : activeEffortId === 'low' || activeEffortId === 'minimal' ? css.toneLow
-          : css.toneNeutral
+  const isMax = activeEffortId === 'max' || activeEffortName === 'max'
+  const effortTone = modeActive ? css.tonePersistent
+    : isMax && mode?.fastMode ? css.toneFastMax
+      : ultra ? css.toneUltra
+        : isMax ? css.toneMax
+          : activeEffortId === 'high' || activeEffortId === 'medium' ? css.toneHigh
+            : activeEffortId === 'low' || activeEffortId === 'minimal' ? css.toneLow
+              : css.toneNeutral
+  const showSlider = !modeActive && effortStops.length > 1
+  const showStars = modeActive || ultra || isMax
   const sliderStyle = { '--reasoning-position': effortStops.length > 1
     ? previewIndex / (effortStops.length - 1) : 0 } as CSSProperties
-  const hasEffortPanel = new Set(effortStops.map(level => level.effort)).size > 1
+  const hasEffortPanel = modeActive || new Set(effortStops.map(level => level.effort)).size > 1
     || (effortStops.length > 0 && effortIndex < 0)
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const filteredModels = provider?.models.filter(model =>
@@ -184,7 +191,7 @@ export function ModelSelect(
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
     }
-  }, [open, pane])
+  }, [open, pane, modeActive])
 
   useEffect(() => {
     if (!open || pane !== 'models' || provider !== undefined || state.groups.length === 0) return
@@ -201,9 +208,10 @@ export function ModelSelect(
       searchRef.current?.focus()
     } else if (!busy && restoreEffortFocusRef.current) {
       restoreEffortFocusRef.current = false
-      effortControlRef.current?.focus()
+      if (modeActive) triggerRef.current?.focus()
+      else effortControlRef.current?.focus()
     }
-  }, [open, pane, busy, draftIndex])
+  }, [open, pane, busy, draftIndex, modeActive])
 
   if (!available) return null
 
@@ -300,22 +308,35 @@ export function ModelSelect(
 
   const modelLabel = currentChoice?.group.kind === 'acp' ? `${currentChoice.model.name} · ${currentChoice.group.name}`
     : currentChoice?.model.name ?? t('trigger.fallback')
-  const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
+  const triggerEffort = mode?.label ?? effortLabel
+  const triggerLabel = triggerEffort === undefined ? modelLabel : `${modelLabel} · ${triggerEffort}`
   const visibleTriggerLabel = open ? t('trigger.strength') : modelLabel
   const triggerLabelExtension = renderChildren('conversation.input.model.label', {
-    model: { name: modelLabel }, placement: 'trigger',
+    model: { name: modelLabel }, placement: 'trigger', onModeChange: setMode, refreshModel: load,
   })
   const triggerAria = currentChoice === undefined
     ? t('trigger.selectAria')
-    : effortLabel === undefined
+    : triggerEffort === undefined
       ? t('trigger.aria', { model: modelLabel })
-      : t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
+      : t('trigger.ariaEffort', { model: modelLabel, effort: triggerEffort })
+  const modeLocked = busy || locked || mode?.pending === true
+  const canReset = !modeLocked && (modeActive || effectiveEffort !== reasoning?.defaultEffort)
+  const resetToDefault = async (): Promise<void> => {
+    if (!canReset) return
+    if (modeActive) {
+      // ∞ 退出时会恢复上一次选择，随后再提交不含推理档位的选择让 Host 解析模型默认值。
+      if (!await mode.toggle(false)) return
+      const current = directory.getSnapshot().current
+      if (current?.provider !== state.current?.provider || current?.model !== state.current?.model) return
+    }
+    chooseEffort(undefined)
+  }
   return (
     <div ref={rootRef} className={css.root} onKeyDown={onRootKeyDown} onBlur={onBlur}>
       <button
         ref={triggerRef}
         type="button"
-        className={clsx(css.trigger, open && css.triggerOpen)}
+        className={clsx(css.trigger, open && css.triggerOpen, modeActive && css.triggerPersistent)}
         aria-label={triggerAria}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -331,8 +352,8 @@ export function ModelSelect(
         }}
       >
         <span className={css.triggerLabel}>{triggerLabelExtension ?? visibleTriggerLabel}</span>
-        {!open && effortLabel !== undefined && <span className={css.triggerEffort}>{effortLabel}</span>}
-        <IconChevronDownOutline14 className={clsx(css.chevron, open && css.chevronOpen)} />
+        {(!open || modeActive) && triggerEffort !== undefined && <span className={css.triggerEffort}>{triggerEffort}</span>}
+        {!modeActive && <IconChevronDownOutline14 className={clsx(css.chevron, open && css.chevronOpen)} />}
       </button>
 
       {open && (
@@ -343,21 +364,34 @@ export function ModelSelect(
           role="dialog"
           aria-modal="false"
           aria-label={pane === 'models' ? t('models.aria') : t('effort.aria')}
-          aria-busy={state.status === 'loading' || busy}
+          aria-busy={state.status === 'loading' || busy || mode?.pending === true}
         >
           {pane === 'effort' && (
             <>
               <div className={css.effortHeader}>
-                <strong className={css.currentEffort}>{activeEffort?.label ?? effortLabel ?? t('empty.efforts')}</strong>
-                {reasoning !== undefined && (
-                  <button
-                    type="button"
-                    className={css.reset}
-                    aria-label={t('effort.reset')}
-                    title={t('effort.reset')}
-                    disabled={busy || (state.current?.reasoningEffort ?? reasoning.defaultEffort) === reasoning.defaultEffort}
-                    onClick={() => { chooseEffort(undefined) }}
-                  ><IconRefreshOutline16 /></button>
+                {mode && (
+                  <Tooltip label={mode.issue ? mode.title : t('effort.fastTip')} side="top" delayMs={400}>
+                    <button
+                      type="button"
+                      className={css.fastMode}
+                      aria-label={t('effort.fast')}
+                      aria-pressed={mode.fastMode}
+                      aria-disabled={modeLocked}
+                      onClick={() => { if (!modeLocked) void mode.setFastMode(!mode.fastMode) }}
+                    ><Icon name={mode.fastMode ? 'model-fast-active' : 'model-fast'} size={16} /></button>
+                  </Tooltip>
+                )}
+                <strong className={css.currentEffort}>{mode?.label ?? activeEffort?.label ?? effortLabel ?? t('empty.efforts')}</strong>
+                {(modeActive || reasoning !== undefined) && (
+                  <Tooltip label={t('effort.reset')} side="top" delayMs={400}>
+                    <button
+                      type="button"
+                      className={css.reset}
+                      aria-label={t('effort.reset')}
+                      aria-disabled={!canReset}
+                      onClick={() => { void resetToDefault() }}
+                    ><Icon name="model-reset" size={14} /></button>
+                  </Tooltip>
                 )}
                 <button
                   type="button"
@@ -386,56 +420,60 @@ export function ModelSelect(
                 ))}
               </div>
               <div className={css.sliderGroup}>
-                {effortStops.length > 1 && (
+                {showSlider && (
                   <label htmlFor={`${id}-effort`} className={css.visuallyHidden}>{t('effort.adjust')}</label>
                 )}
-                {/* 原生推理滑杆与右侧 ∞ 持续开关同一行；开启持续模式时插件在此行渲染星光轨道接替原生滑杆。 */}
                 <div className={css.sliderRow}>
-                  {effortStops.length > 1 && (
+                  {(showSlider || modeActive) && (
                     <div
-                      className={clsx(css.sliderRail, effortIndex < 0 && draftIndex === null && css.sliderUnspecified)}
+                      className={clsx(css.sliderRail, showStars && css.starRail,
+                        showSlider && effortIndex < 0 && draftIndex === null && css.sliderUnspecified)}
                       style={sliderStyle}
                     >
                       <span className={css.sliderFill} aria-hidden="true" />
-                      <span className={css.railDots} aria-hidden="true">
-                        {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
-                      </span>
-                      <span className={clsx(css.railDots, css.railDotsActive)} aria-hidden="true">
-                        {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
-                      </span>
-                      <input
-                        ref={(node) => { effortControlRef.current = node }}
-                        id={`${id}-effort`}
-                        className={css.slider}
-                        type="range"
-                        min={0}
-                        max={effortStops.length - 1}
-                        step={1}
-                        value={draftIndex ?? Math.max(0, effortIndex)}
-                        aria-valuetext={activeEffort?.label ?? effortLabel}
-                        aria-describedby={activeEffort?.description === undefined ? undefined : `${id}-effort-description`}
-                        disabled={busy}
-                        onChange={(event) => { setDraftIndex(Number(event.currentTarget.value)) }}
-                        onPointerUp={(event) => { commitEffort(Number(event.currentTarget.value)) }}
-                        onPointerCancel={() => { setDraftIndex(null) }}
-                        onKeyUp={(event) => {
-                          if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
-                            commitEffort(Number(event.currentTarget.value))
-                          }
-                        }}
-                        onBlur={(event) => {
-                          if (draftIndex !== null) commitEffort(Number(event.currentTarget.value))
-                        }}
-                      />
+                      {showSlider && (
+                        <>
+                          <span className={css.railDots} aria-hidden="true">
+                            {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
+                          </span>
+                          <span className={clsx(css.railDots, css.railDotsActive)} aria-hidden="true">
+                            {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
+                          </span>
+                          <input
+                            ref={(node) => { effortControlRef.current = node }}
+                            id={`${id}-effort`}
+                            className={css.slider}
+                            type="range"
+                            min={0}
+                            max={effortStops.length - 1}
+                            step={1}
+                            value={draftIndex ?? Math.max(0, effortIndex)}
+                            aria-valuetext={activeEffort?.label ?? effortLabel}
+                            aria-describedby={activeEffort?.description === undefined ? undefined : `${id}-effort-description`}
+                            disabled={busy}
+                            onChange={(event) => { setDraftIndex(Number(event.currentTarget.value)) }}
+                            onPointerUp={(event) => { commitEffort(Number(event.currentTarget.value)) }}
+                            onPointerCancel={() => { setDraftIndex(null) }}
+                            onKeyUp={(event) => {
+                              if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+                                commitEffort(Number(event.currentTarget.value))
+                              }
+                            }}
+                            onBlur={(event) => {
+                              if (draftIndex !== null) commitEffort(Number(event.currentTarget.value))
+                            }}
+                          />
+                        </>
+                      )}
                     </div>
                   )}
-                  {renderChildren('conversation.input.model.options', {})}
+                  {renderChildren('conversation.input.model.options', { mode, locked: locked || busy })}
                 </div>
-                {effortStops.length > 1 && activeEffort?.description !== undefined && (
+                {showSlider && activeEffort?.description !== undefined && (
                   <div id={`${id}-effort-description`} className={css.visuallyHidden}>{activeEffort.description}</div>
                 )}
               </div>
-              {effortStops.length === 1 && effortStops[0] !== undefined && (
+              {!modeActive && effortStops.length === 1 && effortStops[0] !== undefined && (
                 <button
                   ref={(node) => { effortControlRef.current = node }}
                   type="button"
@@ -445,7 +483,7 @@ export function ModelSelect(
                   onClick={() => { chooseEffort(effortStops[0]?.effort) }}
                 >{effortStops[0].label}</button>
               )}
-              {effortStops.length === 1 && effortStops[0]?.description !== undefined && (
+              {!modeActive && effortStops.length === 1 && effortStops[0]?.description !== undefined && (
                 <div id={`${id}-effort-description`} className={css.visuallyHidden}>{effortStops[0].description}</div>
               )}
             </>

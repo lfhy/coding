@@ -843,8 +843,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'conversation.input.model.label',
     kind: 'list',
     scope: 'session',
-    summary: '输入框模型名旁的状态标记。',
-    doc: '输入框模型名旁的状态标记。',
+    summary: '常驻的模型名。扩展可提供替代原生档位的模式，卸载时清除。',
+    doc: '常驻的模型名。扩展可提供替代原生档位的模式，卸载时清除。',
     registerOptions: [
       {
         name: 'id',
@@ -885,14 +885,14 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.input.model.label\', () => ctx.slots.register(\n      { name: \'conversation.input.model.label\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-conversation/src/client/contract/slots.ts:265',
+    source: 'packages/client/ui-conversation/src/client/contract/slots.ts:269',
   },
   {
     key: 'conversation.input.model.options',
     kind: 'list',
     scope: 'session',
-    summary: '渲染在原生推理滑杆右侧的扩展控件（如持续模式 ∞ 开关）。',
-    doc: '渲染在原生推理滑杆右侧的扩展控件（如持续模式 ∞ 开关）。',
+    summary: '模型扩展控件。菜单与常驻模型标签共用当前会话的模式和切换操作。',
+    doc: '模型扩展控件。菜单与常驻模型标签共用当前会话的模式和切换操作。',
     registerOptions: [
       {
         name: 'id',

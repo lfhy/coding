@@ -2,6 +2,8 @@
 import SemiSidebar from '@douyinfe/semi-icons/lib/es/icons/IconSidebar'
 import SemiTerminal from '@douyinfe/semi-icons/lib/es/icons/IconTerminal'
 import SemiImageStroked from '@douyinfe/semi-icons/lib/es/icons/IconImageStroked'
+import SemiLightningStroked from '@douyinfe/semi-icons/lib/es/icons/IconLightningStroked'
+import SemiBolt from '@douyinfe/semi-icons/lib/es/icons/IconBolt'
 import SemiHeartStroked from '@douyinfe/semi-icons/lib/es/icons/IconHeartStroked'
 import SemiExternalOpen from '@douyinfe/semi-icons/lib/es/icons/IconExternalOpenStroked'
 import SemiUndo from '@douyinfe/semi-icons/lib/es/icons/IconUndo'
@@ -43,7 +45,7 @@ import SemiWholeWord from '@douyinfe/semi-icons/lib/es/icons/IconWholeWord'
 import SemiRegExp from '@douyinfe/semi-icons/lib/es/icons/IconRegExp'
 import SemiLoopTextStroked from '@douyinfe/semi-icons/lib/es/icons/IconLoopTextStroked'
 import SemiRefresh2 from '@douyinfe/semi-icons/lib/es/icons/IconRefresh2'
-import { IconCloudOutline16, IconTerminalOutline16, IconThinkOutline16 } from './legacy.tsx'
+import { IconCloudOutline16, IconRefreshOutline16, IconTerminalOutline16, IconThinkOutline16 } from './legacy.tsx'
 import { PptMark } from './PptMark.tsx'
 import type { IconProps } from './props.ts'
 
@@ -55,7 +57,8 @@ export type FormatIconName = 'format-bold' | 'format-italic' | 'format-underline
 
 /** 消费方使用的图标含义，不暴露第三方库中的组件名。 */
 export type IconName = 'sidebar' | 'files-panel' | 'bottom-panel' | 'terminal-menu' | 'remote-host'
-  | 'model-vision' | 'model-reasoning' | 'open-window' | 'favorite' | 'ppt-workbench' | 'undo' | 'redo'
+  | 'model-vision' | 'model-reasoning' | 'model-fast' | 'model-fast-active' | 'model-infinity' | 'model-reset'
+  | 'open-window' | 'favorite' | 'ppt-workbench' | 'undo' | 'redo'
   | 'drag-handle' | 'home' | 'conversation' | 'recent' | 'file' | 'file-slides' | 'file-mindmap' | 'file-flowchart'
   | 'files' | 'file-other'
   | 'pointer-shown' | 'pointer-hidden'
@@ -137,6 +140,27 @@ export function Icon({ name, size = 16, className }: SemanticIconProps) {
   if (name === 'remote-host') return <IconCloudOutline16 size={size} className={className} />
   if (name === 'model-vision') {
     return <SemiImageStroked size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
+  }
+  if (name === 'model-fast' || name === 'model-fast-active') {
+    const Glyph = name === 'model-fast-active' ? SemiBolt : SemiLightningStroked
+    return <Glyph size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
+  }
+  if (name === 'model-reset') {
+    return (
+      <span aria-hidden="true" className={className} style={{ display: 'inline-flex', transform: 'scaleX(-1)' }}>
+        <IconRefreshOutline16 size={size} />
+      </span>
+    )
+  }
+  if (name === 'model-infinity') {
+    return (
+      <svg width={size} height={size} className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+        <path
+          d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z"
+          stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"
+        />
+      </svg>
+    )
   }
   if (name === 'favorite') {
     return <SemiHeartStroked size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />

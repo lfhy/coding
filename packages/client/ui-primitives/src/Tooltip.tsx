@@ -138,8 +138,9 @@ export function Tooltip({ label, side = 'right', delayMs = 0, disabled = false, 
         onMouseEnter: (e) => {
           children.props.onMouseEnter?.(e)
           triggers.current.hover = true
-          if (!triggers.current.focus) triggers.current.clicked = false
-          if (!triggers.current.clicked) showAfterHoverDelay()
+          // 再次悬停是新的查看动作，即使点击后焦点仍留在同一开关上。
+          triggers.current.clicked = false
+          showAfterHoverDelay()
         },
         onMouseLeave: (e) => {
           children.props.onMouseLeave?.(e)

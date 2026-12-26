@@ -766,10 +766,10 @@ Source: [`packages/compaction/compaction-tool-result-pruner/src/types.ts:4`](../
 
 ## `coding-continuous-mode`
 
-Requires: `agents` · `goals` · `systemPrompt` · `webServer` · `tools`
+Requires: `agents` · `goals` · `systemPrompt` · `tools`
 
 ```ts config-catalog
-/** Built-in continuous mode deployment controls. */
+/** 持续模式的部署选项。 */
 export interface ContinuousModeConfig {
   /** 允许模型在复杂任务中自动开启持续模式。 */
   autoEnable?: boolean
@@ -786,7 +786,7 @@ export interface ContinuousModeConfig {
 }
 ```
 
-Source: [`packages/experimental/continuous-mode/src/index.ts:13`](../packages/experimental/continuous-mode/src/index.ts)
+Source: [`packages/experimental/continuous-mode/src/index.ts:14`](../packages/experimental/continuous-mode/src/index.ts)
 
 <a id="coding-cordis-host-runner"></a>
 

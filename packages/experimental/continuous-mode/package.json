@@ -43,6 +43,7 @@
     "coding-agent": "workspace:^",
     "coding-goal": "workspace:^",
     "coding-invariants": "workspace:^",
+    "coding-session": "workspace:^",
     "coding-system-prompt": "workspace:^",
     "coding-tools": "workspace:^",
     "coding-host-webserver": "workspace:^"
@@ -53,6 +54,7 @@
     "coding-agent": "workspace:^",
     "coding-goal": "workspace:^",
     "coding-invariants": "workspace:^",
+    "coding-session": "workspace:^",
     "coding-system-prompt": "workspace:^",
     "coding-tools": "workspace:^",
     "coding-host-webserver": "workspace:^"

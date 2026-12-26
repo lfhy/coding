@@ -54,7 +54,7 @@ async function tempDir(prefix: string): Promise<string> {
 }
 
 describe('DeepSeekHarness', () => {
-  it('ignores notifications that precede the submitted message receipt', async () => {
+  it('忽略提交回执之前的通知，并保留回执之后的快速模式选择', async () => {
     const notifications = [
       { method: 'session.status', params: { sessionId: 'owned', status: 'running' } },
       {
@@ -84,6 +84,10 @@ describe('DeepSeekHarness', () => {
           },
         },
       },
+      {
+        method: 'session.event',
+        params: { sessionId: 'owned', event: { type: 'fast-mode/change', seq: 1, time: 0, data: { enabled: true } } },
+      },
       { method: 'session.status', params: { sessionId: 'owned', status: 'idle' } },
     ] as HarnessNotification[]
     let closed = false
@@ -107,8 +111,9 @@ describe('DeepSeekHarness', () => {
     const result = await new HarnessSession(harness, 'owned').run('go')
 
     expect(result.notifications.map(notification => notification.method))
-      .toEqual(['session.event', 'session.status'])
-    expect(result.events.map(event => event.type)).toEqual(['agent/inbox/spliced'])
+      .toEqual(['session.event', 'session.event', 'session.status'])
+    expect(result.events.map(event => event.type)).toEqual(['agent/inbox/spliced', 'fast-mode/change'])
+    expect(result.events[1]?.data).toEqual({ enabled: true })
     expect(closed).toBe(true)
   })
 

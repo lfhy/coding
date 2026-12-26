@@ -345,6 +345,18 @@ describe('Tooltip', () => {
     }
   })
 
+  it('点击开关后焦点仍在原处，移出再悬停能重新看到提示', () => {
+    render(<Tooltip label="快速模式"><button type="button">闪电</button></Tooltip>)
+    const button = screen.getByRole('button')
+    fireEvent.mouseEnter(button)
+    fireEvent.focus(button)
+    fireEvent.click(button)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.mouseLeave(button)
+    fireEvent.mouseEnter(button)
+    expect(screen.getByRole('tooltip').textContent).toBe('快速模式')
+  })
+
   it('mouse leave hides the bubble immediately, even while the anchor stays focused', () => {
     render(
       <Tooltip label="Sticky">

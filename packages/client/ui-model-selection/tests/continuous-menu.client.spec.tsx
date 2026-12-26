@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { ComponentType } from 'react'
 import React from 'react'
 import { createSnapshotStore } from 'coding-client-runtime/client'
+import { Icon } from 'coding-client-ui-icons'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
 import { ModelSelect } from '../src/client/ModelSelect.tsx'
 import { zh } from '../src/client/locales.ts'
@@ -23,11 +24,9 @@ interface Handoff {
 
 type Win = { __ModuleLoader__?: { load(h: Handoff): void } }
 
-type ChipProps = { sessionId: string }
-type LabelProps = { model: { name: string }; placement: string; sessionId: string }
-
-let Chip: ComponentType<ChipProps>
-let Label: ComponentType<LabelProps>
+type SessionEntry = ComponentType<{ sessionId: string }>
+let Chip: SessionEntry
+let Label: SessionEntry
 
 beforeAll(() => {
   let handoff: Handoff | undefined
@@ -45,15 +44,16 @@ beforeAll(() => {
   expect(handoff!.id).toBe('coding-continuous-mode')
   const plugin = handoff!.factory((spec) => {
     if (spec === 'react') return React
+    if (spec === 'coding-client-ui-icons') return { Icon }
     throw new Error(`unexpected require: ${spec}`)
   })
   expect(plugin.inject).toEqual(['slots'])
   plugin.apply({
     slots: {
       inject: (_name: string, factory: () => void) => { factory() },
-      register: (options: { name: string }, component: ComponentType<never>) => {
-        if (options.name === 'conversation.input.model.options') Chip = component as unknown as ComponentType<ChipProps>
-        if (options.name === 'conversation.input.model.label') Label = component as unknown as ComponentType<LabelProps>
+      register: (options: { name: string }, component: SessionEntry) => {
+        if (options.name === 'conversation.input.model.options') Chip = component
+        if (options.name === 'conversation.input.model.label') Label = component
         return () => {}
       },
     },
@@ -62,8 +62,6 @@ beforeAll(() => {
 
 beforeEach(() => {
   document.documentElement.lang = 'zh-CN'
-  // jsdom 未安装 canvas 原生实现；测试只关心轨道 DOM 与开关行为。
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
 })
 
 afterEach(() => {
@@ -107,43 +105,39 @@ function okResponse(body: unknown) {
   return { ok: true, json: async () => body } as Response
 }
 
-function renderMenu(initialEnabled = false) {
+function renderMenu(initialEnabled = false, phase = 'work') {
   let enabled = initialEnabled
+  let fastMode = false
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (url.startsWith('/continuous-mode/api-v2/toggle') && init?.method === 'POST') {
+    if (init?.method === 'POST') {
       const body = JSON.parse(typeof init.body === 'string' ? init.body : '') as { enabled: boolean }
-      enabled = body.enabled
-      return okResponse({
-        ok: true,
-        state: { sessionId: 's1', enabled, waiting: enabled, phase: 'work' },
-      })
+      if (url === '/continuous-mode/api-v2/toggle') enabled = body.enabled
+      else if (url === '/continuous-mode/api-v2/fast-mode') fastMode = body.enabled
+      else throw new Error(`unexpected POST: ${url}`)
     }
     return okResponse({
       ok: true,
-      state: { sessionId: 's1', enabled, waiting: false, phase: 'work' },
+      state: { sessionId: 's1', enabled, fastMode, waiting: enabled, phase },
     })
   })
   vi.stubGlobal('fetch', fetchMock)
   const directory = createSnapshotStore<ModelDirectoryState>(directoryState())
-  const renderSlot: React.ComponentProps<typeof ModelSelect>['renderSlot'] = name => (
-    name === 'conversation.input.model.options'
-      ? React.createElement(Chip, { sessionId: 's1' })
-      : name === 'conversation.input.model.label'
-        ? React.createElement(Label, { model: { name: 'DeepSeek-V4-Flash' }, placement: 'trigger', sessionId: 's1' })
-        : null
-  )
+  const renderSlot: React.ComponentProps<typeof ModelSelect>['renderSlot'] = (name, owner) =>
+    React.createElement(name === 'conversation.input.model.options' ? Chip : Label, { ...owner, sessionId: 's1' })
+  const load = vi.fn()
+  const select = vi.fn(async () => true)
   const view = render(<ModelSelect
     locked={false}
     available
     directory={directory}
-    load={vi.fn()}
-    select={vi.fn(async () => true)}
+    load={load}
+    select={select}
     t={translator as never}
     renderSlot={renderSlot}
   />)
   fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
-  return { ...view, menu: screen.getByRole('dialog'), fetchMock }
+  return { ...view, menu: screen.getByRole('dialog'), fetchMock, load, select }
 }
 
 describe('模型菜单中的持续模式开关', () => {
@@ -162,7 +156,7 @@ describe('模型菜单中的持续模式开关', () => {
   })
 
   it('点击右侧 ∞ 开启持续模式并切换为星光轨道与持续标记，再次点击恢复原生滑杆', async () => {
-    const { container, menu, fetchMock } = renderMenu(false)
+    const { menu, fetchMock, load, select } = renderMenu(false)
     fireEvent.click(within(menu).getByRole('switch', { name: '开启持续模式' }))
 
     await waitFor(() => {
@@ -174,17 +168,21 @@ describe('模型菜单中的持续模式开关', () => {
         }),
       )
     })
-    const starlight = () => menu.querySelector('.dsh-continuous-chip__starlight')
-    await waitFor(() => {
-      expect(screen.getByRole('switch', { name: '关闭持续模式' }).getAttribute('aria-checked')).toBe('true')
-      expect(starlight()).not.toBeNull()
-      expect(starlight()!.querySelector('canvas')).not.toBeNull()
-      expect(starlight()!.parentElement).toBe(menu.querySelector('[class*="sliderRow"]'))
-    })
-    await waitFor(() => {
-      expect(screen.getByText('持续')).toBeTruthy()
-    })
+    expect(screen.getByRole('dialog')).toBe(menu)
+    expect(screen.getByRole('switch', { name: '关闭持续模式' }).getAttribute('aria-checked')).toBe('true')
+    expect(menu.querySelector('canvas')).toBeNull()
+    expect(within(menu).queryByRole('slider')).toBeNull()
+    expect(within(menu).queryByText('Max')).toBeNull()
+    expect(within(menu).getByText('Persistent', { selector: 'strong' })).toBeTruthy()
+    const trigger = screen.getByRole('button', { name: /选择模型，当前 DeepSeek-V4-Flash，推理等级 Persistent/ })
+    expect(trigger.textContent).toBe('DeepSeek-V4-FlashPersistent')
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger.textContent).toBe('DeepSeek-V4-FlashPersistent')
+    fireEvent.click(trigger)
+    expect(screen.getByRole('switch', { name: '关闭持续模式' })).toBeTruthy()
 
+    load.mockClear()
     fireEvent.click(screen.getByRole('switch', { name: '关闭持续模式' }))
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -194,9 +192,82 @@ describe('模型菜单中的持续模式开关', () => {
           body: JSON.stringify({ sessionId: 's1', enabled: false }),
         }),
       )
-      expect(starlight()).toBeNull()
       expect(screen.getByRole('switch', { name: '开启持续模式' }).getAttribute('aria-checked')).toBe('false')
     })
-    expect(container.querySelector('[class*="sliderGroup"]')).not.toBeNull()
+    await waitFor(() => { expect(load).toHaveBeenCalledOnce() })
+    expect(select).not.toHaveBeenCalled()
+    expect(screen.getByRole('slider').getAttribute('aria-valuetext')).toBe('Max')
+    expect(screen.queryByText('Persistent')).toBeNull()
+  })
+
+  it('复核阶段保留提示，右上角先退出持续模式再重置为模型默认档位', async () => {
+    const { menu, fetchMock, select } = renderMenu(true, 'audit')
+    const infinity = await within(menu).findByRole('switch', { name: '关闭持续模式' })
+    expect(infinity.title).toContain('独立复查与打磨')
+    expect(within(menu).getByText('Persistent')).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const reset = within(menu).getByRole('button', { name: '重置为默认' })
+    fireEvent.focus(reset)
+    expect(screen.getByRole('tooltip').textContent).toBe('重置为默认')
+    fireEvent.click(reset)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    await waitFor(() => { expect(within(menu).getByRole('slider').getAttribute('aria-valuetext')).toBe('Max') })
+    expect(select).toHaveBeenCalledWith({ provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+    expect(fetchMock).toHaveBeenLastCalledWith('/continuous-mode/api-v2/toggle',
+      expect.objectContaining({ body: JSON.stringify({ sessionId: 's1', enabled: false }) }))
+  })
+
+  it('开启失败时菜单与触发器一起回到原生档位', async () => {
+    const { menu, fetchMock } = renderMenu()
+    fetchMock.mockRejectedValueOnce(new Error('连接失败'))
+    fireEvent.click(within(menu).getByRole('switch', { name: '开启持续模式' }))
+    await waitFor(() => { expect(within(menu).getByRole('switch').title).toBe('连接失败') })
+    expect(within(menu).getByRole('slider').getAttribute('aria-valuetext')).toBe('Max')
+    expect(screen.getByRole('button', { name: /选择模型，当前 .*推理等级 Max/ })).toBeTruthy()
+    expect(screen.queryByText('Persistent')).toBeNull()
+  })
+
+  it('等待切换时保留弹层和开关焦点，重复点击不再发请求', async () => {
+    const { menu, fetchMock } = renderMenu()
+    const request = Promise.withResolvers<Response>()
+    fetchMock.mockImplementationOnce(async () => request.promise)
+    const infinity = within(menu).getByRole('switch')
+    fireEvent.mouseDown(infinity, { button: 0 })
+    fireEvent.click(infinity)
+    expect(document.activeElement).toBe(infinity)
+    expect(infinity.getAttribute('aria-disabled')).toBe('true')
+    expect(within(menu).getByText('Persistent')).toBeTruthy()
+    fireEvent.click(infinity)
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+
+    request.resolve(okResponse({ ok: true, state: { sessionId: 's1', enabled: true, fastMode: false, phase: 'work' } }))
+    await waitFor(() => { expect(infinity.getAttribute('aria-disabled')).toBe('false') })
+    expect(screen.getByRole('dialog')).toBe(menu)
+    expect(document.activeElement).toBe(infinity)
+  })
+
+  it('闪电独立控制快速模式，切换持续模式时保持点亮，不提交模型档位', async () => {
+    const { menu, fetchMock, select } = renderMenu()
+    const fast = within(menu).getByRole('button', { name: '快速模式' })
+    expect(fast.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.focus(fast)
+    expect(screen.getByRole('tooltip').textContent).toBe('1.5 倍速度\n用量更多')
+    fireEvent.click(fast)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    await waitFor(() => { expect(fast.getAttribute('aria-disabled')).toBe('false') })
+    expect(fetchMock).toHaveBeenLastCalledWith('/continuous-mode/api-v2/fast-mode', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ sessionId: 's1', enabled: true }),
+    }))
+    expect(fast.getAttribute('aria-pressed')).toBe('true')
+    expect(within(menu).getByRole('slider').getAttribute('aria-valuetext')).toBe('Max')
+    fireEvent.click(within(menu).getByRole('switch'))
+    await waitFor(() => { expect(fast.getAttribute('aria-disabled')).toBe('false') })
+    expect(fast.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(fast)
+    await waitFor(() => { expect(fast.getAttribute('aria-disabled')).toBe('false') })
+    expect(fast.getAttribute('aria-pressed')).toBe('false')
+    expect(within(menu).getByText('Persistent')).toBeTruthy()
+    expect(select).not.toHaveBeenCalled()
   })
 })
