@@ -1,11 +1,11 @@
-// 运行时实现沿用 JavaScript 形状，边界由包导出类型和运行时校验负责。
 /* oxlint-disable -- 该 Host 服务包含动态 Cordis/Agent 适配层，需保留其运行时判别。 */
 // @ts-nocheck
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
+import { resolveDshHome } from 'coding-home-paths'
 import { FAST_MODE_PROMPT, FastMode } from './fast-mode.ts'
 
 export const name = 'coding-continuous-mode'
@@ -566,10 +566,14 @@ export class ContinuousModeService {
     }
     this.autoToolRegistered = false
     this.logger = options.logger ?? ctx.logger ?? console
-    this.stateDir = options.stateDir ?? join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'continuous-mode')
+    const home = resolveDshHome()
+    this.stateDir = options.stateDir ?? join(home, 'continuous-mode')
     this.stateFile = join(this.stateDir, 'state.json')
     this.records = new Map()
     this.fastMode = new FastMode()
+    this.defaults = { fastMode: false, persistent: false }
+    this.blankAgents = new WeakSet()
+    this.startingModes = new WeakMap()
     this.suppressed = new Set()
     this.pendingTeamRestores = new Set()
     this.teamRestoreChains = new Map()
@@ -581,7 +585,7 @@ export class ContinuousModeService {
     const profileName = process.env.DSH_PROFILE || 'desktop'
     this.companionDir = options.companionDir
       ?? process.env.DSH_PROFILE_DIR
-      ?? (process.env.DSH_HOME ? join(process.env.DSH_HOME, 'profiles', profileName) : join(homedir(), '.dsh', 'profiles', profileName))
+      ?? join(home, 'profiles', profileName)
     this.companionCacheMs = boundedInteger(options.companionCacheMs, 15000, 0, 10 * 60 * 1000)
     this.companionCache = undefined
     const reviewTimeoutMinutes = boundedInteger(
@@ -693,6 +697,47 @@ export class ContinuousModeService {
     return Number.isFinite(header.delegationDepth) && header.delegationDepth > 0
   }
 
+  /**
+   * 标记可复用的空白入口。已有对话、分支和委派任务沿用各自的状态。
+   * @param agent 刚装配或从持久化记录恢复的会话 Agent。
+   * @returns 无返回值。
+   */
+  trackBlank(agent) {
+    const { session } = agent
+    if (session.transient || this.isDelegatedAgent(agent) || session.header.parentSession !== undefined) return
+    if (session.events.some(event => event.type === 'turn/start' || event.type === 'request/header' || event.type === 'image-gen/created'
+      || event.type === 'goal/change')) return
+    this.blankAgents.add(agent)
+  }
+
+  /**
+   * 判断空白会话能否沿用持续模式偏好。已存在的运行或停止记录优先。
+   * @param agent 当前会话的 Agent，尚未恢复时为空。
+   * @returns 是否应在首次真人输入时启动新的持续任务。
+   */
+  inheritsPersistent(agent) {
+    return this.defaults.persistent && this.blankAgents.has(agent) && this.supportsBlindReview()
+      && !this.records.has(agent.id) && !this.suppressed.has(agent.id) && !this.lastStops.has(agent.id)
+  }
+
+  /**
+   * 领取第一条真人输入时，在组装提示词前同步固定两项选择，此时才开始持续任务计时。
+   * @param payload 输入被领取时的会话、消息和轮次。
+   * @returns 无返回值。首步会等待持续模式的异步准备。
+   */
+  claimModes({ agent, message, turn }) {
+    if (!this.blankAgents.has(agent)) return
+    const persistent = this.inheritsPersistent(agent)
+    this.blankAgents.delete(agent)
+    if (turn !== 1 || message.source.kind !== 'user') return
+    if (this.fastMode.enabled(agent.session, this.defaults.fastMode)) this.fastMode.set(agent.session, true)
+    if (!persistent) return
+    const start = this.changeEnabled(agent.id, true, 'inherited')
+    this.startingModes.set(agent, start)
+    start.catch(error => this.logger.warn?.(`[continuous-mode] could not start persistent mode: ${errorText(error)}`))
+      .finally(() => { this.startingModes.delete(agent) })
+  }
+
   registerTool() {
     if (this.unregisterTool || this.disposed || !this.tools || typeof this.tools.register !== 'function') {
       if (!this.disposed) this.logger.warn?.('[continuous-mode] tools.register is unavailable; automatic enabling was not registered')
@@ -780,6 +825,14 @@ export class ContinuousModeService {
     const sessions = parsed?.version === STATE_VERSION && parsed.sessions && typeof parsed.sessions === 'object'
       ? parsed.sessions
       : {}
+    if (parsed?.version === STATE_VERSION && parsed.defaults !== undefined) {
+      const defaults = parsed.defaults
+      if (typeof defaults?.fastMode === 'boolean' && typeof defaults.persistent === 'boolean') {
+        this.defaults = { fastMode: defaults.fastMode, persistent: defaults.persistent }
+      } else {
+        this.logger.warn?.('[continuous-mode] state.json defaults.fastMode and defaults.persistent must be booleans')
+      }
+    }
     for (const [sessionId, saved] of Object.entries(sessions)) {
       if (!sessionId || !saved || typeof saved !== 'object') continue
       const rec = { phase: saved.phase === AUDIT_PHASE ? AUDIT_PHASE : WORK_PHASE }
@@ -846,7 +899,7 @@ export class ContinuousModeService {
     }
   }
 
-  async writeNow() {
+  async writeNow(defaults = this.defaults) {
     const sessions = {}
     for (const [sessionId, rec] of this.records) {
       const saved = {}
@@ -864,7 +917,7 @@ export class ContinuousModeService {
       if (rec.effortRestore) saved.effortRestore = { ...rec.effortRestore }
       sessions[sessionId] = saved
     }
-    const state = { version: STATE_VERSION, sessions }
+    const state = { version: STATE_VERSION, sessions, defaults }
     if (this.suppressed.size) state.suppressed = [...this.suppressed]
     if (this.pendingTeamRestores.size) state.teamRestores = [...this.pendingTeamRestores]
     if (this.lastStops.size) {
@@ -879,8 +932,17 @@ export class ContinuousModeService {
     await rename(temp, this.stateFile)
   }
 
-  persist() {
-    const next = this.writeChain.catch(() => {}).then(() => this.writeNow())
+  /**
+   * 在同一写入队列中合并手动选择，避免不同会话同时修改时覆盖另一项。
+   * @param preference 本次更新的开关，自动任务保存进度时省略。
+   * @returns 写入成功后偏好才对新会话生效，写入失败时拒绝。
+   */
+  persist(preference?: { fastMode?: boolean; persistent?: boolean }) {
+    const next = this.writeChain.catch(() => {}).then(async () => {
+      const defaults = preference ? { ...this.defaults, ...preference } : this.defaults
+      await this.writeNow(defaults)
+      this.defaults = defaults
+    })
     this.writeChain = next
     return next
   }
@@ -1768,6 +1830,10 @@ export class ContinuousModeService {
 
   onSessionEvent(session, event) {
     const sessionId = session?.id
+    if (event?.type === 'turn/end' || event?.type === 'image-gen/created' || event?.type === 'goal/change') {
+      const agent = this.agents.get(sessionId)
+      if (agent?.session === session) this.blankAgents.delete(agent)
+    }
     const rec = sessionId && this.records.get(sessionId)
     if (!rec || !event) return
     if (
@@ -2038,6 +2104,7 @@ export class ContinuousModeService {
     await this.ready
     const rec = this.records.get(sessionId)
     const agent = this.agents.get(sessionId)
+    const inherited = this.inheritsPersistent(agent)
     const goal = agent ? this.goals.get(agent) : undefined
     const companion = await this.inspectCompanion()
     const stop = rec ? null : this.lastStops.get(sessionId) ?? null
@@ -2049,11 +2116,12 @@ export class ContinuousModeService {
     )
     return {
       sessionId,
-      enabled: Boolean(rec),
-      fastMode: Boolean(agent && !this.isDelegatedAgent(agent) && this.fastMode.enabled(agent.session)),
-      waiting,
+      enabled: Boolean(rec) || inherited,
+      fastMode: Boolean(agent && !this.isDelegatedAgent(agent)
+        && this.fastMode.enabled(agent.session, this.blankAgents.has(agent) && this.defaults.fastMode)),
+      waiting: waiting || inherited,
       paused: rec?.suspended === true,
-      phase: rec?.phase ?? null,
+      phase: rec?.phase ?? (inherited ? WORK_PHASE : null),
       reviewing,
       stage: rec?.stage ?? null,
       iteration: rec?.iteration ?? 0,
@@ -2285,9 +2353,25 @@ export class ContinuousModeService {
 
   async setEnabled(sessionId, enabled, options = {}) {
     await this.ready
+    const origin = options.origin === 'auto' ? 'auto' : 'manual'
+    const result = await this.changeEnabled(sessionId, enabled, origin)
+    const agent = this.agents.get(sessionId)
+    if (origin === 'manual' && result.enabled === enabled && agent && !agent.session.transient && !this.isDelegatedAgent(agent)) {
+      await this.persist({ persistent: enabled })
+    }
+    return result
+  }
+
+  /**
+   * 在首次提示词组装前同步建立运行记录，继承或自动开启时不改写手动偏好。
+   * @param sessionId 当前会话。
+   * @param enabled 目标状态。
+   * @param origin 手动选择、从偏好继承或由模型自动开启。
+   * @returns 本次切换后的会话状态。
+   */
+  async changeEnabled(sessionId, enabled, origin) {
     if (this.disposed) throw new HttpError(503, 'continuous mode service is stopping')
     const agent = this.agents.get(sessionId)
-    const origin = options.origin === 'auto' ? 'auto' : 'manual'
     if (enabled) {
       if (!agent) throw new HttpError(404, 'session is not active')
       if (!this.supportsBlindReview()) {
@@ -2318,7 +2402,7 @@ export class ContinuousModeService {
         try {
           await this.persist()
         } catch (error) {
-          if (origin === 'auto') this.records.delete(sessionId)
+          if (this.records.get(sessionId) === rec) this.records.delete(sessionId)
           throw new HttpError(500, `could not persist continuous mode: ${errorText(error)}`)
         }
       }
@@ -2339,8 +2423,7 @@ export class ContinuousModeService {
     let changed = false
     if (origin === 'manual' && this.suppressAutomatic(sessionId)) changed = true
     if (rec) {
-      // Restore the user's own reasoning setting immediately; do not leave it
-      // raised if a native pause or state write below takes time.
+      // 立即还原原生档位，不等待目标暂停或状态写入。
       this.stopRecord(agent, sessionId, origin === 'auto' ? 'auto-disabled' : 'disabled')
       changed = true
     }
@@ -2394,9 +2477,11 @@ export class ContinuousModeService {
           await this.ready
           if (this.disposed) throw new HttpError(503, 'continuous mode service is stopping')
           const agent = this.agents.get(sessionId)
-          if (!agent) throw new HttpError(404, 'session is not active')
+          if (!agent || agent.session.transient) throw new HttpError(404, 'session is not active')
           if (this.isDelegatedAgent(agent)) throw new HttpError(403, 'fast mode is unavailable for delegated agents')
-          this.fastMode.set(agent.session, body.enabled)
+          const previous = this.fastMode.enabled(agent.session, this.blankAgents.has(agent) && this.defaults.fastMode)
+          await this.persist({ fastMode: body.enabled })
+          this.fastMode.set(agent.session, body.enabled, previous)
           writeJson(response, 200, { ok: true, state: await this.status(sessionId) })
         } else {
           const state = await this.setEnabled(sessionId, body.enabled)
@@ -2469,7 +2554,13 @@ function readAutoEnable(config) {
   return value === true
 }
 
-export function apply(ctx, config: ContinuousModeConfig = {}) {
+/**
+ * 在开放菜单和新会话入口前恢复状态，避免首次请求使用未加载的偏好。
+ * @param ctx 插件上下文。
+ * @param config 部署配置。
+ * @returns 状态读取和监听器注册完成后结算。
+ */
+export async function apply(ctx, config: ContinuousModeConfig = {}) {
   const previous = activeServices.get(ctx)
   if (previous) {
     try {
@@ -2494,8 +2585,17 @@ export function apply(ctx, config: ContinuousModeConfig = {}) {
       }
     }
   })
-  // 无界面宿主也要能按会话日志组装提示词。菜单路由仅随 Web 服务注册和卸载。
+  await service.ready
+  // 只有桌面与 Web 的普通空白会话使用模型菜单偏好。无界面任务继续按自己的会话记录运行。
   ctx.inject(['webServer'], (webCtx) => {
+    for (const agent of service.agents.roots()) service.trackBlank(agent)
+    webCtx.on('agent/session-start', ({ agent }) => service.trackBlank(agent))
+    webCtx.on('agent/inbox/claimed', payload => service.claimModes(payload))
+    webCtx.on('agent/pre-step', async ({ agent }, next) => {
+      const pending = service.startingModes.get(agent)
+      if (pending) await pending
+      return next()
+    })
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'prefix',
       path: API_PREFIX,

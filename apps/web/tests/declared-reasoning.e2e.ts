@@ -602,6 +602,76 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('新对话分别继承闪电与 ∞，首条请求生效，原对话不受后续选择影响', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-mode-defaults'))
+    const trigger = page.getByRole('button', { name: /^选择模型，当前/ })
+    const effort = page.getByRole('dialog', { name: '推理等级与当前模型' })
+    const fast = effort.getByRole('button', { name: '快速模式' })
+    const slider = effort.getByRole('slider')
+    const settled = () => expect.poll(() => effort.getAttribute('aria-busy')).toBe('false')
+    const flash = (await readFile(join(SNAPSHOT_DIR, 'fast-mode.expected.md'), 'utf8')).trim()
+    const setup = '## Persistent quality mode — autonomous objective setup'
+    const seen = new Set(selections.map(item => String(item.sessionId)))
+    const original = selections.at(-1)?.sessionId
+    if (typeof original !== 'string') throw new Error('缺少原会话标识')
+    const sendInNew = async (persistent: boolean, fastMode: boolean) => {
+      const firstStatus = page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return url.pathname === '/continuous-mode/api-v2/status' && !seen.has(url.searchParams.get('sessionId') ?? '')
+      }, { timeout: 15_000 })
+      await page.getByRole('button', { name: '新建对话', exact: true }).first().click()
+      const id = new URL((await firstStatus).url()).searchParams.get('sessionId')
+      if (!id) throw new Error('新会话缺少会话标识')
+      seen.add(id)
+      const agent = scaffold.ctx.agents.get(SessionId(id))
+      if (!agent) throw new Error('新会话尚未加载')
+      await trigger.click()
+      await settled()
+      await expect.poll(() => fast.getAttribute('aria-pressed')).toBe(String(fastMode))
+      await expect.poll(async () => await slider.getAttribute('aria-valuetext') === 'Persistent').toBe(persistent)
+      expect(scaffold.ctx.goals.get(agent)).toBeUndefined()
+      await page.keyboard.press('Escape')
+      const index = adapter.prompts.length
+      const input = page.locator('textarea:visible:enabled').first()
+      await input.fill(`验证新对话 ${String(index)}`)
+      await input.press('Enter')
+      await expect.poll(() => adapter.prompts.length, { timeout: 15_000 }).toBe(index + 1)
+      await agent.whenIdle()
+      const prompt = adapter.prompts[index]
+      expect(prompt?.includes(flash)).toBe(fastMode)
+      expect(prompt?.includes(setup)).toBe(persistent)
+      expect(foldRequestHeader(agent.session.events)?.system).toBe(prompt)
+      expect(agent.session.events.filter(event => event.type === 'fast-mode/change')).toHaveLength(fastMode ? 1 : 0)
+      await trigger.click()
+      await settled()
+      return agent
+    }
+    await trigger.click()
+    await settled()
+    await fast.click()
+    await settled()
+    await slider.press('End')
+    await settled()
+    const first = await sendInNew(true, true)
+    await fast.click()
+    await settled()
+    await sendInNew(true, false)
+    await effort.getByRole('button', { name: '重置为默认' }).click()
+    await settled()
+    await fast.click()
+    await settled()
+    await sendInNew(false, true)
+    await fast.click()
+    await settled()
+    await sendInNew(false, false)
+    await page.keyboard.press('Escape')
+    for (const [id, fastMode] of [[original, true], [first.id, false]] as const) {
+      const old = await page.request.get(`${scaffold.baseUrl}/continuous-mode/api-v2/status?sessionId=${encodeURIComponent(id)}`)
+      expect(await old.json()).toMatchObject({ ok: true, state: { enabled: true, fastMode } })
+    }
+    expect(tripwire.pageErrors).toEqual([])
+  }, 90_000)
+
   it('matches the refreshed accessible snapshot', async () => {
     await compareOrRefreshGolden(UI_EXPECTED, effortSnapshot, MODE)
   })

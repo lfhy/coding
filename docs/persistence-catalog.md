@@ -468,7 +468,7 @@ Source: [`packages/compaction/compaction/src/types.ts:33`](../packages/compactio
 #### `fast-mode/change` — log-only
 
 ```ts persistence-catalog
-/** 当前会话的快速模式开关，仅记录状态。最后一次选择生效，未选择时关闭。 */
+/** 当前会话实际使用的快速模式开关，包含首次输入时从新会话偏好继承的选择。 */
 'fast-mode/change': { enabled: boolean }
 ```
 

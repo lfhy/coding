@@ -3,7 +3,7 @@ import type { Session, SessionEvent } from 'coding-session'
 
 declare module 'coding-session/types' {
   interface SessionEventMap {
-    /** 当前会话的快速模式开关，仅记录状态。最后一次选择生效，未选择时关闭。 */
+    /** 当前会话实际使用的快速模式开关，包含首次输入时从新会话偏好继承的选择。 */
     'fast-mode/change': { enabled: boolean }
   }
 }
@@ -29,30 +29,31 @@ export function readFastMode(event: FastModeChange): boolean {
 
 /** 按会话对象缓存日志投影，恢复会话时重建，轮询和每步提示词组装不重复扫描历史。 */
 export class FastMode {
-  private readonly values = new WeakMap<Session, boolean>()
+  private readonly values = new WeakMap<Session, boolean | undefined>()
 
   /**
    * 获取当前会话的快速模式状态。
    * @param session 当前会话。
-   * @returns 最后一次选择，无记录时返回关闭。
+   * @param fallback 尚无记录时的值。仅空白会话预览使用新会话偏好。
+   * @returns 已有会话始终以日志为准，显式关闭优先于默认开启。
    */
-  enabled(session: Session): boolean {
-    const cached = this.values.get(session)
-    if (cached !== undefined) return cached
-    const last = session.events.findLast(event => event.type === 'fast-mode/change')
-    const enabled = last !== undefined && readFastMode(last)
-    this.values.set(session, enabled)
-    return enabled
+  enabled(session: Session, fallback = false): boolean {
+    if (!this.values.has(session)) {
+      const last = session.events.findLast(event => event.type === 'fast-mode/change')
+      this.values.set(session, last === undefined ? undefined : readFastMode(last))
+    }
+    return this.values.get(session) ?? fallback
   }
 
   /**
    * 仅当选择变化时写入日志，由会话的持久化策略在模型请求前创建检查点。
    * @param session 当前会话。
    * @param enabled 用户选定的状态。
+   * @param fallback 空白会话中尚未写入日志的预览状态。
    * @returns 无返回值。
    */
-  set(session: Session, enabled: boolean): void {
-    if (this.enabled(session) === enabled) return
+  set(session: Session, enabled: boolean, fallback = false): void {
+    if (this.enabled(session, fallback) === enabled) return
     session.append('fast-mode/change', { enabled })
     this.values.set(session, enabled)
   }

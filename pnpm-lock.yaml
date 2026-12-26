@@ -5894,6 +5894,9 @@ importers:
       coding-goal:
         specifier: workspace:^
         version: link:../../goal/goal
+      coding-home-paths:
+        specifier: workspace:^
+        version: link:../../util/home-paths
       coding-host-webserver:
         specifier: workspace:^
         version: link:../../host/webserver
