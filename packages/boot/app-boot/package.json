@@ -31,9 +31,6 @@
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
-  "dependencies": {
-    "js-yaml": "^4.2.0"
-  },
   "peerDependencies": {
     "@deepseek-ai/cordis-plugin-group": "workspace:^",
     "@deepseek-ai/cordis-plugin-hmr": "workspace:^",
@@ -60,7 +57,6 @@
     "coding-invariants": "workspace:^",
     "coding-home-paths": "workspace:^",
     "coding-system-prompt": "workspace:^",
-    "@types/js-yaml": "^4.0.9",
     "@deepseek-ai/cordis": "workspace:^"
   }
 }

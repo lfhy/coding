@@ -530,7 +530,7 @@ async ready(): Promise<void>
 
 Types: [McpConnectionSummary](../../packages/mcp/mcp-manager/README.md) · [McpServerConfig](../../packages/mcp/mcp-config/README.md) · [McpServerStatus](../../packages/mcp/mcp-config/README.md) · [McpTestResult](../../packages/mcp/mcp-config/README.md)
 
-Source: [`packages/mcp/mcp-manager/src/index.ts:86`](../../packages/mcp/mcp-manager/src/index.ts)
+Source: [`packages/mcp/mcp-manager/src/index.ts:94`](../../packages/mcp/mcp-manager/src/index.ts)
 
 <a id="ctxtools--toolruntime"></a>
 

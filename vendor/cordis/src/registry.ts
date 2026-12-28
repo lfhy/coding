@@ -3,7 +3,7 @@ import type { Dict } from '@deepseek-ai/cosmokit'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
 import { Fiber } from './fiber.ts'
-import { buildOuterStack, DisposableList, symbols, withProps } from './utils.ts'
+import { buildOuterStack, DisposableList, normalizeServiceName, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Plugin) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -20,7 +20,7 @@ export type Inject<M = Dict> = (keyof M)[] | { [K in keyof M]?: M[K] }
 
 /** Context keys that correspond to services with typed intercept config. */
 export type InjectKey = keyof {
-  [K in keyof Context & string as Context[K] extends { [symbols.config]: any } ? K : never]: any
+  [K in keyof Context & string as Context[K] extends { [symbols.metadata]: any } ? K : never]: any
 }
 
 /**
@@ -31,10 +31,10 @@ export type InjectKey = keyof {
  */
 /**
  * @param name — the required service name.
- * @param config — optional intercept config applied for that service.
+ * @param config — optional intercept metadata injected for that service.
  * @returns the class or method decorator.
  */
-export function Inject<K extends InjectKey>(name: K, config?: Context[K] extends { [symbols.config]: infer T } ? T : never) {
+export function Inject<K extends InjectKey>(name: K, config?: Context[K] extends { [symbols.metadata]: infer T } ? T : never) {
   return function (value: any, decorator: ClassDecoratorContext<any> | ClassMethodDecoratorContext<any>) {
     if (decorator.kind === 'class') {
       if (!Object.hasOwn(value, 'inject')) {
@@ -43,7 +43,7 @@ export function Inject<K extends InjectKey>(name: K, config?: Context[K] extends
       }
       value.inject[name] = config
     } else if (decorator.kind === 'method') {
-      const inject = (value[symbols.metadata] ??= {}).inject ??= Object.create(null)
+      const inject = (value[symbols.decorator] ??= {}).inject ??= Object.create(null)
       inject[name] = config
       decorator.addInitializer(function () {
         const property = this[symbols.tracker]?.property
@@ -72,16 +72,16 @@ export namespace Inject {
     if (!inject) return result
     if (Array.isArray(inject)) {
       for (const name of inject) {
-        result[name] = null
+        result[normalizeServiceName(name)] = null
       }
     } else if (Reflect.has(inject, symbols.checkProto)) {
       Object.assign(result, resolve(Object.getPrototypeOf(inject)))
       for (const name of Object.keys(inject)) {
-        result[name] = inject[name] ?? null
+        result[normalizeServiceName(name)] = inject[name] ?? null
       }
     } else {
       for (const name of Object.keys(inject)) {
-        result[name] = inject[name] ?? null
+        result[normalizeServiceName(name)] = inject[name] ?? null
       }
     }
     return result

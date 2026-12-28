@@ -1,6 +1,8 @@
 import { Context, Service } from '@deepseek-ai/cordis'
+import { isNullable } from '@deepseek-ai/cosmokit'
 import { Entry, type EntryOptions } from './entry.ts'
 import { EntryTree } from './tree.ts'
+import { EntryValidationError, formatIssues, formatLocation, relocate, validateOptions, type Issue } from './utils.ts'
 
 /** Runtime owner for a list of child loader entries. */
 export class EntryGroup {
@@ -17,7 +19,13 @@ export class EntryGroup {
     return this.ctx
   }
 
+  /**
+   * Create or replace the entry for `options`. Invalid options reject with `EntryValidationError` and dispose any entry already registered under their id.
+   * @returns The full entry id.
+   */
   async create(options: Omit<EntryOptions, 'id'>) {
+    const issues = validateOptions(options, EntryTree.sep)
+    if (issues.length) throw this._reject(options as EntryOptions, issues)
     const id = this.tree.ensureId(options)
     const existing = this.tree.store[id]
     const entry: Entry = existing ?? (this.tree.store[id] = new Entry(this.ctx.loader))
@@ -39,6 +47,25 @@ export class EntryGroup {
     return entry.id
   }
 
+  /** 配置条目的源位置及其外层装配路径。 */
+  getOuterStack(id: string): string[] {
+    const location = this.tree.getLocation(id, [])
+    const frames = location ? [`    at ${id} (${formatLocation(location)})`] : []
+    return [...frames, ...this.ctx.fiber.entry?.getOuterStack() ?? []]
+  }
+
+  private _reject(options: EntryOptions, issues: Issue[]) {
+    const error = new EntryValidationError(issues)
+    const id = options?.id
+    if (isNullable(id)) return error
+    // unregistered first, so the disposal is not taken for a self-dispose
+    const frames = this.getOuterStack(id)
+    if (!frames.length) return error
+    const locate = (path: PropertyKey[]) => this.tree.getLocation(id, path)
+    relocate(error, formatIssues('invalid entry options', issues, locate), frames)
+    return error
+  }
+
   unlink(options: EntryOptions) {
     const config = this.data
     const index = config.indexOf(options)
@@ -47,12 +74,12 @@ export class EntryGroup {
 
   async remove(id: string, isDispose = false) {
     const entry = this.tree.store[id]
-    if (!entry) return
+    if (!entry || entry.parent !== this) return
+    delete this.tree.store[id]
     await entry._dispose()
     if (!isDispose) {
       this.unlink(entry.options)
     }
-    delete this.tree.store[id]
     this.context.emit('loader/partial-dispose', entry, entry.options, false)
   }
 
@@ -60,6 +87,8 @@ export class EntryGroup {
     const oldConfig = this.data as EntryOptions[]
     const seen = new Set<string>()
     for (const options of config) {
+      const issues = validateOptions(options, EntryTree.sep)
+      if (issues.length) throw this._reject(options, issues)
       const id = this.tree.ensureId(options)
       if (seen.has(id)) throw new TypeError(`duplicate loader entry id: ${id}`)
       seen.add(id)
@@ -78,27 +107,15 @@ export class EntryGroup {
         .map(outcome => outcome.reason)
       if (failures.length === 1) throw failures[0]
       if (failures.length > 1) throw new AggregateError(failures, 'loader entries failed to apply')
-      for (const id of Object.keys(oldMap)) {
-        if (!newMap[id]) await this.remove(id, true)
-      }
+      await Promise.all(Object.keys(oldMap).filter(id => !newMap[id]).map(id => this.remove(id, true)))
       this.data = config
     } catch (error) {
-      const rollbackErrors: unknown[] = []
-      for (const id of Object.keys(newMap).reverse()) {
-        if (oldMap[id]) continue
-        try {
-          await this.remove(id, true)
-        } catch (rollbackError) {
-          rollbackErrors.push(rollbackError)
-        }
-      }
-      for (const options of oldConfig) {
-        try {
-          await this.create(options)
-        } catch (rollbackError) {
-          rollbackErrors.push(rollbackError)
-        }
-      }
+      const removals = await Promise.allSettled(Object.keys(newMap)
+        .filter(id => !oldMap[id]).map(id => this.remove(id, true)))
+      const restorations = await Promise.allSettled(oldConfig.map(options => this.create(options)))
+      const rollbackErrors = [...removals, ...restorations]
+        .filter((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
+        .map(outcome => outcome.reason)
       this.data = oldConfig
       if (rollbackErrors.length) throw new AggregateError([error, ...rollbackErrors], 'loader entry rollback failed')
       throw error
@@ -106,9 +123,8 @@ export class EntryGroup {
   }
 
   async stop() {
-    for (const options of this.data) {
-      await this.remove(options.id, true)
-    }
+    // 先同时发起释放，再等待全部依赖卸载，避免服务提供方等待尚未开始释放的依赖方。
+    await Promise.all(this.data.map(options => this.remove(options.id, true)))
   }
 }
 

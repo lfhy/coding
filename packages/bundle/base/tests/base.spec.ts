@@ -8,9 +8,8 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import * as yaml from 'js-yaml'
 import { Context } from '@deepseek-ai/cordis'
-import Include, { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import Include, { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import Loader, { evaluate } from '@deepseek-ai/cordis-plugin-loader'
 import SessionStore from '../../../core/session/src/index.ts'
 import LocalSubprocessRuntime from '../../../subprocess/subprocess-local/src/index.ts'
@@ -27,16 +26,14 @@ interface BrowserRow {
 }
 
 function browserRows(): BrowserRow[] {
-  const patches = yaml.load(readFileSync(resolve(baseRoot, 'cordis.patch.yml'), 'utf8'),
-    { schema: entryListSchema }) as { insert?: BrowserRow[] }[]
+  const patches = parseEntryYaml(readFileSync(resolve(baseRoot, 'cordis.patch.yml'), 'utf8')) as { insert?: BrowserRow[] }[]
   const rows = patches.flatMap(patch => patch.insert ?? [])
   const selected = rows.filter(row => row.id === 'browser-ego-host')
   expect(selected).toEqual([{ id: 'browser-ego-host', name: 'coding-browser-ego-host' }])
   expect(rows.map(row => row.id)).not.toContain('browser-playwright')
   expect(rows.map(row => row.id)).not.toContain('browser-electron')
   for (const mode of ['web-app', 'headless']) {
-    const modePatch = yaml.load(readFileSync(resolve(baseRoot, `../${mode}/cordis.patch.yml`), 'utf8'),
-      { schema: entryListSchema }) as { id?: string; insert?: BrowserRow[] }[]
+    const modePatch = parseEntryYaml(readFileSync(resolve(baseRoot, `../${mode}/cordis.patch.yml`), 'utf8')) as { id?: string; insert?: BrowserRow[] }[]
     const modeRows = modePatch.flatMap(patch => patch.insert ?? [])
     expect(modeRows.map(row => row.id), `${mode} must inherit the base browser service`).not.toContain('browser-ego-host')
     expect(modeRows.map(row => row.id), `${mode} must not mount legacy providers`).not.toContain('browser-playwright')
@@ -105,9 +102,8 @@ describe('dsh-base bundle', () => {
       dsh?: { bundle?: { patch?: string } }
     }
     expect(manifest.dsh?.bundle?.patch).toBe('./cordis.patch.yml')
-    const parsed = yaml.load(
+    const parsed = parseEntryYaml(
       readFileSync(resolve(root, manifest.dsh!.bundle!.patch!), 'utf8'),
-      { schema: entryListSchema },
     )
     expect(Array.isArray(parsed)).toBe(true)
     // base 层只在空 profile 根插入一次行集合。
@@ -132,9 +128,8 @@ describe('dsh-base bundle', () => {
 
   it('gates each shell stack by platform with a symmetric disabled expression', () => {
     const root = fileURLToPath(new URL('..', import.meta.url))
-    const parsed = yaml.load(
+    const parsed = parseEntryYaml(
       readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8'),
-      { schema: entryListSchema },
     )
     if (!Array.isArray(parsed)) throw new TypeError('base patch must parse to a patch list')
     const rows = parsed.flatMap((patch): Record<string, unknown>[] =>

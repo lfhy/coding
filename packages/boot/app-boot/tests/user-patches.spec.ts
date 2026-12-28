@@ -285,8 +285,9 @@ describe('boot with user patches', () => {
     const ctx = await boot(NAME, writeTree(dir), loadOptionalPatches(NAME, join(userDir, PROFILE_PATCH_FILENAME)))
     try {
       const noop = [...ctx.loader.entries()].find(entry => entry.options.id === 'noop')
-      // The mounted plugin received the interpolated environment value.
-      expect(noop?.fiber?.config).toEqual({ value: 'user-value' })
+      // Loader 保留插值前的表达式，插件只接收本次激活求值后的配置。
+      expect(noop?.fiber?.rawConfig).toEqual({ value: { __jsExpr: 'process.env.DSH_APP_BOOT_USER_SPEC' } })
+      expect(noop?.fiber?.effectiveConfig).toEqual({ value: 'user-value' })
       expect([...ctx.loader.entries()].some(entry => entry.options.id === 'user-extra')).toBe(true)
     } finally {
       await ctx.fiber.dispose()

@@ -224,7 +224,7 @@ describe('GoalService creation and replay', () => {
     await fiber.dispose()
     expect(ctx.get('goals')).toBeUndefined()
     agentEvents(ctx, stub.agent).emit('agent/session-start', { source: 'resume' })
-    expect(first.get(stub.agent)).toMatchObject({ id: goal.id, activation: 'armed' })
+    expect(() => first.get(stub.agent)).toThrow('cannot get required service "agents" in inactive context')
 
     await ctx.plugin(GoalService)
     expect(ctx.goals).not.toBe(first)

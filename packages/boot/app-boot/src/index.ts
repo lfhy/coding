@@ -10,10 +10,9 @@ import { pathToFileURL } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
-import * as yaml from 'js-yaml'
 import { Context, type FiberState } from '@deepseek-ai/cordis'
 import Loader, { type Entry, type EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
-import Include, { applyEntryPatches, entryListSchema, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
+import Include, { applyEntryPatches, parseEntryYaml, stringifyEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import Group from '@deepseek-ai/cordis-plugin-group'
 import { dshHomePath, resolveDshHome } from 'coding-home-paths'
 import { createLaunchEnvironmentSnapshot, type LaunchEnvironmentSnapshot } from 'coding-launch-environment'
@@ -205,13 +204,6 @@ export function loadLayeredEnv(
 
 const bootstrapIncludes = new WeakMap<Context, Entry>()
 
-// The include's YAML dialect (`!!js` scalars become expression nodes the
-// Loader interpolates against each entry's injection-ready context), imported
-// from the include itself so patch parsing and config dumping can never drift
-// from what the include mounts. User patch layers share it so they may
-// reference `process.env`.
-const userPatchesSchema = entryListSchema
-
 /** Options for live user patch-layer reconciliation. */
 export interface UserPatchWatchOptions {
   /** Diagnostic prefix used by {@link loadOptionalPatches}. */
@@ -328,12 +320,12 @@ function parsePatchList(
 ): PatchOptions[] {
   let parsed: unknown
   try {
-    parsed = yaml.load(content, { schema: userPatchesSchema })
+    parsed = parseEntryYaml(content)
   } catch (error) {
     throw new Error(`${binName}: failed to parse ${label} ${file}: ${String(error)}`)
   }
   if (!Array.isArray(parsed)) {
-    throw new Error(`${binName}: ${label} ${file} must be a top-level YAML array of loader patch entries`)
+    throw new Error(`${binName}: failed to parse ${label} ${file}: must be a top-level YAML array of loader patch entries`)
   }
   parsed.forEach((entry, index) => {
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
@@ -352,35 +344,13 @@ export interface ConfigDumpLayer {
 }
 
 /**
- * Compose the effective entry list exactly as `boot()` would mount it: parse
- * the base config file with the include's entry-list dialect, apply every
- * layer's patches as ONE flattened list through the include's own patch
- * algorithm (`applyEntryPatches`) — the same single call `boot()` makes, so
- * even patch-visibility corner cases (a later layer targeting a group child a
- * plain config replacement introduced, which the single-pass id index never
- * sees) compose identically — then render the result as YAML in the same
- * dialect (`!!js` expressions print verbatim, unevaluated).
- *
- * Every run of rows from the same file and patch layers is preceded by a `# ==` comment
- * naming the file that contributed the rows and any layers that patched them,
- * so the output stays a loadable YAML document while showing which section
- * comes from which file. The file and patch labels are derived from single-call prefix
- * snapshots (base + layers 1..k), diffed positionally: the patch algorithm
- * only rewrites rows in place or appends, so a top-level index identifies one
- * row across snapshots, and a layer whose addition changes the row (config
- * replacement, disable, group insert) is listed as having patched it.
- *
- * A patch that matches no row is reported through `warn` with its layer
- * label, mirroring the Loader's boot-time warning. Earlier layers' patches
- * see an identical preceding state in every snapshot that includes them, so
- * each snapshot's warning list extends the previous one and the new tail
- * belongs to the added layer.
- * @param binName - the diagnostic prefix on read/parse errors.
- * @param absoluteConfigPath - the base config file `boot()` would include.
- * @param layers - overlay layers in application order (later wins).
- * @param warn - sink for skipped-patch diagnostics; defaults to stderr.
- * @returns the composed entry list rendered as a YAML document with
- * source comment separators.
+ * 用 Include 的顶层补丁索引和 YAML 方言导出与实际启动相同的条目，保留未求值的 `!!js`。
+ * 逐层对比快照以标注条目来源，包括组配置中新引入的子项。缺失目标的警告仅归到相应层。
+ * @param binName - 诊断前缀。
+ * @param absoluteConfigPath - 入口配置的绝对路径。
+ * @param layers - 按应用顺序排列的补丁层。
+ * @param warn - 未命中补丁的警告输出，默认写入标准错误。
+ * @returns 带来源注释的可加载 YAML 文档。
  */
 export function renderConfigDump(
   binName: string,
@@ -396,7 +366,7 @@ export function renderConfigDump(
   }
   let parsed: unknown
   try {
-    parsed = yaml.load(content, { schema: entryListSchema })
+    parsed = parseEntryYaml(content)
   } catch (error) {
     throw new Error(`${binName}: failed to parse config ${absoluteConfigPath}: ${String(error)}`)
   }
@@ -410,15 +380,11 @@ export function renderConfigDump(
   const base = parsed as Parameters<typeof applyEntryPatches>[0]
   // snapshot_k = ONE application of layers 1..k flattened, using the exact
   // arguments boot passes for that prefix. snapshot_N is the mounted composition.
-  // The patches are cloned per call: applyEntryPatches detaches the entry
-  // list but pushes `insert` rows by reference from the patch list, so
-  // sharing patch objects across snapshot calls would leak a later
-  // snapshot's mutations into an earlier one's result.
+  // 每份快照独占输入，标注上一层来源时不能观察到后继层的改动。
   const snapshot = (count: number, warnings: string[]): ReturnType<typeof applyEntryPatches> => {
     const flattened = structuredClone(layers.slice(0, count).flatMap(layer => layer.patches))
     return applyEntryPatches(base, flattened, (message: string, ...args: unknown[]) => {
-      // The include logs through cordis's printf-style logger (`%C` = code); a
-      // dump has no logger, so substitute inline for a plain line.
+      // 导出阶段没有 Cordis 日志服务，直接展开条目名称。
       let index = 0
       warnings.push(message.replace(/%C/g, () => JSON.stringify(args[index++])))
     })
@@ -432,7 +398,7 @@ export function renderConfigDump(
     /* v8 ignore next -- count iterates 1..length, so the slot exists */
     if (layer === undefined) continue
     const warnings: string[] = []
-    composed = snapshot(count, warnings)
+    composed = snapshot(count, warnings).data
     for (const line of warnings.slice(previousWarnings.length)) {
       warn(`${binName}: [${layer.label}] ${line}`)
     }
@@ -458,7 +424,7 @@ function groupedDump(
   const flush = (): void => {
     if (currentLabel === undefined || group.length === 0) return
     lines.push(`# == ${currentLabel}`)
-    lines.push(yaml.dump(group, { schema: entryListSchema, noRefs: true }).trimEnd())
+    lines.push(stringifyEntryYaml(group).trimEnd())
     group = []
   }
   for (let index = 0; index < composed.length; index += 1) {

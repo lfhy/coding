@@ -39,8 +39,16 @@ const ServerSchema = z.object({
   failOnStartupError: z.boolean().default(false),
 })
 
+/**
+ * Host 的 MCP 插件配置，复用设置页和导入器保存的服务列表。
+ */
+export interface Config {
+  /** 当前 Host 需要管理的连接。 */
+  servers: McpSettings['servers']
+}
+
 /** 通过 settings.describe 提供给设置页的连接配置。 */
-export const Config: z<McpSettings> = z.object({
+export const Config: z<Config> = z.object({
   servers: z.array(ServerSchema).default([]),
 })
 
@@ -455,6 +463,6 @@ declare module '@deepseek-ai/cordis' {
  * @param config - 部署提供的连接配置。
  * @returns 与本插件生命周期绑定的管理器。
  */
-export function apply(ctx: Context, config: McpSettings = { servers: [] }): McpManager {
+export function apply(ctx: Context, config: Config = { servers: [] }): McpManager {
   return new McpManager(ctx, config)
 }

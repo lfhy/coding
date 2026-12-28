@@ -697,17 +697,11 @@ function guardedService(service: object, name: string, reportFailure: (error: Er
 }
 /* jscpd:ignore-end */
 
-/**
- * The service names a plugin declared in `inject`, as a lookup set. Whatever
- * declaration style the plugin used — an `inject: ['bash', 'tools']` array or
- * the `{ required, optional }` object form — cordis resolves it into a single
- * name-keyed map on the fiber before `apply` runs (`{ bash: null, tools: null }`),
- * so the gate just reads that map's keys. A host half may reach only the services
- * it declared — that is what lets cordis park it when a declared provider
- * goes away.
- */
+/** 仅在已声明标准计时器时，允许旧版脚本使用同一服务的 timer 名称。 */
 function declaredInjects(ctx: Context): Set<string> {
-  return new Set(Object.keys(ctx.fiber.inject))
+  const names = new Set(Object.keys(ctx.fiber.inject))
+  if (names.has('std:timer')) names.add('timer')
+  return names
 }
 
 /**

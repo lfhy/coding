@@ -13,7 +13,7 @@
  * @module coding-mcp-client
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { MCP_SERVER_NAME_PATTERN } from 'coding-mcp-config'
 import { MAX_TIMER_DELAY_MS } from 'coding-timeout'
@@ -35,12 +35,7 @@ export const inject = ['tools']
 /** Default timeout for individual MCP tool calls (ms). */
 const DEFAULT_TOOL_CALL_TIMEOUT_MS = 60_000
 
-/**
- * Live `serverName` reservations per app, keyed off `ctx.root` (multiple apps
- * in one process — tests — must not see each other's names). A duplicate
- * namespace is a configuration error surfaced at plugin load, never silent
- * shadowing.
- */
+/** 以应用根上下文隔离活跃的 MCP 服务名，避免不同应用的同名服务互相阻塞。 */
 const activeServerNames = new WeakMap<Context, Set<string>>()
 
 // ---- Config ----
@@ -161,10 +156,10 @@ async function mount(
 
   // 同名保留与实例生命周期一致，防止两个插件争用同一组模型工具。
   ctx.effect(() => {
-    let names = activeServerNames.get(ctx.root)
+    let names = activeServerNames.get(ctx[Context.root])
     if (!names) {
       names = new Set()
-      activeServerNames.set(ctx.root, names)
+      activeServerNames.set(ctx[Context.root], names)
     }
     if (names.has(config.serverName)) {
       throw new Error(

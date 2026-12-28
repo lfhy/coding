@@ -50,7 +50,7 @@ describe('PluginInventoryGateway', () => {
       name: 'cordis:not-installed',
       disabled: true,
     })
-    await ctx.loader.create({ name: 'cordis:active', group: true })
+    await ctx.loader.create({ name: 'cordis:active', group: true, config: [] })
 
     const snapshot = inventory.list()
     expect(snapshot.entries).toHaveLength(3)

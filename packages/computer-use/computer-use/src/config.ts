@@ -73,15 +73,9 @@ export interface ComputerUseConfig {
   grants?: ComputerUseAppGrant[]
 }
 
-/** DSH 0.1.7 derives editable Settings fields from volatile Config fields.
- * Legacy Settings can coexist with a newer Schemastery installation. Only
- * enable references when the host Settings service uses Config-derived forms.
- */
-function live<T>(field: Schema<T>): Schema<T> {
-  const candidate = field as Schema<T> & { volatile?: () => Schema<T> }
-  return 'SettingsForms' in SettingsModule && typeof candidate.volatile === 'function'
-    ? candidate.volatile()
-    : field
+/** 保留旧设置表单的普通值。只有按配置生成的表单才接收稳定引用。 */
+function live<T>(field: Schema<T>) {
+  return 'SettingsForms' in SettingsModule ? field.volatile() : field
 }
 
 /**

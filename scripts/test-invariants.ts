@@ -6,8 +6,8 @@
  */
 
 import { expect } from 'vitest'
-import { FiberState, Inject, RegistryService, ValidationError } from '@deepseek-ai/cordis'
-import type { Context, Plugin } from '@deepseek-ai/cordis'
+import { Context, FiberState, Inject, RegistryService, ValidationError } from '@deepseek-ai/cordis'
+import type { Plugin } from '@deepseek-ai/cordis'
 import { AttachmentStore } from 'coding-attachment'
 import type {
   ImageAttachmentLimits,
@@ -68,7 +68,7 @@ RegistryService.prototype.plugin = function(plugin: Plugin, config?: unknown, ge
   const testPath = expect.getState().testPath ?? ''
   if (usesManualInvariantTree(testPath)) return originalPlugin.call(this, plugin, config, getOuterStack)
 
-  const root = this.ctx.root
+  const root = this.ctx[Context.root]
   const host = hosts.get(root) ?? startInvariantHost(root)
   const callback = this.resolve(plugin)
   const existing = callback === undefined ? undefined : host.byCallback.get(callback)

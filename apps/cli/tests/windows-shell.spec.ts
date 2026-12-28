@@ -15,8 +15,7 @@ import { mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import yaml from 'js-yaml'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { evaluate } from '@deepseek-ai/cordis-plugin-loader'
 import { composeEntries, initProfile, loadProfile, PROFILES_DIR } from 'coding-app-boot'
 
@@ -108,9 +107,8 @@ describe('shipped agent presets gate both shell tools by platform', () => {
     .map(entry => entry.name)
 
   it.each(fullPresets)('preset %s gates its shell tool rows by platform', (preset) => {
-    const entries: unknown = yaml.load(
+    const entries: unknown = parseEntryYaml(
       readFileSync(join(presetRoot, preset, 'agent.cordis.yml'), 'utf8'),
-      { schema: entryListSchema },
     )
     if (!Array.isArray(entries)) throw new TypeError(`preset ${preset} must parse to an entry array`)
     for (const [id, win32] of [['tool-bash', true], ['tool-pwsh', false]] as const) {
@@ -127,9 +125,8 @@ describe('shipped agent presets gate both shell tools by platform', () => {
   })
 
   it('minimal mounts no shell tool row and gates its persistent shell stack by platform', () => {
-    const entries: unknown = yaml.load(
+    const entries: unknown = parseEntryYaml(
       readFileSync(join(presetRoot, 'minimal', 'agent.cordis.yml'), 'utf8'),
-      { schema: entryListSchema },
     )
     if (!Array.isArray(entries)) throw new TypeError('minimal preset must parse to an entry array')
     for (const id of ['tool-bash', 'tool-pwsh']) {
@@ -161,9 +158,8 @@ describe('shipped agent presets gate both shell tools by platform', () => {
   })
 
   it('terminal mounts no one-shot shell tool row and gates its persistent shell stack by platform', () => {
-    const entries: unknown = yaml.load(
+    const entries: unknown = parseEntryYaml(
       readFileSync(join(presetRoot, 'terminal', 'agent.cordis.yml'), 'utf8'),
-      { schema: entryListSchema },
     )
     if (!Array.isArray(entries)) throw new TypeError('terminal preset must parse to an entry array')
     for (const id of ['tool-bash', 'tool-pwsh']) {

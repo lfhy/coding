@@ -16,8 +16,7 @@
 
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { load } from 'js-yaml'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { expandHomePath } from 'coding-home-paths'
 import { readPresetMetadata } from './metadata.ts'
 import { PRESET_ID, type AgentPreset, type PresetRoot } from './preset.ts'
@@ -76,12 +75,9 @@ function entryListProblem(rows: unknown, at = ''): string | undefined {
 }
 
 /**
- * Why the composition at `path` cannot mount, or undefined when it looks
- * loadable. Parsed with the loader's own YAML dialect ({@link entryListSchema},
- * the one carrying `!!js`), so health can never call a composition broken
- * that the loader would accept.
- * @param path - absolute path of the composition file.
- * @returns one human-readable reason, or undefined when the file is loadable.
+ * 预设健康检查复用 Loader 的 YAML 方言，允许 `!!js` 表达式节点。
+ * @param path - 预设组合文件的绝对路径。
+ * @returns 组合不可用的原因，可挂载时返回 undefined。
  */
 async function compositionProblem(path: string): Promise<string | undefined> {
   let content: string
@@ -94,12 +90,11 @@ async function compositionProblem(path: string): Promise<string | undefined> {
   }
   let rows: unknown
   try {
-    rows = load(content, { schema: entryListSchema })
+    rows = parseEntryYaml(content)
   } catch (error) {
-    /* v8 ignore next -- js-yaml throws YAMLException (an Error) for every parse failure; the fallback keeps a hostile value readable */
+    /* v8 ignore next -- YAML 解析器抛出 Error，其他值保留可读诊断。 */
     const full = error instanceof Error ? error.message : String(error)
-    // First line only: js-yaml appends a multi-line code-frame snippet, and
-    // the reason is displayed on a roster card, not in a terminal.
+    // 预设卡片仅展示首行，省略多行源码片段。
     return `the composition is not valid YAML: ${full.replace(/\n[\s\S]*$/, '')}`
   }
   return entryListProblem(rows)

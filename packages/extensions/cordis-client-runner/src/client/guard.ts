@@ -187,6 +187,7 @@ function guardedTheme(theme: ThemeRuntime, env: DynamicCordisGuardEnv, ctx: Cont
  */
 export function dynamicCordisContext(ctx: Context, env: DynamicCordisGuardEnv): Context {
   const declared = new Set(Object.keys(ctx.fiber.inject))
+  if (declared.has('std:timer')) declared.add('timer')
   const denyRead = (prop: string): never => {
     if (ctx.get(prop) !== undefined) {
       return rejectGuard(env,

@@ -1803,7 +1803,7 @@ export interface ReconnectConfig {
 }
 ```
 
-Source: [`packages/mcp/mcp-client/src/index.ts:98`](../packages/mcp/mcp-client/src/index.ts)
+Source: [`packages/mcp/mcp-client/src/index.ts:92`](../packages/mcp/mcp-client/src/index.ts)
 
 <a id="coding-mcp-manager"></a>
 
@@ -1812,16 +1812,18 @@ Source: [`packages/mcp/mcp-client/src/index.ts:98`](../packages/mcp/mcp-client/s
 Requires: `credentials`
 
 ```ts config-catalog
-/** `mcp` settings namespace 的值，配置拥有者定义在本包内。 */
-export interface McpSettings {
-  /** 用户保存的 MCP 服务器列表。 */
-  servers: McpServerConfig[]
+/**
+ * Host 的 MCP 插件配置，复用设置页和导入器保存的服务列表。
+ */
+export interface Config {
+  /** 当前 Host 需要管理的连接。 */
+  servers: McpSettings['servers']
 }
 ```
 
-Depends on: [`McpServerConfig`](../packages/mcp/mcp-config/src/index.ts)
+Depends on: [`McpSettings`](../packages/mcp/mcp-config/src/index.ts)
 
-Source: [`packages/mcp/mcp-manager/src/index.ts:22`](../packages/mcp/mcp-manager/src/index.ts)
+Source: [`packages/mcp/mcp-manager/src/index.ts:45`](../packages/mcp/mcp-manager/src/index.ts)
 
 <a id="coding-message-feedback"></a>
 

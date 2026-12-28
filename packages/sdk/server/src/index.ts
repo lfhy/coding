@@ -8,7 +8,7 @@
  * @module coding-sdk-jsonrpc-server
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { Readable, Writable } from 'node:stream'
 import Schema from '@deepseek-ai/schemastery'
 import { JsonRpcLineTransport } from 'coding-sdk-protocol'
@@ -45,9 +45,8 @@ export const Config: Schema<JsonRpcConfig> = Schema.object({
 export function apply(ctx: Context, config: JsonRpcConfig): void {
   // Cordis applies the schema default before invoking the plugin.
   const resolvedConfig = config as JsonRpcConfig & { maxTokensAsSuccess: boolean }
-  // Protocol shutdown owns the complete runtime process, so it must await the
-  // root lifecycle (including persistence) before exiting.
-  const rootFiber = ctx.root.fiber
+  // 协议关闭整个运行时，退出前须等待根上下文和持久化清理完成。
+  const rootFiber = ctx[Context.root].fiber
   /* v8 ignore next -- production stdio wiring; tests always inject the runtime hooks */
   const input = config.input ?? process.stdin
   /* v8 ignore next -- production stdio wiring; tests always inject the runtime hooks */
