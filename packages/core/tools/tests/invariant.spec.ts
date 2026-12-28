@@ -39,9 +39,9 @@ function emitResult(ctx: Context, exec: ToolExecution, result: ToolExecutionResu
 
 async function stage(ctx: Context, name: 'tools/pre-execute' | 'tools/execute', exec: ToolExecution): Promise<void> {
   if (name === 'tools/pre-execute') {
-    await ctx.waterfall(ctx as never, name, exec, () => Promise.resolve({ kind: 'allow' as const }))
+    await ctx.waterfall(name, exec, () => Promise.resolve({ kind: 'allow' as const }))
   } else {
-    await ctx.waterfall(ctx as never, name, exec, () => Promise.resolve(outcome()))
+    await ctx.waterfall(name, exec, () => Promise.resolve(outcome()))
   }
 }
 
@@ -51,13 +51,13 @@ describe('tool-pipeline invariants', () => {
     const dispatched = execution()
     await stage(ctx, 'tools/pre-execute', dispatched)
     await stage(ctx, 'tools/execute', dispatched)
-    await ctx.waterfall(ctx as never, 'tools/post-execute', dispatched, outcome(), () => Promise.resolve({ kind: 'accept' as const }))
+    await ctx.waterfall('tools/post-execute', dispatched, outcome(), () => Promise.resolve({ kind: 'accept' as const }))
     Object.freeze(dispatched)
     emitResult(ctx, dispatched, outcome())
 
     const denied = execution({ callId: CallId('call-2') })
     await stage(ctx, 'tools/pre-execute', denied)
-    await ctx.waterfall(ctx as never, 'tools/post-execute', denied, outcome(), () => Promise.resolve({ kind: 'accept' as const }))
+    await ctx.waterfall('tools/post-execute', denied, outcome(), () => Promise.resolve({ kind: 'accept' as const }))
     Object.freeze(denied)
     emitResult(ctx, denied, outcome())
     ctx.emit('tools/change')
@@ -72,7 +72,7 @@ describe('tool-pipeline invariants', () => {
     const noPre = execution({ callId: CallId('call-2') })
     await expect(stage(ctx, 'tools/execute', noPre)).rejects.toThrow(/must follow tools\/pre-execute/)
     expect(() => ctx.waterfall(
-      ctx as never, 'tools/post-execute', noPre, outcome(),
+      'tools/post-execute', noPre, outcome(),
       () => Promise.resolve({ kind: 'accept' as const }),
     )).toThrow(/must follow tools\/pre-execute or tools\/execute/)
   })

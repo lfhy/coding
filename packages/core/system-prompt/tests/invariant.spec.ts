@@ -20,7 +20,7 @@ const valid = (): PromptAssembly => ({
 
 async function assemble(ctx: Context, result: PromptAssembly): Promise<PromptAssembly> {
   return ctx.waterfall(
-    ctx as never, 'system-prompt/assemble', valid(), {},
+    'system-prompt/assemble', valid(), {},
     () => Promise.resolve(result),
   )
 }

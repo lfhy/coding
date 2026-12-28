@@ -19,7 +19,7 @@ async function* source(chunks: readonly StreamChunk[]): AsyncIterable<StreamChun
 }
 
 async function consume(ctx: Context, chunks: readonly StreamChunk[]): Promise<StreamChunk[]> {
-  const stream = ctx.waterfall(ctx as never, 'llm/stream', options, () => source(chunks))
+  const stream = ctx.waterfall('llm/stream', options, () => source(chunks))
   const consumed: StreamChunk[] = []
   for await (const chunk of stream) consumed.push(chunk)
   return consumed
@@ -76,11 +76,11 @@ describe('LLM stream invariants', () => {
 
   it('preserves provider exceptions without inventing a missing-finish failure', async () => {
     const ctx = await setup()
-    const stream = ctx.waterfall(ctx as never, 'llm/stream', options, async function* () {
+    const stream = ctx.waterfall('llm/stream', options, async function* () {
       throw new Error('provider failed')
     })
     await expect((async () => {
-      for await (const _chunk of stream) { /* consume */ }
+      for await (const _chunk of stream) { /* 消费至提供方抛出错误。 */ }
     })()).rejects.toThrow('provider failed')
   })
 })
