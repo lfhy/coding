@@ -70,5 +70,7 @@ minimumReleaseAgeExclude:
   - '@agentclientprotocol/codex-acp@2.15.0'
 
 patchedDependencies:
+  # 旧版 Coding 的封闭扩展记录进入 v4 的 plugin: 命名空间，不放开其它未知类型。
+  '@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1': patches/@deepseek-ai__dsh-session-format-v0-to-v1@0.4.0-rc.1.patch
   '@earendil-works/pi-ai@0.82.1': patches/@earendil-works__pi-ai@0.82.1.patch
   node-pty@1.2.0-beta.15: patches/node-pty@1.2.0-beta.15.patch

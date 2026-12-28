@@ -32,6 +32,7 @@ import { canonicalHeader, headerEquals } from 'coding-session'
 import { joinContextSections, renderContextSections, renderPrompt } from 'coding-system-prompt'
 import type { PromptAssembly } from 'coding-system-prompt'
 import type { Context } from '@deepseek-ai/cordis'
+import { restoreKernelTurn } from './kernel-history.ts'
 import { runAcpTurn } from './acp-turn.ts'
 import { claimedSurfaceIntent } from './claimed-surface.ts'
 import { ExecutionTargetProjection } from './execution-target.ts'
@@ -93,7 +94,7 @@ export class ReactLoopAgent implements Agent {
       discarded: (message) => { this.dispatch.emit('agent/inbox/discarded', { message }) },
       claimed: (message, turn) => { this.dispatch.emit('agent/inbox/claimed', { message, turn }) },
     })
-    const lastTurn = session.events.findLast(event => event.type === 'turn/start')?.data.turn ?? 0
+    const lastTurn = restoreKernelTurn(session.header, session.events)
     this.phase = { kind: 'idle', lastTurn }
     this.scope = createScope(loopCtx, this)
     this.ctx = this.scope.ctx.extend({ agent: this })

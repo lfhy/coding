@@ -23,6 +23,12 @@ agent（智能体）的唯一具体实现插件和循环驱动器。其包内部
 
 配置驱动的 `ctx.agentLoop.create()` 路径让循环 fiber 拥有其 agent（该路径会丢弃 handle）。对于以编程方式创建的 agent，handle 持有者是唯一面向消费方的 teardown 能力；AgentLoop 提供方卸载是一条独立的结构性 teardown 边，而不是向应用代码公开的另一个 handle。
 
+### Coding 会话兼容
+
+Coding 继续使用原有 JSONL 和 SQLite 格式。Agent 创建或恢复时只处理本次打开的会话，使用 dsh 0.4.0-rc.1 的迁移链构造 v4 内存视图。迁移不会批量扫描个人数据目录或覆盖原日志。旧版在步骤前写入的首条输入，在内核视图中移动到所属步骤内。ACP 对话直接构造 v4 记录，保留无本地模型步骤的语义。
+
+ACP 消息、执行目标、快速模式、图库与画布、PPT、状态和视觉描述使用 `plugin:coding/record`。记录保留原类型、原始序号和完整载荷。引用仍按 Coding 序号解释，内核合并流式分片或插入系统消息不会改变图库标识和图片来源。仅允许 [Coding 记录清单](src/kernel-records.ts) 中的类型。其他未知必需事件、失序的 ACP 消息和损坏的图片请求引用会中止本次恢复，不会被跳过。
+
 ### 注入的服务
 
 `agents`、`sessions`、`llm`、`tools`、`systemPrompt`：全部 5 个接口服务。

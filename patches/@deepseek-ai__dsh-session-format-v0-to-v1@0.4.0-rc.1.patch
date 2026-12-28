@@ -1,0 +1,16 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -28 +28,2 @@
+-const RELEASED_V0_EVENT_DISPOSITIONS = Object.freeze({
++const RELEASED_V0_EVENT_DISPOSITIONS = Object.freeze({ // Coding v0 扩展由宿主校验，v4 使用原生插件记录。
++	"coding/record": disposition(["version", "type", "value", "sourceSeq"], [], ["value"]),
+@@ -272 +273,7 @@
+-	switch (event.type) {
++	switch (event.type) { // 只允许受支持的 Coding 日志事实。
++		case "coding/record":
++			if (event.ignorable !== true || data.version !== 1) throw new SessionFormatError("invalid Coding record envelope");
++			literalValue(data.type, ["acp/prompt", "acp/prompt-completed", "acp/message-start", "acp/message-delta", "acp/message-end", "agent/execution-target", "fast-mode/change", "image-gen/canvas", "image-gen/created", "ppt/project-opened", "status/set", "vision/description", "vision/request"], "Coding record type");
++			countValue(data.sourceSeq, "Coding record sourceSeq");
++			releasedV0Record(data.value, "Coding record value");
++			return;

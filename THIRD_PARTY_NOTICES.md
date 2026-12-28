@@ -36,6 +36,11 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@anthropic-ai/claude-agent-sdk`](https://github.com/anthropics/claude-agent-sdk-typescript) | SEE LICENSE IN README.md |
 | [`@anthropic-ai/sdk`](https://github.com/anthropics/anthropic-sdk-typescript) | MIT |
 | [`@babel/code-frame`](https://github.com/babel/babel) | MIT |
+| [`@deepseek-ai/dsh-session`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-session-data`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-session-format`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-session-format-catalog`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-session-store`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@douyinfe/semi-icons`](https://github.com/DouyinFE/semi-design) | MIT |
 | [`@earendil-works/pi-ai`](https://github.com/earendil-works/pi) | MIT |
 | [`@joplin/turndown-plugin-gfm`](https://github.com/laurent22/joplin-turndown-plugin-gfm) | MIT |
@@ -115,6 +120,7 @@ External packages that a workspace package resolves at runtime. The tier covers 
 
 pnpm applies local patches to the following packages at install time, so shipped artifacts carry modified copies; each patch file is the complete record of the modification:
 
+- `@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1` — [`patches/@deepseek-ai__dsh-session-format-v0-to-v1@0.4.0-rc.1.patch`](patches/@deepseek-ai__dsh-session-format-v0-to-v1@0.4.0-rc.1.patch)
 - `@earendil-works/pi-ai@0.82.1` — [`patches/@earendil-works__pi-ai@0.82.1.patch`](patches/@earendil-works__pi-ai@0.82.1.patch)
 - `node-pty@1.2.0-beta.15` — [`patches/node-pty@1.2.0-beta.15.patch`](patches/node-pty@1.2.0-beta.15.patch)
 
