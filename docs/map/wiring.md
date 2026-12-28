@@ -432,6 +432,7 @@
 - `skill-filesystem` → `coding-skill-filesystem`
 - `skill-browser-use` → `coding-skill-browser-use`
 - `skill-project-init` → `coding-skill-project-init`
+- `skill-mcp` → `coding-skill-mcp`
 - `skill-go-backend` → `coding-skill-go-backend`
 - `skill-frontend-development` → `coding-skill-frontend-development`
 - `tool-skill` → `coding-tool-skill`
