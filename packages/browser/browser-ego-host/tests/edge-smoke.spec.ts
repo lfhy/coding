@@ -78,8 +78,20 @@ root.innerHTML = '<button id="shadow-btn">Shadow</button>'
       expect((await call('ego_page_info', { space: 'default' })).page).toMatchObject({ url: origin + '/' })
       expect((await call('ego_page_info', { space: '' })).page).toMatchObject({ url: origin + '/' })
       expect((await call('ego_snapshot', { space: 'default' })).text).toContain('Session-only fixture')
-      expect((await call('ego_tabs', { space: 'default' })).tabs).toHaveLength(1)
-      expect((await call('ego_tabs', { space: '' }, second)).tabs).toHaveLength(1)
+      const pages = (await call('ego_tabs', { space: 'default' })).tabs
+      expect(pages).toHaveLength(1)
+      if (!Array.isArray(pages) || typeof (pages[0] as { targetId?: unknown })?.targetId !== 'string') {
+        throw new Error('首个测试页未登记可用的目标标识')
+      }
+      const targetId = (pages[0] as { targetId: string }).targetId
+      expect(await call('ego_tabs', { action: 'switch', targetId })).toMatchObject({ ok: true, switched: targetId })
+      // 只读查询不得为一个尚未导航的会话创建锚页，也不能返回另一会话的标签。
+      expect((await call('ego_tabs', { space: '' }, second)).tabs).toEqual([])
+      const otherUrl = `${origin}/other`
+      expect((await call('ego_navigate', { url: otherUrl }, second)).ok).toBe(true)
+      expect((await call('ego_tabs', { space: '' }, second)).tabs).toMatchObject([{ url: otherUrl }])
+      expect((await call('ego_page_info', { space: '' })).page).toMatchObject({ url: origin + '/' })
+      expect((await call('ego_tabs', { space: 'default' })).tabs).toMatchObject([{ url: origin + '/' }])
       await expect(call('ego_tabs', { space: 'foreign' })).rejects.toThrow(/another task space is not available/u)
       // CSS 选择器只在顶层文档查询；命中 open shadow root 与同源 iframe 时回退到坐标点击。
       expect((await call('ego_click', { selector: '#shadow-btn' })).ok).toBe(true)

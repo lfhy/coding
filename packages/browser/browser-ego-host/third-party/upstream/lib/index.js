@@ -13451,7 +13451,7 @@ function registerActionTools(ctx, cfg, reg) {
 			if (action === "switch") {
 				const space = useSpace(str(args.space, cfg.defaultSpace));
 				if (!targetId) return `${space}${fail("targetId is required for action=switch")}`;
-				return guard(space, `${noBrowser("switchTab")} || ${noBrowser("listTabs")}`, `${knownTabs}${withKnownTarget(j(targetId), `await browser.switchTab(${j(targetId)})\n${done(`, switched: ${j(targetId)}`)}`)}`);
+				return guard(space, `${noBrowser("switchTab")} || ${noBrowser("listTabs")}`, "browser.switchTab / browser.listTabs", `${knownTabs}${withKnownTarget(j(targetId), `await browser.switchTab(${j(targetId)})\n${done(`, switched: ${j(targetId)}`)}`)}`);
 			}
 			if (action === "open") return guard(useSpace(str(args.space, cfg.defaultSpace)), `${noBrowser("listTabs")} || typeof ego === 'undefined' || typeof ego.createTab !== 'function'`, "ego.createTab / browser.listTabs", `let __created = null\ntry { __created = await ego.createTab(${j(url || "about:blank")}) } catch (__openErr) {\n  console.log('${SENTINEL}' + JSON.stringify({ ok: false, error: 'could not open a tab: ' + String((__openErr && __openErr.message) || __openErr) }))\n}\nif (__created) {\n${done(`, created: __created && __created.targetId || null`)}}\n`);
 			if (action === "close") {

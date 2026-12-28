@@ -10,3 +10,5 @@ Coding 浏览器保留改动（本轮）：`runtime/ego-linux/src/task-spaces.mj
 `third-party/host/worker/ego-cast-worker.ts` 的人工视口预览支持 200px 宽度，复位时使用客户端最新测量的面板尺寸。对应的 `bin/ego-cast-worker.mjs` 由源码构建。
 
 `runtime/ego-linux/src/cursor.mjs` 保留原有工具接线、任务标注和可见性开关。Coding 调整了箭头与动作气泡，在页面内管理空闲淡出、边缘避让、减少动态效果及事件清理。`cursor.d.mts` 为本项目的运行时测试提供类型声明。
+
+`runtime/ego-linux/src/transport.mjs` 处理同一页面旧连接迟到的解除通知，保留旧会话的清理信息，避免误清新连接。`third-party/upstream/src/index.ts` 补回切换标签时能力检查所需的参数。`third-party/upstream/lib/index.js` 同步了用相同 tsdown 配置分别构建修改前后源码得到的对应差异，保留上游捆绑的其他依赖。

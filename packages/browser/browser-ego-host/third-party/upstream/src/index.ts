@@ -2535,6 +2535,7 @@ function registerActionTools(ctx: EgoContext, cfg: EgoRuntimeConfig, reg: (tool:
           return guard(
             space,
             `${noBrowser('switchTab')} || ${noBrowser('listTabs')}`,
+            'browser.switchTab / browser.listTabs',
             `${knownTabs}${withKnownTarget(j(targetId),
               `await browser.switchTab(${j(targetId)})\n${done(`, switched: ${j(targetId)}`)}`)}`,
           )

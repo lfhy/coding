@@ -109,6 +109,30 @@ describe('运行时的会话卫生', () => {
     expect(got.map(text => (JSON.parse(text) as Frame).id)).toEqual([1, 2])
   })
 
+  it('同页重新绑定后只清理旧会话，当前会话与目标销毁通知仍可让 harness 失效', async () => {
+    const { cdp, got } = await connect()
+    for (const id of [1, 2]) {
+      cdp.sendRaw(JSON.stringify({ id, method: 'Target.attachToTarget', params: { targetId: 'page', flatten: true } }))
+      socket.reply({ id, result: { sessionId: `session-${id}` } })
+    }
+    const detach = socket.sent.find(frame => frame.method === 'Target.detachFromTarget')
+    if (detach?.id === undefined) throw new Error('旧页面连接尚未释放')
+    socket.reply({ id: detach.id, result: {} })
+    const notice = (sessionId: string, targetId: string) => ({
+      method: 'Target.detachedFromTarget', params: { sessionId, targetId },
+    })
+    socket.reply(notice('session-1', 'page'))
+    socket.reply(notice('other-session', 'elsewhere'))
+    socket.reply(notice('session-2', 'page'))
+    const destroyed = { method: 'Target.targetDestroyed', params: { targetId: 'page' } }
+    socket.reply(destroyed)
+    expect(got.slice(2).map(text => JSON.parse(text) as Frame)).toEqual([
+      { method: 'Target.detachedFromTarget', params: { sessionId: 'session-1' } },
+      notice('other-session', 'elsewhere'), notice('session-2', 'page'), destroyed,
+    ])
+    cdp.close()
+  })
+
   it('不同标签的会话互不影响', async () => {
     const { cdp } = await connect()
     cdp.sendRaw(JSON.stringify({ id: 1, method: 'Target.attachToTarget', params: { targetId: 'tab-1', flatten: true } }))

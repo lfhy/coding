@@ -203,6 +203,22 @@ export async function connectCdp(wsUrl) {
     }
 
     releaseSupersededSession(data);
+    const targetId = data.params?.targetId;
+    if (data.method === "Target.detachedFromTarget" && typeof targetId === "string") {
+      const current = harnessSessions.get(targetId);
+      const detached = data.params.sessionId;
+      // Chromium 释放旧连接时仍会附上同一个 targetId。harness 按此字段清空当前页面，
+      // 导致新连接已就绪却把下一次页面命令发送到浏览器本身。保留旧连接的清理通知，
+      // 仅在当前页面明确已有另一条连接时去掉会使它失效的可选字段。
+      if (current && typeof detached === "string" && detached !== current) {
+        const { targetId: _oldTarget, ...params } = data.params;
+        runtime?.onCDPMessage?.(JSON.stringify({ ...data, params }));
+        return;
+      }
+      if (current === detached) harnessSessions.delete(targetId);
+    } else if (data.method === "Target.targetDestroyed") {
+      harnessSessions.delete(targetId);
+    }
     runtime?.onCDPMessage?.(text);
   });
 
