@@ -1,6 +1,7 @@
 /** 组装并本机签名独立的 macOS arm64 Electron 应用；不执行安装。 */
 import { execFile as execFileCallback } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { finished } from 'node:stream/promises'
 import { readFile, readdir, lstat, mkdir, cp, rm, rename, writeFile, copyFile, chmod, open } from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
 import { join, dirname, resolve, sep } from 'node:path'
@@ -353,7 +354,8 @@ export async function packageElectronMacosApp(
       name: 'coding-electron', version, private: true, type: 'module', main: 'lib/main.js',
     }, null, 2)}\n`
     await writeFile(join(appDirectory, 'package.json'), appManifest)
-    await createPackage(appDirectory, archive)
+    // asar 3 在调用 end() 后即返回写入流，必须等缓冲内容落盘后再核对归档与签名。
+    await finished(await createPackage(appDirectory, archive))
     const archiveHash = await fileHash(archive)
     const integrityHash = asarHeaderHash(archive)
     const files = listPackage(archive, { isPack: false })

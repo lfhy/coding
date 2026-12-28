@@ -1,5 +1,6 @@
 import { mkdtemp, mkdir, writeFile, readFile, rm, stat, symlink, rename } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { finished } from 'node:stream/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -41,7 +42,7 @@ async function fixture(): Promise<PackagingPaths> {
   await file(join(electronContents, 'MacOS', 'Electron'), Buffer.from('cffaedfe', 'hex'))
   const defaultSource = join(directory, 'default-source')
   await file(join(defaultSource, 'package.json'), '{}\n')
-  await createPackage(defaultSource, join(electronContents, 'Resources', 'default_app.asar'))
+  await finished(await createPackage(defaultSource, join(electronContents, 'Resources', 'default_app.asar')))
   await rm(defaultSource, { recursive: true })
   await mkdir(join(electronContents, 'Frameworks', 'Electron Framework.framework'), { recursive: true })
   for (const suffix of ['', ' (Renderer)', ' (GPU)', ' (Plugin)']) {
