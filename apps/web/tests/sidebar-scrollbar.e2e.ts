@@ -432,8 +432,11 @@ describe('web e2e: sidebar session list scrollbar (reserved gutter / themed thum
 
   it('draws no thumb until the pointer is over the column, and lingers on the way out', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-scrollbar-pointer'))
+    // 上一条断言期间列表可能完成重挂载，用本次真实移入建立起点。
+    await pointAt(page, 'away')
+    await pointAt(page, 'list')
+    await expect.poll(() => resolveThumb(page), { timeout: 10_000 }).not.toBe(NO_THUMB)
     const revealed = await resolveThumb(page)
-    expect(revealed).not.toBe(NO_THUMB)
     await pointAt(page, 'away')
     // The linger, measured as a state rather than a duration: the thumb is
     // still drawn on the leave itself, and gone once the window has passed. A

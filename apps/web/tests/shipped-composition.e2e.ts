@@ -57,6 +57,7 @@ const EXPECTED_TOOLS = [
   'browser_navigate',
   'browser_page_info',
   'browser_read_element',
+  'browser_record',
   'browser_screenshot',
   'browser_script',
   'browser_scroll',
@@ -115,7 +116,7 @@ const EXPECTED_TOOLS = [
  */
 const RIPGREP_TOOLS = ['glob', 'grep']
 const GLOBAL_TOOLS = [
-  'list_subagent_models', 'memory_compact', 'memory_delete', 'memory_list', 'memory_read', 'memory_save', 'memory_update',
+  'list_subagent_models', 'mcp_configure', 'memory_compact', 'memory_delete', 'memory_list', 'memory_read', 'memory_save', 'memory_update',
   'render_ui', 'set_status', 'validate_gen_ui',
 ]
 

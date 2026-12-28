@@ -183,7 +183,7 @@
     - listitem:
       - 'button "加载失败: broken-yaml" [disabled]':
         - text: broken-yaml 加载失败 自定义 暂无描述。
-        - alert: "the composition is not valid YAML: unexpected end of the stream within a flow collection (3:1)"
+        - alert: "the composition is not valid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 3, column 1:"
         - code: broken-yaml
       - 'button "查看路径: broken-yaml"':
         - img

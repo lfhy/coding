@@ -298,7 +298,8 @@ describe('Web 笔记工作区', () => {
 
   it('加号菜单按类型分组，在宽窄窗口均可完整展开', async () => {
     const menuPage = await newEnglishPage(browser)
-    const structuredTypes = ['Presentation', 'Mind map', 'Word document', 'Excel workbook']
+    const importTypes = ['Text', 'Presentation', 'Mind map', 'Word document', 'Excel workbook']
+    const createTypes = ['Folder', 'Note', 'Presentation', 'Mind map', 'Flowchart', 'Word document', 'Excel workbook']
     try {
       for (const width of [1024, 375]) {
         await menuPage.setViewportSize({ width, height: 800 })
@@ -316,11 +317,11 @@ describe('Web 笔记工作区', () => {
         await importEntry.hover()
         const importMenu = menuPage.getByRole('menu', { name: 'Import', exact: true })
         await importMenu.waitFor()
-        expect(await importMenu.getByRole('menuitem').allTextContents()).toEqual(['Text', ...structuredTypes])
+        expect(await importMenu.getByRole('menuitem').allTextContents()).toEqual(importTypes)
         await createEntry.hover()
         const types = menuPage.getByRole('menu', { name: 'New', exact: true })
         await types.waitFor()
-        expect(await types.getByRole('menuitem').allTextContents()).toEqual(['Folder', 'Note', ...structuredTypes])
+        expect(await types.getByRole('menuitem').allTextContents()).toEqual(createTypes)
 
         // 实际命中浮层边缘也能发现祖先滚动区裁剪，而不只是检查坐标。
         const position = await types.evaluate((menu) => {
