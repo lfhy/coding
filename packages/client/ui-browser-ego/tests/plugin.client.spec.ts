@@ -97,6 +97,25 @@ describe('Agent 浏览器插件注册与生命周期', () => {
     sessions.current = undefined
     stream.emit('session-one', 7)
     expect(openResourceForSession).toHaveBeenCalledTimes(2)
+    // 一张已打开的网页可以连续产生多帧，只有页面目录或标题变化才应影响另一栏的标签。
+    const page = { targetId: 'first', title: 'First', url: 'https://example.test/', active: true,
+      viewportW: 400, viewportH: 300, humanCheck: false }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
+    const actions = face('session-one')
+    actions.show(true, page.targetId)
+    const spaces = (title: string) => stream.dispatchEvent(new MessageEvent('spaces', {
+      data: JSON.stringify([{ ...page, title }]),
+    }))
+    spaces(page.title)
+    expect(syncTabsForSession).toHaveBeenCalledOnce()
+    stream.dispatchEvent(new MessageEvent('frame', {
+      data: JSON.stringify({ targetId: 'first', data: 'YWJj', vw: 400, vh: 300, ts: 1 }),
+    }))
+    spaces(page.title)
+    expect(syncTabsForSession).toHaveBeenCalledOnce()
+    spaces('Updated')
+    expect(syncTabsForSession).toHaveBeenCalledTimes(2)
+    actions.show(false, page.targetId)
     root()
     expect(ctx.slots.entries('sidebar.right.pane.tab')).toEqual([])
     await fiber.dispose()

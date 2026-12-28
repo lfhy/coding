@@ -135,6 +135,54 @@ describe('会话浏览器 Host 路由', () => {
     expect(frameInterval(undefined)).toBe(67)
   })
 
+  it('Web 预览与复位只通过持久采集连接操作指定页面，且回传实测像素比', async () => {
+    const origin = await boot()
+    const requests: unknown[] = []
+    let ratio = 1.5
+    const worker = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json')
+      if (req.url === '/api/health') { res.end(JSON.stringify({ workerOk: true })); return }
+      if (req.url === '/api/spaces') {
+        res.end(JSON.stringify({ spaces: [{ targetId: 'owned', url: 'about:blank', title: '预览', active: false }] }))
+        return
+      }
+      if (req.url !== '/api/window-size') { res.writeHead(404); res.end(); return }
+      let body = ''
+      req.setEncoding('utf8')
+      req.on('data', (chunk: string) => { body += chunk })
+      req.on('end', () => {
+        const input = JSON.parse(body) as { width: number; height: number }
+        requests.push(input)
+        res.end(JSON.stringify({ ok: true, viewport: { width: input.width, height: input.height, pixelRatio: ratio } }))
+      })
+    })
+    await new Promise<void>((resolve) => { worker.listen(0, '127.0.0.1', resolve) })
+    try {
+      const address = worker.address()
+      if (!address || typeof address === 'string') throw new Error('缺少 worker 端口')
+      await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [
+        { name: spaceNameForSession(session.id), targetIds: ['owned'] },
+      ] }))
+      await writeFile(join(stateDir!, 'ego-cast.json'), JSON.stringify({ port: address.port, pid: process.pid }))
+      const post = (body: object) => fetch(`${origin}/api/ego/viewport`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: session.id, targetId: 'owned', ...body }),
+      })
+      const preview = { width: 220, height: 844, mobile: false }
+      const restore = { width: 580, height: 436, pixelRatio: 2, reset: true }
+      expect(await (await post(preview)).json()).toEqual({ ok: true, viewport: { width: 220, height: 844, devicePixelRatio: 1.5 } })
+      ratio = 2
+      expect(await (await post(restore)).json()).toEqual({ ok: true, viewport: { width: 580, height: 436, devicePixelRatio: 2 } })
+      expect(requests).toEqual([{ ...preview, targetId: 'owned', pixelRatio: 1 }, { ...restore, targetId: 'owned', mobile: false }])
+      ratio = 9
+      expect((await post(preview)).status).toBe(503)
+      expect(spawns).not.toHaveBeenCalled()
+    } finally {
+      worker.closeAllConnections()
+      await new Promise<void>((resolve) => { worker.close(() => { resolve() }) })
+    }
+  })
+
   it('只转发已归属目标的合法面板尺寸，越界、额外字段与跨会话目标被拒绝', async () => {
     const origin = await boot()
     await writeFile(join(stateDir!, 'task-spaces.json'), JSON.stringify({ spaces: [

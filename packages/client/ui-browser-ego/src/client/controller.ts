@@ -33,6 +33,36 @@ export interface ViewportMeasurement {
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
 type StreamFactory = (url: string) => EventSource
 
+interface StreamLease {
+  readonly source: EventSource
+  readonly signal: AbortSignal
+  close(): void
+}
+
+/** 同一会话下每个地址只建立一条长连接，为普通导航和输入请求留出连接。 */
+class SessionStreams {
+  private readonly open = new Map<string, { source: EventSource; users: number }>()
+
+  /** 每个订阅用自己的信号移除监听器，最后一个订阅释放时才真正断开。 */
+  acquire(url: string, connect: StreamFactory): StreamLease {
+    const held = this.open.get(url) ?? { source: connect(url), users: 0 }
+    this.open.set(url, held)
+    held.users++
+    const controller = new AbortController()
+    return {
+      source: held.source, signal: controller.signal,
+      close: () => {
+        if (controller.signal.aborted) return
+        controller.abort()
+        if (--held.users === 0) {
+          this.open.delete(url)
+          held.source.close()
+        }
+      },
+    }
+  }
+}
+
 const INITIAL: BrowserEgoView = {
   phase: 'loading', pages: [], selectedId: null, frame: null, relayOff: false, pending: false,
   closing: null, status: null, video: { available: false, mime: null }, actions: [],
@@ -81,8 +111,10 @@ export class BrowserEgoController {
   /** 每个目标页面的预览状态只由 Host 成功结果推进；失败不会留下假的高亮。 */
   private previews = new Map<string, ViewportMeasurement>()
   private originalViewports = new Map<string, { width: number; height: number; pixelRatio: number }>()
-  private stream: EventSource | null = null
-  private activity: EventSource | null = null
+  private viewportQueue = new Map<string, Promise<void>>()
+  private streams = new SessionStreams()
+  private stream: StreamLease | null = null
+  private activity: StreamLease | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   /** 桌面壳直接显示页面时不订阅帧流，也不打取帧请求；面板自己画画面时临时改回帧流。 */
   private native: boolean
@@ -95,6 +127,19 @@ export class BrowserEgoController {
     native = false) {
     if (!validId(sessionId)) throw new Error('invalid session id')
     this.native = native
+  }
+
+  /**
+   * 第二栏或浮窗需要独立的可见目标、输入队列与取帧周期。手动预览仍跟随页面，换栏不丢失。
+   * @returns 尚未订阅页面的同会话控制器。
+   */
+  fork(): BrowserEgoController {
+    const peer = new BrowserEgoController(this.sessionId, this.fetcher, this.connect, this.connectActivity, this.native)
+    peer.streams = this.streams
+    peer.viewportQueue = this.viewportQueue
+    peer.previews = this.previews
+    peer.originalViewports = this.originalViewports
+    return peer
   }
 
   /** 多个工作台页面共享一条会话流；切换时跟随当前可见页面，最后隐藏时释放。 */
@@ -136,15 +181,22 @@ export class BrowserEgoController {
     this.release()
     const view = this.view.getSnapshot()
     // 原生视图不产出帧：切回时清掉旧画面，免得停在切换前的尺寸上。
-    if (view.frame !== null) this.view.set({ ...view, frame: null })
+    // 已切换显隐周期，旧导航的 finally 不能重置新状态。
+    if (view.frame !== null || view.pending || view.closing !== null) {
+      this.view.set({ ...view, frame: null, pending: false, closing: null })
+    }
     this.subscribe()
   }
 
-  /** 插件撤销时释放所有保留标签的订阅与输入，即使视图尚在隐藏状态。 */
-  dispose(): void {
+  /**
+   * 释放控制器的所有订阅与输入。分栏退出时保留所属会话的页面尺寸。
+   * @param preserveSizes 只回收分栏时由会话控制器保留共享尺寸。
+   */
+  dispose(preserveSizes = false): void {
     this.viewers.clear()
     this.selectedViewId = null
     this.show(false)
+    if (preserveSizes) return
     this.previews.clear()
     this.originalViewports.clear()
   }
@@ -450,6 +502,23 @@ export class BrowserEgoController {
   }
 
   /**
+   * 同一页面的自动调整、预览和复位串行生效。Host 回执之前可能已推送新的页面宽高，
+   * 由此触发的自动调整不能覆盖尚未确认的预览。不同页面之间互不等待。
+   */
+  private async setViewport<T>(targetId: string, apply: () => Promise<T>): Promise<T> {
+    const previous = this.viewportQueue.get(targetId)
+    const next = Promise.withResolvers<void>()
+    this.viewportQueue.set(targetId, next.promise)
+    try {
+      if (previous !== undefined) await previous
+      return await apply()
+    } finally {
+      if (this.viewportQueue.get(targetId) === next.promise) this.viewportQueue.delete(targetId)
+      next.resolve()
+    }
+  }
+
+  /**
    * 把面板内容区尺寸与显示器像素比同步给 Host，由采集会话调整页面视口。
    *
    * 只在面板可见、当前页面已就绪且没有进行中的操作时发送；尺寸由调用方去抖，
@@ -469,27 +538,34 @@ export class BrowserEgoController {
     // 预览改变页面的布局尺寸，面板自身的可用空间仍随窗口和底栏变化。
     this.originalViewports.set(targetId, { width, height, pixelRatio })
     if (this.native || this.previews.has(targetId)) return true
-    const sent = this.resizeSent
-    if (sent !== null && sent.targetId === targetId && sent.width === width && sent.height === height
-      && sent.pixelRatio === pixelRatio) return true
-    this.resizeSent = { targetId, width, height, pixelRatio }
     const epoch = this.epoch
-    try {
-      const response = await this.fetcher('/api/ego/viewport', { method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId: this.sessionId, targetId, width, height, pixelRatio }) })
-      if (epoch !== this.epoch) return false
-      if (!response.ok) { this.forgetResize(targetId); return false }
-      const result: unknown = await response.json()
-      if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true
-        || !('viewport' in result) || !result.viewport || typeof result.viewport !== 'object'
-        || !('width' in result.viewport) || result.viewport.width !== width
-        || !('height' in result.viewport) || result.viewport.height !== height) {
-        this.forgetResize(targetId)
-        return false
+    return this.setViewport(targetId, async () => {
+      if (epoch !== this.epoch || this.view.getSnapshot().selectedId !== targetId) return false
+      const latest = this.originalViewports.get(targetId)
+      if (this.previews.has(targetId) || latest?.width !== width || latest.height !== height || latest.pixelRatio !== pixelRatio) {
+        return true
       }
-      return true
-    } catch { this.forgetResize(targetId); return false }
+      const sent = this.resizeSent
+      if (sent !== null && sent.targetId === targetId && sent.width === width && sent.height === height
+        && sent.pixelRatio === pixelRatio) return true
+      this.resizeSent = { targetId, width, height, pixelRatio }
+      try {
+        const response = await this.fetcher('/api/ego/viewport', { method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId: this.sessionId, targetId, width, height, pixelRatio }) })
+        if (epoch !== this.epoch) return false
+        if (!response.ok) { this.forgetResize(targetId); return false }
+        const result: unknown = await response.json()
+        if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true
+          || !('viewport' in result) || !result.viewport || typeof result.viewport !== 'object'
+          || !('width' in result.viewport) || result.viewport.width !== width
+          || !('height' in result.viewport) || result.viewport.height !== height) {
+          this.forgetResize(targetId)
+          return false
+        }
+        return true
+      } catch { this.forgetResize(targetId); return false }
+    })
   }
 
   /** 上报失败后允许下次重试同一尺寸。 */
@@ -517,26 +593,29 @@ export class BrowserEgoController {
     if (view.phase !== 'ready' || view.selectedId !== targetId || view.pending
       || !view.pages.some(page => page.targetId === targetId)) return null
     const epoch = this.epoch
-    const body = { sessionId: this.sessionId, targetId, width, height, mobile: false }
-    try {
-      const response = await this.fetcher('/api/ego/viewport', { method: 'POST',
-        headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      if (epoch !== this.epoch || !response.ok) return null
-      const result: unknown = await response.json()
-      const measured = this.viewportMeasurement(result, { width, height })
-      if (measured === null) return null
-      const original = view.pages.find(page => page.targetId === targetId)
-      if (!this.originalViewports.has(targetId) && original?.viewportW != null && original.viewportH != null
-        && original.viewportW >= 320 && original.viewportH >= 200) {
-        this.originalViewports.set(targetId, { width: original.viewportW, height: original.viewportH,
-          pixelRatio: displayPixelRatio() })
-      }
-      this.previews.set(targetId, measured)
-      this.resizeSent = null
-      // 尺寸已经生效，后续目录刷新失败不能把这次预览判成失败。
-      await this.refresh().catch(() => undefined)
-      return measured
-    } catch { return null }
+    return this.setViewport(targetId, async () => {
+      if (epoch !== this.epoch || this.view.getSnapshot().selectedId !== targetId) return null
+      const body = { sessionId: this.sessionId, targetId, width, height, mobile: false }
+      try {
+        const response = await this.fetcher('/api/ego/viewport', { method: 'POST',
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        if (epoch !== this.epoch || !response.ok) return null
+        const result: unknown = await response.json()
+        const measured = this.viewportMeasurement(result, { width, height })
+        if (measured === null) return null
+        const original = view.pages.find(page => page.targetId === targetId)
+        if (!this.originalViewports.has(targetId) && original?.viewportW != null && original.viewportH != null
+          && original.viewportW >= 320 && original.viewportH >= 200) {
+          this.originalViewports.set(targetId, { width: original.viewportW, height: original.viewportH,
+            pixelRatio: displayPixelRatio() })
+        }
+        this.previews.set(targetId, measured)
+        this.resizeSent = null
+        // 尺寸已经生效，后续目录刷新失败不能把这次预览判成失败。
+        await this.refresh().catch(() => undefined)
+        return measured
+      } catch { return null }
+    })
   }
 
   /**
@@ -554,23 +633,26 @@ export class BrowserEgoController {
       || !page || width == null || height == null || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
       || width < 320 || width > 3840 || height < 200 || height > 2160) return false
     const epoch = this.epoch
-    try {
-      const response = await this.fetcher('/api/ego/viewport', { method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId: this.sessionId, targetId, width, height,
-          pixelRatio: saved?.pixelRatio ?? displayPixelRatio(), reset: true }) })
-      if (epoch !== this.epoch || !response.ok) return false
-      const result: unknown = await response.json()
-      // 原生复位清除模拟后由窗口决定视口。请求在途时面板可能变化，不能要求仍等于旧尺寸。
-      if (this.viewportMeasurement(result, this.native ? undefined : { width, height }) === null) return false
-      this.previews.delete(targetId)
-      this.originalViewports.delete(targetId)
-      this.resizeSent = { targetId, width, height,
-        pixelRatio: saved?.pixelRatio ?? displayPixelRatio() }
-      // 复位已经落到页面，刷新失败不影响这次操作的成功判定。
-      await this.refresh().catch(() => undefined)
-      return true
-    } catch { return false }
+    return this.setViewport(targetId, async () => {
+      if (epoch !== this.epoch || this.view.getSnapshot().selectedId !== targetId) return false
+      try {
+        const response = await this.fetcher('/api/ego/viewport', { method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId: this.sessionId, targetId, width, height,
+            pixelRatio: saved?.pixelRatio ?? displayPixelRatio(), reset: true }) })
+        if (epoch !== this.epoch || !response.ok) return false
+        const result: unknown = await response.json()
+        // 原生复位清除模拟后由窗口决定视口。请求在途时面板可能变化，不能要求仍等于旧尺寸。
+        if (this.viewportMeasurement(result, this.native ? undefined : { width, height }) === null) return false
+        this.previews.delete(targetId)
+        this.originalViewports.delete(targetId)
+        this.resizeSent = { targetId, width, height,
+          pixelRatio: saved?.pixelRatio ?? displayPixelRatio() }
+        // 复位已经落到页面，刷新失败不影响这次操作的成功判定。
+        await this.refresh().catch(() => undefined)
+        return true
+      } catch { return false }
+    })
   }
 
   /** 固定尺寸须精确匹配。原生复位只校验读回的实际视口。 */
@@ -686,17 +768,17 @@ export class BrowserEgoController {
   }
 
   private openStream(epoch: number): void {
-    let stream: EventSource
+    let stream: StreamLease
     const url = streamUrl(this.sessionId, '/api/ego/stream')
-    try { stream = this.connect(this.native ? `${url}&frames=off` : url) }
+    try { stream = this.streams.acquire(this.native ? `${url}&frames=off` : url, this.connect) }
     catch { return }
     this.stream = stream
-    stream.addEventListener('spaces', (event: MessageEvent) => {
+    stream.source.addEventListener('spaces', (event: MessageEvent) => {
       if (!this.shown || epoch !== this.epoch || typeof event.data !== 'string') return
       try { this.acceptPages(parseSpaces(JSON.parse(event.data) as unknown)) }
       catch { /* 畸形事件不替换上一份合法状态。 */ }
-    })
-    stream.addEventListener('frame', (event: MessageEvent) => {
+    }, { signal: stream.signal })
+    stream.source.addEventListener('frame', (event: MessageEvent) => {
       if (!this.shown || epoch !== this.epoch || typeof event.data !== 'string') return
       // 桌面壳直接显示页面时帧事件没有意义，也不该覆盖页面目录。
       if (this.native) return
@@ -712,8 +794,8 @@ export class BrowserEgoController {
         || page?.viewportH != null && page.viewportH !== frame.height) return
       this.view.set({ ...view, frame })
       if (page?.active) this.cancelFrameRefresh()
-    })
-    stream.addEventListener('error', () => {
+    }, { signal: stream.signal })
+    stream.source.addEventListener('error', () => {
       if (!this.shown || epoch !== this.epoch || this.stream !== stream) return
       this.closeStream()
       this.clearTimer()
@@ -723,16 +805,16 @@ export class BrowserEgoController {
         void this.refresh()
         this.openStream(epoch)
       }, 1500)
-    })
+    }, { signal: stream.signal })
   }
 
   /** 活动流只追加本会话的动作；不影响页面目录与画面。 */
   private openActivity(epoch: number): void {
-    let stream: EventSource
-    try { stream = this.connectActivity('/api/ego/activity') }
+    let stream: StreamLease
+    try { stream = this.streams.acquire('/api/ego/activity', this.connectActivity) }
     catch { return }
     this.activity = stream
-    stream.addEventListener('tool-call', (event: MessageEvent) => {
+    stream.source.addEventListener('tool-call', (event: MessageEvent) => {
       if (!this.shown || epoch !== this.epoch || this.activity !== stream || typeof event.data !== 'string') return
       let activity
       try { activity = parseActivity(JSON.parse(event.data) as unknown) }
@@ -741,12 +823,12 @@ export class BrowserEgoController {
       const view = this.view.getSnapshot()
       this.view.set({ ...view, actions: appendAction(view.actions,
         { kind: activity.kind, at: activity.at ?? Date.now() }) })
-    })
-    stream.addEventListener('error', () => {
+    }, { signal: stream.signal })
+    stream.source.addEventListener('error', () => {
       // 活动流只是增强信息；断线后不再重试，历史接口在下次刷新时补齐。
       if (this.activity !== stream) return
       this.closeActivity()
-    })
+    }, { signal: stream.signal })
   }
 
   private clearTimer(): void {

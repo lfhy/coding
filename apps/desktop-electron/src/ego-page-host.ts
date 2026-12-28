@@ -23,11 +23,13 @@ const GRANTED_PERMISSIONS = new Set(['clipboard-sanitized-write'])
 /** 页面自己发起的本地文件导航一律拒绝；显式加载仍由宿主发起。 */
 const LOCAL_SCHEMES = new Set(['file:', 'data:'])
 
-/** 呈现请求：工作台内容区在窗口内的 CSS 像素矩形。 */
+/** 呈现请求：换算后的窗口内容区矩形，单位为设备无关像素。 */
 export interface EgoPresentation {
   targetId: string
   bounds: { x: number; y: number; width: number; height: number }
   visible: boolean
+  /** 仅第二个停靠分栏带此标记，旧请求默认属于第一栏。 */
+  secondary?: true
 }
 
 /** 下载决定：ego 用 `Browser.setDownloadBehavior` 表达；缺省由应用临时目录接住。 */
@@ -146,7 +148,8 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
   /** 最近的下载记录（新到旧）与仍可取消的下载句柄。 */
   const downloadRecords = new Map<string, EgoDownloadRecord>()
   const downloadItems = new Map<string, DownloadItem>()
-  let presented: { targetId: string; bounds: EgoPresentation['bounds'] } | undefined
+  // 每个目标至多关联一个原生视图。换栏和异步视口更新都按目标回查当前边界。
+  const presented = new Map<string, EgoPresentation>()
   let disposed = false
 
   function partitionFor(contextId: string): string {
@@ -259,7 +262,7 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
   function closeEntry(entry: Entry): void {
     pages.delete(entry.targetId)
     entry.listeners.clear()
-    if (presented?.targetId === entry.targetId) presented = undefined
+    presented.delete(entry.targetId)
     const owner = ownerWindow()
     if (owner && owner.contentView.children.includes(entry.view)) owner.contentView.removeChildView(entry.view)
     stage.detach(entry.view)
@@ -280,8 +283,8 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
 
   /** 同步移动原生视图，异步按最新内容区更新模拟比例。隐藏或关闭后的命令不再重挂页面。 */
   function place(entry: Entry): void {
-    if (presented?.targetId !== entry.targetId) return
-    const { bounds } = presented
+    const bounds = presented.get(entry.targetId)?.bounds
+    if (!bounds) return
     const preview = entry.preview
     if (!preview) {
       entry.view.setBounds(bounds)
@@ -291,8 +294,9 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
     entry.view.setBounds(fit.bounds)
     // 只在队列内比较比例。拖回原尺寸时，上一次缩放可能还没收到确认。
     void scheduleSize(entry, async () => {
-      if (entry.preview !== preview || presented?.targetId !== entry.targetId) return
-      const { scale } = fitPreview(presented.bounds, preview)
+      const current = presented.get(entry.targetId)
+      if (entry.preview !== preview || !current) return
+      const { scale } = fitPreview(current.bounds, preview)
       if (preview.scale === scale) return
       await entry.view.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { ...preview.params, scale })
       preview.scale = scale
@@ -304,7 +308,8 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
     const preview = method === 'Emulation.setDeviceMetricsOverride' && params.dontSetVisibleSize === true
       && params.scale === undefined && typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0
       ? { width, height, params, scale: 1 } : undefined
-    if (preview && presented?.targetId === entry.targetId) preview.scale = fitPreview(presented.bounds, preview).scale
+    const current = presented.get(entry.targetId)
+    if (preview && current) preview.scale = fitPreview(current.bounds, preview).scale
     const result: unknown = await entry.view.webContents.debugger.sendCommand(method,
       preview ? { ...params, scale: preview.scale } : params)
     if (preview) entry.preview = preview
@@ -360,7 +365,9 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
     list() {
       // 此端点没有 DevTools HTTP 的最近使用顺序。将实际呈现的页放在首位，
       // 运行时仍先按任务空间过滤，显式选页也仍优先于这份默认顺序。
-      const active = presented && pages.get(presented.targetId)
+      const visible = [...presented.keys()]
+      const target = visible.find(id => pages.get(id)?.view.webContents.isFocused()) ?? visible.at(-1)
+      const active = target === undefined ? undefined : pages.get(target)
       const result = active ? [pageOf(active)] : []
       for (const entry of pages.values()) { if (entry !== active) result.push(pageOf(entry)) }
       return result
@@ -446,7 +453,7 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
       const entry = pages.get(presentation.targetId)
       if (!entry) return
       if (!presentation.visible) {
-        if (presented?.targetId === presentation.targetId) presented = undefined
+        presented.delete(presentation.targetId)
         park(entry)
         return
       }
@@ -456,13 +463,15 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
       if (![x, y, width, height].every(item => Number.isSafeInteger(item) && item >= 0) || width < 1 || height < 1) return
       const content = owner.getContentBounds()
       if (x + width > content.width || y + height > content.height) return
-      if (presented && presented.targetId !== presentation.targetId) {
-        const previous = pages.get(presented.targetId)
+      for (const [id, slot] of presented) {
+        if (id === entry.targetId || slot.secondary !== presentation.secondary) continue
+        presented.delete(id)
+        const previous = pages.get(id)
         if (previous) park(previous)
       }
       stage.detach(entry.view)
       if (!owner.contentView.children.includes(entry.view)) owner.contentView.addChildView(entry.view)
-      presented = { targetId: entry.targetId, bounds: { x, y, width, height } }
+      presented.set(entry.targetId, { ...presentation, bounds: { x, y, width, height } })
       place(entry)
     },
 
@@ -499,16 +508,18 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
     },
 
     conceal() {
-      const current = presented ? pages.get(presented.targetId) : undefined
-      presented = undefined
-      if (current) park(current)
+      for (const targetId of presented.keys()) {
+        const current = pages.get(targetId)
+        if (current) park(current)
+      }
+      presented.clear()
     },
 
     dispose() {
       if (disposed) return
       disposed = true
       for (const entry of [...pages.values()]) closeEntry(entry)
-      presented = undefined
+      presented.clear()
       stage.dispose()
     },
   }

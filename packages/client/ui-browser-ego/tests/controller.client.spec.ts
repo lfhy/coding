@@ -84,6 +84,31 @@ describe('会话画面与人工输入', () => {
     expect(await reading).toBeNull()
   })
 
+  it('并排显示的页面复用长连接，各自选页、过滤帧和独立释放', async () => {
+    const { controller, streams, activities } = fixture(async url => url.startsWith('/api/ego/frame?')
+      ? new Response(null, { status: 404 }) : overview(url) ?? Response.json({ ok: true, spaces: [first, second] }))
+    const peer = controller.fork()
+    controller.show(true, 'first')
+    peer.show(true, 'second')
+    await vi.waitFor(() => { expect(peer.view.getSnapshot().selectedId).toBe('second') })
+    expect(streams).toHaveLength(1)
+    expect(activities).toHaveLength(1)
+    streams[0]?.emit('frame', { targetId: 'first', data: 'YWJj', vw: 400, vh: 300, ts: 1 })
+    streams[0]?.emit('frame', { targetId: 'second', data: 'YWJj', vw: 400, vh: 300, ts: 1 })
+    expect(controller.view.getSnapshot().frame?.targetId).toBe('first')
+    expect(peer.view.getSnapshot().frame?.targetId).toBe('second')
+    controller.show(false, 'first')
+    expect(streams[0]?.closed).toBe(false)
+    expect(activities[0]?.closed).toBe(false)
+    streams[0]?.emit('spaces', [{ ...second, title: '已更新' }])
+    expect(controller.view.getSnapshot().pages).toEqual([])
+    expect(peer.view.getSnapshot().pages[0]?.title).toBe('已更新')
+    peer.dispose(true)
+    expect(streams[0]?.closed).toBe(true)
+    expect(activities[0]?.closed).toBe(true)
+    controller.dispose()
+  })
+
   it('多个视图共用会话流，切换页面丢弃旧帧，最后一个视图隐藏才断开', async () => {
     const { controller, streams, activities } = fixture(vi.fn(async (url: string) =>
       url.startsWith('/api/ego/frame?') ? new Response(null, { status: 404 })
@@ -248,6 +273,33 @@ describe('会话画面与人工输入', () => {
     controller.dispose()
     expect(controller.previewing('first')).toBe(false)
     controller.show(false)
+  })
+
+  it('目录先报出预览宽度时，后续自动尺寸调整不会覆盖仍在途的手动预览', async () => {
+    const preview = Promise.withResolvers<Response>()
+    const requests: { width: number; height: number; reset?: true }[] = []
+    const { controller, streams } = fixture(async (url, init) => {
+      if (url === '/api/ego/viewport') {
+        const size = JSON.parse(init?.body as string) as { width: number; height: number; reset?: true; mobile?: boolean }
+        requests.push(size)
+        if (size.mobile !== undefined) return preview.promise
+        return Response.json({ ok: true, viewport: { width: size.width, height: size.height, devicePixelRatio: 1 } })
+      }
+      return overview(url) ?? Response.json({ ok: true, spaces: [first] })
+    })
+    controller.show(true)
+    await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
+    const manual = controller.previewViewport('first', 390, 844)
+    streams[0]?.emit('spaces', [{ ...first, viewportW: 390, viewportH: 844 }])
+    const automatic = controller.resize('first', 575, 340)
+    expect(requests).toHaveLength(1)
+    preview.resolve(Response.json({ ok: true, viewport: { width: 390, height: 844, devicePixelRatio: 1 } }))
+    await manual
+    await automatic
+    expect(requests).toHaveLength(1)
+    expect(await controller.resetViewport('first')).toBe(true)
+    expect(requests.at(-1)).toMatchObject({ width: 575, height: 340, reset: true })
+    controller.dispose()
   })
 
   it('预览时拖动底栏只更新待恢复区域，复位请求携带最新尺寸', async () => {

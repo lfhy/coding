@@ -79,11 +79,29 @@ describe('桌面 Agent 页面呈现 IPC', () => {
     dispose()
   })
 
+  it('换栏后的旧撤回无效，窗口重载同时撤回两个停靠位置', () => {
+    const { handler, event, contents, present, dispose } = fixture()
+    handler(event, input)
+    handler(event, { ...input, secondary: true })
+    handler(event, { ...input, visible: false })
+    expect(present).toHaveBeenCalledTimes(2)
+    handler(event, { ...input, targetId: 'target-2' })
+    present.mockClear()
+    contents.emit('did-start-navigation', {}, { isMainFrame: true, isSameDocument: false })
+    expect(present).toHaveBeenCalledTimes(2)
+    for (const targetId of ['target-1', 'target-2']) {
+      expect(present).toHaveBeenCalledWith(expect.objectContaining({ targetId, visible: false }))
+    }
+    dispose()
+  })
+
   it('拒绝越界、越权来源与畸形载荷，且不改动现有呈现', () => {
     const { handler, event, present, window, frame, dispose } = fixture()
     for (const candidate of [
       { ...input, targetId: '../other' },
       { ...input, extra: 1 },
+      { ...input, secondary: 2 },
+      { ...input, secondary: false },
       { ...input, visible: 'true' },
       { ...input, bounds: { ...input.bounds, x: -1 } },
       { ...input, bounds: { ...input.bounds, width: 961 } },

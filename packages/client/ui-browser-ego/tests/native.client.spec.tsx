@@ -34,7 +34,7 @@ function mount(view: BrowserEgoView, { shown = true, surface, floating, overlay 
   const show = vi.fn()
   const drawFrames = vi.fn()
   const props = { sessionId: 'session-one',
-    useTabInfo: () => ({ shown, tab: TAB }),
+    useTabInfo: () => ({ shown, panel: { isFloating: false }, tab: { ...TAB, actions: { bindCommands: vi.fn() } } }),
     useBrowserEgo: (choose: (snapshot: BrowserEgoView) => unknown) => choose(view),
     useBrowserEgoSettings: (choose: (snapshot: unknown) => unknown) => choose({ backend: 'auto' }),
     useWorkbenchLayout: (choose: (snapshot: { floating: boolean }) => unknown) => choose({ floating: floating ?? false }),
@@ -82,9 +82,7 @@ describe('桌面端原生呈现', () => {
     const view = mount(ready, { surface: { present } })
     expect(present).toHaveBeenCalled()
     rect.mockRestore()
-    view.rerender(<AgentBrowserPanel {...view.props} useTabInfo={() => ({ shown: false, tab: TAB,
-      tabDomId: 'tab-browser-first', panelDomId: 'panel-browser-first',
-      selectTab: () => {}, closeTab: () => {} })} />)
+    view.rerender(<AgentBrowserPanel {...view.props} useTabInfo={() => ({ ...view.props.useTabInfo(), shown: false })} />)
     expect(present).toHaveBeenCalledWith({
       targetId: 'first', visible: false, bounds: { x: 0, y: 0, width: 0, height: 0 },
     })

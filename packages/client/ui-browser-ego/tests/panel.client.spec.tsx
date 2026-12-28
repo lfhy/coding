@@ -38,7 +38,7 @@ function mount(view: BrowserEgoView, { shown = true, targetId = 'first', backend
     ?? (async () => ({ cursor: 'pointer', title: 'Visit website', href: 'https://example.com/' })))
   const resize = vi.fn(async () => true)
   const props = { sessionId: 'session-one',
-    useTabInfo: () => ({ shown, tab: { id: `browser-${targetId ?? 'fallback'}`,
+    useTabInfo: () => ({ shown, panel: { isFloating: false }, tab: { actions: { bindCommands: vi.fn() }, id: `browser-${targetId ?? 'fallback'}`,
       params: targetId === null ? {} : { targetId } } }),
     useBrowserEgo: (choose: (snapshot: BrowserEgoView) => unknown) => choose(view),
     useBrowserEgoSettings: (choose: (snapshot: EgoBrowserCapture) => unknown) => choose({ backend }),
@@ -221,7 +221,7 @@ describe('Agent 浏览器工作台页面', () => {
     const panel = mount(view)
     loadFrame()
     const otherTab = { ...panel.props, useTabInfo: () => ({
-      shown: true, tab: { id: 'browser-second', params: { targetId: 'second' } },
+      shown: true, panel: { isFloating: false }, tab: { actions: { bindCommands: vi.fn() }, id: 'browser-second', params: { targetId: 'second' } },
     }) } as unknown as AgentBrowserProps
     panel.rerender(<AgentBrowserPanel {...otherTab} />)
     expect(screen.getByText('Page view is not available yet')).toBeTruthy()
@@ -248,7 +248,7 @@ describe('Agent 浏览器工作台页面', () => {
     const input = screen.getByRole('textbox', { name: 'Web address' })
     fireEvent.change(input, { target: { value: 'draft.example' } })
     const otherTab = { ...panel.props, useTabInfo: () => ({
-      shown: true, tab: { id: 'browser-second', params: { targetId: 'second' } },
+      shown: true, panel: { isFloating: false }, tab: { actions: { bindCommands: vi.fn() }, id: 'browser-second', params: { targetId: 'second' } },
     }) } as unknown as AgentBrowserProps
     panel.rerender(<AgentBrowserPanel {...otherTab} />)
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Web address' }).value).toBe(page.url)

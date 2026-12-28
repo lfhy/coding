@@ -1,18 +1,11 @@
 /** 工作台只能调整由页面宿主创建的页面位置；任何越权请求在这里拒绝。 */
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { rendererBounds } from './renderer-bounds.ts'
-import type { EgoPageHostHandle } from './ego-page-host.ts'
+import type { EgoPageHostHandle, EgoPresentation } from './ego-page-host.ts'
 
 const CHANNEL = 'coding:ego-present'
-/** target 与 Session 之外的字段一律不接受，边界值必须是整数像素。 */
+/** 只接受页面宿主识别的目标标识。 */
 const ID = /^[a-zA-Z0-9._~-]{1,128}$/u
-
-/** 工作台上报的页面矩形；`visible: false` 表示撤回呈现。 */
-interface Presentation {
-  targetId: string
-  visible: boolean
-  bounds: { x: number; y: number; width: number; height: number }
-}
 
 let activeInstallation: (() => void) | undefined
 let epoch = 0
@@ -21,14 +14,16 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 只接受 `{targetId, visible, bounds}` 这一种形状；缺字段与多余字段都拒绝。 */
-function presentation(value: unknown, window: BrowserWindow): Presentation | undefined {
-  if (!record(value) || Object.keys(value).sort().join() !== 'bounds,targetId,visible') return undefined
+/** 除可选的第二栏标志外，请求只接受目标、显隐与边界；拒绝任意槽位号。 */
+function presentation(value: unknown, window: BrowserWindow): EgoPresentation | undefined {
+  if (!record(value)) return undefined
+  const keys = Object.keys(value).sort().join()
+  if (keys !== 'bounds,targetId,visible' && (keys !== 'bounds,secondary,targetId,visible' || value.secondary !== true)) return undefined
   const { targetId, visible, bounds } = value
   if (typeof targetId !== 'string' || !ID.test(targetId) || typeof visible !== 'boolean') return undefined
   const area = rendererBounds(bounds, window, !visible)
   if (area === undefined) return undefined
-  return { targetId, visible, bounds: area }
+  return { targetId, visible, bounds: area, ...value.secondary === true ? { secondary: true } : {} }
 }
 
 function hostURL(value: string, origin: string): boolean {
@@ -64,15 +59,16 @@ export function installEgoPresentationIpc(options: {
   const contents = window.webContents
   const installationEpoch = ++epoch
   let disposed = false
-  let present: { targetId: string } | undefined
+  const present = new Map<boolean, string>()
 
-  const conceal = (): void => {
-    const current = present
-    present = undefined
-    if (current === undefined) return
-    try { pages.present({ targetId: current.targetId, bounds: { x: 0, y: 0, width: 0, height: 0 }, visible: false }) }
+  const withdraw = (secondary: boolean): void => {
+    const targetId = present.get(secondary)
+    if (targetId === undefined) return
+    present.delete(secondary)
+    try { pages.present({ targetId, bounds: { x: 0, y: 0, width: 0, height: 0 }, visible: false }) }
     catch { /* 页面可能已经被关闭。 */ }
   }
+  const conceal = (): void => { withdraw(false); withdraw(true) }
 
   const frameURL = (event: IpcMainInvokeEvent): string | null => {
     const sender = event.sender
@@ -88,14 +84,16 @@ export function installEgoPresentationIpc(options: {
     if (frameURL(event) === null) throw new Error('Agent browser presentation is unauthorized')
     const value = presentation(input, window)
     if (value === undefined) throw new Error('Invalid Agent browser presentation')
+    const secondary = value.secondary === true
     if (!value.visible) {
       // 后台标签的挂载或清理只能撤回它自己的页面；不能把前台标签停回后台视口。
-      if (present?.targetId === value.targetId) conceal()
+      if (present.get(secondary) === value.targetId) withdraw(secondary)
       return
     }
-    pages.present({ targetId: value.targetId, bounds: value.bounds, visible: true })
+    pages.present(value)
+    if (present.get(!secondary) === value.targetId) present.delete(!secondary)
+    present.set(secondary, value.targetId)
     raiseOverlay?.()
-    present = { targetId: value.targetId }
   }
 
   ipcMain.handle(CHANNEL, handler)

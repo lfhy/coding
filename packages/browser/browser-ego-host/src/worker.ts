@@ -86,7 +86,7 @@ export async function workerHover(port: number, body: { targetId: string; x: num
 export async function workerResize(
   port: number,
   body: { targetId: string; width: number; height: number; pixelRatio?: number; reset?: boolean; mobile?: boolean },
-): Promise<{ width: number; height: number } | null> {
+): Promise<{ width: number; height: number; devicePixelRatio?: number } | null> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/window-size`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -101,6 +101,11 @@ export async function workerResize(
     if (width !== body.width || height !== body.height || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)) return null
     const minWidth = body.mobile !== undefined && !body.reset ? 200 : 320
     if (width < minWidth || width > 3840 || height < 200 || height > 2160) return null
+    if (body.mobile !== undefined || body.reset) {
+      const ratio = 'pixelRatio' in viewport ? viewport.pixelRatio : undefined
+      if (typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio < 0.5 || ratio > 3) return null
+      return { width, height, devicePixelRatio: ratio }
+    }
     return { width, height }
   } catch { return null }
 }

@@ -384,19 +384,14 @@ export function installRoutes(ctx: Context): void {
       const sessionId = body.sessionId as SessionId
       if (!(await targetIdsForSession(sessionId)).has(body.targetId)) { send(res, 403, { ok: false }); return }
       if (!sessionAlive(webCtx, sessionId)) { send(res, 409, { ok: false }); return }
-      // 手动尺寸预览直接作用于目标页面，不能落到全局活动标签，也不要求先启动画面 worker。
-      if (body.mobile !== undefined || reset) {
+      // 桌面原生视图由页面宿主应用设备度量。Web 的人工预览与恢复必须交给同一条持久采集连接，
+      // 否则采集下一帧时会用旧面板尺寸覆盖另一条连接上尚在测量的预览。
+      const manual = body.mobile !== undefined || reset
+      if (manual && process.env.EGO_LINUX_CDP_URL) {
         const command = { sessionId, targetId: body.targetId, width, height }
         const viewport = reset ? await webCtx.egoBrowser.restoreViewport(command)
           : await webCtx.egoBrowser.previewViewport({ ...command, mobile: body.mobile === true })
         if (viewport === null) { send(res, 503, { ok: false }); return }
-        if (process.env.EGO_LINUX_CDP_URL === undefined) {
-          const port = await ensureWorker(webCtx)
-          if (port === null) { send(res, 503, { ok: false }); return }
-          const captured = await workerResize(port, { targetId: body.targetId, width, height,
-            pixelRatio: pixelRatio ?? 1, ...(reset ? { reset: true } : {}), mobile: body.mobile === true })
-          if (captured === null) { send(res, 503, { ok: false }); return }
-        }
         if (!sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(body.targetId)) {
           send(res, 409, { ok: false }); return
         }
@@ -412,8 +407,8 @@ export function installRoutes(ctx: Context): void {
       if (!sessionAlive(webCtx, sessionId) || !(await targetIdsForSession(sessionId)).has(body.targetId)) {
         send(res, 409, { ok: false }); return
       }
-      const viewport = await workerResize(port, { targetId: body.targetId, width, height,
-        pixelRatio: pixelRatio ?? 1 })
+      const viewport = await workerResize(port, { targetId: body.targetId, width, height, pixelRatio: pixelRatio ?? 1,
+        ...manual ? { mobile: body.mobile === true } : {}, ...reset ? { reset: true } : {} })
       if (viewport === null || !sessionAlive(webCtx, sessionId)
         || !(await targetIdsForSession(sessionId)).has(body.targetId)) { send(res, 503, { ok: false }); return }
       send(res, 200, { ok: true, viewport })

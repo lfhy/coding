@@ -1,6 +1,6 @@
 /** 工作台会话面板只呈现经验证的页面与画面；人工输入由 Host 再次授权。 */
 import {
-  useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type CompositionEvent,
+  useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CompositionEvent,
   type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type WheelEvent,
 } from 'react'
 import {
@@ -20,7 +20,7 @@ import { createMsePlayer } from './video.ts'
 import css from './AgentBrowserPanel.module.css'
 
 /** 从会话级注入面取得状态 Hook 和命令，不在组件内寻找 Cordis 上下文。 */
-export interface AgentBrowserInjected {
+export interface AgentBrowserInjected extends AgentBrowserActions {
   hooks: {
     browserEgo: HostObservable<BrowserEgoView>
     /** 采集设置的投影；视频后端只在此处读取，不直接访问设置服务。 */
@@ -28,6 +28,21 @@ export interface AgentBrowserInjected {
     /** 根布局投影的工作台显隐状态；本面板只读 `floating` 这一项。 */
     workbenchLayout: HostObservable<{ floating: boolean }>
   }
+  /** 额外的可见栏不能覆盖主栏的选页、输入队列或画面。 */
+  createSibling: () => AgentBrowserActions & {
+    subscribe: (notify: () => void) => () => void
+    getSnapshot: () => BrowserEgoView
+    attach: () => () => void
+  }
+  /** 桌面端把页面放进应用窗口的能力；Web 与 CLI 为 null，仍按帧流渲染。 */
+  surface: EgoNativeSurface | null | undefined
+  /** 桌面端的下载列表；没有时面板不显示下载入口。 */
+  downloads: EgoDownloadsBridge | null | undefined
+  /** 桌面端透明浮层；页面尺寸菜单等 DOM 浮层经它渲染在原生页面之上。 */
+  overlay: DesktopOverlayBridge | null | undefined
+}
+
+export interface AgentBrowserActions {
   show: (visible: boolean, viewId: string) => void
   refresh: () => Promise<void>
   navigate: BrowserEgoController['navigate']
@@ -42,17 +57,14 @@ export interface AgentBrowserInjected {
   resetViewport: BrowserEgoController['resetViewport']
   previewing: BrowserEgoController['previewing']
   previewSize: BrowserEgoController['previewSize']
-  /** 桌面端把页面放进应用窗口的能力；Web 与 CLI 为 null，仍按帧流渲染。 */
-  surface: EgoNativeSurface | null | undefined
   /** 原生视图让位给 DOM 浮层期间，改由面板自己按帧流画画面。 */
   drawFrames: (enabled: boolean) => void
-  /** 桌面端的下载列表；没有时面板不显示下载入口。 */
-  downloads: EgoDownloadsBridge | null | undefined
-  /** 桌面端透明浮层；页面尺寸菜单等 DOM 浮层经它渲染在原生页面之上。 */
-  overlay: DesktopOverlayBridge | null | undefined
   /** 隐藏或显示页面上的 Agent 指针；返回 Host 是否接受这次切换。 */
   setPointer: (visible: boolean) => Promise<boolean>
 }
+
+const ignore = () => () => {}
+const absent = () => undefined
 
 export type AgentBrowserProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<typeof NS>
   & InjectFace<AgentBrowserInjected>
@@ -118,23 +130,28 @@ function addressFromDraft(draft: string): string | null {
  * @param props - 框架注入的会话 ID、标签显隐、采集设置与业务操作。
  * @returns 地址栏、网页导航与当前工作台标签对应的画面。
  */
-export function AgentBrowserPanel({
-  sessionId, useTabInfo, useBrowserEgo, useBrowserEgoSettings, useWorkbenchLayout,
-  show, refresh, navigate, raiseWindow, send, hover, resize, previewViewport, resetViewport, previewing, previewSize,
-  surface = null, drawFrames, downloads = null, overlay = null, setPointer, t,
-}: AgentBrowserProps) {
-  const { shown, tab } = useTabInfo()
+export function AgentBrowserPanel(props: AgentBrowserProps) {
+  const { sessionId, useTabInfo, useBrowserEgo, useBrowserEgoSettings, useWorkbenchLayout,
+    surface = null, downloads = null, overlay = null, createSibling, t } = props
+  const { shown, tab, covered, secondary, panel } = useTabInfo()
+  const sibling = secondary || panel.isFloating
+  const peer = useMemo(() => sibling ? createSibling() : undefined, [sibling, createSibling])
+  useLayoutEffect(() => peer?.attach(), [peer])
+  const additional = useSyncExternalStore(peer?.subscribe ?? ignore, peer?.getSnapshot ?? absent)
+  const { show, refresh, navigate, raiseWindow, send, hover, resize, previewViewport, resetViewport,
+    previewing, previewSize, drawFrames, setPointer } = peer ?? props
   /**
    * 对话浮窗压在工作台内容之上时，原生视图必须先让位：它画在网页内容之上，
    * 不参与 DOM 的层级比较。让位期间由面板自己按帧流画画面，浮窗才看得见。
    */
-  const floating = useWorkbenchLayout(snapshot => snapshot.floating)
+  const floating = useWorkbenchLayout(snapshot => snapshot.floating) || covered === true
   /** 内容区此刻由桌面壳的原生视图占据；否则画面由面板自己绘制。 */
   const presenting = surface !== null && !floating
   const targetId = tab.params !== null && typeof tab.params === 'object' && !Array.isArray(tab.params)
     && 'targetId' in tab.params && typeof tab.params.targetId === 'string' ? tab.params.targetId : null
   const viewId = targetId ?? 'default'
-  const view = useBrowserEgo(snapshot => snapshot)
+  const primary = useBrowserEgo(snapshot => snapshot)
+  const view = additional ?? primary
   const settings = useBrowserEgoSettings(snapshot => snapshot)
   // 指针开关是运行时状态，Host 在状态里回报；面板不自己存一份，免得和页面实际状态走样。
   const pointerHidden = view.status?.pointerVisible === false
@@ -206,6 +223,9 @@ export function AgentBrowserPanel({
   const selected = view.pages.find(page => page.targetId === targetId)
     ?? view.pages.find(page => page.active) ?? view.pages[0]
   const selectedTarget = selected?.targetId ?? null
+  useEffect(() => tab.actions.bindCommands({
+    refresh: () => { if (selectedTarget && shown) void navigate(selectedTarget, 'reload') },
+  }), [tab.actions, selectedTarget, navigate, shown])
   /**
    * 下载列表占着面板内容区，换了标签、隐藏面板或没有下载入口时都必须收起，
    * 否则它会把一张已经看不到的页面留在那儿，用户也回不到网页。
@@ -293,7 +313,7 @@ export function AgentBrowserPanel({
     const targetId = selected?.targetId ?? null
     if (surface === null) return
     if (!shown || node === null || targetId === null) {
-      concealEgoSurface(surface, targetId)
+      concealEgoSurface(surface, targetId, secondary)
       return
     }
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -304,11 +324,11 @@ export function AgentBrowserPanel({
       if (key === last) return
       last = key
       const sent = ++revision
-      void surface.present({ targetId, visible, bounds }).catch(() => {
+      void surface.present({ targetId, visible, bounds, ...secondary ? { secondary: true } : {} }).catch(() => {
         // 窗口正在缩小时主进程可能已拒绝旧尺寸。不要让旧网页挡住新内容。
         if (sent !== revision) return
         last = ''
-        if (visible) concealEgoSurface(surface, targetId)
+        if (visible) concealEgoSurface(surface, targetId, secondary)
       })
     }
     /**
@@ -333,16 +353,19 @@ export function AgentBrowserPanel({
       const clip = panel?.getBoundingClientRect() ?? rect
       const column = workbench?.getBoundingClientRect() ?? clip
       // 各边向内取整，不能分别四舍五入起点和高度，否则下沿会越过底栏。
-      const x = Math.ceil(Math.max(0, rect.left, clip.left, column.left))
+      const pane = node.closest<HTMLElement>('[data-dockkit-pane]')
+      const divided = !!pane?.closest('[data-dockkit-split]')
+      const x = Math.ceil(Math.max(0, rect.left, clip.left, column.left) + (divided && secondary ? 4 : 0))
       const y = Math.ceil(Math.max(0, rect.top, clip.top, column.top))
       const bounds = {
         x, y,
         width: Math.floor(Math.min(rect.left + rect.width, clip.left + clip.width,
-          column.left + column.width, document.documentElement.clientWidth || Infinity)) - x,
+          column.left + column.width, document.documentElement.clientWidth || Infinity)) - x - (divided && !secondary ? 4 : 0),
         height: Math.floor(Math.min(rect.top + rect.height, clip.top + clip.height, column.top + column.height,
           terminalCeiling(frame, bottom), document.documentElement.clientHeight || Infinity)) - y,
       }
-      if (bounds.width < 320 || bounds.height < 200) {
+      // 两栏共用中间的拖动热区，窄栏也必须能继续看网页。
+      if (bounds.width < (divided ? 160 : 320) || bounds.height < 200) {
         send(false, EMPTY_BOUNDS)
         return
       }
@@ -386,9 +409,9 @@ export function AgentBrowserPanel({
       overlays.disconnect()
       globalThis.removeEventListener('resize', report)
       panel?.removeEventListener('scroll', report)
-      concealEgoSurface(surface, targetId)
+      concealEgoSurface(surface, targetId, secondary)
     }
-  }, [surface, shown, selected?.targetId, downloadsOpen, floating])
+  }, [surface, shown, selected?.targetId, downloadsOpen, floating, secondary])
   const videoTarget = selected?.targetId ?? null
   // 只有面板自己画画面、用户选择视频后端、Host 报告 fMP4 就绪且上一次播放没有失败时才用 MSE。
   const videoMode = !presenting && shown && settings.backend === 'ffmpeg' && videoMime !== null && !videoFailed

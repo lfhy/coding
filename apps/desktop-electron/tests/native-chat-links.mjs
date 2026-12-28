@@ -312,6 +312,60 @@ async function verifyTerminalClearance(app, page, hostURL, id) {
   } finally { await zoom(1) }
 }
 
+/** 两个独立目标同时显示时，页面边界分别受中间分隔条和终端顶边约束。 */
+async function verifySplitPages(app, page, hostURL, first, firstId) {
+  const workbench = page.locator('#dsh-layout-workbench')
+  const maximize = workbench.getByRole('button', { name: /^(最大化工作台|Maximize workbench)$/u })
+  if (await maximize.isVisible()) await maximize.click()
+  const split = workbench.getByRole('button', { name: /^(向右分栏|Split right)$/u })
+  await split.click({ timeout: 7000 })
+  const right = workbench.locator('[data-dockkit-column="1"]')
+  await right.getByRole('button', { name: /^(Agent 浏览器|Agent Browser)$/u }).click()
+  const input = right.getByRole('textbox', { name: /网页地址|Web address/u })
+  const second = first + '?pane=2'
+  await input.fill(second, { timeout: 12_000 })
+  await input.press('Enter')
+  const positions = () => app.evaluate(({ BrowserWindow }, { hostURL, targets }) => {
+    const owner = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === hostURL)
+    const children = owner.contentView.children
+    return targets.map((url) => {
+      const view = children.find(child => child.webContents?.getURL() === url)
+      if (!view?.getVisible()) return null
+      return { ...view.getBounds(), id: view.webContents.id }
+    })
+  }, { hostURL, targets: [first, second] })
+  const aligned = async (bottomOpen) => {
+    const vertical = workbench.locator('[data-dockkit-divider]')
+    const bottom = page.locator('[role="separator"][aria-controls="dsh-layout-workbench-bottom"]')
+    let measured
+    await until(async () => {
+      const [left, right] = await positions()
+      const column = await vertical.boundingBox()
+      const limit = bottomOpen ? (await bottom.boundingBox())?.y : undefined
+      if (!left || !right || !column || left.id !== firstId || left.id === right.id) return false
+      if (left.width <= 0 || right.width <= 0 || left.height <= 0 || right.height <= 0
+        || left.x + left.width > column.x || right.x < column.x + column.width) return false
+      measured = [left, right]
+      return !bottomOpen || limit !== undefined && measured.every(item =>
+        item.y + item.height <= limit && item.y + item.height >= limit - 3)
+    }, 'independent native pages clear both dividers', 12_000)
+    return measured
+  }
+  const initial = await aligned(false)
+  await workbench.getByRole('button', { name: /显示终端底栏|Show terminal panel/u }).click()
+  const shrunk = await aligned(true)
+  assert.ok(shrunk.every((item, i) => item.height < initial[i].height && item.id === initial[i].id))
+  await workbench.locator('[data-dockkit-divider]').press('ArrowRight')
+  const resized = await aligned(true)
+  assert.ok(resized[0].width > shrunk[0].width && resized[1].width < shrunk[1].width)
+  await right.getByRole('button', { name: /^(关闭 |Close )Sidebar destination$/u }).click()
+  await workbench.locator('[data-dockkit-divider]').waitFor({ state: 'detached', timeout: 6000 })
+  await until(async () => {
+    const [left, right] = await positions()
+    return left?.id === firstId && left.width > resized[0].width && right === null
+  }, 'keeping the original native page after closing the split', 8000)
+}
+
 async function main() {
   assert.equal(process.platform, 'darwin', 'native link test requires macOS')
   const isolated = packaged
@@ -485,10 +539,11 @@ async function main() {
     assert.ok(streams.every(frames => frames === 'off'), 'the native workbench must not request a frame stream')
     assert.deepEqual(responses.filter(item => item.pathname === '/api/ego/pages').map(item => item.status), [200])
     assert.deepEqual(responses.filter(item => item.pathname === '/api/ego/navigation').map(item => item.status), [200])
+    await verifySplitPages(app, page, `${origin}/`, link, id)
     assert.equal(popup.length, 0, 'link must not open an independent Electron window')
     assert.equal(page.url(), `${origin}/`, 'desktop Host renderer must remain open')
     passed = true
-    console.log('PASS: native Assistant link, viewport and element screenshots, terminal clearance at 80%, 100%, 115%, and Session-specific right sidebar')
+    console.log('PASS: native Assistant link, viewport and element screenshots, terminal clearance at 80%, 100%, 115%, two simultaneous native pages, and Session-specific right sidebar')
   } finally {
     const browserPid = await statePid(join(browserState, 'browser.json')).catch(() => -1)
     const workerPid = await statePid(join(browserState, 'ego-cast.json')).catch(() => -1)

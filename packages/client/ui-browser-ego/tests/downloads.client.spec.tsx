@@ -56,8 +56,8 @@ function mount(options: {
   const present = vi.fn(async () => undefined)
   const refresh = vi.fn(async () => {})
   const props = { sessionId: 'session-one',
-    useTabInfo: () => ({ shown: options.shown ?? true,
-      tab: { id: 'browser-first', params: { targetId: 'first' } } }),
+    useTabInfo: () => ({ shown: options.shown ?? true, panel: { isFloating: false },
+      tab: { ...TAB, actions: { bindCommands: vi.fn() } } }),
     useBrowserEgo: (choose: (snapshot: BrowserEgoView) => unknown) => choose(options.view ?? ready),
     useBrowserEgoSettings: (choose: (snapshot: unknown) => unknown) => choose({ backend: 'auto' }),
     useWorkbenchLayout: (choose: (snapshot: { floating: boolean }) => unknown) => choose({ floating: false }),
@@ -171,9 +171,7 @@ describe('工作台下载列表', () => {
     const view = mount({ downloads })
     fireEvent.click(await screen.findByRole('button', { name: 'Downloads' }))
     expect(await screen.findByRole('group', { name: 'Downloads' })).toBeTruthy()
-    view.rerender(<AgentBrowserPanel {...view.props} useTabInfo={() => ({ shown: false, tab: TAB,
-      tabDomId: 'tab-browser-first', panelDomId: 'panel-browser-first',
-      selectTab: () => {}, closeTab: () => {} })} />)
+    view.rerender(<AgentBrowserPanel {...view.props} useTabInfo={() => ({ ...view.props.useTabInfo(), shown: false })} />)
     await waitFor(() => { expect(screen.queryByRole('group', { name: 'Downloads' })).toBeNull() })
   })
 

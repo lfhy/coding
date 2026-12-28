@@ -10,12 +10,12 @@ import type {} from 'coding-client-ui-open-in-app/client'
 import type {} from 'coding-client-ui-layout/client'
 import type {} from 'coding-client-locale/client'
 import type {} from 'coding-client-ui-settings/client'
-import { IconBrowserTab } from 'coding-client-ui-icons'
+import { GuideArtworkBrowser, IconGlobeOutlineRegular } from 'coding-client-ui-icons'
 import { nativeDesktopOverlay } from 'coding-client-ui-primitives'
 import { BrowserEgoController } from './controller.ts'
 import { watchActivity, WATCH_ID, WATCH_KIND } from './activity.ts'
 import { validId, type EgoPage } from './wire.ts'
-import { AgentBrowserPanel, type AgentBrowserInjected } from './AgentBrowserPanel.tsx'
+import { AgentBrowserPanel, type AgentBrowserActions, type AgentBrowserInjected } from './AgentBrowserPanel.tsx'
 import { downloadsForSurface } from './downloads.ts'
 import { nativeEgoSurface } from './native.ts'
 import { EgoBrowserCard } from './settings-card.tsx'
@@ -32,6 +32,24 @@ declare module 'coding-client-ui-slots' {
 
 /** 依赖外部标签所有者与设置作用域；不连接旧浏览器控制服务。 */
 export const inject = ['slots', 'locale', 'layout', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'settingsScope']
+
+function browserActions(controller: BrowserEgoController): AgentBrowserActions {
+  return {
+    show: (visible, targetId) => { controller.show(visible, targetId) },
+    refresh: () => controller.refresh(),
+    navigate: (targetId, action, url) => controller.navigate(targetId, action, url),
+    raiseWindow: () => controller.raiseWindow(),
+    send: (targetId, input) => controller.send(targetId, input),
+    hover: (targetId, x, y) => controller.hover(targetId, x, y),
+    resize: (targetId, width, height) => controller.resize(targetId, width, height),
+    resetViewport: targetId => controller.resetViewport(targetId),
+    previewViewport: (targetId, width, height) => controller.previewViewport(targetId, width, height),
+    previewing: targetId => controller.previewing(targetId),
+    previewSize: targetId => controller.previewSize(targetId),
+    drawFrames: (enabled) => { controller.drawFrames(enabled) },
+    setPointer: visible => controller.setPointer(visible),
+  }
+}
 
 /** 对话链接只接受无凭据的绝对 HTTP(S) 地址，拒绝把网页协议或登录信息交给 Host。 */
 function linkAddress(value: string): boolean {
@@ -127,9 +145,18 @@ export function apply(ctx: ClientContext): void {
     } catch { /* 未知或本地页面使用通用标题，避免将内部地址放在标签上。 */ }
     return t('page')
   }
+  // 只有目录变化才更新标签。逐帧通知里的旧目录不能删除另一栏刚从 Host 创建的网页。
+  const directories = new WeakMap<BrowserEgoController, readonly EgoPage[]>()
   const onPages = (sessionId: SessionId, controller: BrowserEgoController): void => {
     const view = controller.view.getSnapshot()
-    if (view.phase !== 'ready') return
+    if (view.phase !== 'ready') { directories.delete(controller); return }
+    const previous = directories.get(controller)
+    if (previous === view.pages) return
+    directories.set(controller, view.pages)
+    if (previous?.length === view.pages.length && previous.every((page, i) => {
+      const next = view.pages[i]
+      return next?.targetId === page.targetId && pageTitle(page) === pageTitle(next)
+    })) return
     const firstPage = view.pages.find(page => page.active) ?? view.pages[0]
     ctx.sidebarRight.syncTabsForSession(sessionId, {
       kind: WATCH_KIND,
@@ -145,10 +172,11 @@ export function apply(ctx: ClientContext): void {
     id: WATCH_ID,
     kind: WATCH_KIND,
     keepMounted: true,
+    icon: IconGlobeOutlineRegular,
     multiple: true,
     reuseAddress: true,
     title: () => t('title'),
-    guide: [{ id: 'browser-ego-watch', order: 90, title: () => t('title'), icon: IconBrowserTab,
+    guide: [{ id: 'browser-ego-watch', order: 90, title: () => t('title'), icon: GuideArtworkBrowser,
       create: async (sessionId) => {
         const response = await fetch('/api/ego/pages', { method: 'POST',
           headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId }) })
@@ -157,6 +185,9 @@ export function apply(ctx: ClientContext): void {
         if (!payload || typeof payload !== 'object' || !('ok' in payload) || payload.ok !== true
           || !('targetId' in payload) || typeof payload.targetId !== 'string'
           || !/^[a-zA-Z0-9._~-]{1,128}$/u.test(payload.targetId)) throw new Error('invalid page')
+        // 并排时主栏可能还在展示前一个目录。先让该订阅接收已确认的目标，再替换发起新建的菜单。
+        const controller = controllers.get(sessionId)
+        if (controller?.view.getSnapshot().phase === 'ready') await controller.refresh()
         return { address: addressFor(payload.targetId), params: { targetId: payload.targetId } }
       } }],
   }), 'ui-browser-ego: tab definition')
@@ -175,19 +206,22 @@ export function apply(ctx: ClientContext): void {
             // 根布局投影的工作台状态：对话浮窗压在工作台上时原生视图必须先让位。
             workbenchLayout: ctx.layout.workbench(sessionId),
           },
-          show: (visible, targetId) => { controller.show(visible, targetId) },
-          refresh: () => controller.refresh(),
-          navigate: (targetId, action, url) => controller.navigate(targetId, action, url),
-          raiseWindow: () => controller.raiseWindow(),
-          send: (targetId, input) => controller.send(targetId, input),
-          hover: (targetId, x, y) => controller.hover(targetId, x, y),
-          resize: (targetId, width, height) => controller.resize(targetId, width, height),
-          resetViewport: targetId => controller.resetViewport(targetId),
-          previewViewport: (targetId, width, height) => controller.previewViewport(targetId, width, height),
-          previewing: targetId => controller.previewing(targetId),
-          previewSize: targetId => controller.previewSize(targetId),
-          drawFrames: (enabled) => { controller.drawFrames(enabled) },
-          setPointer: visible => controller.setPointer(visible),
+          ...browserActions(controller),
+          createSibling: () => {
+            const peer = controller.fork()
+            return {
+              ...browserActions(peer),
+              subscribe: notify => peer.view.subscribe(notify),
+              getSnapshot: () => peer.view.getSnapshot(),
+              attach: () => {
+                const stop = peer.view.subscribe(() => {
+                  // 可见主栏优先负责目录同步。主栏停留在文件等内容时，第二栏继续更新页面标题。
+                  if (controller.view.getSnapshot().phase !== 'ready') onPages(sessionId, peer)
+                })
+                return () => { stop(); peer.dispose(true) }
+              },
+            }
+          },
           surface,
           downloads,
           overlay,

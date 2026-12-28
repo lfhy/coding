@@ -18,6 +18,8 @@ export interface EgoSurfaceBounds {
 export interface EgoSurfaceRequest {
   targetId: string
   visible: boolean
+  /** 仅第二个停靠分栏带此标记，旧请求默认属于第一栏。 */
+  secondary?: true
   bounds: EgoSurfaceBounds
 }
 
@@ -44,10 +46,11 @@ export function nativeEgoSurface(): EgoNativeSurface | null {
  * 撤回某个页面的呈现。
  * @param surface 原生呈现入口。
  * @param targetId 页面标识；缺失时什么也不做。
+ * @param secondary 是否属于第二个停靠分栏。
  */
-export function concealEgoSurface(surface: EgoNativeSurface, targetId: string | null | undefined): void {
+export function concealEgoSurface(surface: EgoNativeSurface, targetId: string | null | undefined, secondary = false): void {
   if (targetId === null || targetId === undefined) return
-  void surface.present({ targetId, visible: false, bounds: EMPTY }).catch(() => undefined)
+  void surface.present({ targetId, visible: false, bounds: EMPTY, ...secondary ? { secondary: true } : {} }).catch(() => undefined)
 }
 
 /**

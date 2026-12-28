@@ -33,6 +33,7 @@ const electron = vi.hoisted(() => {
     loadURL = vi.fn(async () => {})
     getURL = (): string => 'https://example.test/page'
     getTitle = (): string => '示例页面'
+    isFocused = vi.fn(() => false)
     isDestroyed = (): boolean => this.destroyed
     close = vi.fn(() => { this.destroyed = true })
     setBackgroundThrottling = vi.fn((value: boolean) => { this.backgroundThrottling = value })
@@ -230,6 +231,30 @@ describe('桌面 Agent 页面宿主', () => {
     expect(content.children).toEqual([])
     expect(stage.contentView.children).toEqual([view])
     host.conceal()
+    host.dispose()
+  })
+
+  it('两栏各自保留原生页面，替换其中一栏只撤下对应的视图', async () => {
+    const window = appWindow()
+    const host = createEgoPageHost({ window: () => window })
+    const first = await host.createPage(host.defaultContext(), 'about:blank')
+    const second = await host.createPage(host.defaultContext(), 'about:blank')
+    const third = await host.createPage(host.defaultContext(), 'about:blank')
+    const bounds = { x: 0, y: 100, width: 480, height: 400 }
+    host.present({ targetId: first.targetId, bounds, visible: true })
+    host.present({ targetId: second.targetId, bounds: { ...bounds, x: 500 }, visible: true, secondary: true })
+    expect(window.contentView.children).toHaveLength(2)
+    const [left, right] = window.contentView.children
+    host.present({ targetId: third.targetId, bounds, visible: true })
+    expect(window.contentView.children).toHaveLength(2)
+    expect(window.contentView.children).not.toContain(left)
+    expect(window.contentView.children).toContain(right)
+    host.present({ targetId: second.targetId, bounds, visible: false })
+    expect(window.contentView.children).toHaveLength(1)
+    expect(host.list()[0]?.targetId).toBe(third.targetId)
+    host.conceal()
+    expect(window.contentView.children).toHaveLength(0)
+    expect(host.list()).toHaveLength(3)
     host.dispose()
   })
 
