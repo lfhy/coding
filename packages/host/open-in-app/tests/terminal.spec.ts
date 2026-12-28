@@ -687,6 +687,7 @@ describe('本地工作台终端重连', () => {
   async function setup(retention = policy, terminals = [terminalFixture()]) {
     const warnings: unknown[] = []
     const pool = new TerminalPool(retention, (error) => { warnings.push(error) })
+    const attach = vi.spyOn(pool, 'attach')
     let index = 0
     const fixture = gatewayFixture(terminals[0]!, {
       pool,
@@ -705,7 +706,16 @@ describe('本地工作台终端重连', () => {
       const ready = await read()
       expect(ready.type).toBe('ready')
       if (typeof ready.resumeId !== 'string') throw new Error('Host 未返回恢复标识')
-      return { socket, read, id: ready.resumeId }
+      const connection = attach.mock.settledResults.at(-1)
+      if (connection?.type !== 'fulfilled') throw new Error('终端已就绪却没有对应的连接')
+      expect(connection.value.handle.resumeId).toBe(ready.resumeId)
+      const detach = vi.spyOn(connection.value.handle, 'detach')
+      const disconnectAndWait = async () => {
+        // 本地 close 早于 Host 收到断线。先确认 Host 已保留该进程，才能判断回收顺序。
+        await disconnect(socket)
+        await vi.waitFor(() => { expect(detach.mock.settledResults[0]?.type).toBe('fulfilled') })
+      }
+      return { socket, read, id: ready.resumeId, disconnectAndWait }
     }
     return { terminals, fixture, pool, url, connect, warnings }
   }
@@ -722,7 +732,7 @@ describe('本地工作台终端重连', () => {
     const process = terminals[0]!
     process.output.write('before')
     expect(await first.read()).toEqual({ type: 'output', data: 'before' })
-    await disconnect(first.socket)
+    await first.disconnectAndWait()
     process.output.write('after')
     const next = await connect(first.id)
     expect(next.id).toEqual(first.id)
@@ -751,7 +761,7 @@ describe('本地工作台终端重连', () => {
       expect(await nextFrame(copy)).toMatchObject({ type: 'error', code: 'terminal-failed' })
     }
     await refused()
-    await disconnect(first.socket)
+    await first.disconnectAndWait()
     fixture.agents.set('session', { session: fixture.session, ctx: { get: () => fixture.subprocess } })
     await refused()
     expect(fixture.spawnTerminal).toHaveBeenCalledTimes(1)
@@ -761,7 +771,7 @@ describe('本地工作台终端重连', () => {
   it('超时回收时移除标识，过期后新建独立进程', async () => {
     const { connect, terminals } = await setup({ ...policy, terminalReconnectMs: 100 }, [terminalFixture(), terminalFixture()])
     const first = await connect()
-    await disconnect(first.socket)
+    await first.disconnectAndWait()
     await vi.waitFor(() => { expect(terminals[0]?.terminate).toHaveBeenCalledOnce() })
     const next = await connect(first.id)
     expect(next.id).not.toBe(first.id)
@@ -774,8 +784,8 @@ describe('本地工作台终端重连', () => {
     const first = await connect()
     const second = await connect()
     const active = await connect()
-    await disconnect(first.socket)
-    await disconnect(second.socket)
+    await first.disconnectAndWait()
+    await second.disconnectAndWait()
     await vi.waitFor(() => { expect(terminals[0]?.terminate).toHaveBeenCalledOnce() })
     expect(terminals[1]?.terminate).not.toHaveBeenCalled()
     expect(terminals[2]?.terminate).not.toHaveBeenCalled()
