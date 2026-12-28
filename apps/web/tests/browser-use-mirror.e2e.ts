@@ -282,6 +282,8 @@ describe('web e2e: Agent Browser over the shipped Loader', () => {
       .toBe(`${origin}/interactive`)
 
     await openSession(page, SECOND)
+    // 冷历史先于可交互会话出现。等 Host 装载后再检查空目录，未装载时仍应返回 404。
+    await expect.poll(() => scaffold.ctx.sessions.get(SessionId(SECOND)) !== undefined, { timeout: 15_000 }).toBe(true)
     expect(await spaces(page, scaffold.baseUrl, SECOND)).toEqual([])
     expect(await panel.isVisible()).toBe(false)
     const openSidebar = page.getByRole('button', { name: 'Open right sidebar' })
