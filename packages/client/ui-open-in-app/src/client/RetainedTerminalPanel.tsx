@@ -138,7 +138,7 @@ function TerminalTabs(props: TerminalPanelProps): React.JSX.Element {
       </header>
       <div className={css.panels}>
         {tabs.map(tab => (
-          <TerminalPanel key={tab.id} {...props} shown={shown && activeId === tab.id}
+          <TerminalPanel key={tab.id} {...props} restoreFirst={tab.id === 1} shown={shown && activeId === tab.id}
             focusRequest={focusRequest} onCompleted={() => { closeTab(tab.id) }}
             panelId={`${panelPrefix}-panel-${tab.id}`} tabId={`${panelPrefix}-tab-${tab.id}`} />
         ))}

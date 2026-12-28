@@ -41,6 +41,9 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@deepseek-ai/dsh-api-terminal-controller": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-subprocess": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-http-proxy": "0.4.0-rc.1",
     "coding-launch-environment": "workspace:^",
     "coding-native-command": "workspace:^",
     "coding-subprocess": "workspace:^",

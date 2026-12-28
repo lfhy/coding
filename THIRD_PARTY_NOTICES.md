@@ -38,10 +38,12 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@babel/code-frame`](https://github.com/babel/babel) | MIT |
 | [`@deepseek-ai/dsh-agent`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-agent-loop`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-api-terminal-controller`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-attachment`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-commands`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-compaction`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-error`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-http-proxy`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-llm`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-scope`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-session`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
@@ -50,6 +52,7 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@deepseek-ai/dsh-session-format-catalog`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-session-projection`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-session-store`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-subprocess`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-system-prompt`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-tools`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-typert-protocol`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
@@ -134,6 +137,7 @@ External packages that a workspace package resolves at runtime. The tier covers 
 
 pnpm applies local patches to the following packages at install time, so shipped artifacts carry modified copies; each patch file is the complete record of the modification:
 
+- `@deepseek-ai/dsh-api-terminal-controller@0.4.0-rc.1` — [`patches/@deepseek-ai__dsh-api-terminal-controller@0.4.0-rc.1.patch`](patches/@deepseek-ai__dsh-api-terminal-controller@0.4.0-rc.1.patch)
 - `@deepseek-ai/dsh-agent-loop@0.4.0-rc.1` — [`patches/@deepseek-ai__dsh-agent-loop@0.4.0-rc.1.patch`](patches/@deepseek-ai__dsh-agent-loop@0.4.0-rc.1.patch)
 - `@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1` — [`patches/@deepseek-ai__dsh-session-format-v0-to-v1@0.4.0-rc.1.patch`](patches/@deepseek-ai__dsh-session-format-v0-to-v1@0.4.0-rc.1.patch)
 - `@earendil-works/pi-ai@0.82.1` — [`patches/@earendil-works__pi-ai@0.82.1.patch`](patches/@earendil-works__pi-ai@0.82.1.patch)

@@ -392,6 +392,67 @@ describe('terminal frame parser', () => {
 })
 
 describe('TerminalPanel', () => {
+  const id = 'bd2f383e-7295-4771-b107-f4a3cfafc558'
+  const ready = {
+    type: 'ready', pid: 123, shell: { name: 'zsh', path: '/bin/zsh' }, cwd: '/w', cols: 80, rows: 24,
+  }
+
+  it('仅在收到规范的标识后重连旧进程，关闭标签发送关闭帧', () => {
+    expect(() => parseTerminalServerFrame(JSON.stringify({ ...ready, resumeId: 'bad' }))).toThrow('invalid terminal frame')
+    const mounted = render(<TerminalPanel {...props()} />)
+    const first = FakeWebSocket.instances[0]!
+    expect(new URL(first.url).searchParams.has('resumeId')).toBe(false)
+    act(() => {
+      first.open()
+      first.message(JSON.stringify({ ...ready, resumeId: id }))
+      first.finish()
+    })
+    fireEvent.click(screen.getByRole('button', { name: zh['terminal.reconnect'] }))
+    const second = FakeWebSocket.instances[1]!
+    expect(new URL(second.url).searchParams.get('resumeId')).toBe(id)
+    act(() => {
+      second.open()
+      second.message(JSON.stringify({ ...ready, resumeId: id }))
+    })
+    mounted.unmount()
+    expect(second.sent.at(-1)).toBe('{"type":"close"}')
+  })
+
+  it('首个底栏终端独享刷新恢复位置，其他标签和会话不会误接', () => {
+    const key = 'coding.terminal.first.terminal-session'
+    sessionStorage.setItem(key, id)
+    const first = render(<TerminalPanel {...props()} restoreFirst />)
+    expect(new URL(FakeWebSocket.instances[0]!.url).searchParams.get('resumeId')).toBe(id)
+    const other = render(<TerminalPanel {...props()} />)
+    expect(new URL(FakeWebSocket.instances[1]!.url).searchParams.has('resumeId')).toBe(false)
+    const different = render(<TerminalPanel {...props()} restoreFirst terminalUrl={() => 'ws://dsh.internal/terminal?sessionId=other'} />)
+    expect(new URL(FakeWebSocket.instances[2]!.url).searchParams.has('resumeId')).toBe(false)
+    act(() => { FakeWebSocket.instances[0]!.message(JSON.stringify({ ...ready, resumeId: id })) })
+    other.unmount()
+    different.unmount()
+    expect(sessionStorage.getItem(key)).toBe(id)
+    first.unmount()
+    expect(sessionStorage.getItem(key)).toBeNull()
+  })
+
+  it('浏览器禁止存储时保留标签内的重连能力', () => {
+    vi.stubGlobal('sessionStorage', {
+      getItem() { throw new Error('禁止读取') },
+      setItem() { throw new Error('禁止保存') },
+      removeItem() { throw new Error('禁止清除') },
+    })
+    const mounted = render(<TerminalPanel {...props()} restoreFirst />)
+    const first = FakeWebSocket.instances[0]!
+    act(() => {
+      first.open()
+      first.message(JSON.stringify({ ...ready, resumeId: id }))
+      first.finish()
+    })
+    fireEvent.click(screen.getByRole('button', { name: zh['terminal.reconnect'] }))
+    expect(new URL(FakeWebSocket.instances[1]!.url).searchParams.get('resumeId')).toBe(id)
+    mounted.unmount()
+  })
+
   it('用可见终端实测尺寸建连，ready 前后的 resize 保持同一 PTY 和历史输出', () => {
     terminalMocks.fitSize = { cols: 68, rows: 9 }
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(680)

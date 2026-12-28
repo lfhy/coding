@@ -43,6 +43,7 @@ import { attachWorkspaceFile } from './attach.ts'
 import { extractAppIcon, type OpenInAppIcon } from './icons.ts'
 import { internals } from './internals.ts'
 import { OpenInAppTerminalGateway } from './terminal.ts'
+import { TerminalPool } from './terminal-pool.ts'
 import {
   OPEN_IN_APP_APPS_ROUTE,
   OPEN_IN_APP_ATTACH_ROUTE,
@@ -106,6 +107,14 @@ export interface Config {
   readonly previewMaxBytes: number
   /** 单个视频文件允许读入浏览器播放的完整字节数。 */
   readonly mediaMaxBytes: number
+  /** 本地工作台断线后保留的毫秒数，零表示断线即结束。 */
+  readonly terminalReconnectMs: number
+  /** 整个 Host 可保留的已断线终端数，达到上限时先回收最早断开的终端。 */
+  readonly terminalMaxDetached: number
+  /** 终端重连可恢复的历史行数，不包含可见屏幕。 */
+  readonly terminalScrollback: number
+  /** 每条连接可排队的输出字节数，超限时关闭慢连接。 */
+  readonly terminalBufferBytes: number
 }
 
 const boundedMs = (): z<number> => z.number().step(1).min(1).max(600_000).required()
@@ -114,6 +123,10 @@ export const Config: z<Config> = z.object({
   probeTimeoutMs: boundedMs(),
   iconTimeoutMs: boundedMs(),
   launchWatchMs: boundedMs(),
+  terminalReconnectMs: z.number().step(1).min(0).max(300_000).default(60_000),
+  terminalMaxDetached: z.number().step(1).min(1).max(64).default(12),
+  terminalScrollback: z.number().step(1).min(0).max(5_000).default(1_000),
+  terminalBufferBytes: z.number().step(1).min(65_536).max(8_388_608).default(2_097_152),
   previewMaxBytes: z.number().step(1).min(1).max(32 * 1024 * 1024).default(2 * 1024 * 1024),
   mediaMaxBytes: z.number().step(1).min(1).max(2048 * 1024 * 1024).default(512 * 1024 * 1024),
 })
@@ -695,7 +708,10 @@ export function apply(ctx: Context, config: Config): void {
     },
   }), `open-in-app: POST ${OPEN_IN_APP_ATTACH_ROUTE}`)
 
-  const terminal = new OpenInAppTerminalGateway(ctx)
+  const report = (error: unknown): void => { ctx.logger.warn(error instanceof Error ? error : new Error(String(error))) }
+  const pool = config.terminalReconnectMs === 0 || ssh ? undefined : new TerminalPool(config, report)
+  if (pool) ctx.on('agent/disposed', ({ agent }) => { void pool.dispose(agent).catch(report) })
+  const terminal = new OpenInAppTerminalGateway(ctx, pool)
   ctx.effect(() => {
     const unregister = ctx.webServer.registerUpgrade({
       path: OPEN_IN_APP_TERMINAL_ROUTE,

@@ -17,6 +17,8 @@ import type {
   SubprocessTerminalSpawnSpec,
 } from 'coding-subprocess'
 import WebSocket, { type RawData } from 'ws'
+import { TerminalPool } from '../src/terminal-pool.ts'
+import { TERMINAL_RESUME_PROTOCOL } from '../src/shared.ts'
 import {
   OpenInAppTerminalGateway,
   parseTerminalClientFrame,
@@ -89,7 +91,11 @@ function terminalFixture(terminateError?: Error) {
 
 function gatewayFixture(
   terminal: ReturnType<typeof terminalFixture>,
-  options: { readonly cwd?: string; readonly spawn?: (spec: SubprocessTerminalSpawnSpec) => Promise<SubprocessTerminalHandle> } = {},
+  options: {
+    readonly cwd?: string
+    readonly spawn?: (spec: SubprocessTerminalSpawnSpec) => Promise<SubprocessTerminalHandle>
+    readonly pool?: TerminalPool
+  } = {},
 ): GatewayFixture {
   const session = { header: { ...options.cwd === undefined ? { cwd: '/workspace' } : { cwd: options.cwd } } }
   const sessions = new Map<string, object>([['session', session]])
@@ -114,7 +120,7 @@ function gatewayFixture(
     logger: { warn: (value: unknown) => { warnings.push(value) } },
   } as unknown as Context
   return {
-    gateway: new OpenInAppTerminalGateway(ctx),
+    gateway: new OpenInAppTerminalGateway(ctx, options.pool),
     subprocess,
     resolveExecutable,
     spawnTerminal,
@@ -183,6 +189,17 @@ function unexpectedStatus(url: string): Promise<number> {
 }
 
 describe('terminal wire parsers', () => {
+  it('终端重连仅接受一个规范的恢复标识', () => {
+    const base = '/open-in-app/terminal?sessionId=s&cols=80&rows=24'
+    const id = 'bd2f383e-7295-4771-b107-f4a3cfafc558'
+    expect(parseTerminalUpgradeUrl(`${base}&resumeId=${id}`)).toEqual({
+      sessionId: 's', cols: 80, rows: 24, resumeId: id,
+    })
+    for (const value of ['', 'x', id.toUpperCase(), `${id}&resumeId=${id}`, `${id}&other=x`]) {
+      expect(parseTerminalUpgradeUrl(`${base}&resumeId=${value}`)).toBeUndefined()
+    }
+  })
+
   it('accepts one exact bounded query and rejects missing, duplicate, extra, or noncanonical values', () => {
     expect(parseTerminalUpgradeUrl('/open-in-app/terminal?sessionId=s&cols=80&rows=24'))
       .toEqual({ sessionId: 's', cols: 80, rows: 24 })
@@ -659,5 +676,122 @@ describe('terminal WebSocket gateway', () => {
     release()
     await closing
     await fixture.gateway.close()
+  })
+})
+
+describe('本地工作台终端重连', () => {
+  const policy = {
+    terminalReconnectMs: 5_000, terminalMaxDetached: 2, terminalScrollback: 50, terminalBufferBytes: 65_536,
+  }
+
+  async function setup(retention = policy, terminals = [terminalFixture()]) {
+    const warnings: unknown[] = []
+    const pool = new TerminalPool(retention, (error) => { warnings.push(error) })
+    let index = 0
+    const fixture = gatewayFixture(terminals[0]!, {
+      pool,
+      spawn: async () => {
+        const next = terminals[index++]
+        if (!next) throw new Error('不应重复启动 Shell')
+        return next.handle
+      },
+    })
+    const host = await serve(fixture.gateway)
+    cleanup.push(() => host.close())
+    const url = `${host.origin}/open-in-app/terminal?sessionId=session&cols=80&rows=24`
+    const connect = async (resumeId?: string) => {
+      const socket = new WebSocket(url + (resumeId ? '&resumeId=' + resumeId : ''), TERMINAL_RESUME_PROTOCOL)
+      const read = frameReader(socket)
+      const ready = await read()
+      expect(ready.type).toBe('ready')
+      if (typeof ready.resumeId !== 'string') throw new Error('Host 未返回恢复标识')
+      return { socket, read, id: ready.resumeId }
+    }
+    return { terminals, fixture, pool, url, connect, warnings }
+  }
+
+  async function disconnect(socket: WebSocket) {
+    const closed = once(socket, 'close')
+    socket.terminate()
+    await closed
+  }
+
+  it('断线前后的输出形成一次快照，重连继续同一进程并按顺序确认输入和尺寸', async () => {
+    const { connect, fixture, terminals, warnings } = await setup()
+    const first = await connect()
+    const process = terminals[0]!
+    process.output.write('before')
+    expect(await first.read()).toEqual({ type: 'output', data: 'before' })
+    await disconnect(first.socket)
+    process.output.write('after')
+    const next = await connect(first.id)
+    expect(next.id).toEqual(first.id)
+    expect(await next.read()).toEqual({ type: 'output', data: '\x1bc' })
+    let screen = ''
+    while (!screen.includes('after')) screen += String((await next.read()).data)
+    expect(screen).toContain('beforeafter')
+    expect(fixture.spawnTerminal).toHaveBeenCalledTimes(1)
+    expect(process.terminate).not.toHaveBeenCalled()
+    next.socket.send(JSON.stringify({ type: 'input', data: 'echo ok\r' }))
+    next.socket.send(JSON.stringify({ type: 'resize', cols: 120, rows: 40 }))
+    await vi.waitFor(() => { expect(process.resize).toHaveBeenCalledWith(120, 40) })
+    expect(process.write).toHaveBeenCalledWith('echo ok\r')
+    const closed = once(next.socket, 'close')
+    next.socket.send(JSON.stringify({ type: 'close' }))
+    await closed
+    await vi.waitFor(() => { expect(process.terminate).toHaveBeenCalledTimes(1) })
+    expect(warnings).toEqual([])
+  })
+
+  it('相同标识不能接管活跃窗口，同名新 Agent 也不能继承旧进程', async () => {
+    const { url, fixture, connect, terminals } = await setup()
+    const first = await connect()
+    const refused = async () => {
+      const copy = new WebSocket(url + '&resumeId=' + first.id, TERMINAL_RESUME_PROTOCOL)
+      expect(await nextFrame(copy)).toMatchObject({ type: 'error', code: 'terminal-failed' })
+    }
+    await refused()
+    await disconnect(first.socket)
+    fixture.agents.set('session', { session: fixture.session, ctx: { get: () => fixture.subprocess } })
+    await refused()
+    expect(fixture.spawnTerminal).toHaveBeenCalledTimes(1)
+    expect(terminals[0]?.terminate).not.toHaveBeenCalled()
+  })
+
+  it('超时回收时移除标识，过期后新建独立进程', async () => {
+    const { connect, terminals } = await setup({ ...policy, terminalReconnectMs: 100 }, [terminalFixture(), terminalFixture()])
+    const first = await connect()
+    await disconnect(first.socket)
+    await vi.waitFor(() => { expect(terminals[0]?.terminate).toHaveBeenCalledOnce() })
+    const next = await connect(first.id)
+    expect(next.id).not.toBe(first.id)
+  })
+
+  it('仅回收最早断线的进程，活跃标签继续运行，关闭 Host 时全部清理', async () => {
+    const { connect, terminals, fixture } = await setup(
+      { ...policy, terminalMaxDetached: 1 }, [terminalFixture(), terminalFixture(), terminalFixture()],
+    )
+    const first = await connect()
+    const second = await connect()
+    const active = await connect()
+    await disconnect(first.socket)
+    await disconnect(second.socket)
+    await vi.waitFor(() => { expect(terminals[0]?.terminate).toHaveBeenCalledOnce() })
+    expect(terminals[1]?.terminate).not.toHaveBeenCalled()
+    expect(terminals[2]?.terminate).not.toHaveBeenCalled()
+    expect(active.socket.readyState).toBe(WebSocket.OPEN)
+    await fixture.gateway.close()
+    expect(terminals[1]?.terminate).toHaveBeenCalledOnce()
+    expect(terminals[2]?.terminate).toHaveBeenCalledOnce()
+  })
+
+  it('未协商恢复协议的独立终端仍按原连接生命周期清理', async () => {
+    const { url, terminals } = await setup()
+    const socket = new WebSocket(url)
+    const ready = await nextFrame(socket)
+    expect(ready.type).toBe('ready')
+    expect(ready.resumeId).toBeUndefined()
+    await disconnect(socket)
+    await vi.waitFor(() => { expect(terminals[0]?.terminate).toHaveBeenCalledOnce() })
   })
 })

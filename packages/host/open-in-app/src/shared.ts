@@ -1,6 +1,6 @@
 /**
  * Host 路由与浏览器包共享的路径和 wire 载荷，通过 `./shared` 子路径发布。
- * 本模块只包含常量和类型，可安全内联到浏览器 bundle。
+ * 本模块只包含常量、类型和无依赖的协议校验，可安全内联到浏览器 bundle。
  */
 
 /** 返回当前 Host 已探测应用 id 的 GET 路由。 */
@@ -45,8 +45,11 @@ export const OPEN_IN_APP_DELETE_ROUTE = '/open-in-app/delete'
 /** 将本地拖放文件保存到全局文件库的 POST 路由。 */
 export const OPEN_IN_APP_ATTACH_ROUTE = '/open-in-app/attach'
 
-/** 启动一个与 WebSocket 生命周期绑定的用户终端。 */
+/** 启动或重新连接当前会话的用户终端。 */
 export const OPEN_IN_APP_TERMINAL_ROUTE = '/open-in-app/terminal'
+
+/** 只有声明支持恢复帧的工作台连接才交给选装插件。 */
+export const TERMINAL_RESUME_PROTOCOL = 'coding.terminal.resume.v1'
 
 /** 应用目录响应，按菜单顺序排列已探测到的 catalog id。 */
 export interface OpenInAppAppsPayload {
@@ -196,10 +199,20 @@ export type OpenInAppTerminalClientFrame =
   | { readonly type: 'resize'; readonly cols: number; readonly rows: number }
   | { readonly type: 'close' }
 
+/**
+ * 校验由 Host 分配的终端恢复标识。它只用于定位终端，不能代替会话和来源校验。
+ * @param value - URL 或就绪帧中的标识。
+ * @returns 是否为小写的标准随机 UUID。
+ */
+export function isTerminalResumeId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value)
+}
+
 /** Host 发给浏览器的封闭终端帧。 */
 export type OpenInAppTerminalServerFrame =
   | {
     readonly type: 'ready'
+    readonly resumeId?: string
     readonly pid: number
     readonly shell: { readonly name: string; readonly path: string }
     readonly cwd: string

@@ -1154,10 +1154,18 @@ export interface Config {
   readonly previewMaxBytes: number
   /** 单个视频文件允许读入浏览器播放的完整字节数。 */
   readonly mediaMaxBytes: number
+  /** 本地工作台断线后保留的毫秒数，零表示断线即结束。 */
+  readonly terminalReconnectMs: number
+  /** 整个 Host 可保留的已断线终端数，达到上限时先回收最早断开的终端。 */
+  readonly terminalMaxDetached: number
+  /** 终端重连可恢复的历史行数，不包含可见屏幕。 */
+  readonly terminalScrollback: number
+  /** 每条连接可排队的输出字节数，超限时关闭慢连接。 */
+  readonly terminalBufferBytes: number
 }
 ```
 
-Source: [`packages/host/open-in-app/src/index.ts:98`](../packages/host/open-in-app/src/index.ts)
+Source: [`packages/host/open-in-app/src/index.ts:99`](../packages/host/open-in-app/src/index.ts)
 
 <a id="coding-host-webserver"></a>
 

@@ -72,6 +72,8 @@ minimumReleaseAgeExclude:
   - '@agentclientprotocol/codex-acp@2.15.0'
 
 patchedDependencies:
+  # 直接使用官方终端进程与屏幕实现，客户端仍走工作台的 WebSocket 协议。
+  '@deepseek-ai/dsh-api-terminal-controller@0.4.0-rc.1': patches/@deepseek-ai__dsh-api-terminal-controller@0.4.0-rc.1.patch
   # 暴露官方驱动器并接入 Coding 的请求、工具、ACP 和日志边界，调度与流执行仍由上游拥有。
   '@deepseek-ai/dsh-agent-loop@0.4.0-rc.1': patches/@deepseek-ai__dsh-agent-loop@0.4.0-rc.1.patch
   # 旧版 Coding 的封闭扩展记录进入 v4 的 plugin: 命名空间，不放开其它未知类型。

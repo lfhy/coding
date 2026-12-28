@@ -1,0 +1,9 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -21,1 +21,5 @@
++    "./terminal": {
++      "types": "./lib/types/terminal.d.ts",
++      "default": "./lib/types/terminal.js"
++    },
+     "./types": {

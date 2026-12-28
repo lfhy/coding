@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { isTerminalResumeId, TERMINAL_RESUME_PROTOCOL } from 'coding-host-open-in-app/shared'
 import type { SessionId } from 'coding-session/types'
 import type { PropsLocale } from 'coding-client-ui-slots'
 import type { TerminalClientFrame, TerminalServerFrame } from './wire.ts'
@@ -49,7 +50,8 @@ export function parseTerminalServerFrame(raw: unknown): TerminalServerFrame {
   const frame = terminalRecord(value)
   if (frame.type === 'ready') {
     const shell = terminalRecord(frame.shell)
-    if (Object.keys(frame).some(key => !['type', 'pid', 'shell', 'cwd', 'cols', 'rows'].includes(key))
+    if (Object.keys(frame).some(key => !['type', 'pid', 'shell', 'cwd', 'cols', 'rows', 'resumeId'].includes(key))
+      || (frame.resumeId !== undefined && !isTerminalResumeId(frame.resumeId))
       || typeof frame.pid !== 'number' || !Number.isSafeInteger(frame.pid) || frame.pid <= 0
       || typeof shell.name !== 'string' || typeof shell.path !== 'string'
       || Object.keys(shell).some(key => key !== 'name' && key !== 'path')
@@ -57,6 +59,7 @@ export function parseTerminalServerFrame(raw: unknown): TerminalServerFrame {
       || typeof frame.cols !== 'number' || !Number.isSafeInteger(frame.cols)
       || typeof frame.rows !== 'number' || !Number.isSafeInteger(frame.rows)) throw new Error('invalid terminal frame')
     return {
+      ...frame.resumeId === undefined ? {} : { resumeId: frame.resumeId },
       type: 'ready', pid: frame.pid, shell: { name: shell.name, path: shell.path }, cwd: frame.cwd,
       cols: frame.cols, rows: frame.rows,
     }
@@ -96,7 +99,9 @@ function statusText(status: TerminalStatus, t: TerminalPanelProps['t']): string 
  * @param props - 布局可见状态、Host URL 和本地化文案。
  * @returns xterm 终端及连接状态。
  */
-export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequest, onCompleted }: Pick<TerminalPanelProps, 'shown' | 'terminalUrl' | 't'> & {
+export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequest, onCompleted, restoreFirst }: Pick<TerminalPanelProps, 'shown' | 'terminalUrl' | 't'> & {
+  /** 首个底栏终端有固定位置，刷新页面后可在原会话重新打开。 */
+  restoreFirst?: boolean
   panelId?: string
   tabId?: string
   focusRequest?: number | null
@@ -106,6 +111,7 @@ export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequ
   const terminal = useRef<Terminal>()
   const socket = useRef<WebSocket>()
   const ready = useRef(false)
+  const resume = useRef<{ session: string; id: string }>()
   const shownRef = useRef(shown)
   const tRef = useRef(t)
   const onCompletedRef = useRef(onCompleted)
@@ -204,9 +210,22 @@ export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequ
     ready.current = false
     setStatus({ phase: 'connecting' })
     let next: WebSocket
+    let session: string
+    let storageKey: string | undefined
     try {
       const size = initialSize.current ?? { cols: terminal.current?.cols ?? 80, rows: terminal.current?.rows ?? 24 }
-      next = new WebSocket(terminalUrlRef.current(size.cols, size.rows))
+      const url = new URL(terminalUrlRef.current(size.cols, size.rows))
+      session = url.searchParams.get('sessionId') ?? ''
+      if (restoreFirst && session) storageKey = 'coding.terminal.first.' + session
+      let id = resume.current?.session === session ? resume.current.id : undefined
+      if (storageKey !== undefined && id === undefined) {
+        try {
+          const stored = sessionStorage.getItem(storageKey)
+          if (isTerminalResumeId(stored)) id = stored
+        } catch { /* 禁止站点存储时仍能在当前标签内重连。 */ }
+      }
+      if (id !== undefined) url.searchParams.set('resumeId', id)
+      next = new WebSocket(url.toString(), TERMINAL_RESUME_PROTOCOL)
       initialSize.current = undefined
     } catch (error) {
       setStatus({ phase: 'error', message: error instanceof Error ? error.message : String(error) })
@@ -218,6 +237,13 @@ export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequ
       try {
         const frame = parseTerminalServerFrame(event.data)
         if (frame.type === 'ready') {
+          resume.current = frame.resumeId === undefined ? undefined : { session, id: frame.resumeId }
+          if (storageKey !== undefined) {
+            try {
+              if (frame.resumeId === undefined) sessionStorage.removeItem(storageKey)
+              else sessionStorage.setItem(storageKey, frame.resumeId)
+            } catch { /* 浏览器拦截存储时仅保留内存状态。 */ }
+          }
           ready.current = true
           setStatus({ phase: 'connected' })
           resize.current()
@@ -258,7 +284,14 @@ export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequ
       disposed = true
       ready.current = false
       if (socket.current === next) socket.current = undefined
-      if (next.readyState === WebSocket.CONNECTING || next.readyState === WebSocket.OPEN) next.close()
+      if (resume.current !== undefined) {
+        // 主动关闭标签立即回收进程；页面刷新由浏览器直接断开底层连接。
+        send(next, { type: 'close' })
+        if (storageKey !== undefined) {
+          try { sessionStorage.removeItem(storageKey) } catch { /* 存储不可用。 */ }
+        }
+      }
+      if (next.readyState === WebSocket.CONNECTING || next.readyState === WebSocket.OPEN) next.close(1000)
     }
   }, [generation])
 

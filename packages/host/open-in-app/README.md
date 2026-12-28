@@ -42,6 +42,10 @@ kind: "package-reference"
 | `launchWatchMs` | 早期失败窗口；关闭时仍存活的启动器视为已启动，且不会被终止。 |
 | `previewMaxBytes` | 单个预览与编辑保存允许的完整文件字节数；默认 2 MiB，最大 32 MiB。 |
 | `mediaMaxBytes` | 单个视频文件允许读入浏览器播放的完整字节数；默认 512 MiB。 |
+| `terminalReconnectMs` | 本地工作台终端的断线保留期，默认 60,000 毫秒，范围 0 至 300,000。设为 0 时断线即回收。 |
+| `terminalMaxDetached` | Host 可同时保留的断线终端上限，默认 12，范围 1 至 64。超限优先回收最早断开的进程。 |
+| `terminalScrollback` | 断线恢复的历史行数，默认 1,000，范围 0 至 5,000，另保留可见屏幕。 |
+| `terminalBufferBytes` | 每条连接的输出队列上限，默认 2 MiB，范围 64 KiB 至 8 MiB。 |
 
 <a id="子系统类型参考"></a>
 ## 子系统类型参考
@@ -69,7 +73,7 @@ kind: "package-reference"
 | `POST /open-in-app/move` | 用 `{ sessionId, segments, directory, name? }` 移动到另一目录（`name` 省略保留原名），返回新 `segments`。 |
 | `POST /open-in-app/delete` | 用 `{ sessionId, segments, recursive? }` 删除条目；目录必须显式 `recursive`，返回被删除条目的类型。 |
 | `POST /open-in-app/attach` | 用 `x-session-id`、`x-file-name` 和原始字节保存文件到全局文件库，返回绝对 `{ path }`。 |
-| `WS /open-in-app/terminal` | 用唯一的 `sessionId`、`cols`、`rows` query 启动连接独占用户终端。 |
+| `WS /open-in-app/terminal` | 用 `sessionId`、`cols`、`rows` 启动用户终端，重连时可带 `resumeId`。 |
 
 target 与 open 路由会在读取应用可用性前检查 Remote-SSH marker。有效 marker、无效 marker 或继承的 SSH 启动都不能进入本地启动分支。该顺序保证 Windows marker 目录不会交给 Explorer，POSIX marker 也不会交给 Finder。
 
@@ -100,9 +104,13 @@ target 与 open 路由会在读取应用可用性前检查 Remote-SSH marker。�
 <a id="browser-terminal"></a>
 ## 用户终端
 
-终端 upgrade 只接受一次 `sessionId`、`cols` 和 `rows`，并要求该身份同时拥有相互对应的 live Session 与 live Agent。进程从 `agent.ctx.get('subprocess')` 取得执行 provider，在 `Session.header.cwd` 所在执行世界中启动，不回退到无法证明同一执行世界的 Host provider。Shell 按 `zsh`、`bash`、`fish`、`pwsh`、`powershell`、`cmd` 顺序探测；POSIX Shell 使用 `-i`，PowerShell 使用 `-NoLogo`，`cmd` 不附加 POSIX 参数。
+终端 upgrade 要求 `sessionId`、`cols`、`rows` 各出现一次，允许额外携带一个小写 UUID v4 格式的 `resumeId`，并要求该身份同时拥有相互对应的 live Session 与 live Agent。进程从 `agent.ctx.get('subprocess')` 取得执行 provider，在 `Session.header.cwd` 所在执行世界中启动，不回退到无法证明同一执行世界的 Host provider。Shell 按 `zsh`、`bash`、`fish`、`pwsh`、`powershell`、`cmd` 顺序探测；POSIX Shell 使用 `-i`，PowerShell 使用 `-NoLogo`，`cmd` 不附加 POSIX 参数。
 
-server-to-client 帧封闭为 `ready`、`output`、`exit`、`error`，client-to-server 帧封闭为 `input`、`resize`、`close`。输入、消息和终端尺寸都有固定上限；二进制、额外字段和越界值会关闭连接。合法 resize 会调用统一的 `SubprocessTerminalHandle.resize()`：本地 `node-pty` 覆盖 POSIX 与 Windows，本地 Remote-SSH provider 把请求交给 Go agent 的 Unix PTY 或 Windows ConPTY，其他 provider 由 seam 的同一方法承担。每条 WebSocket 独占一个 PTY，显式 `close`、网络断开、Session 工作台 slot 卸载或插件释放都会调用 `terminate()` 并等待完整会话清理；仅把已挂载底栏视觉收起不会关闭 socket。
+server-to-client 帧封闭为 `ready`、`output`、`exit`、`error`，client-to-server 帧封闭为 `input`、`resize`、`close`。输入、消息和终端尺寸都有固定上限；二进制、额外字段和越界值会关闭连接。合法 resize 会调用统一的 `SubprocessTerminalHandle.resize()`：本地 `node-pty` 覆盖 POSIX 与 Windows，本地 Remote-SSH provider 把请求交给 Go agent 的 Unix PTY 或 Windows ConPTY，其他 provider 由 seam 的同一方法承担。显式关闭标签会释放对应进程。收起底栏或切换面板不会关闭连接。
+
+本地工作台协商 `coding.terminal.resume.v1` 后，Host 使用 dsh 的 `BrowserTerminal` 保存屏幕与尚在运行的进程，通过 `ready.resumeId` 返回本次 Host 生命周期内的随机标识。重新连接时仍需通过相同的来源、Agent 实例和工作区检查。活跃连接不能被另一窗口抢占，断线后也不会自动重发按键。进程已回收时重新分配并返回新标识。
+
+独立多主机终端页、Remote-SSH 工作区和经 SSH 启动的 Host 都按连接持有 PTY。关闭连接会结束这些进程。Agent 卸载和 Host 退出时会回收所属的活跃与断线终端。
 
 ## 进一步探索
 
@@ -127,6 +135,6 @@ server-to-client 帧封闭为 `ready`、`output`、`exit`、`error`，client-to-
 - **图标保真度取决于平台标准 API。** Windows 提取为 32 px；Linux 跟随 hicolor/pixmaps 而非当前主题。
 - **工作区文件列表不分页，保存只覆盖已有文本文件。** 最多列出 2,000 个直接子项；超限预览不提供局部内容。
 - **远端条目不能交给本机应用。** `entry-action` 在 Remote-SSH marker 或经 SSH 启动的 Host 上按 `workspace-unavailable` 拒绝：条目只存在于远端执行世界。
-- **终端不跨连接保留。** 收起底栏或视觉关闭工作台会保留当前连接，但 Session scope 卸载、浏览器网络断开或插件释放会终止进程；跨连接恢复、共享和后台保留需要独立的 Session 终端控制器。
+- **本地终端只在本次 Host 生命周期内恢复。** 快照保留在内存中。进程退出、Agent 更换或超过保留期后，旧标识不能恢复原进程。
 
 **运行时 invariant：** companion 只保留包归属，不增加关系。真实 Loader/WebServer 测试覆盖认证路由、upgrade 注册及释放；聚焦测试固定 Session containment、预览上限、封闭帧、Shell 参数和 PTY 清理。

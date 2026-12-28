@@ -12,6 +12,8 @@ import {
   type SubprocessTerminalHandle,
 } from 'coding-subprocess'
 import WebSocket, { type RawData, WebSocketServer } from 'ws'
+import type { TerminalAttachment, TerminalPool } from './terminal-pool.ts'
+import { isTerminalResumeId, TERMINAL_RESUME_PROTOCOL } from './shared.ts'
 import type {
   OpenInAppTerminalClientFrame,
   OpenInAppTerminalServerFrame,
@@ -31,6 +33,7 @@ export const TERMINAL_SHELL_CANDIDATES = ['zsh', 'bash', 'fish', 'pwsh', 'powers
 /** 通过封闭 query 校验后的终端连接参数。 */
 export interface TerminalUpgradeRequest {
   readonly sessionId: string
+  readonly resumeId?: string
   readonly cols: number
   readonly rows: number
 }
@@ -69,7 +72,7 @@ function parsePositiveInteger(value: string | null): number | undefined {
 }
 
 /**
- * 解析只允许 `sessionId`、`cols`、`rows` 各出现一次的 upgrade URL。
+ * 解析终端 upgrade URL，允许额外携带一个恢复标识。
  * @param rawUrl - Node HTTP upgrade 请求中的原始 URL。
  * @returns 通过校验的参数；字段缺失、重复、多余或越界时返回 undefined。
  */
@@ -80,10 +83,9 @@ export function parseTerminalUpgradeUrl(rawUrl: string | undefined): TerminalUpg
   } catch {
     return undefined
   }
-  const keys = [...url.searchParams.keys()]
-  if (keys.length !== 3 || keys.some(key => key !== 'sessionId' && key !== 'cols' && key !== 'rows')) {
-    return undefined
-  }
+  const resumeId = url.searchParams.get('resumeId')
+  if (resumeId !== null && !isTerminalResumeId(resumeId)) return undefined
+  if (url.searchParams.size !== (resumeId === null ? 3 : 4)) return undefined
   const sessionIds = url.searchParams.getAll('sessionId')
   const colValues = url.searchParams.getAll('cols')
   const rowValues = url.searchParams.getAll('rows')
@@ -95,7 +97,7 @@ export function parseTerminalUpgradeUrl(rawUrl: string | undefined): TerminalUpg
   if (sessionId.length === 0 || sessionId.includes('\0')
     || Buffer.byteLength(sessionId, 'utf8') > MAX_SESSION_ID_BYTES
     || size === undefined) return undefined
-  return { sessionId, ...size }
+  return { sessionId, ...size, ...resumeId === null ? {} : { resumeId } }
 }
 
 /**
@@ -259,7 +261,9 @@ function subprocessFor(agent: Agent): SubprocessRuntime | undefined {
   return agent.ctx.get('subprocess')
 }
 
-/** WebSocket no-server 终端入口；每条连接独占并终止一个用户 PTY。 */
+type TerminalStream = Pick<SubprocessTerminalHandle, 'pid' | 'output' | 'done' | 'write' | 'resize' | 'terminate'>
+
+/** 复用已有信任边界。只有声明恢复子协议的本地工作台终端可以跨连接保留。 */
 export class OpenInAppTerminalGateway {
   private readonly server = new WebSocketServer({
     noServer: true,
@@ -267,10 +271,13 @@ export class OpenInAppTerminalGateway {
     perMessageDeflate: false,
   })
   private readonly sessions = new Set<Promise<void>>()
-  private closing = false
+  private closing: Promise<void> | undefined
 
-  /** @param ctx - 携带 connection、Session、Agent 与 WebServer 服务的 Host 上下文。 */
-  constructor(private readonly ctx: Context) {}
+  /**
+   * @param ctx - 持有连接信任策略与会话身份的 Host 上下文。
+   * @param pool - 本地工作台的终端池。未提供时使用原连接生命周期。
+   */
+  constructor(private readonly ctx: Context, private readonly pool?: TerminalPool) {}
 
   /**
    * 校验并接管一个终端 upgrade。
@@ -279,7 +286,7 @@ export class OpenInAppTerminalGateway {
    * @param head - HTTP parser 已读取的首段 WebSocket 数据。
    */
   handle(req: IncomingMessage, socket: Duplex, head: Buffer): void {
-    if (this.closing) {
+    if (this.closing !== undefined) {
       rejectUpgrade(socket, 503, 'terminal gateway is closing')
       return
     }
@@ -295,7 +302,7 @@ export class OpenInAppTerminalGateway {
     }
     const request = parseTerminalUpgradeUrl(req.url)
     if (request === undefined) {
-      rejectUpgrade(socket, 400, 'terminal query must contain only sessionId, cols, and rows')
+      rejectUpgrade(socket, 400, 'invalid terminal query')
       return
     }
     const id = SessionId(request.sessionId)
@@ -316,7 +323,7 @@ export class OpenInAppTerminalGateway {
       return
     }
     this.server.handleUpgrade(req, socket, head, (websocket) => {
-      const run = this.run(websocket, request, cwd, subprocess)
+      const run = this.run(websocket, request, cwd, subprocess, agent)
       this.sessions.add(run)
       void run.then(
         () => { this.sessions.delete(run) },
@@ -332,12 +339,12 @@ export class OpenInAppTerminalGateway {
    * 停止接收新连接，断开现有 socket，并等待每个 PTY 完整 terminate。
    * @returns 所有活动连接和 no-server acceptor 停稳后的 Promise。
    */
-  async close(): Promise<void> {
-    if (this.closing) {
-      await Promise.allSettled([...this.sessions])
-      return
-    }
-    this.closing = true
+  close(): Promise<void> {
+    this.closing ??= this.shutdown()
+    return this.closing
+  }
+
+  private async shutdown(): Promise<void> {
     for (const socket of this.server.clients) socket.terminate()
     const serverClosed = new Promise<void>((resolve, reject) => {
       this.server.close((error) => {
@@ -345,7 +352,7 @@ export class OpenInAppTerminalGateway {
         else reject(error)
       })
     })
-    const outcomes = await Promise.allSettled([...this.sessions, serverClosed])
+    const outcomes = await Promise.allSettled([...this.sessions, serverClosed, this.pool?.dispose()])
     const failures = outcomes.flatMap<unknown>(outcome => outcome.status === 'rejected'
       ? [outcome.reason as unknown]
       : [])
@@ -358,20 +365,20 @@ export class OpenInAppTerminalGateway {
     request: TerminalUpgradeRequest,
     cwd: string,
     subprocess: SubprocessRuntime,
+    agent: Agent,
   ): Promise<void> {
     const abort = new AbortController()
-    const stopped = Promise.withResolvers<void>()
-    let didStop = false
-    let terminal: SubprocessTerminalHandle | undefined
+    const stopped = Promise.withResolvers<'disconnected' | 'closed'>()
+    let terminal: TerminalStream | undefined
+    let attachment: TerminalAttachment | undefined
     let output: Promise<void> | undefined
     let controls: Promise<void> = Promise.resolve()
 
     const stop = (code?: number, reason?: string): void => {
-      if (didStop) return
-      didStop = true
+      if (abort.signal.aborted) return
       abort.abort(new Error('terminal websocket closed'))
       if (code !== undefined && socket.readyState === WebSocket.OPEN) socket.close(code, reason)
-      stopped.resolve()
+      stopped.resolve(code === undefined ? 'disconnected' : 'closed')
     }
     const report = async (
       code: 'bad-frame' | 'terminal-unavailable' | 'terminal-failed',
@@ -380,14 +387,17 @@ export class OpenInAppTerminalGateway {
       try {
         await sendFrame(socket, { type: 'error', code, message })
       } catch {
-        // Socket loss already forces the same terminal cleanup.
+        // 连接已断开，后续清理仍会回收资源。
       }
     }
-    const onClose = (): void => { stop() }
+    const onClose = (code: number): void => {
+      if (code === 1000) stop(code, 'terminal closed')
+      else stop()
+    }
     const onError = (): void => { stop() }
     const onMessage = (data: RawData, isBinary: boolean): void => {
       controls = controls.then(async () => {
-        if (didStop) return
+        if (abort.signal.aborted) return
         const parsed = parseTerminalClientMessage(data, isBinary)
         if (!parsed.ok) {
           await report('bad-frame', parsed.message)
@@ -414,8 +424,8 @@ export class OpenInAppTerminalGateway {
     socket.once('error', onError)
     socket.on('message', onMessage)
 
-    try {
-      const shell = await resolveTerminalShell(subprocess, cwd, abort.signal)
+    const launch = async (signal: AbortSignal) => {
+      const shell = await resolveTerminalShell(subprocess, cwd, signal)
       const handle = await subprocess.spawnTerminal({
         argv: [shell.path, ...shell.args],
         cwd,
@@ -423,21 +433,39 @@ export class OpenInAppTerminalGateway {
         rows: request.rows,
         cols: request.cols,
         graceMs: TERMINATE_GRACE_MS,
-        signal: abort.signal,
+        signal,
       })
+      return { shell, handle }
+    }
+
+    try {
+      // 远端 PTY 的身份与释放仍由原连接管理，不在旧连接已失效时切换执行世界。
+      const owner = this.pool && socket.protocol === TERMINAL_RESUME_PROTOCOL
+        && await remoteWorkspacePath('.', cwd, abort.signal) === undefined ? this.pool : undefined
+      if (this.closing || this.ctx.agents.get(SessionId(request.sessionId)) !== agent) {
+        throw new Error('终端所属会话已结束')
+      }
+      if (request.resumeId !== undefined && !owner) throw new Error('该终端不支持恢复')
+      const attached = await owner?.attach({
+        agent, request, cwd, launch, signal: abort.signal,
+        limits: { maxInputBytes: MAX_INPUT_BYTES, maxCols: MAX_COLS, maxRows: MAX_ROWS },
+      })
+      attachment = attached?.handle
+      const { shell, handle } = attached ?? await launch(abort.signal)
       terminal = handle
       abort.signal.throwIfAborted()
       if (typeof terminal.resize !== 'function') throw new Error('terminal provider does not support resize')
       await sendFrame(socket, {
         type: 'ready',
+        ...attachment === undefined ? {} : { resumeId: attachment.resumeId },
         pid: terminal.pid,
         shell: { name: shell.name, path: shell.path },
         cwd,
         cols: request.cols,
         rows: request.rows,
       })
-      output = this.pumpOutput(socket, terminal).catch((error: unknown) => {
-        if (didStop || socket.readyState !== WebSocket.OPEN) return
+      output = this.pumpOutput(socket, terminal, abort.signal).catch((error: unknown) => {
+        if (abort.signal.aborted || socket.readyState !== WebSocket.OPEN) return
         throw error
       })
       const completed = await Promise.race([
@@ -452,8 +480,11 @@ export class OpenInAppTerminalGateway {
         stop(1011, 'terminal failed')
       }
     } finally {
-      stop()
-      const cleanup = terminal?.terminate()
+      stop(1000, 'terminal closed')
+      const reason = await stopped.promise
+      const cleanup = reason === 'disconnected' && !this.closing && attachment !== undefined
+        ? attachment.detach()
+        : terminal?.terminate()
       const outcomes = await Promise.allSettled([
         controls,
         ...cleanup === undefined ? [] : [cleanup],
@@ -468,13 +499,14 @@ export class OpenInAppTerminalGateway {
     }
   }
 
-  private async pumpOutput(socket: WebSocket, terminal: SubprocessTerminalHandle): Promise<void> {
+  private async pumpOutput(socket: WebSocket, terminal: TerminalStream, signal: AbortSignal): Promise<void> {
     const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
     for await (const chunk of terminal.output) {
       const text = decoder.decode(chunk as Buffer, { stream: true })
       for (const data of outputChunks(text)) await sendFrame(socket, { type: 'output', data })
     }
     for (const data of outputChunks(decoder.decode())) await sendFrame(socket, { type: 'output', data })
+    if (signal.aborted) return
     const outcome = await terminal.done
     await sendFrame(socket, { type: 'exit', exitCode: outcome.exitCode, signal: outcome.signal })
   }
