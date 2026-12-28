@@ -1815,6 +1815,44 @@ describe('model-specific mode settings', () => {
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: en.modelDefaultPreset }).value).toBe('minimal')
   })
 
+  it('改名过程中即使初次模式迁移已发出，只有最新 ID 保留原有模式', async () => {
+    const providers = { openai: { models: [{ id: 'kimi-k3.2-flash', name: 'Kimi' }] } }
+    const initial = { default: 'standard', modelDefaults: { openai: { 'kimi-k3.2-flash': 'minimal' } } }
+    let channel = piAiNamespace(providers)
+    let saved: SettingsNamespaceView = { ...presetNamespace, user: initial, value: initial }
+    const gate = Promise.withResolvers<undefined>()
+    const mutate = vi.fn(async (request: MutateCall) => {
+      const isMode = request.ns === 'agent-presets'
+      const section = isMode ? saved : channel
+      if (isMode) await gate.promise
+      if (request.expectedRevision !== section.revision) return fail('stale revision', 'settings-conflict')
+      let user = section.user as Record<string, unknown>
+      for (const op of request.ops) {
+        user = op.op === 'set' ? settingsSchema.setPath(user, op.path, op.value) : settingsSchema.deletePath(user, op.path)
+      }
+      const updated = { ...section, user, value: user, revision: section.revision + 1 }
+      if (isMode) saved = updated
+      else channel = updated
+      return ok(updated)
+    })
+    await mountSection({ providers, presetNamespace: saved, presets, mutate })
+    openEditor('openai')
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: `${en.modelId} 1` })
+    const change = (value: string) => fireEvent.change(input, { target: { value } })
+    change('global:')
+    await waitFor(() => { expect(mutate.mock.calls.at(-1)?.[0].ns).toBe('agent-presets') })
+    change('global:kimi-k3.2-flash')
+    await act(async () => { gate.resolve(undefined) })
+    const check = async (id: string) => {
+      await waitFor(() => { expect(saved.user).toEqual({ ...initial, modelDefaults: { openai: { [id]: 'minimal' } } }) })
+      expect(input.value).toBe(id)
+      expect(screen.queryByText(en.conflict)).toBeNull()
+    }
+    await check('global:kimi-k3.2-flash')
+    change('kimi-k3.2-flash')
+    await check('kimi-k3.2-flash')
+  })
+
   it('does not write an orphan mode for a model removed after its mode was drafted', async () => {
     const profile = { models: [{ id: 'old' }, { id: 'survivor' }] }
     const mutate = vi.fn((_: MutateCall) => Promise.resolve(ok(piAiNamespace({ openai: profile }))))

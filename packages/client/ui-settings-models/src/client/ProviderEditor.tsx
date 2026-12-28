@@ -103,14 +103,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const [customizedOpen, setCustomizedOpen] = useState(() => props.defaultCustomizedOpen === true)
   // 登录渠道创建的渠道由登录流程管理密钥：这里不再显示手动填写的密钥字段。
   const loginManaged = props.loginManaged === true
-  // 设置成功后立即推进重试基线，并保留已写入字段，避免后续凭据重试随刷新误删它们。
-  const [committedOriginal, setCommittedOriginal] = useState<unknown>(
-    () => schema.getPath(namespace.user, settingsPath),
-  )
-  const [expectedRevision, setExpectedRevision] = useState(() => namespace.revision)
-  // 即时保存下连续两次改动可能并发在途：共用同一个 revision 会让后一次被拒，
-  // 因此提交前先等前一次落盘，再用它推进后的 revision。
+  // 只用本卡片成功提交的应答推进版本，外部更新仍由 Host 检测冲突。
+  const committed = useRef(namespace)
+  const committedOriginal = schema.getPath(committed.current.user, settingsPath)
   const writing = useRef(Promise.resolve())
+  const latestEdit = useRef(0)
   const [presetView, setPresetView] = useState(() => props.presetNamespace)
   const presetViewRef = useRef(presetView)
   presetViewRef.current = presetView
@@ -228,53 +225,40 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     ...keyValue.length === 0 ? {} : { apiKey: keyValue },
   }
   /**
-   * The write for this card, or a failure message. Every edit travels as
-   * path ops against the STORED section: the draft comes from the redacted
-   * descriptor, so a wholesale replace rebuilt from it could delete fields
-   * outside the card. Ops name only the fields this card can see.
+   * 只按可见路径提交差异。排队期间用户可以继续输入，轮到本次提交时才读取上一笔已确认的版本。
    */
   const applyOnce = async (options: {
-    mutate?: (draft: Record<string, unknown>) => Record<string, unknown>
     credential?: string
-    /** 渠道详情没有操作区：字段失焦后由调用方决定如何收尾。 */
+    edit?: number
     close?: boolean
-    /** 已推进的草稿；即时保存下按它计算差异，避免读到旧渲染的草稿。 */
     draft?: Record<string, unknown>
-    /** 本次一并提交的模式映射；即时保存下不能读旧渲染的状态。 */
-    presetChanges?: ReadonlyMap<string, string | undefined>
   } = {}): Promise<string | undefined> => {
-    const { mutate, credential, close = true } = options
-    const ns = namespace.ns
+    const { close = true } = options
+    const { ns, user, revision: expectedRevision } = committed.current
+    const original = schema.getPath(user, settingsPath)
     const source = options.draft ?? draft
-    const base = mutate === undefined ? source : mutate(source)
-    // 渠道详情逐项即时写入：名称走 mutate，不复用页面上尚未失焦的草稿。
     const withChannelName = props.channelLayout !== true && hasField('channelName') && channelNameDraft !== undefined
-      ? schema.setPath(base, ['channelName'], channelNameDraft.trim())
-      : base
-    // 失焦提交的密钥只在这次写入里生效，不留在表单状态中。
-    const submittedKey = credential === undefined ? keyValue : credential
-    // 只有 schema 把凭据引用当作显式字段（没有默认引用）时，键入的密钥才需要写回
-    // 该字段；有默认引用的渠道仍由部署决定环境变量名，留空也照常使用提供方原生认证。
-    const withKeyRef = !rootChannel && hasField('apiKeyEnv')
+      ? schema.setPath(source, ['channelName'], channelNameDraft.trim())
+      : source
+    // 即时编辑只在密钥失焦的那一笔提交凭据，目录操作不得重复写入当前密钥。
+    const submittedKey = options.credential ?? (close ? keyValue : '')
+    // 排队时更早的凭据操作可能尚未完成。保留其新建的引用，避免后续目录写入将其删除。
+    const reference = stringAt(original, 'apiKeyEnv')
+      ?? (submittedKey.length > 0 && stringAt(fallback, 'apiKeyEnv') === undefined ? keyRef : undefined)
+    const next = !rootChannel && hasField('apiKeyEnv') && reference !== undefined
       && stringAt(withChannelName, 'apiKeyEnv') === undefined
-      && stringAt(fallback, 'apiKeyEnv') === undefined && submittedKey.length > 0
-      ? schema.setPath(withChannelName, ['apiKeyEnv'], keyRef)
+      ? schema.setPath(withChannelName, ['apiKeyEnv'], reference)
       : withChannelName
-    const next = withKeyRef
     if (props.credentialOnly !== true) {
-      // The same checker gates the submit button, so a card cannot reach this
-      // with a bad row; it stays because the schema check below would refuse
-      // the write with a message naming a path instead of the row, and because
-      // nothing but this function decides what is written.
+      // 允许保留未填完的新增行，但不能把它写入配置文件。
       const failure = validateModels(schema.getPath(next, ['models']), {
         reasoning: modelSchema.reasoningShape, reasoningLevels: modelSchema.reasoningLevels,
       })
-      /* v8 ignore next 3 -- unreachable from the card: the same failure disables submit */
       if (failure !== undefined) {
         return `${t('model')} ${String(failure.index + 1)}: ${t(failure.key)}`
       }
     }
-    /* v8 ignore next -- apply is only reachable from the rendered card, which required a resolved node */
+    /* v8 ignore next -- 只有已解析配置节点的卡片才能提交。 */
     if (props.credentialOnly !== true && node !== undefined && settingsPath.length === 0) {
       const sectionError = schema.validate(node, next)
       if (sectionError !== undefined) return sectionError
@@ -282,13 +266,13 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     // 只对地址在分节内部的 profile 生效：整节渠道的配置对象始终存在。
     const materializesNativeProfile = settingsPath.length > 0
       && fallback === undefined
-      && committedOriginal === undefined
+      && original === undefined
       && Object.keys(next).length === 0
     const ops: SettingsPathOpView[] = props.credentialOnly === true
       ? []
       : materializesNativeProfile
         ? [{ op: 'set', path: [...settingsPath], value: {} }]
-        : pathOps(settingsPath, committedOriginal, next)
+        : pathOps(settingsPath, original, next)
     if (ops.length > 0) {
       const response = await api.settings.mutate({ ns, ops, expectedRevision })
       if (!response.result.ok) {
@@ -296,10 +280,12 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           ? t('conflict')
           : response.result.error.message
       }
+      committed.current = response.result.value
       props.onSettingsCommitted?.(response.result.value)
-      setCommittedOriginal(schema.getPath(response.result.value.user, settingsPath))
-      setExpectedRevision(response.result.value.revision)
-      setDraft(next)
+      if (source === draftRef.current && next !== source) {
+        draftRef.current = next
+        setDraft(next)
+      }
     }
     if (submittedKey.length > 0) {
       const stored = await api.credentials.set({ ref: keyRef, value: submittedKey })
@@ -307,17 +293,31 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       setStoredKeyRef(keyRef)
       setKeyDraft('')
     }
-    const presetResult = await saveModelPresetChanges(api, presetViewRef.current,
-      options.presetChanges ?? presetRef.current, props.provider,
-      props.onSettingsCommitted, t('conflict'))
+    // 后续改名会继续调整映射，旧目录尚未追上草稿时交给后面的提交处理。
+    const currentDraft = () => options.edit === latestEdit.current
+      && (draftRef.current === source || draftRef.current === next)
+    if (!close && !currentDraft()) return undefined
+    const prior = presetViewRef.current
+    const changes = presetRef.current
+    const presetResult = await saveModelPresetChanges(api, prior, changes, props.provider, props.onSettingsCommitted, t('conflict'))
     if (presetResult.failure !== undefined) return presetResult.failure
     if (presetResult.view !== undefined) {
-      // 即时保存下后续提交不能读旧渲染的模式分节；ref 与状态一起推进。
+      // 写模式期间还可能有新改名。按最新意图与刚落盘的映射重新求差，清除中间 ID。
+      const pending = new Map<string, string | undefined>()
+      if (presetRef.current !== changes) {
+        for (const [id, preset] of presetRef.current) pending.set(id, preset)
+        for (const id of changes.keys()) {
+          const wanted = pending.has(id) ? pending.get(id) : modelPresetOf(prior, schema, props.provider, id)
+          if (wanted === modelPresetOf(presetResult.view, schema, props.provider, id)) pending.delete(id)
+          else pending.set(id, wanted)
+        }
+      }
       presetViewRef.current = presetResult.view
       setPresetView(presetResult.view)
-      presetRef.current = new Map()
-      setPresetChanges(new Map())
+      presetRef.current = pending
+      setPresetChanges(pending)
     }
+    if (currentDraft() && !presetRef.current.size) modelIdentity.current.clear()
     if (close) await props.onClose(true)
     return undefined
   }
@@ -345,22 +345,16 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    * 详情没有操作区，因此提交后不关闭卡片，失败诊断留在详情里。
    * 连续改动串行执行，后一次等前一次推进 revision 后再发，避免自相冲突。
    */
-  const commitDetail = async (
-    mutate?: (draft: Record<string, unknown>) => Record<string, unknown>,
-    credential?: string,
-    draft?: Record<string, unknown>,
-    presetChanges?: ReadonlyMap<string, string | undefined>,
-  ): Promise<string | undefined> => {
+  const commitDetail = async (credential?: string): Promise<string | undefined> => {
+    const snapshot = draftRef.current
+    const edit = ++latestEdit.current
     const run = writing.current.then(async () => {
       setBusy(true)
       setFailure(undefined)
       try {
         const failure = await applyOnce({
-          ...mutate === undefined ? {} : { mutate },
+          draft: snapshot, edit, close: false,
           ...credential === undefined ? {} : { credential },
-          ...draft === undefined ? {} : { draft },
-          ...presetChanges === undefined ? {} : { presetChanges },
-          close: false,
         })
         if (failure !== undefined) setFailure(failure)
         return failure
@@ -388,7 +382,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     draftRef.current = next
     setDraft(next)
     // 目录改动与随之迁移的模式映射在同一次提交里落盘。
-    return commitDetail(undefined, credential, next, presetRef.current)
+    return commitDetail(credential)
   }
 
   /** 渠道详情里改模式映射并立即提交；同一变更同时推进本地状态。 */
@@ -398,7 +392,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const next = update(presetRef.current)
     presetRef.current = next
     setPresetChanges(next)
-    return commitDetail(undefined, undefined, undefined, next)
+    return commitDetail()
   }
 
   if (node === undefined) {

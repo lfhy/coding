@@ -22,9 +22,14 @@ async function mount(options: {
   dormantConfigured?: boolean
   failCustomCredentialOnce?: boolean
   customWriteGate?: Promise<void>
+  catalogWriteGate?: Promise<void>
 } = {}) {
   const profiles = {
-    ready: { apiKeyEnv: 'READY_API_KEY', baseURL: 'https://ready.test' },
+    ready: { apiKeyEnv: 'READY_API_KEY', baseURL: 'https://ready.test',
+      ...options.catalogWriteGate === undefined ? {} : {
+        models: [{ id: 'kimi-k3.2-flash', name: 'Kimi' }, { id: 'other', name: 'Other' }],
+      },
+    },
     ...options.dormantConfigured === true ? { dormant: { apiKeyEnv: 'DORMANT_API_KEY', baseURL: 'https://dormant.test' } } : {},
   }
   let namespace: EditableNamespace = {
@@ -43,6 +48,7 @@ async function mount(options: {
   const mutate = vi.fn(async (request: { expectedRevision?: number; ops: { op: 'set' | 'unset'; path: string[]; value?: unknown }[] }) => {
     if (request.ops.some(op => op.op === 'set' && op.path.length === 2 && op.path[0] === 'providers'
       && op.path[1]?.startsWith('channel-'))) await options.customWriteGate
+    if (request.ops.some(op => op.path.at(-1) === 'models')) await options.catalogWriteGate
     if (request.expectedRevision !== namespace.revision) {
       return { result: { ok: false, error: { code: 'settings-conflict', message: 'stale revision' } } }
     }
@@ -399,6 +405,43 @@ describe('channel settings layout', () => {
     expect(mutate.mock.calls[1]?.[0].ops).toHaveLength(1)
     expect(screen.queryByText(en.modelsCustomized)).toBeNull()
     expect(screen.queryByRole('button', { name: en.resetModels })).toBeNull()
+    expect(screen.queryByText(en.conflict)).toBeNull()
+  })
+
+  it('删除模型的应答较晚时，保留随后新增、尚未填完的模型行', async () => {
+    const gate = Promise.withResolvers<undefined>()
+    const { controller, mutate } = await mount({ catalogWriteGate: gate.promise })
+    fireEvent.click(screen.getByRole('button', { name: `${en.removeModel} 1` }))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    const row = () => screen.getByRole<HTMLInputElement>('textbox', { name: `${en.modelId} 2` })
+    row().focus()
+    await act(async () => { gate.resolve(undefined) })
+    expect(row().value).toBe('')
+    expect(document.activeElement).toBe(row())
+    fireEvent.change(row(), { target: { value: 'global:kimi-k3.2-flash' } })
+    await waitFor(() => { expect(controller.store.getSnapshot().namespaces.get('llm-pi-ai')?.revision).toBe(4) })
+    expect(mutate.mock.calls[1]?.[0].ops[0]?.value).toMatchObject([{ id: 'other' }, { id: 'global:kimi-k3.2-flash' }])
+    expect(screen.queryByText(en.conflict)).toBeNull()
+  })
+
+  it('连续修改模型 ID 串行沿用自己的已提交修订，最终值不会回退', async () => {
+    const gate = Promise.withResolvers<undefined>()
+    const { controller, mutate } = await mount({ catalogWriteGate: gate.promise })
+    const row = screen.getByRole<HTMLInputElement>('textbox', { name: `${en.modelId} 1` })
+    const edit = (value: string) => fireEvent.change(row, { target: { value } })
+    edit('g')
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    edit('global:')
+    edit('global:kimi-k3.2-flash')
+    await act(async () => { gate.resolve(undefined) })
+    await waitFor(() => {
+      expect(controller.store.getSnapshot().namespaces.get('llm-pi-ai')?.user).toMatchObject({
+        providers: { ready: { models: [{ id: 'global:kimi-k3.2-flash', name: 'Kimi' }, { id: 'other' }] } },
+      })
+    })
+    expect(row.value).toBe('global:kimi-k3.2-flash')
+    expect(mutate.mock.calls.map(([request]) => request.expectedRevision)).toEqual([2, 3, 4])
     expect(screen.queryByText(en.conflict)).toBeNull()
   })
 
