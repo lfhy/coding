@@ -18,13 +18,13 @@ describe('workbench file preview modes', () => {
 describe('workbench desktop titlebar', () => {
   it('allows dragging empty topbar space while controls remain interactive', () => {
     expect(css).toMatch(/\.topbar\s*\{[^}]*-webkit-app-region:\s*no-drag/)
-    expect(css).toMatch(/\.topbar\s*\{[^}]*padding:\s*0 calc\(8px \+ var\(--app-safe-area-inset-right, 0px\)\) 0 8px/)
+    expect(css).toMatch(/\.topbar\s*\{[^}]*padding:\s*10px calc\(6px \+ var\(--app-safe-area-inset-right, 0px\)\) 0 10px/)
     expect(css).toMatch(/\.topbar button,\s*\.topbar input\s*\{[^}]*-webkit-app-region:\s*no-drag/)
   })
 
   it('reserves the macOS control band only while the workbench owns the main area', () => {
     // 停靠右栏时工作台列左缘已在会话列之后，避让内边距与避让带都只挂在全屏条件下。
-    const gate = ':global([data-workbench-fullscreen][data-sidebar-collapsed]) .topbar'
+    const gate = ':global([data-workbench-fullscreen][data-sidebar-collapsed]) :global([data-dockkit-column="0"]) .topbar'
     expect(css).toContain(`${gate} {`)
     expect(css).toContain(`${gate}::before {`)
     expect(css).toMatch(/padding-left:\s*calc\(8px \+ var\(--app-safe-area-inset-top, 0px\)\)/)
@@ -33,15 +33,18 @@ describe('workbench desktop titlebar', () => {
   })
 
   it('shares one tab width, height, spacing and selection treatment across tab types', () => {
-    expect(css).toMatch(/\.topbar\s*\{[^}]*--workbench-tab-width:\s*184px/)
+    expect(css).toMatch(/\.topbar\s*\{[^}]*--workbench-tab-width:\s*170px/)
     expect(css).not.toContain('.browserTabs')
-    expect(css).toMatch(/\.tab\s*\{[^}]*flex:\s*0 1 var\(--workbench-tab-width\)/)
+    expect(css).toMatch(/\.tab\s*\{[^}]*flex:\s*0 1 auto/)
+    expect(css).toMatch(/\.tab\s*\{[^}]*max-width:\s*calc\(var\(--workbench-tab-width\) \+ 20px\)/)
+    expect(css).toMatch(/\.viewControls\s*\{[^}]*margin-inline-start:\s*auto/)
     expect(css).toMatch(/\.tab\s*\{[^}]*height:\s*var\(--workbench-tab-height\)/)
     expect(css).toMatch(/\.tab:not\(\.tabActive\):hover:has\(> button:enabled\)/)
     expect(css).toMatch(/\.tab:not\(\.tabActive\):focus-within/)
     expect(css).toMatch(/\.tabSelect\s*\{[^}]*height:\s*100%/)
     expect(css).toMatch(/\.tabGlyph\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px/)
-    expect(css).toMatch(/\.tabClose\s*\{[^}]*width:\s*26px;[^}]*height:\s*26px;[^}]*padding:\s*0;[^}]*border-radius:\s*8px/)
+    expect(css).toMatch(/\.tabClose\s*\{[^}]*width:\s*20px;[^}]*height:\s*20px;[^}]*padding:\s*0;/)
+    expect(css).toMatch(/\.tabClose\s*\{[^}]*border-radius:\s*var\(--dsw-radius-sm, 7px\)/)
   })
 })
 

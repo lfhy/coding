@@ -21,7 +21,10 @@ import { createRetainedWorkbenchStore } from './store.ts'
 import type { SidebarRightTabDefinition } from './sidebar-tab-registry.ts'
 import { SidebarRightTabRegistry } from './sidebar-tab-registry.ts'
 import { SidebarRightController } from './sidebar-tab-service.ts'
-import { tabInfoInject, type SidebarRightTabOwnerProps, type SidebarRightTabSlotInject } from './sidebar-tab-contract.ts'
+import type {
+  SidebarRightTabMenuOwnerProps, SidebarRightTabOwnerProps, SidebarRightTabSlotInject,
+  SidebarRightGuideEntryOwnerProps, SidebarRightGuideActionsOwnerProps,
+} from './sidebar-tab-contract.ts'
 import { workspaceFileName, workspaceFileSegments } from './workspace-path.ts'
 import type {
   WorkspaceEntryMutationResult,
@@ -36,9 +39,19 @@ import { en, NS, zh } from './locales.ts'
 export type { OpenInAppActionInjected, OpenInAppActionProps } from './OpenInAppAction.tsx'
 export type { WorkbenchPanelTogglesInjected, WorkbenchPanelTogglesProps } from './WorkbenchPanelToggles.tsx'
 export type { SidebarRightTabDefinition, SidebarRightGuideEntry, SidebarRightGuideBox } from './sidebar-tab-registry.ts'
-export type { SidebarRightTabOwnerProps } from './sidebar-tab-contract.ts'
+export type {
+  SidebarRightTabOwnerProps, SidebarRightTabInfo, SidebarRightTabInjected, UseSidebarRightTabInfo,
+  SidebarRightTabActions, SidebarRightTabCommands, SidebarRightTabNavigation, SidebarRightTabPlacement,
+  SidebarRightDestination, SidebarRightNavigationParams, SidebarRightTabParamsFor, SidebarRightResourceParams,
+  SidebarRightTabParamsMap, SidebarRightResourceParamsMap, SidebarRightTabMenuOwnerProps,
+  SidebarRightGuideEntryOwnerProps, SidebarRightGuideActionEntry, SidebarRightGuideActionsOwnerProps,
+} from './sidebar-tab-contract.ts'
+export type { SidebarRightOpenTab } from './sidebar-tab-lifetime.ts'
+export type { FloatRect, PaneId, TabId, TabRecord, TabOpenMode } from './dock.ts'
 export type {
   ISidebarRight, SidebarRightKindOptions, SidebarRightOpenOptions, SidebarRightUpdateOptions,
+  SidebarRightPlacement, SidebarRightOpenContentOptions, SidebarRightOpenTabOptions, SidebarRightOpenResourceOptions,
+  SidebarRightCloseHandler, SidebarRightTarget,
 } from './sidebar-tab-service.ts'
 export type {
   WorkspaceEntryMutationPayload, WorkspaceEntryMutationResult, WorkspaceEntryRemovalResult,
@@ -67,7 +80,7 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     /** 当前 Client 插件树贡献的右侧标签类型。 */
     sidebarRightTabs: SidebarRightTabRegistry
-    /** 指定 Session 的单面板标签动作。 */
+    /** 会话级标签、资源导航与面板布局。 */
     sidebarRight: SidebarRightController
     /** Session 绑定的工作区目录、文本读取与版本化保存。 */
     workspaceFiles: WorkspaceFilesService
@@ -76,6 +89,25 @@ declare module '@deepseek-ai/cordis' {
 
 declare module 'coding-client-ui-slots' {
   interface SlotMap {
+    /** 按优先级注册 select，首个命中项接管新标签页，通过 useTabInfo() 操作当前引导标签。全部返回 null 时显示 Coding 功能菜单。 */
+    'sidebar.right.tab.guide': {
+      kind: 'chain'
+      scope: 'session'
+      hookContext: SidebarRightTabOwnerProps
+      inject: SidebarRightTabSlotInject
+    }
+    /** 以标签定义 id 为 key 定制一个引导入口。组件收到 entryId、kind、标题、可选描述及 useTabInfo()。未注册时显示定义的图标与文字。 */
+    'sidebar.right.tab.guide.entry': {
+      kind: 'keyed'
+      scope: 'session'
+      owner: SidebarRightGuideEntryOwnerProps
+      hookContext: SidebarRightTabOwnerProps
+      inject: SidebarRightTabSlotInject
+    }
+    /** 向“更多”菜单追加操作。各组件共享入口列表、打开、固定和关闭回调，互不替换。没有注册项时隐藏菜单。 */
+    'sidebar.right.tab.guide.actions': { kind: 'list'; scope: 'root'; owner: SidebarRightGuideActionsOwnerProps }
+    /** 向标签右键菜单追加操作。组件收到目标标签摘要和关闭菜单的 dismiss 回调；未注册时仍可使用内置菜单。 */
+    'sidebar.right.tab.menu.item': { kind: 'list'; scope: 'session'; owner: SidebarRightTabMenuOwnerProps }
     /** 第三方标签的内容座位；注册键等于定义 id。 */
     'sidebar.right.pane.tab': {
       kind: 'keyed'
@@ -116,7 +148,6 @@ function activeSessionId(ctx: ClientContext): SessionId | undefined {
 export function apply(ctx: ClientContext): void {
   const controller = new OpenInAppController()
   const connection = ctx.get('connection') as ConnectionHandle
-  const workbench = createRetainedWorkbenchStore()
   // 底栏终端按工作区共享，右栏只用会话 id。
   const workspaceKey = (sessionId: SessionId): string =>
     (ctx.get('workspaces') as { workspaceKeyOf?: (id: SessionId) => string } | undefined)
@@ -124,8 +155,9 @@ export function apply(ctx: ClientContext): void {
   const sidebarRightTabs = new SidebarRightTabRegistry()
   const sidebarRight = new SidebarRightController(
     sidebarRightTabs,
-    { openWorkbench: (sessionId) => { ctx.layout.openWorkbench(sessionId) } },
+    ctx.layout,
     () => activeSessionId(ctx),
+    listener => ctx.sessions.list.subscribe(listener),
   )
   const workspaceFiles: WorkspaceFilesService = {
     list: (sessionId, segments, signal) => controller.listFiles(sessionId, segments, signal),
@@ -215,18 +247,32 @@ export function apply(ctx: ClientContext): void {
   }, OpenInAppAction))
 
   ctx.slots.inject('workbench', () => {
+    // 根级实例归本次注册持有。服务和 React 看到同一次同步提交，不通过渲染 effect 转抄标签。
+    const handle = createRetainedWorkbenchStore()
+    const surface = handle.create()
+    const workbench = { ...handle, create: () => surface }
     const disposeWorkbench = ctx.slots.register({
       name: 'workbench',
       children: {
-        'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session', inject: tabInfoInject },
-        'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session', inject: tabInfoInject },
+        'sidebar.right.tab.guide': { kind: 'chain', scope: 'session', inject: sidebarRight.slotInject(false) },
+        'sidebar.right.tab.guide.entry': { kind: 'keyed', scope: 'session', inject: sidebarRight.slotInject(false) },
+        'sidebar.right.tab.guide.actions': { kind: 'list', scope: 'root' },
+        'sidebar.right.tab.menu.item': { kind: 'list', scope: 'session' },
+        'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session', inject: sidebarRight.slotInject(false) },
+        'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session', inject: sidebarRight.slotInject(true) },
       },
       locale: NS,
       store: workbench,
-      inject: (actions): WorkspaceWorkbenchInjected => {
-        sidebarRight.attach(actions)
+      inject: (): WorkspaceWorkbenchInjected => {
+        sidebarRight.attach(surface)
         return {
-          hooks: { sidebarRightTabs: sidebarRightSource },
+          hooks: {
+            sidebarRightTabs: sidebarRightSource,
+            guideActions: {
+              getSnapshot: () => ctx.slots.entries('sidebar.right.tab.guide.actions').length > 0,
+              subscribe: listener => ctx.slots.subscribe('sidebar.right.tab.guide.actions', listener),
+            },
+          },
           listFiles: (sessionId, segments, signal) => controller.listFiles(sessionId, segments, signal),
           readFile: (sessionId, segments, signal) => controller.readFile(sessionId, segments, signal),
           readMedia: (sessionId, segments, signal) => controller.readMedia(sessionId, segments, signal),
@@ -246,7 +292,10 @@ export function apply(ctx: ClientContext): void {
           openWorkbench: (sessionId) => { ctx.layout.openWorkbench(sessionId) },
           toggleWorkbenchFullscreen: (sessionId) => { ctx.layout.toggleWorkbenchFullscreen(sessionId) },
           toggleBottom: (sessionId) => { ctx.layout.toggleWorkbenchBottom(workspaceKey(sessionId)) },
-          openSidebarTab: (sessionId, kind) => { sidebarRight.openTabForSession(sessionId, kind) },
+          openSidebarTab: (sessionId, kind) => { sidebarRight.openTabIn(sessionId, kind) },
+          closeSidebarTab: (sessionId, tabId) => { sidebarRight.closeTab(sessionId, tabId) },
+          measureSidebar: (width) => { sidebarRight.measure(width) },
+          refreshSidebarTab: (sessionId, tabId) => sidebarRight.refresh(sessionId, tabId),
           openCreatedSidebarTab: (sessionId, kind, address, launcherId, params) => {
             sidebarRight.openResourceForSession(sessionId, address, {
               kind, launcherId, ...(params === undefined ? {} : { params }),

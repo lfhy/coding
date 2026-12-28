@@ -13,17 +13,16 @@ import clsx from 'clsx'
 import {
   Button,
   IconBrowseOutline16,
+  GuideArtworkFiles,
+  PluginArtworkTerminal,
   IconChevronRightOutline14,
   IconChevronLeftOutline14,
-  IconCloseOutline16,
   IconEditOutline16,
   IconFolderClose16,
   IconFolderOpen16,
   IconFolderOpenOutline16,
-  IconGlobeOutline14,
   IconCordisPluginOutline14,
   IconBranchOutline16,
-  IconFullscreenOutline16,
   Icon,
   IconRefreshOutline16,
   IconPlusOutline16,
@@ -51,13 +50,15 @@ import type { SessionId } from 'coding-session/types'
 import type { GitHistory } from 'coding-host-apiproxy/api'
 import type { BoundActions } from 'coding-client-ui-slots'
 import type {
-  createWorkbenchStore, createRetainedWorkbenchStore, WorkbenchExternalTab, WorkbenchFileTab, WorkbenchState,
+  createWorkbenchStore, createRetainedWorkbenchStore, WorkbenchExternalTab, WorkbenchFileTab, WorkbenchState, WorkbenchTab,
 } from './store.ts'
 import type { SidebarRightTabDefinition } from './sidebar-tab-registry.ts'
 import type { SidebarRightTabOwnerProps } from './index.ts'
 import { TerminalPanel } from './TerminalPanel.tsx'
 import { GitHistoryPanel } from './GitHistoryPanel.tsx'
-import { tabIdForSegments } from './store.ts'
+import { tabIdForSegments, viewForTab } from './store.ts'
+import { dockPaneIds, findTabPane, getPane, type PaneId, type PaneNode, type TabId } from './dock.ts'
+import { DockDivider, RetainedContent, WorkbenchPane } from './WorkbenchDock.tsx'
 import { NS } from './locales.ts'
 import type {
   WorkspaceEntryAction,
@@ -72,7 +73,7 @@ import css from './WorkspaceWorkbench.module.css'
 
 /** 根级工作台按所属 Session 调用 Host 和布局动作。 */
 export interface WorkspaceWorkbenchInjected {
-  hooks: { sidebarRightTabs: HostObservable<readonly SidebarRightTabDefinition[]> }
+  hooks: { sidebarRightTabs: HostObservable<readonly SidebarRightTabDefinition[]>; guideActions: HostObservable<boolean> }
   listFiles: (sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilesPayload>
   readFile: (sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilePayload>
   /** 读取视频原始字节；`<video>` 用它的对象 URL 播放。 */
@@ -91,6 +92,9 @@ export interface WorkspaceWorkbenchInjected {
   toggleWorkbenchFullscreen: (sessionId: SessionId) => void
   toggleBottom: (sessionId: SessionId) => void
   openSidebarTab: (sessionId: SessionId, kind: string) => void
+  closeSidebarTab: (sessionId: SessionId, tabId: string) => void
+  measureSidebar: (width: number) => void
+  refreshSidebarTab: (sessionId: SessionId, tabId: string) => boolean
   openCreatedSidebarTab: (sessionId: SessionId, kind: string, address: string, launcherId: string,
     params?: WorkbenchExternalTab['params']) => void
 }
@@ -98,7 +102,8 @@ export interface WorkspaceWorkbenchInjected {
 /** 工作台 slot、根级 viewing store、Host 能力和词典组成的 props。 */
 export type WorkspaceWorkbenchProps =
   & PropsRuntime<'workbench'>
-  & PropsRenderSlots<'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title'>
+  & PropsRenderSlots<'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title' | 'sidebar.right.tab.menu.item'
+    | 'sidebar.right.tab.guide' | 'sidebar.right.tab.guide.entry' | 'sidebar.right.tab.guide.actions'>
   & PropsStore<ReturnType<typeof createRetainedWorkbenchStore>>
   & PropsLocale<typeof NS>
   & InjectFace<WorkspaceWorkbenchInjected>
@@ -106,9 +111,19 @@ export type WorkspaceWorkbenchProps =
 /** 工作台视图可调用的标签动作；直接切视图而不经过标签由 store 内部持有。 */
 type WorkbenchActions = Omit<BoundActions<ReturnType<typeof createWorkbenchStore>>,
   'activateFile' | 'closeFile' | 'setView'>
-type WorkbenchViewProps = Pick<WorkspaceWorkbenchProps, 'shown' | 'fullscreen' | 'bottomOpen' | 't' | 'renderSlot'> & {
+type WorkbenchViewProps = Pick<WorkspaceWorkbenchProps, 'shown' | 'fullscreen' | 'bottomOpen' | 't' | 'renderSlot' | 'renderSlotChain'> & {
   sessionId: SessionId
   narrow: boolean
+  pane: PaneNode
+  split: boolean
+  right: boolean
+  canSplit: boolean
+  menuFor: (tabId: TabId, x: number, y: number) => void
+  dragTab: (id: string | undefined) => void
+  dragged: string | undefined
+  guideActions: boolean
+  hiddenEntries: readonly string[]
+  onPinnedChange: (id: string, pinned: boolean) => void
   state: WorkbenchState
   tabDefinitions: readonly SidebarRightTabDefinition[]
   actions: WorkbenchActions
@@ -212,6 +227,11 @@ function guideAvailable(definition: SidebarRightTabDefinition): boolean {
   } catch {
     return false
   }
+}
+
+function GuideGlyph({ definition }: { definition: SidebarRightTabDefinition | undefined }) {
+  const Glyph = definition?.icon ?? definition?.guide?.[0]?.icon ?? IconCordisPluginOutline14
+  return <Glyph size={16} />
 }
 
 function FileGlyph(): React.JSX.Element {
@@ -726,7 +746,8 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
   const sessions = props.useStore(state => state.sessions)
   const panelPrefix = useId()
   const rootRef = useRef<HTMLElement>(null)
-  const [narrow, setNarrow] = useState(false)
+  const [width, setWidth] = useState(0)
+  const narrow = width > 0 && width <= 640
   const [focusRequest, setFocusRequest] = useState<number | null>(0)
   const [completedFocus, setCompletedFocus] = useState<{ sessionId: SessionId; tabId: string } | null>(null)
   const state = sessionId === undefined ? undefined : sessions[sessionId]
@@ -735,11 +756,14 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
     const root = rootRef.current
     if (root === null || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(([entry]) => {
-      if (entry !== undefined && entry.contentRect.width > 0) setNarrow(entry.contentRect.width <= 640)
+      if (entry !== undefined && entry.contentRect.width > 0) {
+        setWidth(entry.contentRect.width)
+        props.measureSidebar(entry.contentRect.width)
+      }
     })
     observer.observe(root)
     return () => { observer.disconnect() }
-  }, [])
+  }, [props.measureSidebar])
   useEffect(() => {
     props.actions.retainSessions(sessionIds)
     if (sessionId !== undefined && sessionIds.includes(sessionId)) props.actions.initSession(sessionId)
@@ -747,6 +771,10 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
   const viewProps = useMemo(() => {
     if (sessionId === undefined) return undefined
     const actions: WorkbenchActions = {
+      arrange: (command) => {
+        props.actions.arrange(sessionId, command)
+        if (command.type === 'dock' && !props.shown) props.openWorkbench(sessionId)
+      },
       openFile: (file) => { props.actions.openFile(sessionId, file) },
       openFileManager: () => { props.actions.openFileManager(sessionId) },
       openHistory: () => { props.actions.openHistory(sessionId) },
@@ -759,7 +787,7 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
       openExternalTab: (input) => { props.actions.openExternalTab(sessionId, input) },
       syncExternalTabs: (input) => { props.actions.syncExternalTabs(sessionId, input) },
       updateExternalTab: (tabId, update) => { props.actions.updateExternalTab(sessionId, tabId, update) },
-      closeExternalTab: (tabId) => { props.actions.closeExternalTab(sessionId, tabId) },
+      closeExternalTab: (tabId) => { props.closeSidebarTab(sessionId, tabId) },
       activateTab: (id) => { props.actions.activateTab(sessionId, id) },
       closeTab: (id) => {
         setFocusRequest(null)
@@ -799,30 +827,128 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
     }
   }, [props.actions, props.listFiles, props.readFile, props.readMedia, props.entryAction, props.renameEntry,
     props.removeEntry, props.gitHistory, props.closeWorkbench, props.toggleWorkbenchFullscreen, props.toggleBottom,
-    props.openSidebarTab, props.openCreatedSidebarTab, sessionId])
-  const terminalShown = props.shown && state?.view === 'terminal'
-  const tabDefinitions = props.useSidebarRightTabs(definitions => definitions)
+    props.openSidebarTab, props.openCreatedSidebarTab, props.closeSidebarTab, props.shown, props.openWorkbench, sessionId])
+  const definitions = props.useSidebarRightTabs(value => value)
+  const parking = `${panelPrefix}-retained`
+  const dock = state?.dock
+  const root = dock?.nodes[dock.rootId]
+  const split = root?.kind === 'split'
+  const fraction = split ? root.sizes[0] ?? .5 : .5
+  const paneIds = dock ? [...dockPaneIds(dock), ...dock.floats] : []
+  const paneHost = (pane: PaneNode) => `${panelPrefix}-body-${pane.id}`
+  const [menu, setMenu] = useState<{ sessionId: SessionId; tabId: TabId; x: number; y: number }>()
+  const menuTab = menu && sessionId === menu.sessionId ? dock?.tabs[menu.tabId] : undefined
+  const closeMenu = useCallback(() => { setMenu(undefined) }, [])
+  const [dragged, setDragged] = useState<string>()
+  const guideActions = props.useGuideActions(value => value)
+  const [hiddenEntries, setHiddenEntries] = useState<readonly string[]>([])
+  const onPinnedChange = useCallback((id: string, checked: boolean) => {
+    setHiddenEntries(previous => checked ? previous.filter(value => value !== id) : [...previous, id])
+  }, [])
+  useEffect(() => { closeMenu(); setDragged(undefined) }, [sessionId, props.shown, closeMenu])
+  // 以 DockKit 的顺序读取业务记录，点击和关闭也遵循拖动后的标签顺序。
+  const byId = useMemo(() => new Map(state?.tabs.map(tab => [tab.id, tab])), [state?.tabs])
+  const renderPane = (id: PaneId, index: number): ReactNode => {
+    if (!state || !viewProps || !dock || !sessionId) return null
+    const pane = getPane(dock, id)
+    const floating = pane.host === 'float'
+    const active = pane.activeTabId
+    const ordered = pane.tabs.map(key => byId.get(key))
+      .filter((tab): tab is WorkbenchTab => tab !== undefined)
+    const tab = ordered.find(candidate => candidate.id === active)
+    const scoped: WorkbenchState = paneIds.length === 1 ? { ...state, tabs: ordered } : {
+      ...state, tabs: ordered, activeId: active ?? null, view: tab ? viewForTab(tab) : 'menu',
+    }
+    const right = !floating && index === (split ? 1 : 0)
+    return <WorkbenchPane key={`${sessionId}:${pane.id}`} pane={pane} index={index} active={id === dock.activePaneId}
+      arrange={viewProps.actions.arrange} t={props.t} hostId={paneHost(pane)}>
+      <WorkbenchView {...props} {...viewProps} sessionId={sessionId} state={scoped} panelPrefix={panelPrefix}
+        pane={pane} right={right} split={split} shown={props.shown || floating}
+        narrow={floating || narrow || (split && width * (index === 0 ? fraction : 1 - fraction) <= 640)}
+        canSplit={!split && (width === 0 || width >= 640)}
+        tabDefinitions={definitions} guideActions={guideActions} hiddenEntries={hiddenEntries} onPinnedChange={onPinnedChange}
+        dragTab={setDragged} dragged={dragged} menuFor={(tabId, x, y) => { setMenu({ sessionId, tabId, x, y }) }}
+        completedFocusTabId={completedFocus && completedFocus.sessionId === sessionId && dock.activePaneId === pane.id
+          ? completedFocus.tabId : null} />
+    </WorkbenchPane>
+  }
+  const arrange = viewProps?.actions.arrange
+  const onMenu = (key: string) => {
+    if (!sessionId || !menuTab || !dock || !viewProps || !arrange) return
+    const pane = findTabPane(dock, menuTab.id)
+    closeMenu()
+    if (key === 'close') {
+      const tab = state.tabs.find(candidate => candidate.id === menuTab.id)
+      if (tab?.type === 'external') props.closeSidebarTab(sessionId, menuTab.id)
+      else viewProps.actions.closeTab(menuTab.id)
+    }
+    if (key === 'dock') arrange({ type: 'dock', paneId: pane.id })
+    if (key === 'float') arrange({ type: 'float', tabId: menuTab.id })
+    if (key === 'other') {
+      const other = dockPaneIds(dock).find(id => id !== pane.id)
+      if (other) arrange({ type: 'place', tabId: menuTab.id, paneId: other, index: getPane(dock, other).tabs.length })
+    }
+    if (key === 'split') arrange({ type: 'split', paneId: pane.id })
+  }
+  const floatingMenu = menuTab && dock && findTabPane(dock, menuTab.id).host === 'float'
   return <section ref={rootRef} className={css.root} hidden={!props.shown || state === undefined}
     aria-label={props.t('workbench.label')} data-fullscreen={props.fullscreen || undefined}
-    data-narrow={narrow || undefined}>
-    {state !== undefined && viewProps !== undefined && <WorkbenchView key={sessionId}
-      {...props} {...viewProps} sessionId={sessionId as SessionId} state={state} panelPrefix={panelPrefix}
-      narrow={narrow} tabDefinitions={tabDefinitions}
-      completedFocusTabId={completedFocus !== null && completedFocus.sessionId === sessionId
-        ? completedFocus.tabId : null} />}
-    <div className={css.terminalStack} hidden={!terminalShown} {...!terminalShown ? { inert: '' } : {}}>
-      {Object.entries(sessions).flatMap(([id, session]) => session.tabs.filter(tab => tab.type === 'terminal').map(tab => (
-        <TerminalPanel key={`${id}:${tab.id}`} terminalUrl={(cols, rows) => props.terminalUrl(id as SessionId, cols, rows)} t={props.t}
-          shown={terminalShown && id === sessionId && tab.id === state.activeId} focusRequest={focusRequest}
+    data-narrow={narrow || undefined} data-dockkit-split={split || undefined}
+    data-dockkit-menu={menuTab ? '' : undefined} data-dockkit-dragging={dragged ? '' : undefined}
+    style={{ gridTemplateColumns: split ? `minmax(0, ${fraction}fr) 0px minmax(0, ${1 - fraction}fr)` : 'minmax(0, 1fr)' }}
+    onKeyDown={(event) => {
+      if (!sessionId || !state?.activeId || !event.metaKey && !event.ctrlKey || event.altKey || event.shiftKey) return
+      if (event.key.toLowerCase() === 'r' && props.refreshSidebarTab(sessionId, state.activeId)) event.preventDefault()
+    }}>
+    {paneIds.map(renderPane)}
+    {split && arrange && <DockDivider fraction={fraction} arrange={arrange} label={props.t('dock.divider')} />}
+    <div id={parking} hidden />
+    {Object.entries(sessions).flatMap(([id, session]) => session.tabs.filter(tab => tab.type === 'terminal').map((tab) => {
+      const pane = findTabPane(session.dock, tab.id as TabId)
+      const visible = id === sessionId && (props.shown || pane.host === 'float') && pane.activeTabId === tab.id
+      return <RetainedContent key={`${id}:${tab.id}`} destination={id === sessionId ? paneHost(pane) : parking}>
+        <TerminalPanel terminalUrl={(cols, rows) => props.terminalUrl(id as SessionId, cols, rows)} t={props.t}
+          shown={visible} focusRequest={state?.activeId === tab.id ? focusRequest : null}
           panelId={tabDomId(panelPrefix, id, tab.id, 'panel')} tabId={tabDomId(panelPrefix, id, tab.id, 'tab')}
           onCompleted={() => {
-            const wasActive = props.shown && id === sessionId && state?.activeId === tab.id
+            const wasActive = visible && state?.activeId === tab.id
             if (wasActive) setFocusRequest(null)
             props.actions.closeTab(id as SessionId, tab.id)
             if (wasActive) setCompletedFocus({ sessionId: id as SessionId, tabId: tab.id })
           }} />
-      )))}
-    </div>
+      </RetainedContent>
+    }))}
+    {sessionId && state && viewProps && state.tabs.filter(tab => tab.type === 'external').map((tab) => {
+      const pane = findTabPane(state.dock, tab.id as TabId)
+      const visible = (props.shown || pane.host === 'float') && pane.activeTabId === tab.id
+        && (state.activeId !== tab.id || state.view === 'external')
+      const definition = definitions.find(candidate => candidate.kind === tab.kind)
+      if (!visible && (definition?.keepMounted !== true || (tab.openMode === 'background-lazy' && !tab.visited))) return null
+      const owner = externalTabOwner(tab, visible, panelPrefix, sessionId,
+        () => { viewProps.selectTab(tab.id, true) }, () => { viewProps.actions.closeExternalTab(tab.id) })
+      owner.covered = state.dock.floats.length > 0 || !!menuTab || !!dragged
+      owner.secondary = split && pane.id === root.children[1]
+      return <RetainedContent key={`${sessionId}:${tab.id}`} destination={paneHost(pane)}>
+        <div className={css.externalPanel} id={owner.panelDomId} role="tabpanel" aria-labelledby={owner.tabDomId}
+          hidden={!visible} {...!visible ? { inert: '' } : {}}>
+          {props.renderSlot('sidebar.right.pane.tab', owner, {
+            entryKey: definition?.id ?? tab.definitionId, hookContext: owner,
+            fallback: <p className={css.previewMessage} role="status">{props.t('workbench.menu.unavailable')}</p>,
+          })}
+        </div>
+      </RetainedContent>
+    })}
+    {menu && menuTab && <Menu open portal keyboardNavigation compact anchor={null} onClose={closeMenu}
+      getAnchorRect={() => new DOMRect(menu.x, menu.y, 0, 0)}
+      header={props.renderSlot('sidebar.right.tab.menu.item', { tab: menuTab, dismiss: closeMenu })}
+      items={[
+        ...(floatingMenu ? [{ id: 'dock', label: props.t('dock.restore') }] : [
+          ...split ? [{ id: 'other', label: props.t('dock.move') }]
+            : [{ id: 'split', label: props.t('dock.split'), disabled: width > 0 && width < 640 }],
+          ...menuTab.kind === 'guide' ? [] : [{ id: 'float', label: props.t('dock.float') }],
+        ]),
+        { id: 'close', label: props.t('dock.close') },
+      ]} onSelect={onMenu} />}
   </section>
 }
 
@@ -833,14 +959,51 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
     panelPrefix, selectTab, tabDefinitions, entryAction, renameEntry, removeEntry,
   } = props
   const { view, tabs, activeId, filesQuery, filesExpanded, filesLevels } = props.state
+  const floating = props.pane.host === 'float'
+  // 仅处理本工作台开始的拖动，外部文本和文件不参与标签重排。
+  const tabTrigger = (id: string, index: number) => ({
+    'data-dockkit-tab': id,
+    draggable: !floating,
+    onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
+      event.preventDefault()
+      props.menuFor(id as TabId, event.clientX, event.clientY)
+    },
+    onAuxClick: (event: React.MouseEvent<HTMLElement>) => {
+      if (event.button !== 1 || event.buttons !== 0) return
+      event.preventDefault()
+      if (tabs[index]?.type === 'external') actions.closeExternalTab(id)
+      else actions.closeTab(id)
+    },
+    onDragStart: (event: React.DragEvent<HTMLElement>) => {
+      event.dataTransfer.setData('application/x-coding-tab', id)
+      event.dataTransfer.effectAllowed = 'move'
+      props.dragTab(id)
+    },
+    onDragEnd: () => { props.dragTab(undefined) },
+    onDrop: (event: React.DragEvent<HTMLElement>) => {
+      if (!props.dragged || floating) return
+      event.preventDefault()
+      event.stopPropagation()
+      const box = event.currentTarget.getBoundingClientRect()
+      actions.arrange({ type: 'place', tabId: props.dragged, paneId: props.pane.id,
+        index: index + Number(event.clientX > box.left + box.width / 2) })
+      props.dragTab(undefined)
+    },
+  })
   const guideEntries = tabDefinitions.flatMap(definition => (definition.guide ?? []).map(entry => ({
     definition, entry,
   }))).sort((left, right) => left.entry.order - right.entry.order)
+  const [moreOpen, setMoreOpen] = useState(false)
   const [guideError, setGuideError] = useState<string | null>(null)
   const [creating, setCreating] = useState<string | null>(null)
   const pendingCreate = useRef<string | null>(null)
   const pendingCreateSession = useRef<SessionId | null>(null)
   const active = useMemo(() => tabs.find(tab => tab.id === activeId), [activeId, tabs])
+  const guide = active?.type === 'launcher' ? externalTabOwner({
+    type: 'external', id: active.id, definitionId: '@deepseek-ai/dsh-client-ui-sidebar-right/guide',
+    kind: 'guide', address: 'sidebar://guide', name: t('tabs.new'), revision: 0,
+  }, shown && view === 'menu', panelPrefix, props.sessionId, () => { selectTab(active.id, true) },
+  () => { actions.closeTab(active.id) }) : undefined
   const narrowPreview = narrow && view === 'files' && active?.type === 'file'
   const treeVisible = view === 'files' && !narrowPreview
   // 窄屏目录树承接文件管理器标签的面板关联，宽屏仍与预览区并列。
@@ -994,6 +1157,98 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
     return result
   }, [actions, removeEntry])
 
+  // 已卸载或词条失效的提供方仅隐藏自己的入口；异步新建不能覆盖用户稍后选中的其它页面。
+  const cards = guideEntries.flatMap(({ definition, entry }) => {
+    try {
+      const id = `${definition.kind}:${entry.id}`
+      return [{ id, definition, entry, title: entry.title(), description: entry.description?.(),
+        available: guideAvailable(definition), pinned: !props.hiddenEntries.includes(id) }]
+    } catch { return [] }
+  })
+  const pick = (id: string) => {
+    const card = cards.find(item => item.id === id)
+    if (!card?.available || pendingCreate.current !== null) return
+    const { entry, definition } = card
+    setMoreOpen(false)
+    setGuideError(null)
+    if (active?.type === 'launcher' && active.fresh && entry.create !== undefined) {
+      const launcherId = active.id
+      pendingCreate.current = launcherId
+      pendingCreateSession.current = props.sessionId
+      setCreating(launcherId)
+      void entry.create(props.sessionId).then((created) => {
+        if (pendingCreate.current !== launcherId || pendingCreateSession.current !== props.sessionId) return
+        openCreatedSidebarTab(definition.kind, created.address, launcherId, created.params)
+      }).catch(() => {
+        if (pendingCreate.current === launcherId) setGuideError(t('workbench.menu.unavailable'))
+      }).finally(() => {
+        if (pendingCreate.current === launcherId) {
+          pendingCreate.current = null
+          pendingCreateSession.current = null
+          setCreating(null)
+        }
+      })
+      return
+    }
+    pendingFocus.current = 'return'
+    try {
+      openSidebarTab(definition.kind)
+    } catch {
+      pendingFocus.current = null
+      setGuideError(t('workbench.menu.unavailable'))
+    }
+  }
+  const menu = (
+    <nav className={css.functionMenu} aria-label={t('workbench.menu.label')} data-sidebar-right-guide="">
+      <span className={css.hero} aria-hidden="true"><Icon name="workbench-compass" size={56} /></span>
+      <button type="button" className={css.functionItem} onClick={() => {
+        pendingFocus.current = 'return'
+        actions.openHistory()
+      }}>
+        <IconBranchOutline16 size={26} />
+        <span>{t('workbench.menu.review')}</span>
+      </button>
+      <button type="button" ref={menuTerminalButton} className={css.functionItem} onClick={() => {
+        actions.openTerminal()
+      }}>
+        <PluginArtworkTerminal size={26} />
+        <span>{t('workbench.menu.terminal')}</span>
+      </button>
+      <button type="button" className={css.functionItem} onClick={showFiles}>
+        <GuideArtworkFiles size={26} />
+        <span>{t('workbench.menu.files')}</span>
+      </button>
+      {cards.map(({ id, definition, entry, title, description, available, pinned }) => {
+        if (props.guideActions && !pinned) return null
+        const GuideIcon = entry.icon ?? IconPlusOutline16
+        const fallback = <button type="button" className={css.functionItem}
+          disabled={!available || creating !== null} title={!available ? t('workbench.menu.unavailable') : undefined}
+          onClick={() => { pick(id) }}>
+          <GuideIcon size={26} />
+          <span>{title}</span>
+          {description !== undefined && <small>{description}</small>}
+        </button>
+        return <div className={css.guideEntry} key={id}>
+          {guide ? renderSlot('sidebar.right.tab.guide.entry', {
+            entryId: entry.id, kind: definition.kind, title, ...description ? { description } : {},
+          }, { entryKey: definition.id, hookContext: guide, fallback }) : fallback}
+        </div>
+      })}
+      {guide && props.guideActions && <Menu open={moreOpen} onClose={() => { setMoreOpen(false) }} portal
+        items={[]} onSelect={pick} className={css.guideActions ?? ''}
+        anchor={<button type="button" className={css.functionItem} aria-haspopup="menu" aria-expanded={moreOpen}
+          onClick={() => { setMoreOpen(open => !open) }}>
+          <Icon name="browser-more" size={22} />
+          <span>{t('dock.more')}</span>
+        </button>}
+        header={renderSlot('sidebar.right.tab.guide.actions', {
+          entries: cards.map(card => ({ id: card.id, label: card.title, pinned: card.pinned })),
+          onOpen: pick, onPinnedChange: props.onPinnedChange, onDismiss: () => { setMoreOpen(false) },
+        })} />}
+      {guideError !== null && <p className={css.guideError} role="alert">{guideError}</p>}
+    </nav>
+  )
+
   /** 关闭顶栏标签；标签清空后是否收起右侧边栏由标签数量变化统一判断。 */
   const closeTab = useCallback((id: string, close: (id: string) => void): void => {
     if (!tabs.some(tab => tab.id === id)) return
@@ -1001,7 +1256,15 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
   }, [tabs])
   return (
     <>
-      <header className={css.topbar} data-window-drag-region="">
+      <header className={css.topbar} data-window-drag-region={floating ? undefined : ''}
+        data-dockkit-strip={props.pane.id} data-floating={floating || undefined}
+        onDragOver={(event) => { if (props.dragged && !floating) event.preventDefault() }}
+        onDrop={(event) => {
+          if (!props.dragged || floating) return
+          event.preventDefault()
+          actions.arrange({ type: 'place', tabId: props.dragged, paneId: props.pane.id, index: tabs.length })
+          props.dragTab(undefined)
+        }}>
         <div ref={tablist} className={css.tabs} role="tablist" aria-label={t('tabs.label')}
           tabIndex={view === 'menu' && active?.type !== 'launcher' && tabs.length > 0 ? 0 : undefined}
           onKeyDown={(event) => {
@@ -1020,20 +1283,20 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
             if (tab.type === 'launcher') {
               const selected = view === 'menu' && activeId === tab.id
               const name = t('tabs.new')
-              return <div className={clsx(css.tab, selected && css.tabActive)} role="presentation" key={tab.id}>
+              return <div className={clsx(css.tab, selected && css.tabActive)} role="presentation" key={tab.id} {...tabTrigger(tab.id, index)}>
                 <button type="button" className={css.tabSelect} role="tab" aria-selected={selected}
                   tabIndex={selected || (view === 'menu' && active?.type !== 'launcher' && index === 0) ? 0 : -1}
                   aria-controls={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
                   id={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')} title={name}
                   onClick={(event) => { selectTab(tab.id, event.detail !== 0) }}>
-                  <span className={css.tabGlyph} aria-hidden="true"><IconGlobeOutline14 /></span>
+                  <span className={css.tabGlyph} aria-hidden="true"><Icon name="workbench-compass" size={16} /></span>
                   <span className={css.tabName}>{name}</span>
                 </button>
                 <button type="button" className={css.tabClose} aria-label={t('tabs.close', { name })}
                   title={t('tabs.close', { name })} onClick={() => {
                     focusAfterClose.current = true
                     closeTab(tab.id, actions.closeTab)
-                  }}><IconCloseOutline16 size={12} /></button>
+                  }}><Icon name="workbench-close" size={14} /></button>
               </div>
             }
             if (tab.type === 'external') {
@@ -1041,15 +1304,17 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
               const definitionId = tabDefinitions.find(candidate => candidate.kind === tab.kind)?.id ?? tab.definitionId
               const owner = externalTabOwner(tab, shown && selected, panelPrefix, props.sessionId,
                 () => { selectTab(tab.id, true) }, () => { closeTab(tab.id, actions.closeExternalTab) })
-              return <div className={clsx(css.tab, selected && css.tabActive)} role="presentation" key={tab.id}>
+              return <div className={clsx(css.tab, selected && css.tabActive)} role="presentation" key={tab.id} {...tabTrigger(tab.id, index)}>
                 <button type="button" className={css.tabSelect} role="tab" aria-selected={selected}
                   tabIndex={selected || (view === 'menu' && active?.type !== 'launcher' && index === 0) ? 0 : -1}
                   aria-controls={owner.panelDomId} id={owner.tabDomId} title={tab.name}
                   onClick={(event) => { selectTab(tab.id, event.detail !== 0) }}>
-                  <span className={css.tabGlyph} aria-hidden="true"><IconCordisPluginOutline14 /></span>
                   <span className={css.externalTitle}>
                     {renderSlot('sidebar.right.pane.tab.title', owner, {
-                      entryKey: definitionId, hookContext: owner, fallback: tab.name,
+                      entryKey: definitionId, hookContext: owner,
+                      fallback: <><span className={css.tabGlyph} aria-hidden="true">
+                        <GuideGlyph definition={tabDefinitions.find(candidate => candidate.id === definitionId)} />
+                      </span><span className={css.tabName}>{tab.name}</span></>,
                     })}
                   </span>
                 </button>
@@ -1059,7 +1324,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
                     focusAfterClose.current = true
                     closeTab(tab.id, actions.closeExternalTab)
                   }}>
-                  <IconCloseOutline16 size={12} />
+                  <Icon name="workbench-close" size={14} />
                 </button>
               </div>
             }
@@ -1068,7 +1333,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
                 : tab.type === 'history' ? t('workbench.menu.review') : tab.name
             const selected = tab.id === activeId && view === (tab.type === 'file' || tab.type === 'file-manager'
               ? 'files' : tab.type === 'history' ? 'history' : 'terminal')
-            return <div className={clsx(css.tab, selected && css.tabActive)} role="presentation" key={tab.id}>
+            return <div className={clsx(css.tab, selected && css.tabActive)} role="presentation" key={tab.id} {...tabTrigger(tab.id, index)}>
               <button type="button" className={css.tabSelect} role="tab" aria-selected={selected}
                 tabIndex={selected || (view === 'menu' && active?.type !== 'launcher' && index === 0) ? 0 : -1}
                 aria-controls={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
@@ -1086,14 +1351,20 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
                   focusAfterClose.current = true
                   closeTab(tab.id, actions.closeTab)
                 }}>
-                <IconCloseOutline16 size={12} />
+                <Icon name="workbench-close" size={14} />
               </button>
             </div>
           })}
-          <ToolbarButton label={t('tabs.add')} onClick={showLauncher} icon={<IconPlusOutline16 size={14} />} />
         </div>
+        {!floating && <ToolbarButton label={t('tabs.add')} onClick={showLauncher} icon={<Icon name="terminal-new" size={16} />} />}
         <div className={css.viewControls}>
-          {view !== 'menu' && (
+          {props.canSplit && !floating && <ToolbarButton label={t('dock.split')}
+            onClick={() => { actions.arrange({ type: 'split', paneId: props.pane.id }) }}
+            icon={<Icon name="workbench-split" size={16} />} />}
+          {floating && <ToolbarButton label={t('dock.restore')}
+            onClick={() => { actions.arrange({ type: 'dock', paneId: props.pane.id }) }}
+            icon={<Icon name="workbench-dock" size={16} />} />}
+          {!floating && view !== 'menu' && (
             <ToolbarButton
               label={t('workbench.menu.back')}
               onClick={showMenu}
@@ -1101,7 +1372,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
               icon={<IconChevronLeftOutline14 size={14} />}
             />
           )}
-          {fullscreen && (
+          {props.right && fullscreen && (
             <ToolbarButton
               label={bottomOpen ? t('workbench.bottom.hide') : t('workbench.bottom.show')}
               pressed={bottomOpen}
@@ -1109,17 +1380,19 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
               icon={<Icon name="bottom-panel" size={18} />}
             />
           )}
-          <ToolbarButton
-            label={fullscreen ? t('workbench.fullscreen.exit') : t('workbench.fullscreen.enter')}
-            pressed={fullscreen}
-            onClick={toggleWorkbenchFullscreen}
-            icon={<IconFullscreenOutline16 size={14} />}
-          />
-          <ToolbarButton
-            label={t('workbench.close')}
-            onClick={closeWorkbench}
-            icon={<IconCloseOutline16 size={14} />}
-          />
+          {props.right && <>
+            <ToolbarButton
+              label={fullscreen ? t('workbench.fullscreen.exit') : t('workbench.fullscreen.enter')}
+              pressed={fullscreen}
+              onClick={toggleWorkbenchFullscreen}
+              icon={<Icon name="workbench-fullscreen" size={16} />}
+            />
+            <ToolbarButton
+              label={t('workbench.close')}
+              onClick={closeWorkbench}
+              icon={<Icon name="workbench-close" size={14} />}
+            />
+          </>}
         </div>
       </header>
       <div className={clsx(css.body, !treeVisible && css.filesClosed)}
@@ -1131,77 +1404,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
               role: 'tabpanel',
               'aria-labelledby': tabDomId(panelPrefix, props.sessionId, active.id, 'tab'),
             } : {}}>
-            <nav className={css.functionMenu} aria-label={t('workbench.menu.label')}>
-              <button type="button" className={css.functionItem} onClick={() => {
-                pendingFocus.current = 'return'
-                actions.openHistory()
-              }}>
-                <IconBranchOutline16 size={18} />
-                <span>{t('workbench.menu.review')}</span>
-              </button>
-              <button type="button" ref={menuTerminalButton} className={css.functionItem} onClick={() => {
-                actions.openTerminal()
-              }}>
-                <Icon name="terminal-tab" size={18} />
-                <span>{t('workbench.menu.terminal')}</span>
-              </button>
-              <button type="button" className={css.functionItem} onClick={showFiles}>
-                <IconFolderOpenOutline16 size={18} />
-                <span>{t('workbench.menu.files')}</span>
-              </button>
-              {guideEntries.map(({ definition, entry }) => {
-                let title: string
-                let description: string | undefined
-                try {
-                  title = entry.title()
-                  description = entry.description?.()
-                } catch {
-                  // 第三方词条失效只隐藏自身，不中断内置功能菜单。
-                  return null
-                }
-                const available = guideAvailable(definition)
-                const GuideIcon = entry.icon ?? IconPlusOutline16
-                return <button type="button" className={css.functionItem} key={`${definition.id}:${entry.id}`}
-                  disabled={!available || creating !== null} title={!available ? t('workbench.menu.unavailable') : undefined}
-                  onClick={() => {
-                    if (pendingCreate.current !== null) return
-                    // 只有共享 + 新建的入口替用户创建资源；打开边栏补的空闲入口和普通菜单一样查看现有内容。
-                    if (active?.type === 'launcher' && active.fresh && entry.create !== undefined) {
-                      const launcherId = active.id
-                      pendingCreate.current = launcherId
-                      pendingCreateSession.current = props.sessionId
-                      setCreating(launcherId)
-                      setGuideError(null)
-                      void entry.create(props.sessionId).then((created) => {
-                        if (pendingCreate.current !== launcherId || pendingCreateSession.current !== props.sessionId) return
-                        openCreatedSidebarTab(definition.kind, created.address, launcherId, created.params)
-                      }).catch(() => {
-                        if (pendingCreate.current === launcherId) setGuideError(t('workbench.menu.unavailable'))
-                      }).finally(() => {
-                        if (pendingCreate.current === launcherId) {
-                          pendingCreate.current = null
-                          pendingCreateSession.current = null
-                          setCreating(null)
-                        }
-                      })
-                      return
-                    }
-                    pendingFocus.current = 'return'
-                    try {
-                      openSidebarTab(definition.kind)
-                      setGuideError(null)
-                    } catch {
-                      pendingFocus.current = null
-                      setGuideError(t('workbench.menu.unavailable'))
-                    }
-                  }}>
-                  <GuideIcon size={18} />
-                  <span>{title}</span>
-                  {description !== undefined && <small>{description}</small>}
-                </button>
-              })}
-              {guideError !== null && <p className={css.guideError} role="alert">{guideError}</p>}
-            </nav>
+            {guide ? props.renderSlotChain('sidebar.right.tab.guide', {}, { fallback: menu, hookContext: guide }) : menu}
           </div>
           {tabs.filter(tab => tab.type === 'launcher' && tab.id !== activeId).map(tab => (
             <div key={tab.id} id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
@@ -1245,21 +1448,6 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
                 history={gitHistory} t={t} />
             </div>)}
           </div>
-          {tabs.filter((tab): tab is WorkbenchExternalTab => tab.type === 'external').map((tab) => {
-            const visible = shown && view === 'external' && activeId === tab.id
-            const definition = tabDefinitions.find(candidate => candidate.kind === tab.kind)
-            if (!visible && definition?.keepMounted !== true) return null
-            const owner = externalTabOwner(tab, visible, panelPrefix, props.sessionId,
-              () => { selectTab(tab.id, true) }, () => { closeTab(tab.id, actions.closeExternalTab) })
-            return <div className={css.externalPanel} key={tab.id} id={owner.panelDomId}
-              role="tabpanel" aria-labelledby={owner.tabDomId} hidden={!visible}
-              {...!visible ? { inert: '' } : {}}>
-              {renderSlot('sidebar.right.pane.tab', owner, {
-                entryKey: definition?.id ?? tab.definitionId, hookContext: owner,
-                fallback: <p className={css.previewMessage} role="status">{t('workbench.menu.unavailable')}</p>,
-              })}
-            </div>
-          })}
         </main>
         <div className={css.treeView} hidden={!treeVisible}
           {...narrowFileManager !== undefined ? {

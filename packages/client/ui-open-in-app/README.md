@@ -7,9 +7,9 @@ kind: "package-reference"
 
 ## 概述
 
-右侧工作台的标签、功能菜单与显隐按 Session 管理；文件管理器、文件预览、Git 历史、终端和外部插件内容共用顶栏。Agent 浏览器由[外部插件](../ui-browser-ego/README.md)将所属会话的每个浏览器页面映射成一个工作台标签；本包仅保存视图身份、顺序和选中状态，不创建、导航或关闭 Host 页面。关闭浏览器工作台标签只移除视图，不向 Host 发送关闭 target 请求。
+Coding 的右侧工作台按会话管理标签、分栏、浮窗和焦点。[布局适配层](src/client/dock.ts)复用 dsh 0.4.0-rc.1 的 DockKit 纯布局引擎。[面板宿主](src/client/WorkbenchDock.tsx)、文件树、文件预览、Git 历史和终端由 Coding 提供。[EGO 插件](../ui-browser-ego/README.md)把会话中的浏览器页面映射为工作台标签，关闭标签只移除视图，Host 页面仍可供浏览器工具使用。
 
-本包拥有工作区打开能力的 Client 入口、右侧工作台和底栏终端。工作台把文件、Git 历史、终端会话和外部插件标签放在同一行，按标签类型绘制内容；底栏终端有独立入口和标签。会话页头紧邻 Session log 提供本地工作区分体按钮，主按钮打开内置工作台，菜单可选择本地应用；Remote-SSH 工作区或经 SSH 启动的 Host 只显示固定工作台按钮。终端底栏与右侧边栏开关位于会话页头右侧；全屏或窄屏接管主内容时，工作台顶栏另提供终端底栏开关。
+本包还提供工作区打开入口和独立的底栏终端。会话页头紧邻 Session log 提供本地工作区分体按钮，主按钮打开内置工作台，菜单可选择本地应用；Remote-SSH 工作区或经 SSH 启动的 Host 只显示固定工作台按钮。终端底栏与右侧边栏开关位于会话页头右侧；全屏或窄屏接管主内容时，工作台顶栏另提供终端底栏开关。
 
 ## 使用本包
 
@@ -23,17 +23,19 @@ kind: "package-reference"
 
 Remote-SSH、SSH Host 及本包的标签和文件预览入口均用 `ctx.layout.openWorkbench(sessionId)` 展开目标会话的工作台。后台完成的资源打开仅在目标会话记录标签与展开状态，不改变当前会话的工作台。本包不注册 `conversation.view`，也不增加文件 conversation tab；入口始终进入固定工作台。
 
-每个 Session 首次打开工作台时显示三项内置功能菜单：变更记录、终端、文件；外部插件可按需贡献 Agent 浏览器等入口。选择变更记录会创建或激活唯一的 Git 历史标签，用提交父边和分支引用展示类似 GitLens 的只读提交树。选择终端每次新建右侧终端标签，选择文件则创建或激活当前 Session 唯一的文件管理器标签。文件管理器和文件预览是不同标签，目录树中点击文件仍会打开独立预览标签。文件树行支持右键菜单：**打开**（目录展开／收起、文件进入预览）、**用系统应用打开**、**在系统文件管理器中显示**、**重命名**和**删除**；系统动作由 Host 的条目动作路由执行，远端工作区以 `workspace-unavailable` 拒绝并提示条目不在本机。重命名与删除都在模态框内完成校验，成功后用 Toast 报告结果，失败提示留在框内。顶栏同一行显示已打开的 Git 历史、文件管理器、文件预览、终端会话和外部标签，选中标签决定内容类型。
+每个 Session 首次打开工作台时显示三项内置功能菜单：变更记录、终端、文件；外部插件可按需贡献 Agent 浏览器等入口。选择变更记录会创建或激活唯一的 Git 历史标签，用提交父边和分支引用展示类似 GitLens 的只读提交树。选择终端每次新建右侧终端标签，选择文件则创建或激活当前 Session 唯一的文件管理器标签。文件管理器和文件预览是不同标签，目录树中点击文件仍会打开独立预览标签。文件树行支持右键菜单：**打开**（目录展开／收起、文件进入预览）、**用系统应用打开**、**在系统文件管理器中显示**、**重命名**和**删除**；系统动作由 Host 的条目动作路由执行，远端工作区以 `workspace-unavailable` 拒绝并提示条目不在本机。重命名与删除都在模态框内完成校验，成功后用 Toast 报告结果，失败提示留在框内。
+
+工作台宽度达到 640px 时可用“向右分栏”并排显示两栏。每栏有独立的标签行和选中项。拖动标签可以排序或移到另一栏，拖动分隔条可调整宽度，双击恢复等宽。通过标签右键菜单可将内容移到浮窗。浮窗位于当前应用窗口内，每个浮窗容纳一个标签，可移动、调整大小或停靠回右侧栏。移动标签保留所属会话和实例 id。
 
 点击顶栏 `+` 只新增并选中当前会话的“新标签页”，不创建 Host 页面或终端。成功选择功能后在该位置加入新标签，或激活已有的单实例标签；外部插件可提供异步资源新建动作，仅在创建成功且发起时的入口仍被选中时替换该入口，失败保留入口并可重试。Agent 浏览器从该入口选择时新建独立空白页面，其它入口选择仍查看已有页面；直接关闭入口只移除本地标签。
 
-未打开过右栏的会话默认收起；切换会话恢复各自的右栏、标签和选中项。只有右栏已展开且当前会话没有标签时，才补一个承载功能菜单的空闲“新标签页”。用户关闭、Host 移除页面或外部定义卸载导致最后一个标签消失时，收起右栏并保留已显示的底栏，下次打开再补标签。空闲新标签页只查看现有内容，不创建页面或终端。“返回功能菜单”切回已有的新标签页，没有则补一个；菜单出现时原标签与内容保持挂载。
+未打开过右栏的会话默认收起；切换会话恢复各自的右栏、标签和选中项。只有右栏已展开且当前会话没有标签时，才补一个承载功能菜单的空闲“新标签页”。用户关闭、Host 移除页面或外部定义卸载导致最后一个标签消失时，收起右栏并保留已显示的底栏，下次打开再补标签。空闲新标签页只查看现有内容，不创建页面或终端。“返回功能菜单”切回已有的新标签页，没有则补一个；原标签仍在工作台中，外部标签正文是否保持挂载由插件定义决定。
 
-右侧工作台顶栏始终提供最大化与关闭按钮；全屏或窄屏接管主内容时另提供终端底栏开关，并排模式下终端与右侧边栏开关位于会话页头右侧。两个开关独立，底栏可在右栏收起时单独显示。空白会话使用欢迎页右上角入口；没有当前会话时该入口可先创建会话。
+最右侧停靠栏的顶栏提供最大化与关闭按钮。全屏或窄屏接管主内容时另提供终端底栏开关，并排模式下终端与右侧边栏开关位于会话页头右侧。两个开关独立，底栏可在右栏收起时单独显示。空白会话使用欢迎页右上角入口；没有当前会话时该入口可先创建会话。
 
 Git 历史标签仅在可见时向 `workspace.gitHistory` 请求当前 Session 工作目录的提交记录；默认读取 60 条，用户点击“查看更多提交”时按 60 条递增，最多在单次视图显示 300 条。顶部输入框在已加载条目中按主题、作者、哈希与 refs 本地筛选，不会据此查询整个仓库；刷新会重新读取。取消、隐藏或切换 Session 时终止过期读取，不会覆盖后来选择的会话；非仓库、空仓库、加载失败分别显示明确状态，失败可以重试。紧凑的提交树显示短哈希、主题、作者时间、refs 与父提交连线；点击主题展开完整哈希并可复制。该视图不会执行 checkout、提交或 fetch，远程工作区依 Host 权限拒绝并显示错误。
 
-Agent 浏览器以 `ego-browser:watch` 外部类型和 keyed 内容加入同一工作台顶栏；浏览器插件按会话页面目录同步多个实例，同一 `targetId` 只保留一个视图，页面被 Host 移除时清理相应标签，清空后的右侧边栏随之收起。用户关闭视图后，目录轮询不会立即将同一页面重新打开；关闭视图不关闭 Host target，浏览器工具仍可操作它。工作台不提供额外的浏览器内层标签、底部输入栏或独立网页导航逻辑，当前页面的地址栏、后退／前进、网页刷新与画面输入均由[浏览器面板](../ui-browser-ego/README.md)实现。定义未装配时不显示浏览器入口；文件管理器、文件预览标签、筛选与展开状态继续按 Session 保留。
+Agent 浏览器以 `ego-browser:watch` 外部类型和 keyed 内容加入工作台。浏览器插件按会话页面目录同步多个实例，同一 `targetId` 只保留一个视图，页面被 Host 移除时清理相应标签，清空后的右侧边栏随之收起。用户关闭视图后，目录轮询不会立即将同一页面重新打开；关闭视图不关闭 Host target，浏览器工具仍可操作它。工作台不提供额外的浏览器内层标签、底部输入栏或独立网页导航逻辑，当前页面的地址栏、后退／前进、网页刷新与画面输入均由[浏览器面板](../ui-browser-ego/README.md)实现。定义未装配时不显示浏览器入口；文件管理器、文件预览标签、筛选与展开状态继续按 Session 保留。
 
 欢迎页右上角按从左到右的顺序注册终端底栏与右侧边栏入口到 `conversation.hero.actions`。点击入口只显示对应面板，再次点击关闭对应面板，不折叠导航栏。底栏终端按工作区共享：同一工作区的不同会话看到同一组标签与显隐状态，切换会话不会重建或释放终端；PTY 仍属于首次打开它的会话，因此跨会话不重放历史输出。已有会话时直接切换对应面板；尚无会话时先连接最近工作区，若没有工作区则在 Host 用户 HOME 创建未分组会话。连接尚未完成时两个入口在同一新对话意图和同一工作区内复用创建，最后一次点击决定打开的面板。创建失败时按钮旁显示错误并允许重试；异步创建期间用户若已切换会话或点击新对话，旧入口不会抢占选择，也不会复用旧请求的连接。欢迎页打开的右栏在该会话发送首条消息后继续显示。
 
@@ -51,23 +53,79 @@ Agent 浏览器以 `ego-browser:watch` 外部类型和 keyed 内容加入同一�
 
 Shell 退出时，Client 在同一连接收到 exit 帧并断开后移除对应标签；意外断连或连接错误保留标签以供重连。关闭最后一个右侧终端标签时，工作台继续显示其他类型标签，没有标签则收起右侧边栏；底栏状态不受影响。关闭最后一个底栏标签时收起底栏，重新展开空底栏会创建新终端；底栏右端关闭按钮只隐藏底栏。Client 发送输入和 fit 后的 resize 帧，接收 ready、output、exit 与 error 帧。Client 对可见终端先根据实测空间 fit，再以对应的列／行建立连接；建连期间和连接就绪后的尺寸变化仍向同一 PTY 同步，避免 Shell 使用与显示区不符的尺寸重绘历史输入。底栏终端使用带 dsh 图标的 28px 紧凑标签。底栏和右侧工作台终端共用[终端显示设置](../ui-primitives/README.md#终端输出)，光标颜色随所在单元格的背景调整。鼠标圈选终端字符时，选区背景使用主题前景色、字符（包括原有 ANSI 色字符）统一使用主题背景色，失焦选区也保持相同反差，切换明暗主题时立即更新。点击标签、新建终端或重新显示所属面板会聚焦终端，方向键切换标签则把焦点留在标签上，连接就绪不会抢占焦点。组件卸载会释放 xterm、ResizeObserver 和 WebSocket。本地 POSIX、本地 Windows 和 Remote-SSH 的实际 resize 与进程树语义由 Session Agent 的 subprocess provider 实现。
 
-响应式行为以 768px 与 375px 参考视口固定：两者都由布局壳让工作台接管 rail 外主内容；768px 下隐藏文件大小列，375px 下顶栏和按钮收紧。工作台容器自身宽度不超过 640px 时，文件管理器标签让文件树占满内容区，文件预览标签则独占内容区而不显示文件树；切回文件管理器标签或从功能菜单选择文件即可显示文件树。容器更宽时，文件管理器与文件预览标签均显示文件树。终端底栏继续横跨主内容，并按每次可见尺寸重新 fit。
+响应式行为以 768px 与 375px 参考视口固定：两者都由布局壳让工作台接管 rail 外主内容；768px 下隐藏文件大小列，375px 下顶栏和按钮收紧。停靠栏宽度不超过 640px 或标签移到浮窗时，文件管理器标签让文件树占满内容区，文件预览标签则独占内容区而不显示文件树。切回文件管理器标签或从功能菜单选择文件即可显示文件树。停靠栏更宽时，文件管理器与文件预览标签均显示文件树。终端底栏继续横跨主内容，并按每次可见尺寸重新 fit。
 
 Git 历史、文件管理器、文件预览、终端和外部插件标签共用宽度范围、图标与关闭按钮占位、文本截断及选中、悬停、聚焦状态；各标签仍按所属 Session 管理。
 
 ### 外部标签扩展
 
-其他 Client 插件可以向 `ctx.sidebarRightTabs.register(definition)` 注册右侧工作台的标签类型。`ctx.sidebarRight.openTab(kind, { params? })` 在当前 Session 打开类型入口；`openTabForSession(sessionId, kind, { params? })` 定向打开，`openResourceForSession(sessionId, address, { kind?, params? })` 按地址路由。`syncTabsForSession(sessionId, { kind, fallback, pages })` 以最新页面目录同步多实例标签：新地址只打开一次，消失的地址移除视图，用户关闭的地址在仍属当前目录时不会被重新打开；它不对远端资源执行关闭操作。`focusTab`、`updateTab`、`closeTab` 操作指定 Session 的实例 id，而非定义 id。定义的 `id` 标识内容提供方，`kind` 标识默认单实例去重类别；`multiple: true` 允许同类资源多个实例，目录类型可设置 `reuseAddress: true`，让同一地址的再次打开切回已有视图、无目标入口切回本类现有视图。`params` 仅接受可序列化 JSON。类型可用 URI `patterns`、`priority` 和 `canOpen` 选择地址，显式 `kind` 不检查 pattern 但仍须通过 `canOpen`；无可用类型时打开失败。定义的 `title(address)` 生成并保存实例标题，`updateTab` 可更新地址、参数和标题。
+Client 插件向 `ctx.sidebarRightTabs.register(definition)` 注册标签类型。`id` 唯一标识实现，用作内容、标题与引导项的注册键。`kind` 用于打开某一类标签，`tab.id` 标识会话内的具体实例。下面的插件在“新标签页”中增加“查看资源地址”入口，打开后显示当前资源的地址。
 
-定义可提供按 `order` 排列的 `guide` 入口；这些入口和内置功能共用工作台的 `+` 菜单，可选 `icon` 使用贡献者提供的图标组件，未提供时沿用通用添加图标；`canOpen` 否决类型入口时该项不可用。内容注册到 Session 级 keyed slot `sidebar.right.pane.tab`，可选的标签标题注册到 `sidebar.right.pane.tab.title`，两者的注册键均为定义 `id`，不是实例 id；标题未贡献时使用保存的实例标题。owner 提供 `tab`（含实例 id、地址、参数和修订号）、`shown`、`tabDomId`、`panelDomId`、`selectTab` 与 `closeTab`，不传 React 节点或服务对象。`keepMounted: true` 使内容在当前 Session 切换标签或隐藏工作台时保留挂载；切换 Session 会重挂内容，未设置时仅绘制当前可见实例。工作台状态按 Session 隔离。注册用插件自身的 `ctx.effect()` 持有 disposer，slot 贡献用 `ctx.slots.inject(...)` 跟随声明和插件生命周期撤销；定义卸载时按定义 id 关闭各 Session 已打开的对应实例。
+```tsx
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from 'coding-client-ui-open-in-app/client'
+import type { PropsRuntime } from 'coding-client-ui-slots'
 
-该扩展只在现有单个右侧工作台中显示标签，不提供分栏、浮动窗或跨 Session 移动。上游 Better Sidebar v0.24.1 仅作为交互设计参考：其二进制插件依赖 DSH 0.2 和本项目没有的 `ui-sidebar-right`，不能直接安装或加载。浏览器实时画面与人工操作归 Agent 浏览器插件和其 Host 服务，本包不提供浏览器后备实现。
+export const inject = ['slots', 'sidebarRightTabs']
+
+export function apply(ctx: Context) {
+  const id = 'example.resource-address'
+  ctx.effect(() => ctx.sidebarRightTabs.register({
+    id, kind: 'resource-address', title: () => '资源地址',
+    guide: [{ id: 'show', order: 10, title: () => '查看资源地址' }],
+  }), 'example.resource-address')
+  ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+    name: 'sidebar.right.pane.tab', key: id,
+  }, Address))
+}
+
+function Address({ useTabInfo }: PropsRuntime<'sidebar.right.pane.tab'>) {
+  return <code>{useTabInfo().tab.navigation.address}</code>
+}
+```
+
+`ctx.effect` 随插件卸载撤销定义，工作台按定义 id 清理各会话的实例。`ctx.slots.inject` 让组件注册跟随插槽声明与插件的生命周期。定义的 `guide` 项按 `order` 排序，可提供 `icon` 和异步 `create`。若 `canOpen` 拒绝类型入口，默认引导项不可用。
+
+| 插槽 | 类型与作用域 | 插件可提供的内容 |
+| --- | --- | --- |
+| `sidebar.right.pane.tab` | keyed，session | 标签正文 |
+| `sidebar.right.pane.tab.title` | keyed，session | 标签标题，省略时显示默认图标与保存的标题 |
+| `sidebar.right.tab.guide` | chain，session | 整个引导页，未匹配时显示内置功能菜单 |
+| `sidebar.right.tab.guide.entry` | keyed，session | 单个引导项，同一定义的多个入口按 `entryId` 区分 |
+| `sidebar.right.tab.guide.actions` | list，root | 引导页“更多”菜单，接收入口列表以及打开、固定和关闭菜单的回调 |
+| `sidebar.right.tab.menu.item` | list，session | 标签右键菜单项，接收 `tab` 和 `dismiss` |
+
+#### 导航与布局
+
+插件通过 [`ctx.sidebarRight`](src/client/sidebar-tab-service.ts) 在当前会话打开标签。下面列出该服务的三种导航方式和布局选项。
+
+- `openTab(kind, { params })` 打开类型入口。默认在目标栏内复用同类页面，`multiple: true` 允许多实例。目录型插件可同时设置 `reuseAddress: true`，按地址复用视图，没有指定目标时优先切回已打开的资源。
+- `openResource(address, { kind, params })` 默认复用同一类型、同一地址的标签，更新导航参数并递增 `revision`。传 `revealIfOpened: false` 可重复打开同一地址。省略 `kind` 时按 URI 的 `patterns`、优先级和 `canOpen` 路由，显式指定类型时跳过模式匹配，仍须通过 `canOpen`。没有可用实现时抛错。
+- `openContent(kind, content, { key })` 用 `key` 生成稳定的资源地址，省略时每次分配新地址。导航参数只接受可序列化的 JSON，`title(address)` 决定初始标题。
+
+`openTab` 和 `openResource` 可用 `paneId` 指定停靠栏，或用 `preferNewPane` 请求在空间允许时新建分栏。`openResource` 和 `openContent` 可通过 `destination: 'float'` 将标签移到浮窗。插件还可调用 `split(paneId)`、`float(tabId)` 与 `dock(paneId)` 调整布局。
+
+组件内可调用 `useTabInfo().tab.actions` 的 `openTab`、`openResource` 和 `close`。这些动作绑定到标签所属会话，用户切换会话后，异步操作仍会作用于原会话。`tab.actions.openResource` 按地址路由，传 `replaceTab: true` 可替换当前标签。
+
+要操作指定会话，可调用 `openTabForSession`、`openResourceForSession`、`focusTab`、`updateTab` 和 `closeTab`。其中 `updateTab` 可修改已有标签的地址、参数和标题。`syncTabsForSession(sessionId, { kind, fallback, pages })` 根据目录添加新地址、移除已消失的视图，用户手动关闭的视图在该地址仍属当前目录时保持关闭。目录同步不会关闭远端资源。
+
+#### 可见性与关闭
+
+正文和标题通过 [`useTabInfo()`](src/client/sidebar-tab-contract.ts) 读取 `sidebar`、`panel` 和 `tab`。`tab.navigation` 提供地址、参数、修订号和打开模式。`tab.visible` 表示当前插槽的可见性，未选中的标签也可显示标题。原有的 `shown`、`tabDomId`、`panelDomId`、`selectTab` 与 `closeTab` 仍可使用。
+
+省略 `openMode` 时按 `foreground` 打开。新开后台标签时，`background-eager` 和 `background-lazy` 都保留当前选择。设置 `keepMounted: true` 后，前者立即挂载正文，后者等到首次查看才挂载，此后两者在当前会话中隐藏时都保留正文。未设置 `keepMounted` 时只挂载可见正文。切换会话会重挂外部标签组件。
+
+`ctx.sidebarRight.openTabs` 提供各会话已打开的标签摘要。标题与正文共享同一个 [`tab.signal`](src/client/sidebar-tab-lifetime.ts)，隐藏、移栏和切换会话都不会取消它。关闭标签或回收会话时，宿主先更新目录，再触发取消信号并停用该实例的动作。
+
+插件可用 `tab.actions.bindCommands({ refresh })` 绑定刷新，组件清理时调用返回的解除函数。每个 `kind` 可通过 `registerCloseHandler` 注册一个关闭前回调，回调抛错会阻止本次关闭。
+
+默认浏览器由 [EGO](../ui-browser-ego/README.md) 提供。官方 `@deepseek-ai/dsh-client-ui-sidebar-browser` 仅作为开发依赖，在[装配测试](tests/external-tab-integration.client.spec.tsx)中通过 [Coding 加载器](../modules/README.md) 验证。其他 dsh 插件需分别核对模块依赖、宿主服务和插槽契约。
 
 ## 实现
 
-工作台 entry 的 root scope store 按会话保存标签、选中项、筛选、展开目录和已加载目录。页头与欢迎页用同一会话 id 订阅布局投影；底栏终端用 `workspaceKeyOf(sessionId)` 归组。
+工作台 entry 的 root scope store 按会话保存标签、DockKit 布局、筛选、展开目录和已加载目录。页头与欢迎页用同一会话 id 订阅布局投影；底栏终端用 `workspaceKeyOf(sessionId)` 归组。
 
-所有可见文案在 `open-in-app` namespace 中维护中文与英文词典。组件样式使用 CSS Modules 和共享 `--dsw-*` token；768px 规则固定平板文件树宽度，375px 手机视口使用单面板布局。
+所有可见文案在 `open-in-app` namespace 中维护中文与英文词典。组件样式使用 CSS Modules 和共享 `--dsw-*` token。768px 规则固定平板文件树宽度，375px 手机视口默认显示一栏。
 
 ## 模型体验
 
@@ -79,7 +137,7 @@ Git 历史、文件管理器、文件预览、终端和外部插件标签共用�
 
 ## 已知限制与延后工作
 
-- 右侧工作台不提供文本保存与拖拽移动；只通过右键菜单承担重命名与删除，`save`／`move` 仍供 IDE 等编辑消费方使用。
+- 工作台文件树支持通过右键菜单重命名和删除文件，暂不支持保存文本和拖动文件改变目录。`save`／`move` 仍供 IDE 等编辑消费方使用。
 - 视频预览把整段素材读入内存后交给 `<video>`，`mediaMaxBytes` 之外的文件按不支持处理，不提供 Range 分段或转码。
 - 文件内容由 Host 完整返回；大文件截断、大小上限和二进制分类由 Host 契约负责。
 - 文件树不监听实时文件系统变更，用户可显式刷新根目录或文件预览。

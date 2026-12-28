@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionId } from 'coding-session/types'
+import { emptyDock } from '../src/client/dock.ts'
 import { createRetainedWorkbenchStore, createWorkbenchStore, tabIdForSegments } from '../src/client/store.ts'
 
 describe('file workbench store', () => {
@@ -35,6 +36,8 @@ describe('file workbench store', () => {
     expect(instance.store.getSnapshot()).toEqual({
       view: 'menu',
       tabs: [],
+      dock: emptyDock(),
+      nextDockNumber: 2,
       activeId: null,
       nextTerminalNumber: 1,
       nextLauncherNumber: 1,

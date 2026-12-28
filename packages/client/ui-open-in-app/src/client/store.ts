@@ -2,6 +2,8 @@
 
 import { defineStore, type EngineStoreHandle } from 'coding-client-runtime/client'
 import type { SessionId } from 'coding-session/types'
+import { activeDockPaneId, arrangeDock, emptyDock, findTabPane, getPane, syncDock, type DockCommand, type LayoutState,
+  type PaneId, type TabId, type TabOpenMode } from './dock.ts'
 import type { WorkspaceFilesPayload } from './wire.ts'
 
 /** 已打开文件；segments 原样来自 Host provider。 */
@@ -58,6 +60,9 @@ export interface WorkbenchExternalTab {
   address: string
   params?: WorkbenchExternalParams
   revision: number
+  openMode?: TabOpenMode
+  /** 后台懒加载在首次选中后也适用定义的保活策略。 */
+  visited?: boolean
 }
 
 /** 标签类型决定工作台内容和关闭行为。 */
@@ -75,6 +80,8 @@ export interface WorkbenchFileLevel {
 export type WorkbenchState = {
   view: 'menu' | 'files' | 'history' | 'terminal' | 'external'
   tabs: WorkbenchTab[]
+  dock: LayoutState
+  nextDockNumber: number
   activeId: string | null
   nextTerminalNumber: number
   nextLauncherNumber: number
@@ -99,6 +106,12 @@ interface OpenExternalTabInput {
   readonly params?: WorkbenchExternalParams
   readonly multiple?: boolean
   readonly reuseAddress?: boolean
+  readonly paneId?: PaneId
+  readonly replaceTab?: string
+  readonly openMode?: TabOpenMode
+  readonly matchAddress?: boolean
+  readonly duplicate?: boolean
+  readonly page?: boolean
   /** 异步新建仅能消费发起请求时的本地菜单标签，失焦或关闭后不抢占其它标签。 */
   readonly launcherId?: string
 }
@@ -118,6 +131,7 @@ interface SyncExternalTabsInput {
 }
 
 type WorkbenchActions = {
+  arrange: (draft: WorkbenchState, command: DockCommand) => void
   setView: (draft: WorkbenchState, view: WorkbenchState['view']) => void
   openFile: (draft: WorkbenchState, file: OpenFileInput) => void
   openFileManager: (draft: WorkbenchState) => void
@@ -183,6 +197,8 @@ function initialWorkbenchState(): WorkbenchState {
   return {
     view: 'menu',
     tabs: [],
+    dock: emptyDock(),
+    nextDockNumber: 2,
     activeId: null,
     nextTerminalNumber: 1,
     nextLauncherNumber: 1,
@@ -194,14 +210,20 @@ function initialWorkbenchState(): WorkbenchState {
   }
 }
 
-function viewForTab(tab: WorkbenchTab): WorkbenchState['view'] {
+/** 根据标签对应的内容类型选择工作台视图。
+ * @param tab 当前标签。
+ * @returns 视图名称。
+ */
+export function viewForTab(tab: WorkbenchTab): WorkbenchState['view'] {
   return tab.type === 'file' || tab.type === 'file-manager' ? 'files'
     : tab.type === 'launcher' ? 'menu' : tab.type
 }
 
-function selectTab(draft: WorkbenchState, tab: WorkbenchTab): void {
+function selectTab(draft: WorkbenchState, tab: WorkbenchTab, paneId?: PaneId, replaced?: string): void {
+  if (tab.type === 'external' && tab.openMode === 'background-lazy') tab.visited = true
   draft.activeId = tab.id
   draft.view = viewForTab(tab)
+  syncDock(draft, paneId, replaced)
 }
 
 function consumeLauncher(draft: WorkbenchState): number | undefined {
@@ -231,6 +253,10 @@ function externalTabId(kind: string, number?: number): string {
 }
 
 const workbenchActions: WorkbenchActions = {
+  arrange: (draft, command) => {
+    const active = arrangeDock(draft, command)
+    if (active) selectTab(draft, active)
+  },
   setView: (draft, view) => {
     if (view !== 'menu') consumeLauncher(draft)
     draft.view = view
@@ -238,6 +264,7 @@ const workbenchActions: WorkbenchActions = {
     const active = draft.tabs.find(tab => tab.id === draft.activeId && viewForTab(tab) === view)
     const next = active ?? draft.tabs.find(tab => viewForTab(tab) === view)
     draft.activeId = next?.id ?? null
+    syncDock(draft)
   },
   openFile: (draft, file) => {
     const id = tabIdForSegments(file.segments)
@@ -246,6 +273,7 @@ const workbenchActions: WorkbenchActions = {
     }
     draft.activeId = id
     draft.view = 'files'
+    syncDock(draft)
   },
   openFileManager: (draft) => {
     const launcherIndex = consumeLauncher(draft)
@@ -280,7 +308,9 @@ const workbenchActions: WorkbenchActions = {
    * 右侧边栏的显隐由标签数量决定，所以打开边栏和返回功能菜单都走这条路径。
    */
   ensureLauncher: (draft) => {
-    const existing = draft.tabs.find((tab): tab is WorkbenchLauncherTab => tab.type === 'launcher')
+    const pane = getPane(draft.dock, activeDockPaneId(draft.dock))
+    const existing = draft.tabs.find((tab): tab is WorkbenchLauncherTab => tab.type === 'launcher'
+      && pane.tabs.includes(tab.id as TabId))
     if (existing !== undefined) {
       selectTab(draft, existing)
       return
@@ -293,15 +323,36 @@ const workbenchActions: WorkbenchActions = {
   openExternalTab: (draft, input) => {
     if (input.launcherId !== undefined && (draft.activeId !== input.launcherId
       || !draft.tabs.some(tab => tab.id === input.launcherId && tab.type === 'launcher'))) return
-    const launcherIndex = consumeLauncher(draft)
+    const background = input.openMode !== undefined && input.openMode !== 'foreground' && input.replaceTab === undefined
+    const target = input.paneId === undefined ? undefined : draft.dock.nodes[input.paneId]
+    if (input.paneId !== undefined && target?.kind !== 'pane') return
+    const replace = input.replaceTab ?? (background ? undefined
+      : target?.kind === 'pane' ? target.activeTabId : draft.activeId ?? undefined)
+    const replacement = draft.tabs.find(tab => tab.id === replace && (tab.type === 'launcher' || input.replaceTab !== undefined))
+    if (input.replaceTab !== undefined && !replacement) return
     const exact = draft.tabs.find((tab): tab is WorkbenchExternalTab => tab.type === 'external'
       && tab.kind === input.kind && tab.address === input.address)
-    const existing = input.reuseAddress
-      ? exact ?? (input.params === undefined ? draft.tabs.find((tab): tab is WorkbenchExternalTab =>
-        tab.type === 'external' && tab.kind === input.kind && tab.address !== input.address
+    // dsh 的单实例类型入口按停靠栏去重。目录地址和 Coding 原有的会话级打开规则保持独立。
+    const pagePane = input.replaceTab ? findTabPane(draft.dock, input.replaceTab as TabId).id
+      : input.paneId ?? activeDockPaneId(draft.dock)
+    const existing = input.duplicate ? undefined : input.page
+      ? draft.tabs.find((tab): tab is WorkbenchExternalTab => tab.type === 'external'
+        && tab.kind === input.kind && tab.address === input.address
+        && findTabPane(draft.dock, tab.id as TabId).id === pagePane)
+      : input.matchAddress ? exact : input.reuseAddress
+        ? exact ?? (input.params === undefined ? draft.tabs.find((tab): tab is WorkbenchExternalTab =>
+          tab.type === 'external' && tab.kind === input.kind && tab.address !== input.address
         && (draft.knownExternalAddresses[input.kind] ?? []).includes(tab.address)) : undefined)
-      : !input.multiple ? draft.tabs.find((tab): tab is WorkbenchExternalTab =>
-        tab.type === 'external' && tab.kind === input.kind) : undefined
+        : !input.multiple ? draft.tabs.find((tab): tab is WorkbenchExternalTab =>
+          tab.type === 'external' && tab.kind === input.kind) : undefined
+    const index = replacement && replacement.id !== existing?.id ? draft.tabs.indexOf(replacement) : -1
+    if (index >= 0) draft.tabs.splice(index, 1)
+    const finish = (tab: WorkbenchExternalTab) => {
+      if (input.openMode !== undefined) tab.openMode = input.openMode
+      else if (tab.openMode !== undefined) tab.openMode = 'foreground'
+      if (background) syncDock(draft, input.paneId)
+      else selectTab(draft, tab, input.paneId, replacement?.id)
+    }
     if (existing !== undefined) {
       if (existing === exact || !input.reuseAddress) {
         existing.name = input.name
@@ -314,10 +365,11 @@ const workbenchActions: WorkbenchActions = {
         draft.knownExternalAddresses = { ...draft.knownExternalAddresses,
           [input.kind]: [...new Set([...(draft.knownExternalAddresses[input.kind] ?? []), input.address])] }
       }
-      selectTab(draft, existing)
+      finish(existing)
       return
     }
-    const id = input.multiple
+    const id = input.multiple || input.matchAddress || input.duplicate
+      || draft.tabs.some(candidate => candidate.id === externalTabId(input.kind))
       ? externalTabId(input.kind, draft.nextExternalNumber++)
       : externalTabId(input.kind)
     const tab: WorkbenchExternalTab = {
@@ -325,7 +377,9 @@ const workbenchActions: WorkbenchActions = {
       name: input.name, address: input.address, revision: 0,
       ...(input.params === undefined ? {} : { params: input.params }),
     }
-    addTab(draft, tab, launcherIndex)
+    if (index >= 0) draft.tabs.splice(index, 0, tab)
+    else draft.tabs.push(tab)
+    finish(tab)
     if (input.reuseAddress) {
       draft.knownExternalAddresses = { ...draft.knownExternalAddresses,
         [input.kind]: [...new Set([...(draft.knownExternalAddresses[input.kind] ?? []), input.address])] }
@@ -366,6 +420,7 @@ const workbenchActions: WorkbenchActions = {
     }
     draft.knownExternalAddresses = { ...draft.knownExternalAddresses,
       [kind]: [...current].filter(address => !isNewBrowserPage(address)) }
+    syncDock(draft)
   },
   updateExternalTab: (draft, tabId, update) => {
     const tab = draft.tabs.find((candidate): candidate is WorkbenchExternalTab => candidate.type === 'external' && candidate.id === tabId)
@@ -375,6 +430,7 @@ const workbenchActions: WorkbenchActions = {
     else tab.params = update.params
     if (update.name !== undefined) tab.name = update.name
     tab.revision++
+    syncDock(draft)
   },
   closeExternalTab: (draft, tabId) => {
     if (draft.tabs.some(tab => tab.type === 'external' && tab.id === tabId)) workbenchActions.closeTab(draft, tabId)
@@ -388,14 +444,19 @@ const workbenchActions: WorkbenchActions = {
   closeTab: (draft, id) => {
     const index = draft.tabs.findIndex(tab => tab.id === id)
     if (index < 0) return
+    const pane = findTabPane(draft.dock, id as TabId)
+    const inPane = pane.tabs.indexOf(id as TabId)
+    const neighbor = pane.tabs[inPane + 1] ?? pane.tabs[inPane - 1]
     draft.tabs.splice(index, 1)
+    syncDock(draft)
     if (draft.tabs.length === 0) {
       draft.activeId = null
       draft.view = 'menu'
       return
     }
     if (draft.activeId !== id) return
-    const next = draft.tabs[index] ?? draft.tabs[index - 1]
+    const selected = neighbor ?? getPane(draft.dock, draft.dock.activePaneId).activeTabId
+    const next = draft.tabs.find(tab => tab.id === selected) ?? draft.tabs[index] ?? draft.tabs[index - 1]
     if (next !== undefined) selectTab(draft, next)
   },
   activateFile: (draft, id) => {
@@ -430,6 +491,7 @@ const workbenchActions: WorkbenchActions = {
       levels[nextKey] = level === undefined ? undefined : { ...level, segments: rewrite(level.segments) }
     }
     draft.filesLevels = levels
+    syncDock(draft)
   },
   /** 删除会带走整棵子树，标签与缓存按同一前缀一起丢弃。 */
   dropFile: (draft, segments) => {
@@ -492,6 +554,7 @@ export function createRetainedWorkbenchStore(): EngineStoreHandle<RetainedWorkbe
   return defineStore({
     init: (): RetainedWorkbenchState => ({ sessions: {} }),
     actions: {
+      arrange: (draft, id: SessionId, command: DockCommand) => { workbenchActions.arrange(sessionState(draft, id), command) },
       initSession: (draft, id: SessionId) => { sessionState(draft, id) },
       retainSessions: (draft, ids: readonly SessionId[]) => {
         const retained = new Set<string>(ids)

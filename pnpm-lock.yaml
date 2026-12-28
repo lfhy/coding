@@ -3531,6 +3531,9 @@ importers:
 
   packages/client/ui-open-in-app:
     dependencies:
+      '@deepseek-ai/dsh-client-ui-dockkit':
+        specifier: 0.4.0-rc.1
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
       '@xterm/addon-fit':
         specifier: ^0.11.0
         version: 0.11.0
@@ -3547,6 +3550,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:^
         version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-client-ui-sidebar-browser':
+        specifier: 0.4.0-rc.1
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
       '@testing-library/react':
         specifier: ^16.1.0
         version: 16.3.2(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -3562,6 +3568,9 @@ importers:
       coding-client-locale:
         specifier: workspace:^
         version: link:../locale
+      coding-client-modules:
+        specifier: workspace:^
+        version: link:../modules
       coding-client-runtime:
         specifier: workspace:^
         version: link:../runtime
@@ -13047,6 +13056,16 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.0
 
+  '@deepseek-ai/dsh-client-ui-dockkit@0.4.0-rc.1':
+    resolution: {integrity: sha512-w3ONq2yxgpnZ+R/uJ/f3TeiZ8sRRXDqq17ONL8wc4czgJDH/eXwkgFJKr/fkbC0R3bzdCr1Nw3pY8OiXft4cng==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.3.0
+
+  '@deepseek-ai/dsh-client-ui-sidebar-browser@0.4.0-rc.1':
+    resolution: {integrity: sha512-ehWXTz6MLEfvrAMFX2j2RXxS0OgS90f74Pjqk2UvBnjMWNJwLbgwTsmh5TPTJ4tK5MgXED/aXIBYKPH5RuV2+Q==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.3.0
+
   '@deepseek-ai/dsh-client-ui-sidebar-terminal@0.4.0-rc.1':
     resolution: {integrity: sha512-5kbHtyvCiUfST7eHIU6PQttM4m140rOsTVxfT6FcQzCW/LCrmNVDgKYJJIwxxsgr9rPuQQdW7ExnZ/08hbW0rg==}
     peerDependencies:
@@ -19440,6 +19459,14 @@ snapshots:
       '@deepseek-ai/dsh-error': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
 
   '@deepseek-ai/dsh-brand@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
+    dependencies:
+      '@deepseek-ai/cordis': link:vendor/cordis
+
+  '@deepseek-ai/dsh-client-ui-dockkit@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
+    dependencies:
+      '@deepseek-ai/cordis': link:vendor/cordis
+
+  '@deepseek-ai/dsh-client-ui-sidebar-browser@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
 

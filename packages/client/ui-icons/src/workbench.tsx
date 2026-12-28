@@ -98,7 +98,92 @@ export const workbenchIcons = {
       <path vectorEffect="non-scaling-stroke" d="M2 8H14" stroke="currentColor" />
     </svg>
   ),
+  'workbench-split': ({ size = 16, className }: IconProps) => (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth="1" aria-hidden="true" className={className}>
+      <path vectorEffect="non-scaling-stroke" d="M6 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H6C6.55228 14.5 7 14.0523 7 13.5V2.5C7 1.94772 6.55228 1.5 6 1.5Z" stroke="currentColor" />
+      <path vectorEffect="non-scaling-stroke" d="M13.5 1.5H10C9.44772 1.5 9 1.94772 9 2.5V13.5C9 14.0523 9.44772 14.5 10 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z" stroke="currentColor" />
+    </svg>
+  ),
+  'workbench-dock': ({ size = 16, className }: IconProps) => (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth="1" aria-hidden="true" className={className}>
+      <path vectorEffect="non-scaling-stroke" d="M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z" stroke="currentColor" />
+      <path vectorEffect="non-scaling-stroke" d="M5.5 1.5V14.5" stroke="currentColor" />
+    </svg>
+  ),
+  'workbench-globe': ({ size = 14, className }: IconProps) => (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth="1" aria-hidden="true" className={className}>
+      <path vectorEffect="non-scaling-stroke" d="M7.99986 14.0887C11.3626 14.0887 14.0886 11.3627 14.0886 7.99998C14.0886 4.63727 11.3626 1.91125 7.99986 1.91125C4.63715 1.91125 1.91113 4.63727 1.91113 7.99998C1.91113 11.3627 4.63715 14.0887 7.99986 14.0887Z" stroke="currentColor" />
+      <path vectorEffect="non-scaling-stroke" d="M2.34619 8H13.6538" stroke="currentColor" strokeLinecap="square" />
+      <path vectorEffect="non-scaling-stroke" d="M7.99976 14.0889C9.23509 14.0889 10.1743 11.3629 10.1743 8.00006C10.1743 4.63739 9.23509 1.91138 7.99976 1.91138" stroke="currentColor" />
+      <path vectorEffect="non-scaling-stroke" d="M7.99973 14.0889C6.76445 14.0889 5.8252 11.3629 5.8252 8.00006C5.8252 4.63739 6.76445 1.91138 7.99973 1.91138" stroke="currentColor" />
+    </svg>
+  ),
+  'workbench-fullscreen': ({ size = 16, className }: IconProps) => (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth="1" aria-hidden="true" className={className}>
+      <path d="M2.33154 9.40576V13.1685C2.3318 13.4444 2.55556 13.6685 2.83154 13.6685H6.49463V14.6685H2.83154C2.00328 14.6685 1.3318 13.9967 1.33154 13.1685V9.40576H2.33154ZM13.1685 1.33154C13.9964 1.33199 14.6683 2.00352 14.6685 2.83154V6.40576H13.6685V2.83154C13.6683 2.5558 13.4441 2.33199 13.1685 2.33154H9.49463V1.33154H13.1685Z" fill="currentColor" />
+      <path vectorEffect="non-scaling-stroke" d="M9.4292 6.57077L13.914 2.08594" stroke="currentColor" />
+      <path vectorEffect="non-scaling-stroke" d="M6.57077 9.4292L2.08594 13.914" stroke="currentColor" />
+    </svg>
+  ),
+  'workbench-compass': ({ size = 16, className }: IconProps) => (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+      <path d="M8 14C11.3137 14 14 11.3137 14 8C14 4.68629 11.3137 2 8 2C4.68629 2 2 4.68629 2 8C2 11.3137 4.68629 14 8 14Z" stroke="currentColor" />
+      <path d="M10.6101 5.39014L8.99014 8.99014L5.39014 10.6101L7.01014 7.01014L10.6101 5.39014Z" fill="currentColor" />
+    </svg>
+  ),
 }
 
 /** 供工作台入口与标签复用的浏览器图标。 */
 export const IconBrowserTab = workbenchIcons['browser-tab']
+
+/** dsh 发布的右栏插件通过这些具名导出读取相同的工作台图标。 */
+export const IconChevronLeftOutlineRegular = workbenchIcons['browser-back']
+export const IconChevronRightOutlineRegular = workbenchIcons['browser-forward']
+export const IconRefreshOutlineRegular = workbenchIcons['browser-reload']
+export const IconRightUpOutlineRegular = workbenchIcons['browser-external']
+export const IconLinkOutlineRegular = workbenchIcons['browser-go']
+export const IconGlobeOutlineRegular = workbenchIcons['workbench-globe']
+export const IconApiOutlineRegular = workbenchIcons['terminal-tab']
+export const IconCloseOutlineRegular = workbenchIcons['workbench-close']
+export const IconPlusOutlineRegular = workbenchIcons['terminal-new']
+export const ICON_REGULAR_STROKE = 1
+export const SHIELD_OUTLINE_PATH = 'M6.80132 2.14853C7.70663 1.80917 8.70422 1.80919 9.60952 2.14859L14.1296 3.84317V7.11961C14.1296 11.6089 10.7615 13.5975 8.20543 14.5779C5.64931 13.5975 2.28052 11.6089 2.28052 7.11961V3.84317L6.80132 2.14853Z'
+
+/** dsh 右栏引导页使用的浏览器图标。
+ * @param props 引导页给出的图标尺寸和样式。
+ * @returns 装饰性图标。
+ */
+export function GuideArtworkBrowser({ size = 36, className }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} aria-hidden="true" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M17.9995 28.1465C23.6034 28.1465 28.1461 23.6038 28.1461 18C28.1461 12.3963 23.6034 7.85352 17.9995 7.85352C12.3958 7.85352 7.85303 12.3963 7.85303 18C7.85303 23.6038 12.3958 28.1465 17.9995 28.1465Z" stroke="#539CFA" strokeWidth="2" />
+      <path d="M8.57764 18H27.4211" stroke="#539CFA" strokeWidth="2" strokeLinecap="square" />
+      <path d="M17.999 28.1467C20.0576 28.1467 21.6228 23.6039 21.6228 18C21.6228 12.3963 20.0576 7.85352 17.999 7.85352" stroke="#539CFA" strokeWidth="2" />
+      <path d="M17.9992 28.1467C15.9407 28.1467 14.3755 23.6039 14.3755 18C14.3755 12.3963 15.9407 7.85352 17.9992 7.85352" stroke="#539CFA" strokeWidth="2" />
+    </svg>
+  )
+}
+
+/** dsh 右栏引导页使用的文件图标。
+ * @param props 引导页给出的图标尺寸和样式。
+ * @returns 装饰性图标。
+ */
+export function GuideArtworkFiles({ size = 36, className }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} aria-hidden="true" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M10.7603 27.922H24.6817C26.3441 27.922 27.1753 27.922 27.8102 27.5984C28.3687 27.3139 28.8228 26.8598 29.1074 26.3012C29.4309 25.6663 29.4309 24.8351 29.4309 23.1727V15.4936" stroke="#FFCD78" strokeWidth="1.97886" />
+      <path d="M13.1597 8.07812C13.4182 8.07818 13.6727 8.14336 13.8989 8.26855L16.7554 9.84961C16.9817 9.97485 17.2369 10.041 17.4956 10.041H26.106C26.9492 10.0412 27.6323 10.7251 27.6323 11.5684V24.5371C27.6323 25.3805 26.9483 26.0645 26.105 26.0645H8.09619C7.25281 26.0645 6.56884 25.3805 6.56885 24.5371V9.60449C6.56909 8.76133 7.25297 8.07812 8.09619 8.07812H13.1597ZM9.81592 14.5508V16.5293H24.3999V14.5508H9.81592Z" fill="#FFBC4D" />
+    </svg>
+  )
+}
+
+/** 官方右栏引导页的终端图标。
+ * @param props 引导页给出的图标尺寸和样式。
+ * @returns 装饰性终端图标。
+ */
+export const PluginArtworkTerminal = ({ size = 36, className }: IconProps) => (
+  <svg width={size} height={size} className={className} viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M10 11L16.606 17.606C16.6841 17.6841 16.6841 17.8107 16.606 17.8888L10 24.4948" stroke="#679EFE" strokeWidth="3.5" />
+    <path d="M20.1211 24.4946H26.8685" stroke="#679EFE" strokeWidth="3.5" />
+  </svg>
+)

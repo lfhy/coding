@@ -40,6 +40,7 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@deepseek-ai/dsh-agent-loop`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-api-terminal-controller`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-attachment`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-client-ui-dockkit`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-client-ui-sidebar-terminal`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-commands`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-compaction`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
@@ -168,6 +169,7 @@ External packages **directly declared** only by repository tooling, test infrast
 
 | Package | License |
 | --- | --- |
+| [`@deepseek-ai/dsh-client-ui-sidebar-browser`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@electron/asar`](https://github.com/electron/asar) | MIT |
 | [`@modelcontextprotocol/server-everything`](https://github.com/modelcontextprotocol/servers) | MIT / Apache-2.0 |
 | [`@modelcontextprotocol/server-filesystem`](https://github.com/modelcontextprotocol/servers) | MIT / Apache-2.0 |

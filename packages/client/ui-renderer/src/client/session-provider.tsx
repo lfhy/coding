@@ -1,7 +1,7 @@
 /** Internal React bindings for the renderer host and active session provide bundle. */
 import { createContext, useContext, type ReactNode } from 'react'
 import type {
-  HostObservable, MaybeSnapshotSelectorHook, SessionMaybeProvideInfo, SessionProvideInfo,
+  HostObservable, KeyedSnapshotSelectorHook, MaybeSnapshotSelectorHook, SessionMaybeProvideInfo, SessionProvideInfo,
   SlotRendererHost, SnapshotSelectorHook,
 } from 'coding-client-ui-slots'
 import { bindSnapshotSelector } from './bind.ts'
@@ -68,6 +68,20 @@ const hookCache = new WeakMap<object, unknown>()
 const absentSource: HostObservable<undefined> = {
   getSnapshot: () => undefined,
   subscribe: () => () => {},
+}
+
+/**
+ * 键缺失时仍保留一次订阅 Hook，防止插件在标签建立或回收时改变 React 的 Hook 顺序。
+ * @param source 按键查询当前观察源。
+ * @returns 支持整份快照或选择器的 Hook。
+ */
+export function keyedObservableHook<T>(source: (key: string) => HostObservable<T> | undefined): KeyedSnapshotSelectorHook<T> {
+  return function useKeyedValue<S = T | undefined>(
+    key: string, selector?: (value: T | undefined) => S, equal?: (left: S, right: S) => boolean,
+  ): S | T | undefined {
+    const useSnapshot = observableHook<T | undefined>(source(key) ?? absentSource)
+    return useSnapshot(selector ?? (value => value as S), equal)
+  }
 }
 
 /** Bind a source that disappears with the current session to an optional selector hook. */

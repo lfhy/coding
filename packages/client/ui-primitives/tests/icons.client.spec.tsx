@@ -15,8 +15,14 @@ const icons = Object.fromEntries(
 const iconNames = Object.keys(icons)
 
 describe('ic_ds_ icon set', () => {
-  it('导出完整图标集（46 个 DeepSuite、20 个 Figma 提取图形和 7 个产品图形）', () => {
-    expect(iconNames.length).toBe(73)
+  it('保留原有 73 个图标并导出工作台与官方插件需要的 10 个具名图标', () => {
+    const workbench = [
+      'IconBrowserTab', 'IconChevronLeftOutlineRegular', 'IconChevronRightOutlineRegular', 'IconRefreshOutlineRegular',
+      'IconRightUpOutlineRegular', 'IconLinkOutlineRegular', 'IconGlobeOutlineRegular', 'IconApiOutlineRegular',
+      'IconCloseOutlineRegular', 'IconPlusOutlineRegular',
+    ]
+    expect(iconNames).toEqual(expect.arrayContaining(workbench))
+    expect(iconNames.filter(name => !workbench.includes(name))).toHaveLength(73)
   })
 
   it.each(iconNames)('%s renders an svg with currentColor fills and no hardcoded palette', (name) => {

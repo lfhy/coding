@@ -35,7 +35,7 @@ export interface SidebarRightGuideBox extends SidebarRightGuideEntry {
   readonly providerId: string
 }
 
-/** 标签类型定义；`multiple` 和 `keepMounted` 由单面板消费方解释，注册表不创建标签。 */
+/** 标签类型定义；`multiple` 和 `keepMounted` 由工作台消费方解释，注册表不创建标签。 */
 export interface SidebarRightTabDefinition {
   /** 实现 id 唯一；同 kind 的 extension 与 builtin 分别使用自己的 id。 */
   readonly id: string
@@ -46,6 +46,8 @@ export interface SidebarRightTabDefinition {
   readonly reuseAddress?: boolean
   /** 访问后隐藏仍保留内容组件，默认 false。 */
   readonly keepMounted?: boolean
+  /** 标题没有自定义组件时，优先显示单色标签图标，引导页图标保持独立。 */
+  readonly icon?: ComponentType<{ size?: number; className?: string }>
   /** 含冒号时匹配完整 URI，否则匹配 URI path 任意层级；无效 URI 不匹配 path pattern。 */
   readonly patterns?: readonly string[]
   /** 省略时为 extension。 */
@@ -102,7 +104,7 @@ function matcherFor(pattern: string): (address: string) => boolean {
   }
 }
 
-/** 单面板的类型目录；实例应由提供方创建，再以 `ctx.effect` 持有每项注册。 */
+/** 右侧栏插件的类型目录；实例应由提供方创建，再以 `ctx.effect` 持有每项注册。 */
 export class SidebarRightTabRegistry {
   private readonly kinds = new Map<string, KindSlot>()
   private readonly ids = new Map<string, Registered>()

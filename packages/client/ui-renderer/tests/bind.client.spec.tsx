@@ -2,6 +2,7 @@
 import { StrictMode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
+import { keyedObservableHook } from '../src/client/session-provider.tsx'
 import { bindSnapshotSelector } from '../src/client/bind.ts'
 import type { HostObservable as ObservableSnapshot, SnapshotSelectorHook } from 'coding-client-ui-slots'
 
@@ -126,5 +127,32 @@ describe('bindSnapshotSelector', () => {
     rerender(<Harness useSelector={useSelector} sel={sel} probe={probe} />)
     // Same snapshot + same selector reference: no recompute beyond bookkeeping.
     expect(sel.mock.calls.length).toBeLessThanOrEqual(calls + 1)
+  })
+})
+
+describe('右栏插件按键订阅', () => {
+  it('缺失键也保持 Hook 顺序，改键后取消旧订阅并保留投影等值判断', () => {
+    const first = makeSource({ a: 1, b: 2 })
+    const second = makeSource({ a: 3, b: 4 })
+    const useTab = keyedObservableHook(key => key === 'one' ? first.source : key === 'two' ? second.source : undefined)
+    const rendered = vi.fn()
+    function Body({ id }: { id: string }) {
+      const slice = useTab(id, item => ({ a: item?.a ?? -1 }), (left, right) => left.a === right.a)
+      rendered(slice)
+      return <p>{slice.a}</p>
+    }
+    const view = render(<Body id="missing" />)
+    expect(view.getByText('-1')).toBeTruthy()
+    view.rerender(<Body id="one" />)
+    expect(first.stats.active).toBe(1)
+    const before = rendered.mock.calls.length
+    act(() => { first.set({ a: 1, b: 5 }) })
+    expect(rendered).toHaveBeenCalledTimes(before)
+    view.rerender(<Body id="two" />)
+    expect(first.stats.active).toBe(0)
+    expect(second.stats.active).toBe(1)
+    expect(view.getByText('3')).toBeTruthy()
+    view.unmount()
+    expect(second.stats.active).toBe(0)
   })
 })

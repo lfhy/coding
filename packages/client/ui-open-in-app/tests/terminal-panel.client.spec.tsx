@@ -176,13 +176,15 @@ function rightWorkbench() {
   const workbenchProps = {
     shown: true, fullscreen: false, bottomOpen: false, t,
     useStore: bindSnapshotSelector(instance.store), actions: instance.actions,
+    useGuideActions: (select: (available: boolean) => boolean) => select(false),
+    renderSlotChain: (_key: string, _owner: object, opts: { fallback: React.ReactNode }) => opts.fallback,
     useSidebarRightTabs: (selector: (definitions: readonly never[]) => unknown) => selector([]),
     useSessions: bindSnapshotSelector(list),
     terminalUrl: retainedProps().terminalUrl,
     listFiles: vi.fn(async () => ({ path: '/w', entries: [], truncated: false })),
     readFile: vi.fn(async () => ({ path: '/w/a.txt', content: { kind: 'text', text: 'file output' } })),
     openWorkbench: vi.fn(), closeWorkbench: vi.fn(), toggleWorkbenchFullscreen: vi.fn(),
-    openSidebarTab: vi.fn(),
+    openSidebarTab: vi.fn(), measureSidebar: vi.fn(), refreshSidebarTab: vi.fn(),
     toggleBottom: bottomToggle,
     renderSlot: vi.fn(() => null),
   } as unknown as WorkspaceWorkbenchProps
@@ -190,6 +192,33 @@ function rightWorkbench() {
 }
 
 describe('右侧和底栏终端', () => {
+  it('终端在分栏、浮窗和停靠之间移动时沿用同一棵 xterm 树和同一条连接', () => {
+    const b = rightWorkbench()
+    render(<WorkspaceWorkbench {...b.props} />)
+    fireEvent.click(screen.getByRole('button', { name: zh['workbench.menu.terminal'] }))
+    const terminal = terminalMocks.instances[0]
+    const input = terminal?.node?.querySelector('textarea')
+    if (!input) throw new Error('缺少终端输入框')
+    fireEvent.click(screen.getByRole('button', { name: zh['dock.split'] }))
+    expect(screen.getAllByRole('tablist')).toHaveLength(2)
+    expect(document.querySelectorAll('[data-dockkit-pane]')).toHaveLength(2)
+    expect(input.isConnected).toBe(true)
+    expect(screen.getByRole('separator', { name: zh['dock.divider'] })).toBeTruthy()
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'coding 1' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: zh['dock.float'] }))
+    expect(input.closest('[data-dockkit-float]')).toBeTruthy()
+    expect(screen.queryByRole('separator', { name: zh['dock.divider'] })).toBeNull()
+    const floating = screen.getByRole('separator', { name: zh['dock.resizeFloat'] })
+    fireEvent.keyDown(floating, { key: 'ArrowRight' })
+    expect(floating.getAttribute('aria-valuenow')).toBe('396')
+    fireEvent.click(screen.getByRole('button', { name: zh['dock.restore'] }))
+    expect(input.closest('[data-dockkit-pane]')).toBeTruthy()
+    expect(input.closest('[data-dockkit-float]')).toBeNull()
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(terminalMocks.instances).toHaveLength(1)
+    expect(terminal?.dispose).not.toHaveBeenCalled()
+  })
+
   it('菜单和页头分别打开各自终端，输入输出与关闭互不串线', async () => {
     const b = rightWorkbench()
     const closeBottom = vi.fn()

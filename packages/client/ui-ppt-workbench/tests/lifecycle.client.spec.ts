@@ -35,6 +35,7 @@ async function bench() {
   const openWorkbench = vi.fn()
   ctx.provide('layout', {
     openWorkbench, closeWorkbench: vi.fn(), toggleWorkbench: vi.fn(),
+    workbench: () => createSnapshotStore({ open: false, fullscreen: false, bottomOpen: false, floating: false }),
     toggleWorkbenchFullscreen: vi.fn(), toggleWorkbenchBottom: vi.fn(),
     closeWorkbenchBottom: vi.fn(), toggleHeroPanel: vi.fn(),
   } as never)

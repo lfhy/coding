@@ -231,6 +231,8 @@ export interface RenderOpts<EntryKey extends string = string> {
 
 /** renderSlotChain dispatch options. */
 export interface ChainRenderOpts {
+  /** 链式位置也能向入选的组件绑定本次分派的公共 Hook。 */
+  hookContext?: unknown
   /** The owner's fallback body, rendered when every entry's selector declines. */
   fallback?: ReactNode
   /**
@@ -423,13 +425,32 @@ export type PropsHooks<HS extends HooksSources> = {
   SnapshotSelectorHook<HS[N] extends HostObservable<infer T> ? T : never>
 }
 
-/**
- * The component-side view of an inject face: the reserved `hooks`
- * compartment (when declared) arrives as bound `use<Name>` selector hooks;
- * every other member passes through verbatim.
- */
+/** 插件可按标签 id 提供观察源；标签尚未建立时返回 undefined。 */
+export type KeyedHooksSources = Record<string, (key: string) => HostObservable<unknown> | undefined>
+
+/** 按键订阅快照；切换键后只订阅当前来源。 */
+export interface KeyedSnapshotSelectorHook<Snapshot> {
+  (key: string): Snapshot | undefined
+  <Selected>(key: string, selector: (value: Snapshot | undefined) => Selected,
+    equal?: (left: Selected, right: Selected) => boolean): Selected
+}
+
+/** 把 keyedHooks 中的名称投影成组件收到的 use<Name>。 */
+export type PropsKeyedHooks<HS extends KeyedHooksSources> = {
+  [N in keyof HS & string as `use${Capitalize<N>}`]: KeyedSnapshotSelectorHook<
+    HS[N] extends (key: string) => HostObservable<infer T> | undefined ? T : never
+  >
+}
+
+/** 订阅来源绑定为 Hook，其余注入字段按原样传给组件。 */
 export type InjectFace<I extends object> =
-  I extends { hooks: infer HS extends HooksSources } ? Omit<I, 'hooks'> & PropsHooks<HS> : I
+  I extends { hooks: infer HS extends HooksSources }
+    ? I extends { keyedHooks: infer KS extends KeyedHooksSources }
+      ? Omit<I, 'hooks' | 'keyedHooks'> & PropsHooks<HS> & PropsKeyedHooks<KS>
+      : Omit<I, 'hooks'> & PropsHooks<HS>
+    : I extends { keyedHooks: infer KS extends KeyedHooksSources }
+      ? Omit<I, 'keyedHooks'> & PropsKeyedHooks<KS>
+      : I
 
 /**
  * The composed component props intersection: runtime share (SlotMap) +

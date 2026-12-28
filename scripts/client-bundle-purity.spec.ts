@@ -77,6 +77,15 @@ describe('client bundle purity gate', () => {
     expect(resolveId('codingish-library')).toBeNull()
   })
 
+  it('只允许工作台内联 DockKit 的纯布局算法，不能把 UI 或整个插件打进产物', () => {
+    const workbench = purityResolveId('coding-client-ui-open-in-app')
+    const id = '@deepseek-ai/dsh-client-ui-dockkit'
+    expect(workbench(`${id}/src/client/engine/planner.ts`)).toBeNull()
+    expect(() => resolveId(`${id}/src/client/engine/planner.ts`)).toThrow(/purity/u)
+    expect(() => workbench(`${id}/client`)).toThrow(/purity/u)
+    expect(() => workbench(`${id}/src/client/components/DockSurface.tsx`)).toThrow(/purity/u)
+  })
+
   it('allows vendored libraries but not unrequested subpaths of shared modules', () => {
     expect(resolveId('@deepseek-ai/cosmokit')).toBeNull()
     expect(resolveId('@deepseek-ai/schemastery/core')).toBeNull()

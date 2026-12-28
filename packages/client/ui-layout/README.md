@@ -26,7 +26,7 @@ kind: "package-reference"
 | `shell.overlay` | `root` | 无 owner 数据的有序 list |
 | `shell.page` | `session` | 按 `entryKey` 选择主内容页；owner 提供关闭动作、实际侧栏状态，以及助手的 `assistantOpen`、`assistantPanelId` 和 `toggleAssistant()` |
 
-`ctx.layout` 提供全局的 `toggleSidebar()`、`openDetails()`、`closeDetails()`。`openWorkbench()`、`closeWorkbench()`、`toggleWorkbench()`、`toggleWorkbenchFullscreen()` 和 `workbench()` 接收会话 id；`workbench(sessionId)` 返回供页头、欢迎页和工作台占用者订阅的显隐投影，仅发布当前会话的可见状态：除了工作台开合、最大化与底栏，还带 `floating`，即该会话的对话是否正以小浮窗压在工作台内容之上。桌面端原生页面据此先让出窗口，DOM 层才谈得上层级。终端底栏动作接收工作区键；欢迎页的 `toggleHeroPanel(workspaceKey, panel, sessionId)` 同时定位两者。`beginNewConversation()` 重置可复用空白会话的右栏并更新新对话意图版本；等待创建会话的欢迎页操作须核对该版本，不能抢占后续选择。
+`ctx.layout` 提供全局的 `toggleSidebar()`、`openDetails()`、`closeDetails()`。`openWorkbench()`、`closeWorkbench()`、`toggleWorkbench()`、`toggleWorkbenchFullscreen()` 和 `workbench()` 接收会话 id；`workbench(sessionId)` 返回供页头、欢迎页和工作台占用者订阅的显隐投影，仅发布当前会话的可见状态：除了工作台开合、最大化与底栏，还带 `floating`，即该会话的对话是否正以小浮窗压在工作台内容之上。桌面端原生页面据此先让出窗口，DOM 层才谈得上层级。在已最大化的工作台里打开资源或插件时，工作台会保持最大化。从悬浮对话打开链接时仍回到并排模式。终端底栏动作接收工作区键；欢迎页的 `toggleHeroPanel(workspaceKey, panel, sessionId)` 同时定位两者。`beginNewConversation()` 重置可复用空白会话的右栏并更新新对话意图版本；等待创建会话的欢迎页操作须核对该版本，不能抢占后续选择。
 
 `openPage(kind, sessionId, returnSessionId?)` 和 `togglePage(kind, sessionId, returnSessionId?)` 在主内容区打开会话所属页面。页面间切换须沿用已有 `returnSessionId`；未提供时返回当前页会话。若用户已切换会话或原对话已不存在，过期页面不会抢回选择。
 

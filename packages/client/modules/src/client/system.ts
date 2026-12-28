@@ -10,6 +10,28 @@ import type {
   ClientModuleSystemOptions,
 } from './manifest.ts'
 
+// 只在原模块没有登记时复用 Coding 的单例，避免插件和渲染器持有两个状态引擎。
+const CLIENT_COMPAT = new Map([
+  ['@deepseek-ai/dsh-client-store', 'coding-client-runtime/client'],
+  ['@deepseek-ai/dsh-client-ui-primitives/client', 'coding-client-ui-primitives'],
+  ['@deepseek-ai/dsh-client-ui-slots/client', 'coding-client-ui-slots'],
+])
+
+/** 新版插件的样式和旧插件的内联样式一样，随模块失效清理。 */
+function installSheets(id: string, registration: ClientBundleRegistration): HTMLStyleElement[] {
+  if (!registration.meta || typeof document === 'undefined') return []
+  const { stylesheets } = registration.meta()
+  const sheets = Object.entries(stylesheets ?? {}).map(([path, sheet]) => {
+    const style = document.createElement('style')
+    style.dataset.plugin = id
+    style.dataset.pluginCss = `${id}/${path}`
+    style.textContent = sheet.text({ asset: reference => reference })
+    return style
+  })
+  document.head.append(...sheets)
+  return sheets
+}
+
 /** Default bundle-load hook: same-origin external classic script. */
 const defaultLoadBundle = (url: string): Promise<void> => new Promise((resolve, reject) => {
   const el = document.createElement('script')
@@ -56,7 +78,8 @@ export class ClientModuleSystem implements ClientModuleLoader {
   readonly loadCache = new Map<string, ClientModuleRecord>()
 
   private readonly seed: Map<string, unknown>
-  private readonly factories = new Map<string, ClientBundleRegistration['factory']>()
+  private readonly factories = new Map<string, ClientBundleRegistration>()
+  private readonly sheets = new Map<string, readonly HTMLStyleElement[]>()
   private readonly bootstrapIds = new Set<string>()
   /** In-flight prefetch (script load) per id; concurrent callers share it. */
   private readonly pendingArrival = new Map<string, Promise<void>>()
@@ -106,7 +129,7 @@ export class ClientModuleSystem implements ClientModuleLoader {
     if (this.bootstrapIds.has(id) || this.factories.has(id)) {
       throw new Error(`client-modules: duplicate factory registration for "${registration.id}" (bundle executed twice without invalidate?)`)
     }
-    this.factories.set(id, registration.factory)
+    this.factories.set(id, registration)
   }
 
   /** Load one graph row so its factory is registered (idempotent per in-flight arrival). */
@@ -156,7 +179,9 @@ export class ClientModuleSystem implements ClientModuleLoader {
     this.materializing.add(id)
     try {
       const edges = new Set<string>()
-      const exports = registered(this.makeRequire(edges))
+      const exports = registered.factory(this.makeRequire(edges))
+      const sheets = installSheets(id, registered)
+      if (sheets.length) this.sheets.set(id, sheets)
       const record: ClientModuleRecord = { id, exports, styles: claimStyles(id), edges }
       this.loadCache.set(id, record)
       return record
@@ -179,6 +204,13 @@ export class ClientModuleSystem implements ClientModuleLoader {
       const record = this.loadCache.get(id)
       if (record !== undefined) return record.exports
       if (this.factories.has(id)) return this.materialize(id).exports
+      const fallback = CLIENT_COMPAT.get(spec)
+      if (fallback !== undefined && !this.graphRows.has(id)) {
+        edges.add(fallback)
+        if (this.seed.has(fallback)) return this.seed.get(fallback)
+        const target = stripClientSuffix(fallback)
+        if (this.loadCache.has(target) || this.factories.has(target)) return this.materialize(target).exports
+      }
       throw new Error(
         `client-modules: require("${spec}") missed the module table — not a platform seed word, not a materialized module, `
         + 'and no registered package factory (a build-time externals drift, or a dynamic dependency that did not arrive)',
@@ -214,6 +246,8 @@ export class ClientModuleSystem implements ClientModuleLoader {
   invalidate(id: string): void {
     const normalized = stripClientSuffix(id)
     if (this.bootstrapIds.has(normalized)) return
+    for (const sheet of this.sheets.get(normalized) ?? []) sheet.remove()
+    this.sheets.delete(normalized)
     this.factories.delete(normalized)
     this.loadCache.delete(normalized)
   }

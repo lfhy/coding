@@ -197,6 +197,10 @@ export interface ClientBundleRegistration {
    * once, at materialization.
    */
   factory: (require: (spec: string) => unknown) => Record<string, unknown>
+  /** dsh 0.4 的插件把样式表附在注册元数据中。 */
+  meta?: () => { readonly stylesheets?: Readonly<Record<string, {
+    readonly text: (context: { readonly asset: (reference: string) => string }) => string
+  }>> }
 }
 
 /** Inputs passed by the web entry when it creates the client module system. */

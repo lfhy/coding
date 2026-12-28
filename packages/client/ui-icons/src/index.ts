@@ -4,4 +4,9 @@ export type { IconName, SemanticIconProps } from './Icon.tsx'
 export { AspectRatioGlyph } from './AspectRatioGlyph.tsx'
 export type { AspectRatioGlyphProps } from './AspectRatioGlyph.tsx'
 export * from './legacy.tsx'
-export { IconBrowserTab } from './workbench.tsx'
+export {
+  IconBrowserTab, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular,
+  IconRightUpOutlineRegular, IconLinkOutlineRegular, IconGlobeOutlineRegular,
+  GuideArtworkBrowser, GuideArtworkFiles, PluginArtworkTerminal, IconApiOutlineRegular,
+  IconCloseOutlineRegular, IconPlusOutlineRegular, ICON_REGULAR_STROKE, SHIELD_OUTLINE_PATH,
+} from './workbench.tsx'

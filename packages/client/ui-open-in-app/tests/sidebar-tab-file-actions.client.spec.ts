@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { createSnapshotStore } from 'coding-client-runtime/client'
+import { describe, expect, it, vi } from 'vitest'
 import type { SessionId } from 'coding-session/types'
 import { createRetainedWorkbenchStore } from '../src/client/store.ts'
 import { SidebarRightController } from '../src/client/sidebar-tab-service.ts'
@@ -11,11 +12,15 @@ function bench() {
   const opened: SessionId[] = []
   const controller = new SidebarRightController(
     new SidebarRightTabRegistry(),
-    { openWorkbench: (sessionId) => { opened.push(sessionId) } },
+    {
+      openWorkbench: (sessionId) => { opened.push(sessionId) }, closeWorkbench: vi.fn(), toggleWorkbench: vi.fn(),
+      toggleWorkbenchFullscreen: vi.fn(),
+      workbench: () => createSnapshotStore({ open: true, fullscreen: false, bottomOpen: false, floating: false }),
+    },
     () => SESSION,
+    () => () => {},
   )
-  const actions = store.actions
-  controller.attach(actions)
+  controller.attach(store)
   return { store, opened, controller }
 }
 

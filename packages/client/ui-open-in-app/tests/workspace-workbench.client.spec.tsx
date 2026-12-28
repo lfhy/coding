@@ -129,15 +129,20 @@ function bench(over: {
     closeWorkbench,
     toggleWorkbenchFullscreen,
     toggleBottom,
+    closeSidebarTab: (_sessionId: SessionId, tabId: string) => { instance.actions.closeExternalTab(tabId) },
+    measureSidebar: vi.fn(), refreshSidebarTab: vi.fn(),
     openSidebarTab,
     openCreatedSidebarTab,
     useStore: bindSnapshotSelector(rootInstance.store),
+    useGuideActions: (select: (available: boolean) => boolean) => select(false),
+    renderSlotChain: (_key: string, _owner: object, opts: { fallback: React.ReactNode }) => opts.fallback,
     useSidebarRightTabs: (selector: (definitions: readonly SidebarRightTabDefinition[]) => unknown) =>
       selector(over.externalDefinitions ?? []),
     actions: rootInstance.actions,
     useSessions: (selector: (state: { ids: readonly SessionId[]; current: SessionId }) => unknown) =>
       selector({ ids: [SESSION], current: SESSION }),
-    renderSlot,
+    renderSlot: (key: string, owner: object, opts?: { fallback: React.ReactNode }) =>
+      key === 'sidebar.right.tab.guide.entry' ? opts?.fallback : renderSlot(key, owner, opts),
     listFiles: (_sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => listFiles(segments, signal),
     readFile: (_sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => readFile(segments, signal),
     readMedia: (_sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => readMedia(segments, signal),
@@ -315,7 +320,7 @@ describe('WorkspaceWorkbench shell', () => {
     expect(screen.getByRole('tab', { name: 'Ephemeral' }).getAttribute('aria-selected')).toBe('true')
   })
 
-  it('功能菜单的终端与其他入口采用同尺寸线性 SVG', () => {
+  it('功能菜单的终端与其他入口采用同尺寸的引导图标', () => {
     const b = bench()
     render(<WorkspaceWorkbench {...b.props} />)
     const menu = screen.getByRole('navigation', { name: zh['workbench.menu.label'] })
@@ -323,11 +328,11 @@ describe('WorkspaceWorkbench shell', () => {
       .map(button => button.querySelector('svg'))
     expect(icons).toHaveLength(3)
     for (const icon of icons) {
-      expect(icon?.getAttribute('width')).toBe('18')
-      expect(icon?.getAttribute('height')).toBe('18')
+      expect(icon?.getAttribute('width')).toBe('26')
+      expect(icon?.getAttribute('height')).toBe('26')
     }
     const terminal = within(menu).getByRole('button', { name: zh['workbench.menu.terminal'] })
-    expect(terminal.querySelectorAll('svg path[stroke="currentColor"][vector-effect="non-scaling-stroke"]')).toHaveLength(2)
+    expect(terminal.querySelectorAll('svg path[stroke]')).toHaveLength(2)
     expect(terminal.querySelector('.semi-icon')).toBeNull()
   })
 
@@ -365,7 +370,8 @@ describe('WorkspaceWorkbench shell', () => {
     expect(topbar.hasAttribute('data-window-drag-region')).toBe(true)
     expect(within(topbar).getAllByRole('button')
       .filter(button => !button.classList.contains('tabSelect') && !button.classList.contains('tabClose')))
-      .toHaveLength(5)
+      .toHaveLength(6)
+    expect(within(topbar).getByRole('button', { name: zh['dock.split'] })).toBeDefined()
   })
 
   it('opens Agent Browser through the external guide and retains file tabs on selection', () => {
@@ -479,7 +485,7 @@ describe('WorkspaceWorkbench shell', () => {
     const menu = screen.getByRole('navigation', { name: zh['workbench.menu.label'] })
     const topbar = screen.getByRole('region', { name: zh['workbench.label'] })
       .querySelector('header') as HTMLElement
-    expect(within(topbar).getAllByRole('button')).toHaveLength(4)
+    expect(within(topbar).getAllByRole('button')).toHaveLength(5)
     expect(within(topbar).queryByRole('button', { name: /文件侧栏/ })).toBeNull()
     expect(within(topbar).getByRole('button', { name: zh['tabs.add'] })).toBeDefined()
     expect(within(topbar).queryByRole('button', { name: zh['workbench.menu.back'] })).toBeNull()

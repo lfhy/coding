@@ -2,7 +2,9 @@
 
 本包是浏览器客户端图标的独立组件边界。`Icon` 按产品语义名称选取图形，调用方只提供 `name`、可选的 `size`（默认 16px）与 `className`，一般图标颜色继承 `currentColor`，按钮的可访问名称仍由按钮自身提供。`sidebar` 映射到 Semi 的侧边栏图形，`files-panel` 使用该图形的右侧变体，`bottom-panel` 映射到终端图形。具体的 Semi 组件、旋转和尺寸适配仅在本包；业务组件不直接引用 `@douyinfe/semi-icons`。
 
-原有具名的 `ic_ds_*` 图形完整迁入本包并保持各自默认尺寸；`ui-primitives` 继续转发这些导出，使旧组件无需一次性迁移。新图标先扩展 `IconName` 的语义映射，再让调用方使用统一的 `<Icon name="…" />`。`terminal-menu` 映射到本包导出的 `IconTerminalOutline16`，与工作台功能菜单的其他图标同族；模型能力开关分别使用 `model-vision` 的图片图形与 `model-reasoning` 的推理图形，图标本身不承载按钮名称；底栏开关的 `bottom-panel` 仍使用原有语义图形。`open-window` 用于把内容交给独立窗口的操作。
+原有具名的 `ic_ds_*` 图形完整迁入本包并保持各自默认尺寸；`ui-primitives` 继续转发这些导出，使旧组件无需一次性迁移。新图标先扩展 `IconName` 的语义映射，再让调用方使用统一的 `<Icon name="…" />`。`terminal-menu` 映射到本包导出的 `IconTerminalOutline16`，用于旧的工作台入口；模型能力开关分别使用 `model-vision` 的图片图形与 `model-reasoning` 的推理图形，图标本身不承载按钮名称；底栏开关的 `bottom-panel` 仍使用原有语义图形。`open-window` 用于把内容交给独立窗口的操作。
+
+[工作台图标](src/workbench.tsx)复用 dsh 0.4.0-rc.1 的图形。右栏使用 `workbench-compass`、`workbench-split`、`workbench-dock` 和 `workbench-fullscreen`。引导页的文件、终端和浏览器入口使用 `GuideArtworkFiles`、`PluginArtworkTerminal` 和 `GuideArtworkBrowser`。插件也可通过共享组件包读取工作台所用的具名 Regular 图标。
 
 [Agent 浏览器工具栏](../ui-browser-ego/README.md#浏览器工具栏)通过[包入口](src/index.ts)使用 dsh 的 Regular 线性图标。导航使用 `browser-back`、`browser-forward`、`browser-reload`、`browser-go` 和 `browser-external`。页面指针可见时使用 `browser-pointer`，隐藏时使用 `browser-pointer-hidden`，按钮名称提示点击后的操作。下载、页面尺寸和窄栏更多操作分别使用 `browser-download`、`browser-viewport` 和 `browser-more`。
 

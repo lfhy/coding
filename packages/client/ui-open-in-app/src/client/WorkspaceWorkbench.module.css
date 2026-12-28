@@ -1,7 +1,7 @@
 .root {
   position: relative;
   display: grid;
-  grid-template-rows: 44px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -19,32 +19,29 @@
 .fileView[hidden],
 .menuView[hidden],
 .externalPanel[hidden],
-.terminalStack[hidden],
 .treeView[hidden] {
   display: none;
 }
 
 /* 顶栏右侧常驻视图控制；它随工作台本身可见，因此单独占列而不随会话页头渲染。 */
 .topbar {
-  --workbench-tab-width: 184px;
-  --workbench-tab-min-width: 120px;
-  --workbench-tab-height: 34px;
+  --workbench-tab-width: 170px;
+  --workbench-tab-min-width: 80px;
+  --workbench-tab-height: 28px;
   --workbench-tab-gap: 4px;
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  padding: 0 calc(8px + var(--app-safe-area-inset-right, 0px)) 0 8px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
+  padding: 10px calc(6px + var(--app-safe-area-inset-right, 0px)) 0 10px;
+  background: var(--dsw-alias-bg-base);
   -webkit-app-region: no-drag;
 }
 
 /* 只有工作台独占主区域、左侧只剩 56px rail 时，顶栏左缘才落在 macOS 交通灯
    （x 16..68）下方；停靠右栏时列左缘已在会话列之后，不必为窗口控件留白。 */
-:global([data-workbench-fullscreen][data-sidebar-collapsed]) .topbar {
+:global([data-workbench-fullscreen][data-sidebar-collapsed]) :global([data-dockkit-column="0"]) .topbar {
   padding-left: calc(8px + var(--app-safe-area-inset-top, 0px));
 }
 
@@ -58,7 +55,7 @@
   -webkit-app-region: no-drag;
 }
 
-:global([data-workbench-fullscreen][data-sidebar-collapsed]) .topbar::before {
+:global([data-workbench-fullscreen][data-sidebar-collapsed]) :global([data-dockkit-column="0"]) .topbar::before {
   width: var(--app-safe-area-inset-top, 0px);
 }
 
@@ -118,6 +115,8 @@
 
 .tabs {
   display: flex;
+  flex: 0 1 auto;
+  scrollbar-width: none;
   align-items: center;
   min-width: 0;
   height: 100%;
@@ -135,12 +134,13 @@
 .tab {
   display: flex;
   align-items: center;
-  flex: 0 1 var(--workbench-tab-width);
+  position: relative;
+  flex: 0 1 auto;
   min-width: var(--workbench-tab-min-width);
-  max-width: 220px;
+  max-width: calc(var(--workbench-tab-width) + 20px);
   height: var(--workbench-tab-height);
   margin-right: var(--workbench-tab-gap);
-  border-radius: 9px;
+  border-radius: var(--dsw-radius-sm, 7px);
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -151,7 +151,7 @@
 
 .tabActive {
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-active);
+  background: var(--dsw-alias-markdown-tag);
 }
 
 .tabSelect {
@@ -160,8 +160,8 @@
   min-width: 0;
   height: 100%;
   flex: 1;
-  gap: 7px;
-  padding: 0 4px 0 10px;
+  gap: 5px;
+  padding: 0 28px 0 10px;
   border-radius: 8px;
   cursor: pointer;
 }
@@ -182,13 +182,16 @@
   flex: none;
   width: 16px;
   height: 16px;
-  color: var(--dsw-alias-state-business-primary);
+  color: inherit;
 }
 
 .tabGlyph svg { display: block; }
 
 .externalTitle {
-  display: block;
+  display: flex;
+  flex: 1;
+  gap: 5px;
+  align-items: center;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -199,17 +202,41 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  position: absolute;
+  right: 4px;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  flex: none;
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm, 7px);
+  color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
 }
 
+@media (hover: hover) {
+  .tab:not(.tabActive, :hover, :focus-within) .tabClose {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .tab:not(.tabActive, :hover, :focus-within) .tabSelect { padding-right: 10px; }
+}
+
+.tab[data-dockkit-tab] { user-select: none; }
+.topbar[data-floating] .tabs { flex: 1; }
+.topbar[data-floating] .tab { max-width: none; }
+.topbar[data-floating] .tabSelect { cursor: move; }
+.root[data-dockkit-dragging] .tabs { background: var(--dsw-alias-interactive-bg-hover); }
+
 /* 视图控制沿用工具按钮的悬停与按下状态，但盒与字形比预览、文件树的按钮更小。 */
+.topbar > .toolButton {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
 .viewControls {
   display: inline-flex;
+  flex: none;
+  margin-inline-start: auto;
   align-items: center;
   gap: 2px;
 }
@@ -277,36 +304,55 @@
 }
 
 .menuView {
-  display: grid;
-  overflow: auto;
-  place-items: center;
-  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
   box-sizing: border-box;
+  overflow-y: auto;
+  padding: 14px 24px;
+}
+
+.menuView::after {
+  content: '';
+  flex: 0 1 10%;
 }
 
 .functionMenu {
   display: grid;
-  width: min(100%, 520px);
-  gap: 8px;
+  flex: none;
+  width: min(100%, 380px);
+  gap: 14px;
+}
+
+.hero {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 16px;
+  color: var(--dsw-specific-guide-hero, var(--dsw-alias-label-tertiary));
 }
 
 .functionItem {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  box-sizing: border-box;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
   align-items: center;
   width: 100%;
-  min-height: 48px;
-  gap: 12px;
-  padding: 0 12px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 10px;
+  min-height: 56px;
+  gap: 14px;
+  padding: 14px 20px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-xl, 18px);
   background: var(--dsw-alias-bg-layer-1);
   text-align: left;
   font-size: 14px;
-  line-height: 20px;
+  line-height: 1.4;
   cursor: pointer;
 }
 
+.functionItem > svg { justify-self: center; }
+.guideActions, .guideEntry { display: flex; width: 100%; min-width: 0; }
+.guideEntry > * { flex: 1; }
 .functionItem span {
   min-width: 0;
   overflow: hidden;
@@ -728,7 +774,6 @@ div.treeRow {
 
 @media (max-width: 480px) {
   .topbar {
-    grid-template-columns: minmax(0, 1fr) auto;
     gap: 2px;
     padding: 0 4px;
   }
@@ -779,12 +824,4 @@ div.treeRow {
   .chevron {
     transition: none;
   }
-}
-
-/* 终端树独立于随 Session 切换的文件／浏览器内容，覆盖同一工作台内容区。 */
-.terminalStack {
-  position: absolute;
-  inset: 44px 0 0;
-  min-width: 0;
-  min-height: 0;
 }

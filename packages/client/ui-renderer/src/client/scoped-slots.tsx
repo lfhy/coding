@@ -5,12 +5,12 @@
 import { Component, useMemo, useState, useSyncExternalStore, type FC, type ReactNode } from 'react'
 import {
   SlotOwnershipError, StaleAuthorizationError,
-  type ChainRenderOpts, type HostObservable, type LocaleFace, type RenderOpts,
+  type ChainRenderOpts, type HostObservable, type KeyedHooksSources, type LocaleFace, type RenderOpts,
   type SessionMaybeProvideInfo, type SessionProvideInfo, type SlotRenderer, type SlotRendererHost,
   type SlotScope, type StoredEntry, type Translate,
 } from 'coding-client-ui-slots'
 import {
-  HostContext, SessionMaybeProvider, SessionProvider, SlotAssemblyError, maybeObservableHook,
+  HostContext, keyedObservableHook, SessionMaybeProvider, SessionProvider, SlotAssemblyError, maybeObservableHook,
   observableHook, projectionHook, useHost, useSessionMaybeProvideInfo,
 } from './session-provider.tsx'
 
@@ -111,17 +111,20 @@ function runInject(entry: StoredEntry, info: SessionMaybeProvideInfo | undefined
 }
 
 /**
- * Normalize one entry-owned inject face on its existing cache axis. Its hooks
- * compartment remains the original Observable-only contract.
+ * 每个入口的注入结果只绑定一次，普通观察源和带键观察源共用组件的 Hook 名称空间。
+ * @param face 注册入口返回的注入对象。
+ * @returns 绑定好订阅 Hook 的组件属性。
  */
 function bindInjectHooks(face: InjectedProps): InjectedProps {
-  const sources = face['hooks']
-  if (sources === undefined) return face
-  const { hooks: _hooks, ...rest } = face
-  const bound: InjectedProps = rest
-  for (const [name, source] of Object.entries(sources as Record<string, HostObservable<unknown>>)) {
-    const hookName = `use${name[0]?.toUpperCase() ?? ''}${name.slice(1)}`
-    bound[hookName] = observableHook(source)
+  const { hooks, keyedHooks, ...bound } = face
+  if (hooks === undefined && keyedHooks === undefined) return face
+  for (const [name, source] of Object.entries((hooks ?? {}) as Record<string, HostObservable<unknown>>)) {
+    bound[`use${name[0]?.toUpperCase() ?? ''}${name.slice(1)}`] = observableHook(source)
+  }
+  for (const [name, resolve] of Object.entries((keyedHooks ?? {}) as KeyedHooksSources)) {
+    const hook = `use${name[0]?.toUpperCase() ?? ''}${name.slice(1)}`
+    if (Object.hasOwn(bound, hook)) throw new Error(`Duplicate injected hook: ${hook}`)
+    bound[hook] = keyedObservableHook(resolve)
   }
   return bound
 }

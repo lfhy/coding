@@ -27,10 +27,13 @@ async function bench() {
     },
   } as never, () => null)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  const openWorkbench = vi.fn()
+  let open = true
+  let fullscreen = false
+  const openWorkbench = vi.fn(() => { open = true; fullscreen = false })
   ctx.provide('layout', {
-    openWorkbench, closeWorkbench: vi.fn(), toggleWorkbench: vi.fn(),
-    toggleWorkbenchFullscreen: vi.fn(), toggleWorkbenchBottom: vi.fn(),
+    openWorkbench, closeWorkbench: () => { open = false }, toggleWorkbench: () => { open = !open },
+    workbench: () => ({ getSnapshot: () => ({ open, fullscreen, floating: false, bottomOpen: false }) }),
+    toggleWorkbenchFullscreen: () => { fullscreen = !fullscreen }, toggleWorkbenchBottom: vi.fn(),
     closeWorkbenchBottom: vi.fn(), toggleHeroPanel: vi.fn(),
   } as never)
   let current: SessionId | undefined = FIRST
@@ -60,7 +63,7 @@ function externalTabs(store: ReturnType<ReturnType<typeof createRetainedWorkbenc
 
 describe('右侧工作台插件服务', () => {
   it('以 keyed 内容/标题 slot、稳定注册表源和同一位置的 useTabInfo 装配', async () => {
-    const { ctx, fiber, entry, face } = await bench()
+    const { ctx, fiber, store, entry, face } = await bench()
     const content = ctx.slots.snapshot('sidebar.right.pane.tab')
     const title = ctx.slots.snapshot('sidebar.right.pane.tab.title')
     expect(content).toMatchObject([{ name: 'sidebar.right.pane.tab', kind: 'keyed', scope: 'session' }])
@@ -75,17 +78,25 @@ describe('右侧工作台插件服务', () => {
     expect(source.getSnapshot()).toEqual([definition])
     expect(notify).toHaveBeenCalledOnce()
 
+    ctx.sidebarRight.openTab('notes')
+    const tab = externalTabs(store, FIRST)[0]
+    if (!tab) throw new Error('缺少已打开的笔记')
     const owner: SidebarRightTabOwnerProps = {
-      tab: { type: 'external', id: 'external', definitionId: definition.id, kind: definition.kind,
-        name: 'Notes', address: 'sidebar://note', revision: 0 },
+      tab,
       shown: true, tabDomId: 'tab', panelDomId: 'panel', selectTab: vi.fn(), closeTab: vi.fn(),
     }
     const contentInject = entry?.children?.['sidebar.right.pane.tab']?.inject as SidebarRightTabSlotInject
     const titleInject = entry?.children?.['sidebar.right.pane.tab.title']?.inject as SidebarRightTabSlotInject
-    // 槽声明保存的函数被 renderer 绑定为 useTabInfo，返回此次分派的 owner。
-    expect(contentInject.hooks.tabInfo({}, owner)()).toBe(owner)
-    expect(titleInject.hooks.tabInfo({}, owner)()).toBe(owner)
+    const standard = { sessionId: FIRST } as Parameters<typeof contentInject.hooks.tabInfo>[0]
+    const body = contentInject.hooks.tabInfo(standard, owner)()
+    const titleInfo = titleInject.hooks.tabInfo(standard, owner)()
+    expect(body).toMatchObject({ ...owner, panel: { id: 'pane1', isFloating: false }, sidebar: { expanded: true } })
+    expect(titleInfo.tab.actions).toBe(body.tab.actions)
+    expect(titleInfo.tab.signal).toBe(body.tab.signal)
+    expect(body.tab.navigation.address).toBe('sidebar://notes')
+    expect(body.tab.visible).toBe(true)
     stop()
+    expect(body.tab.signal.aborted).toBe(true)
     expect(source.getSnapshot()).toEqual([])
     expect(notify).toHaveBeenCalledTimes(2)
     unsubscribe()
@@ -242,6 +253,85 @@ describe('右侧工作台插件服务', () => {
     expect(externalTabs(store, FIRST)).toHaveLength(0)
     setCurrent(undefined)
     expect(() => { ctx.sidebarRight.openTab('notes') }).toThrow('no current session')
+    await fiber.dispose()
+  })
+
+  it('同一地址默认复用，显式新建、按 key 的内容和浮窗各有自己的身份', async () => {
+    const { ctx, store, fiber } = await bench()
+    ctx.sidebarRightTabs.register(definition)
+    const side = ctx.sidebarRight
+    expect(side.mounted.getSnapshot()).toBe(FIRST)
+    side.openResource('dsh-resource://file/a.md')
+    const first = side.active()
+    if (!first) throw new Error('缺少首个标签')
+    side.openResource('dsh-resource://file/a.md', { params: { line: 2 } })
+    expect(side.active()?.id).toBe(first.id)
+    expect(externalTabs(store, FIRST)[0]?.params).toEqual({ line: 2 })
+    side.openResource('dsh-resource://file/a.md', { revealIfOpened: false })
+    expect(side.active()?.id).not.toBe(first.id)
+    side.openContent('notes', { body: 'one' }, { key: 'chapter/1' })
+    const content = side.active()
+    expect(content?.contentId).toBe('sidebar://notes/content/chapter%2F1')
+    side.openContent('notes', { body: 'two' }, { key: 'chapter/1', destination: 'float' })
+    expect(side.active()?.id).toBe(content?.id)
+    expect(side.openTabs.getSnapshot()).toHaveLength(3)
+    const floating = store.getSnapshot().sessions[FIRST]?.dock.floats[0]
+    if (!floating) throw new Error('内容没有移到浮窗')
+    side.dock(floating)
+    expect(store.getSnapshot().sessions[FIRST]?.dock.floats).toEqual([])
+    side.focus(first.id)
+    expect(side.active()?.id).toBe(first.id)
+    const blocked = side.registerCloseHandler('notes', () => { throw new Error('待保存') })
+    expect(() => { side.close(first.id) }).toThrow('待保存')
+    expect(side.active()?.id).toBe(first.id)
+    blocked()
+    const closed = vi.fn()
+    side.registerCloseHandler('notes', closed)
+    side.close(first.id)
+    side.close(first.id)
+    expect(closed).toHaveBeenCalledExactlyOnceWith(FIRST, first)
+    expect(side.openTabs.getSnapshot()).toHaveLength(2)
+    await fiber.dispose()
+    expect(side.mounted.getSnapshot()).toBeUndefined()
+    expect(side.openTabs.getSnapshot()).toHaveLength(0)
+  })
+
+  it('工作台最大化时保留当前展示方式，插件分栏遵守宽度和栏数限制', async () => {
+    const { ctx, store, fiber, openWorkbench, face } = await bench()
+    ctx.sidebarRightTabs.register(definition)
+    const side = ctx.sidebarRight
+    side.openTab('notes')
+    const first = side.active()
+    if (!first) throw new Error('缺少首个标签')
+    face.measureSidebar(540)
+    expect(side.split()).toBeUndefined()
+    face.measureSidebar(910)
+    const second = side.split()
+    if (!second) throw new Error('缺少第二栏')
+    expect(side.split()).toBeUndefined()
+    side.openTab('notes', { paneId: second })
+    expect(side.active()?.id).not.toBe(first.id)
+    expect(externalTabs(store, FIRST)).toHaveLength(2)
+    const other = side.active()
+    if (!other) throw new Error('缺少第二栏的标签')
+    side.openTab('notes', { paneId: second, params: { line: 10 } })
+    expect(side.active()?.id).toBe(other.id)
+    const layout = ctx.layout.workbench(FIRST)
+    expect(layout.getSnapshot().open).toBe(true)
+    openWorkbench.mockClear()
+    side.enterFullscreen()
+    expect(side.isFullscreen()).toBe(true)
+    side.openResource('dsh-resource://file/abc.md', { replaceTab: other.id })
+    expect(side.isFullscreen()).toBe(true)
+    expect(openWorkbench).not.toHaveBeenCalled()
+    expect(side.tabsIn(FIRST).some(tab => tab.id === other.id)).toBe(false)
+    side.exitFullscreen()
+    expect(side.isFullscreen()).toBe(false)
+    side.hide(first.id)
+    expect(side.isExpanded()).toBe(false)
+    expect(side.tabsIn(FIRST)).toHaveLength(2)
+    side.toggleExpanded()
+    expect(side.isExpanded()).toBe(true)
     await fiber.dispose()
   })
 })
