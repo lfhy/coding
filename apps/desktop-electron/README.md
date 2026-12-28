@@ -20,7 +20,7 @@ make dev
 
 开发 Host 使用 `~/.dsh-electron-dev`，默认工作目录为其中的 `workspace/`，Electron `userData` 位于 `electron-user-data/`；开发实例拒绝与安装版主目录（`~/.coding`）重叠。开发 Host 从仓库源码启动，需要 PATH 中的 Node，且不自动使用安装版设置与凭据。手动真实 API 测试须显式设置环境变量或只在隔离的 `workspace/.env` 中配置；Host 不读取仓库根目录 `.env`，不要将密钥写进仓库。
 
-`pnpm run test:electron:chat-links` 验收已构建的开发态壳；先按 `make dev` 所需命令构建 Host、Web、Go helper 与 Electron 壳。`pnpm run test:electron:chat-links:packaged` 验收已有的 `dist/Coding.app`：在 macOS 图形会话中把签名包复制到短临时路径，以独立 HOME、浏览器状态和单实例锁启动，不安装或操作正在运行的应用。两种验收都在 100%、80% 和 115% 界面缩放下打开、拉高、收起底栏终端，检查网页下沿与分隔条的位置并在终端执行本地回显。随后在两栏分别打开独立的本地网页，验证两个原生视图都避开终端和分隔条，关闭第二栏后第一张网页仍在原视图中。
+`pnpm run test:electron:chat-links` 验收已构建的开发态壳；先按 `make dev` 所需命令构建 Host、Web、Go helper 与 Electron 壳。`pnpm run test:electron:chat-links:packaged` 验收已有的 `dist/Coding.app`：在 macOS 图形会话中把签名包复制到短临时路径，以独立 HOME、浏览器状态和单实例锁启动，不安装或操作正在运行的应用。两种验收都通过真实的 `browser_hover` 工具检查 Agent 指针的落点、页面点击穿透和空闲淡出，并在 100%、80% 和 115% 界面缩放下打开、拉高、收起底栏终端，检查网页下沿与分隔条的位置并在终端执行本地回显。随后在两栏分别打开独立的本地网页，验证两个原生视图都避开终端和分隔条，关闭第二栏后第一张网页仍在原视图中。
 
 两种模式都点击预置会话中的 Assistant 链接，验证原生视图绘制网页、空闲时不取帧、截图期间不重排，以及切换会话时只显示各自的右栏。本地模型替身触发真实的截图工具；测试不读用户会话、设置或凭据。退出不确定时保留隔离目录供检查。
 

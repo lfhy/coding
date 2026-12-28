@@ -27,7 +27,7 @@
 
 [浏览器面板](src/client/AgentBrowserPanel.tsx)的工具栏高 38px。后退、前进、刷新和地址栏常驻。面板内宽达到 480px 时，页面指针开关、「页面尺寸」和桌面端的「下载」直接显示在工具栏上。内宽小于 480px 时，这些操作收进「更多浏览器操作」（…）菜单。手动预览期间，退出预览按钮在两种宽度下都可直接使用。
 
-页面指针开关控制网页上的 Agent 指针。切换时面板向 `POST /api/ego/pointer` 提交 `{ sessionId, visible }`，由 Host 保存可见性。
+页面指针开关控制网页上的 Agent 指针。启用时，指针在操作发生时出现，静止约 1.5 秒后自动淡出。自动隐藏不改变开关状态。切换时面板向 `POST /api/ego/pointer` 提交 `{ sessionId, visible }`，由 Host 保存可见性。
 
 输入网址后按回车或点击「打开网址」提交。失焦会保留未提交的草稿，页面目标或实际 URL 变化时同步地址。人工导航以 `POST /api/ego/navigation` 发送 `{ sessionId, targetId, action, url? }`。地址栏支持无凭据的 HTTP(S) 地址。省略协议时由 [Host 判断协议](../../browser/browser-ego-host/src/address.ts)。非法地址在 Client 提示，不发送请求。`navigate` 带 URL；`back`／`forward`／`reload` 不带 URL，没有可用历史项或 Host 拒绝时只显示固定失败提示，不重复操作。Host 路由可在尚无页面时接纳省略 `targetId` 的导航以创建本会话首张网页，但面板是否开放此入口以可见页面状态为准。后端另接受严格本地 `file:///` 地址，不作为地址栏的产品承诺；Host 对人工导航执行回环同源请求校验、会话与目标归属检查，拒绝其他协议、越权目标与多余字段。
 

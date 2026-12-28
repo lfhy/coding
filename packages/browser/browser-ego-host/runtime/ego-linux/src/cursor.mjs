@@ -4,49 +4,25 @@ import { createSessionResolver } from "./session.mjs";
 import { CURSOR_STATE_FILE } from "./paths.mjs";
 
 /**
- * The agent's cursor — the visible "something else is driving this page" mark.
- *
- * The native macOS app draws this itself, over the web view; on Linux the page
- * is the only surface the shim controls, so the cursor is a DOM overlay
- * injected into whichever page the harness is currently acting on. It follows
- * every pointer position the harness sends, presses and springs back when a
- * button goes down and up, ripples where it clicks, sweeps the lines it reads,
- * and carries the agent's current task state as a label.
- *
- * Two properties keep it from interfering with the automation it illustrates:
- *
- *   - the host element is `pointer-events: none`, so `document.elementFromPoint`
- *     never returns it. That matters beyond cosmetics: the harness's wheel and
- *     drag fallbacks hit-test with elementFromPoint, and an overlay that
- *     answered those probes would swallow input meant for the page.
- *   - every render is fire-and-forget and swallows its own errors, so a page
- *     that refuses the injection, or navigates mid-flight, can never fail an
- *     action. The cursor is allowed to be missing; it is not allowed to break
- *     anything.
- *
- * The overlay is a Runtime.evaluate injection rather than a content script, so
- * it works on pages with a strict CSP and needs no extension.
- *
- * Env: EGO_LINUX_CURSOR=0 turns it off (it is drawn into screenshots, which is
- * usually wanted and occasionally not); EGO_LINUX_CURSOR_NAME renames it from
- * the default "DeepSeek".
+ * Agent 光标在目标文档的独立覆盖层内绘制，永不接收页面输入。
+ * 不依赖额外的工具调用来收起光标，保留任务标注和指针可见性开关。
+ * EGO_LINUX_CURSOR=0 可关闭整个功能，EGO_LINUX_CURSOR_NAME 控制名称。
  */
 
 const HOST_ID = "ego-agent-cursor-overlay";
-const ACCENT = "#d97757";
-// Reading is where an agent spends most of its time, and the state a watcher is
-// likeliest to mistake for an idle window. Giving it its own colour means one
-// glance separates looking at the page from changing it — terracotta acts, blue
-// observes. Every mark the overlay draws while reading switches to this, and
-// switches back the moment real input lands.
-const READ_ACCENT = "#4a9eff";
-
-/** How long the pressed look is held, however briefly the button was down. */
+// 指针只跟随真正的操作。淡出由页面计时，工具没有下一次调用时也会生效。
+const IDLE_MS = 1500;
 const MIN_PRESS_MS = 130;
 
-/** Keystrokes stop arriving well before the agent is done thinking; hold on. */
+/** 输入态可以先结束，不延长指针自身的空闲计时。 */
 const TYPING_IDLE_MS = 700;
 
+/**
+ * 绑定当前运行时的指针与已选页面，只有收到操作或显隐指令时才提交绘制。
+ * @param cdp 所属浏览器的事件与会话通道。
+ * @param options 当前任务空间内的标签列表入口。
+ * @returns 移动、点击、阅读、键入、标记及显隐动作。
+ */
 export function createCursorApi(cdp, { listTabs }) {
   const enabled = process.env.EGO_LINUX_CURSOR !== "0";
   const name = process.env.EGO_LINUX_CURSOR_NAME || "DeepSeek";
@@ -67,11 +43,12 @@ export function createCursorApi(cdp, { listTabs }) {
     highlight: null,
     read: null,
   };
-  // Where the cursor rests on a page it has only read, never touched.
+  // 新页面尚未有落点时，从左上角短暂提示当前操作。
   const RESTING_X = 28;
   const RESTING_Y = 28;
   let previousLabel = "";
   let dirty = false;
+  let wakePending = false;
   let pendingPulse = false;
   let inFlight = false;
   let pressedAt = 0;
@@ -105,24 +82,16 @@ export function createCursorApi(cdp, { listTabs }) {
     }
   }
 
-  /**
-   * Put the overlay back after the page it lived in was replaced.
-   *
-   * The cursor is a DOM node injected into the current document, so a
-   * navigation destroys it — and nothing re-injects. Only a render does that,
-   * and renders are driven by snapshots, pointer events and keystrokes, none of
-   * which a goto() performs. So an agent that navigated and then worked through
-   * page.evaluate or a site tool — neither of which snapshots — drove the page
-   * with no cursor on screen at all, which reads as an idle window.
-   *
-   * The old coordinates described elements in a document that no longer exists,
-   * so re-drawing at them would point confidently at nothing. The cursor goes
-   * back to its resting corner instead and lets the badge carry what the agent
-   * is doing; the label is already marked stale by the move, so it presents
-   * itself as history rather than as the current action.
-   */
+  /** 换页时之前的坐标、点击和选区都已失效。 */
   function pageReplaced() {
     if (!enabled) return;
+    clearTimeout(releaseTimer);
+    clearTimeout(typingTimer);
+    state.pressed = false;
+    state.typing = false;
+    state.highlight = null;
+    state.note = "";
+    labelX = labelY = null;
     endRead();
     state.x = RESTING_X;
     state.y = RESTING_Y;
@@ -163,13 +132,10 @@ export function createCursorApi(cdp, { listTabs }) {
     state.placed = true;
   }
 
-  /**
-   * Coalesce renders: a drag dispatches mouse moves far faster than a CDP round
-   * trip completes, so only the latest position is ever sent, and a pulse that
-   * lands mid-flight is carried over to the next render rather than dropped.
-   */
-  function schedule() {
+  /** 合并连续移动；清除输入态或旧提示时不延长显示时间。 */
+  function schedule(wake = true) {
     dirty = true;
+    wakePending ||= wake;
     if (inFlight) return;
     void flush();
   }
@@ -181,19 +147,18 @@ export function createCursorApi(cdp, { listTabs }) {
       while (dirty) {
         dirty = false;
         // 用户关掉指针后，无论哪个进程重画，都按同一个状态文件隐藏。
+        const wake = wakePending;
+        wakePending = false;
         const userShows = await userVisible();
         const payload = {
           x: state.x,
           y: state.y,
-          // The label always goes out, so the badge never empties mid-session —
-          // a blank badge tells a watcher less than a slightly old one. Whether
-          // it still describes where the cursor now is travels alongside it, and
-          // the overlay dims a stale label rather than passing it off as current.
+          // 切到新位置后不再显示已经过期的任务标签。
           label: state.label,
           labelStale: !(state.x === labelX && state.y === labelY),
           name,
-          accent: ACCENT,
-          readAccent: READ_ACCENT,
+          idleMs: IDLE_MS,
+          wake,
           hostId: HOST_ID,
           // Typing counts as something to show even before the cursor has been
           // placed, because fill() never places it.
@@ -269,43 +234,14 @@ export function createCursorApi(cdp, { listTabs }) {
     moveTo(x, y) {
       if (!enabled) return { done: false, reason: "cursor disabled" };
       if (!Number.isFinite(x) || !Number.isFinite(y)) return { done: false };
-      // A redundant move is normally worth nothing, but a read sweep has walked
-      // the cursor away from where the harness last put it — so moving back to
-      // that same point is a real move, and the one that ends the sweep.
-      if (state.placed && state.x === x && state.y === y && !state.read) {
-        return { done: true };
-      }
+      // 停手后同一点的新操作也要唤醒指针。
       endRead();
-      state.x = x;
-      state.y = y;
-      state.placed = true;
-      // The label is no longer blanked here: it stays up, marked stale, until a
-      // real action replaces it. Emptying it on every move is what made the
-      // badge flicker on a page the agent was only walking across.
+      placeAt(x, y);
       schedule();
       return { done: true };
     },
 
-    /**
-     * The agent is reading the page rather than touching it.
-     *
-     * Reading is most of what an agent does — open a page, snapshot it, decide —
-     * and none of it dispatches a pointer event, so until now the overlay simply
-     * never appeared: watching a session work looked like nothing was happening.
-     * Placing the cursor on the first read gives the badge (which already
-     * breathes) something to attach to, so reading reads as activity.
-     *
-     * The resting spot is only used when no click has placed the cursor yet; a
-     * cursor that has been somewhere stays there, because jumping it to a corner
-     * on every snapshot would lose where the agent actually was.
-     *
-     * The badge alone said the agent was reading but never *what*, which is the
-     * one thing a person watching wants to know — so each read also carries an
-     * id, and the page runs a sweep for it: the cursor travels the lines that
-     * are actually on screen, marking each as it passes. The sweep is driven
-     * from inside the page, because a round trip per line would cost more than
-     * the snapshot it illustrates.
-     */
+    /** 每次主动阅读启动一次限时扫描，后续清理不重新启动动画。 */
     reading(label = "reading") {
       if (!enabled) return { done: false, reason: "cursor disabled" };
       if (!state.placed) {
@@ -321,38 +257,17 @@ export function createCursorApi(cdp, { listTabs }) {
       return { done: true };
     },
 
-    /**
-     * The label persists until a different activity replaces it.
-     *
-     * A snapshot completes in milliseconds, so clearing the label when the read
-     * returned made "reading" flash for less than a frame — the badge just read
-     * "DeepSeek". Leaving it up means the window always says what the agent last
-     * did, which is what makes an idle-looking window legible. moveTo and
-     * pulseAt take it down again when real input arrives.
-     */
+    /** 恢复动作前的标签，不唤醒已经淡出的指针。 */
     clearReadingLabel() {
       if (state.label !== "reading") return;
       state.label = previousLabel === "reading" ? "" : previousLabel || "";
-      schedule();
+      schedule(false);
     },
 
-    /** Back ego.setAgentTaskState(label) — the text shown next to the cursor. */
-
-    /**
-     * Back ego.setAgentTaskState(label).
-     *
-     * The harness sets this from an action's own `label` option, immediately
-     * after moving the cursor there — so it describes *that* action, at *that*
-     * point. It is therefore remembered against the point it was set for, and
-     * stops applying once the cursor moves on. Without that it would be set
-     * once and then narrate every later action wrongly, forever.
-     */
+    /** 提示只跟随设置它的动作位置，不带到下一个控件。 */
     setTaskState(taskState) {
       if (!enabled) return { done: false, reason: "cursor disabled" };
       const label = labelOf(taskState);
-      if (label === state.label && labelX === state.x && labelY === state.y) {
-        return { done: true };
-      }
       state.label = label;
       labelX = state.x;
       labelY = state.y;
@@ -415,7 +330,8 @@ export function createCursorApi(cdp, { listTabs }) {
       clearTimeout(typingTimer);
       typingTimer = setTimeout(() => {
         state.typing = false;
-        schedule();
+        // 只输入过文字时还没有鼠标落点，沿用页面已安排的淡出。
+        if (state.placed) schedule(false);
       }, TYPING_IDLE_MS);
       typingTimer.unref?.();
       state.typing = true;
@@ -494,7 +410,7 @@ export function createCursorApi(cdp, { listTabs }) {
       if (!enabled) return { done: false, reason: "cursor disabled" };
       state.highlight = null;
       state.note = "";
-      schedule();
+      schedule(false);
       return { done: true };
     },
 
@@ -592,7 +508,7 @@ export const CURSOR_PROBE_EXPRESSION = `(${probeOverlay.toString()})(${JSON.stri
 function probeOverlay(hostId) {
   const host = document.getElementById(hostId);
   const state = host && host.__egoState;
-  if (!state) return null;
+  if (!state || host.__egoIdle) return null;
   return {
     // Where the cursor is *now*: it is anchored to the page, so a scroll since
     // the last action has moved it on screen. Reporting the stale viewport
@@ -630,255 +546,158 @@ function labelOf(taskState) {
   return String(taskState).slice(0, 120);
 }
 
-/**
- * The overlay itself, serialized with Function.prototype.toString() and run
- * inside the page on every update. It must stay self-contained: no imports, no
- * closure over anything in this module, and idempotent — it is re-entered for
- * every move, and re-creates itself after a navigation blew the old one away.
- */
+/** 通过函数源码整体送入目标页，不能引用模块自由变量。 */
 function renderOverlay(payload) {
-  // [local patch, see runtime/PATCHES.md] Documents that are not HTML have no
-  // page layout to annotate: a JSON/plain-text/XML/PDF tab is one dense slab of
-  // glyphs, and the frosted #badge composites over it as an unreadable smear
-  // that users report as mojibake. Skip the overlay there, and clear any host a
-  // previous HTML document left behind.
   const contentType = document.contentType || "";
-  if (contentType !== "text/html" && contentType !== "application/xhtml+xml") {
-    const stale = document.getElementById(payload.hostId);
-    if (stale) stale.remove();
+  let host = document.getElementById(payload.hostId);
+  // 同名节点可能来自页面。只管理运行时创建、持有自己 ShadowRoot 的覆盖层。
+  if (host && host.__egoShadow?.host !== host) return;
+  if (!payload.visible || (contentType !== "text/html" && contentType !== "application/xhtml+xml")) {
+    host?.__egoDispose?.();
+    host?.remove();
     return;
   }
-
+  // 用户可能在另一栏重新打开了指针。只移除 Host 当初写在该页的专用隐藏规则。
+  const hiddenRule = document.getElementById("dsh-agent-pointer-style");
+  if (hiddenRule?.tagName === "STYLE" &&
+      hiddenRule.textContent === "#" + payload.hostId + " { display: none !important }") {
+    hiddenRule.remove();
+  }
   const parent = document.body || document.documentElement;
   if (!parent) return;
-
-  let host = document.getElementById(payload.hostId);
-  if (!payload.visible) {
-    // Handing the space back is a departure, not a disappearance, so the cursor
-    // fades instead of blinking out. The state the Spaces overview polls goes
-    // immediately though: the agent has let go, whatever the pixels still say.
-    if (host && !host.__egoLeaving) {
-      host.__egoLeaving = true;
-      host.__egoState = null;
-      if (host.__egoSweep) host.__egoSweep.done = true;
-      host.style.opacity = "0";
-      setTimeout(() => host.remove(), 220);
-    }
-    return;
-  }
-
-  // A host on its way out is not one to reuse: its opacity is already bound for
-  // zero, and a taken-over space would inherit the fade meant for the handoff.
-  if (host && host.__egoLeaving) {
+  if (host && !host.__egoDispose) {
+    // 已加载的旧版覆盖层可能继续存在于同一页面中。
     host.remove();
     host = null;
   }
-
   if (!host) {
+    if (!payload.wake) return;
     host = document.createElement("div");
     host.id = payload.hostId;
     host.setAttribute("aria-hidden", "true");
-    // Inline, so page rules cannot win against it, and `pointer-events: none`
-    // last so `all: initial` cannot reset it back to auto. Every child inherits
-    // that, which is what keeps elementFromPoint blind to the overlay.
     host.style.cssText =
       "all:initial;position:fixed;left:0;top:0;width:0;height:0;" +
-      "z-index:2147483647;pointer-events:none;" +
-      // Arrives and leaves under its own power. The agent taking a page over is
-      // an event worth seeing, and a cursor that pops into existence reads as a
-      // rendering glitch rather than as something showing up.
-      "opacity:0;transition:opacity 200ms ease;";
+      "z-index:2147483647;pointer-events:none!important;user-select:none;" +
+      "overflow:visible;isolation:isolate;";
     const shadow = host.attachShadow({ mode: "closed" });
-    shadow.innerHTML =
-      "<style>" +
-      // The cursor is anchored to the page, not the screen: it marks the thing
-      // the agent is working on, so it has to travel with that thing when the
-      // page scrolls. #layer carries the scroll offset with no transition of
-      // its own, leaving #pointer's transition free to animate agent movement —
-      // one element carrying both would make scrolling look rubbery.
-      "#layer{position:absolute;left:0;top:0}" +
-      // Marker bands, one per line of text, drawn in page coordinates so they
-      // stay on their words when the page scrolls. Each wipes in from its own
-      // left edge — a pen stroke, not a rectangle appearing.
-      "#bands{position:absolute;left:0;top:0}" +
-      ".band{position:absolute;left:0;top:0;width:0;border-radius:3px;" +
-      "background:linear-gradient(180deg,rgba(217,119,87,.34),rgba(217,119,87,.22));" +
-      "box-shadow:0 0 0 1px rgba(217,119,87,.22);" +
-      "transition:width 260ms cubic-bezier(.33,.9,.5,1)}" +
-      // A read band is the same stroke, lighter and temporary: reading is
-      // constant, so its marks fade behind the cursor instead of piling up the
-      // way a deliberate highlight does.
-      ".band.read{background:linear-gradient(180deg,rgba(74,158,255,.32),rgba(74,158,255,.16));" +
-      "box-shadow:none;transition-property:width,opacity;transition-timing-function:linear}" +
-      // While reading, every mark the overlay owns turns blue: the arrow, the
-      // ring, the badge's dot. The rules are scoped to #layer.reading so the
-      // whole scheme reverts in one class toggle when input arrives.
-      "#layer.reading #arrow path,#layer.reading #hand path{fill:" +
-      payload.readAccent +
-      "}" +
-      "#layer.reading #ring{border-color:" +
-      payload.readAccent +
-      ";box-shadow:0 0 0 4px rgba(74,158,255,.18)}" +
-      "#layer.reading #dot{background:" +
-      payload.readAccent +
-      "}" +
-      // A label that no longer describes where the cursor is stays legible but
-      // stops competing with one that does — and its dot stops breathing,
-      // because breathing is what marks the badge as live.
-      "#badge.stale{opacity:.5}" +
-      "#badge.stale #dot{animation:none;opacity:.35}" +
-      "#pointer{position:absolute;left:0;top:0;" +
-      "transition:transform 200ms cubic-bezier(.22,.61,.36,1);will-change:transform}" +
-      "#ring{position:absolute;left:0;top:0;border:2px solid " +
-      payload.accent +
-      ";border-radius:7px;box-shadow:0 0 0 4px rgba(217,119,87,.18);opacity:0;" +
-      "transition:opacity 160ms ease,transform 200ms cubic-bezier(.22,.61,.36,1)," +
-      "width 200ms ease,height 200ms ease}" +
-      "#ring.on{opacity:1}" +
-      // [local patch, see runtime/PATCHES.md] No `display:block` here: an ID
-      // rule outranks `svg.shape{display:none}`, so the arrow stayed painted
-      // after showShape() switched to the hand or beam, and the arrow and the
-      // little hand overlapped at the same anchor. Visibility belongs to
-      // svg.shape / svg.shape.on only; this rule keeps geometry and motion.
-      "#arrow{position:absolute;left:-1px;top:-1px;" +
-      // Scaled about its own tip, so pressing squashes the arrow without
-      // moving the point it is aiming at. Down is fast and flat; the spring
-      // back overshoots, which is what makes it read as a button release.
-      "transform-origin:2px 2px;" +
-      "transition:transform 190ms cubic-bezier(.34,1.56,.64,1);" +
-      "filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}" +
-      "#pointer.press #arrow{transform:scale(.76);" +
-      "transition:transform 70ms cubic-bezier(.4,0,1,1)}" +
-      "#pulse{position:absolute;left:-19px;top:-19px;width:38px;height:38px;" +
-      "border-radius:50%;border:2px solid " +
-      payload.accent +
-      ";opacity:0}" +
-      "#pulse.on{animation:ego-pulse 500ms ease-out}" +
-      "@keyframes ego-pulse{from{transform:scale(.2);opacity:.9}" +
-      "to{transform:scale(1);opacity:0}}" +
-      // Positioned by transform alone, in the page coordinates #layer works in.
-      "#badge{position:absolute;left:0;top:0;display:flex;align-items:center;" +
-      "gap:7px;max-width:300px;padding:5px 11px 5px 9px;border-radius:999px;" +
-      "background:rgba(24,24,27,.72);color:#fff;box-sizing:border-box;" +
-      // Frosted rather than flat: the badge sits over arbitrary pages, and one
-      // that lets its background through belongs to the page it is labelling
-      // instead of hovering over it as a second opaque card.
-      "-webkit-backdrop-filter:blur(14px) saturate(1.5);" +
-      "backdrop-filter:blur(14px) saturate(1.5);" +
-      "border:1px solid rgba(255,255,255,.09);letter-spacing:.01em;" +
-      "font:500 12px/1.35 ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;" +
-      "box-shadow:0 8px 24px rgba(0,0,0,.28),0 1px 2px rgba(0,0,0,.2);" +
-      "transition:transform 200ms ease}" +
-      // Docked, the badge is holding still against a moving page: every scroll
-      // event rewrites its offset, and a transition would chase each one.
-      "#badge.docked{transition:none}" +
-      // Which way the cursor went, when it is no longer on screen to point at.
-      "#hint{flex:none;opacity:.7;font-size:11px}" +
-      "#hint:empty{display:none}" +
-      "#text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" +
-      "animation:ego-fade 220ms ease}" +
-      "@keyframes ego-fade{from{opacity:.3}to{opacity:1}}" +
-      "#dot{flex:none;width:7px;height:7px;border-radius:50%;background:" +
-      payload.accent +
-      ";animation:ego-breathe 1.7s ease-in-out infinite}" +
-      "@keyframes ego-breathe{0%,100%{opacity:1}50%{opacity:.35}}" +
-      // The reading glow. A sibling of #layer, not a child: #layer carries the
-      // scroll offset as a transform, and a transformed ancestor would make
-      // position:fixed resolve against it instead of the viewport — the glow
-      // would then scroll away from the edges it is meant to trace.
-      "#glow{position:fixed;left:0;top:0;right:0;bottom:0;opacity:0;" +
-      "transition:opacity 260ms ease;" +
-      "box-shadow:inset 0 0 0 2px rgba(74,158,255,.22)," +
-      "inset 0 0 52px rgba(74,158,255,.13)}" +
-      // Breathing at a slower beat than the badge dot, so the two read as one
-      // system rather than as two things blinking out of step.
-      "#glow.on{opacity:1;animation:ego-read-glow 2.4s ease-in-out infinite}" +
-      "@keyframes ego-read-glow{0%,100%{opacity:1}50%{opacity:.5}}" +
-      // The shape says what the cursor is over, the way a real one does: an
-      // arrow on the page, a hand on anything clickable, a beam over text.
-      "svg.shape{position:absolute;left:-1px;top:-1px;display:none}" +
-      "svg.shape.on{display:block}" +
-      "</style>" +
-      '<div id="layer">' +
-      '<div id="bands"></div>' +
-      '<div id="ring"></div>' +
-      '<div id="pointer">' +
-      '<div id="pulse"></div>' +
-      '<svg id="arrow" class="shape on" width="20" height="26" viewBox="-1.4 -1.4 17 24">' +
-      '<path d="M0 0 L0 18.6 L4.6 14.3 L7.7 21.1 L11.1 19.5 L8 12.9 L13.9 12.5 Z" ' +
-      'fill="' +
-      payload.accent +
-      '" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>' +
-      '<svg id="hand" class="shape" width="23" height="26" viewBox="-1.4 -1.4 20 24">' +
-      '<path d="M4.6 11.4 L4.6 2.4 A1.8 1.8 0 0 1 8.2 2.4 L8.2 9.4 L8.2 6.6 ' +
-      "A1.7 1.7 0 0 1 11.6 6.6 L11.6 9.4 L11.6 7.6 A1.7 1.7 0 0 1 15 7.6 L15 9.6 " +
-      "A1.7 1.7 0 0 1 18.4 9.9 L18.4 15.4 A5.6 5.6 0 0 1 12.8 21 L10.4 21 " +
-      'A5.4 5.4 0 0 1 5.6 18.1 L2.2 13.4 A1.7 1.7 0 0 1 4.6 11.4 Z" ' +
-      'fill="' +
-      payload.accent +
-      '" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>' +
-      '<svg id="beam" class="shape" width="14" height="26" viewBox="-1.4 -1.4 12 24">' +
-      '<path d="M1.6 1 H7.4 M4.5 1 V19.4 M1.6 19.4 H7.4" ' +
-      'stroke="#fff" stroke-width="4.4" stroke-linecap="round" fill="none"/>' +
-      '<path d="M1.6 1 H7.4 M4.5 1 V19.4 M1.6 19.4 H7.4" stroke="' +
-      payload.accent +
-      '" stroke-width="2" stroke-linecap="round" fill="none"/></svg>' +
-      "</div>" +
-      // A sibling of #pointer rather than a child of it. The badge has to stay
-      // readable exactly when the cursor has scrolled out of view, and a child
-      // of something parked far off screen is at the mercy of whether that
-      // layer gets drawn at all. Still inside #layer, though: everything the
-      // overlay draws shares one coordinate space, and a screenshot treats the
-      // whole subtree alike only while that stays true.
-      '<div id="badge"><span id="dot"></span><span id="hint"></span>' +
-      '<span id="text"></span></div>' +
-      "</div>" +
-      '<div id="glow"></div>';
+    // 只注入固定模板，任务名称与页面信息始终作为纯文本写入。
+    shadow.innerHTML = `
+      <style>
+        * { pointer-events:none; box-sizing:border-box }
+        #layer, #bands, #marker, #pointer, #ring, #badge, .band {
+          position:absolute; top:0; left:0;
+        }
+        .band {
+          width:0; border-radius:3px;
+          background:rgba(255,201,75,.34);
+          transition:width 260ms cubic-bezier(.33,.9,.5,1);
+        }
+        .band.read {
+          background:rgba(66,153,246,.16);
+          transition-property:width,opacity; transition-timing-function:linear;
+        }
+        #marker { opacity:1; transition:opacity 95ms ease-out }
+        #marker.idle { opacity:0; transition:opacity 180ms ease-in }
+        #pointer, #badge {
+          transform-origin:0 0;
+          transition:transform 160ms cubic-bezier(.2,.8,.25,1);
+        }
+        #arrow {
+          position:absolute; left:-2px; top:-2px; transform-origin:2px 2px;
+          filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.25)) drop-shadow(0 3px 5px rgba(0,0,0,.09));
+          transition:transform 180ms cubic-bezier(.2,1.5,.4,1);
+        }
+        #pointer.press #arrow { transform:scale(.8); transition:transform 70ms ease-out }
+        #badge {
+          display:flex; gap:5px; align-items:center;
+          max-width:min(240px,calc(100vw - 16px)); padding:5px 10px;
+          border-radius:999px; color:#fff; background:rgba(12,12,13,.97);
+          font:500 12px/16px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+          box-shadow:0 0 0 .75px rgba(255,255,255,.48),0 2px 5px rgba(0,0,0,.14),0 5px 12px rgba(0,0,0,.08);
+          white-space:nowrap;
+        }
+        #text { min-width:0; overflow:hidden; text-overflow:ellipsis; unicode-bidi:plaintext }
+        #hint:empty { display:none }
+        #hint { opacity:.8; font-size:11px }
+        #ring {
+          border:1.5px solid rgba(68,144,240,.9); border-radius:7px;
+          box-shadow:0 0 0 3px rgba(68,144,240,.13); opacity:0;
+          transition:opacity 120ms ease-out,transform 160ms ease-out;
+        }
+        #ring.on { opacity:1 }
+        #pulse {
+          position:absolute; width:34px; height:34px; left:-17px; top:-17px;
+          border-radius:50%; border:1.5px solid rgba(15,15,15,.65);
+          box-shadow:0 0 0 1px rgba(255,255,255,.74); opacity:0;
+        }
+        #pulse.on { animation:ego-pulse 390ms cubic-bezier(.15,.65,.25,1) }
+        @keyframes ego-pulse {
+          from { transform:scale(.15); opacity:.85 }
+          to { transform:scale(1); opacity:0 }
+        }
+        @media (prefers-reduced-motion:reduce) {
+          * { transition:none!important; animation:none!important }
+        }
+      </style>
+      <div id="layer">
+        <div id="bands"></div>
+        <div id="marker" class="idle">
+          <div id="ring"></div>
+          <div id="pointer">
+            <div id="pulse"></div>
+            <svg id="arrow" width="23" height="23" viewBox="0 0 23 23" fill="none">
+              <path d="M2.1 4.04C1.62 2.66 2.66 1.62 4.04 2.1L19.2 7.47C20.69 8 20.68 9.77 19.14 10.27L13.18 12.22C12.72 12.37 12.37 12.72 12.22 13.18L10.27 19.14C9.77 20.68 8 20.69 7.47 19.2Z"
+                fill="#0b0b0c" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div id="badge"><span id="hint"></span><span id="text"></span></div>
+        </div>
+      </div>`;
     host.__egoShadow = shadow;
-
-    // The page scrolls under the cursor between actions, and no CDP round trip
-    // announces that. Compensating in the page keeps it glued to its element.
     const sync = () => {
+      if (!host.isConnected) { host.__egoDispose(); return; }
       const layer = shadow.getElementById("layer");
-      if (layer) {
-        layer.style.transform =
-          "translate3d(" + -window.scrollX + "px," + -window.scrollY + "px,0)";
-      }
-      // Staying glued to its element means riding that element off the screen,
-      // and a long scroll leaves the window showing nothing at all. The cursor
-      // keeps its place; the badge is what has to remain readable.
+      layer.style.transform = `translate3d(${-window.scrollX}px,${-window.scrollY}px,0)`;
       const at = host.__egoState;
-      if (at) placeBadge(at.pageX - window.scrollX, at.pageY - window.scrollY);
+      if (at && !host.__egoIdle) placeBadge(at.pageX - window.scrollX, at.pageY - window.scrollY);
     };
-    // hide() removes the host but leaves the realm standing, so a hide/show
-    // cycle would stack a listener per show, each closing over a dead root.
     if (window.__egoCursorSync) {
       window.removeEventListener("scroll", window.__egoCursorSync);
       window.removeEventListener("resize", window.__egoCursorSync);
     }
     window.addEventListener("scroll", sync, { passive: true });
-    // A resize reflows the page under an overlay whose marks are held in page
-    // coordinates, and re-docks nothing on its own: the badge keeps measuring
-    // itself against the viewport it was placed in, so the whole overlay reads
-    // as slid away from what it points at. Retiling the window — switching to a
-    // dynamic or split layout — is the everyday way to hit it, and scrolling was
-    // the only event that used to put it right again.
     window.addEventListener("resize", sync, { passive: true });
     window.__egoCursorSync = sync;
     host.__egoSync = sync;
+    host.__egoIdle = true;
+    host.__egoDispose = () => {
+      clearTimeout(host.__egoIdleTimer);
+      if (host.__egoSweep) host.__egoSweep.done = true;
+      host.__egoState = null;
+      window.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
+      if (window.__egoCursorSync === sync) delete window.__egoCursorSync;
+    };
     parent.appendChild(host);
-    void host.offsetWidth; // let opacity:0 land, or there is nothing to fade from
-    host.style.opacity = "1";
   }
 
   const shadow = host.__egoShadow;
-  if (!shadow) return;
-
-  // Looked up before the first sync rather than where they are first drawn:
-  // sync() places the badge too, and it runs on the line below.
+  const marker = shadow.getElementById("marker");
   const badge = shadow.getElementById("badge");
   const hint = shadow.getElementById("hint");
-
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  // 空闲由页面自己计时，短命工具进程退出后仍会淡出。保留有意添加的高亮与用户的开关设置。
+  function showForAction(pressed) {
+    clearTimeout(host.__egoIdleTimer);
+    host.__egoIdle = false;
+    marker.classList.remove("idle");
+    if (pressed) return;
+    host.__egoIdleTimer = setTimeout(() => {
+      host.__egoIdle = true;
+      marker.classList.add("idle");
+    }, payload.idleMs);
+  }
+  const wasIdle = host.__egoIdle;
   host.__egoSync?.();
 
   // The harness speaks in viewport coordinates, but the cursor lives in page
@@ -886,7 +705,7 @@ function renderOverlay(payload) {
   // on a label-only render would walk the cursor across the page on every
   // scroll, since the same viewport point is a different page point by then.
   const previous = host.__egoState;
-  const moved = !previous || previous.x !== payload.x || previous.y !== payload.y;
+  const moved = wasIdle || !previous || previous.x !== payload.x || previous.y !== payload.y;
   let pageX = moved ? payload.x + window.scrollX : previous.pageX;
   let pageY = moved ? payload.y + window.scrollY : previous.pageY;
 
@@ -913,69 +732,31 @@ function renderOverlay(payload) {
   const readId = payload.read ? payload.read.id : 0;
   const sweeping = Boolean(running) && running.id === readId && !running.done;
   if (running && !running.done && !sweeping) {
-    // Cut off mid-line. Hand the pointer back with the timing it had before the
-    // sweep borrowed it, or the next real move animates like a read.
+    // 真实操作接管扫描，停止后续异步步骤并还原正常的移动节奏。
     running.done = true;
     pointer.style.transitionDuration = "";
     pointer.style.transitionTimingFunction = "";
   }
   if (!sweeping) {
-    // One fixed duration for every move made a nudge between two fields crawl
-    // and a jump across the page look like a teleport. Scaling it to the
-    // distance is what a hand on a mouse does: near is quick, far takes a beat.
     const far = previous ? Math.hypot(pageX - previous.pageX, pageY - previous.pageY) : 0;
-    pointer.style.transitionDuration =
-      Math.round(Math.min(420, Math.max(90, far * 0.45))) + "ms";
+    // 初次显示和离开静止状态时直接落在目标上，连续移动才插值。箭头和气泡始终同步。
+    const duration = wasIdle ? 0 : Math.round(Math.min(280, Math.max(70, far * 0.36)));
+    pointer.style.transitionDuration = duration + "ms";
+    badge.style.transitionDuration = duration + "ms";
     pointer.style.transform = "translate3d(" + pageX + "px," + pageY + "px,0)";
   }
   pointer.classList.toggle("press", Boolean(payload.pressed));
 
-  // What the cursor is over decides both its shape and, when the agent has not
-  // said what it is doing, what the badge reads. elementFromPoint is safe to
-  // ask here precisely because the overlay is pointer-events:none.
-  const under = document.elementFromPoint(viewX, viewY);
-  const subject = under
-    ? under.closest("a,button,input,select,textarea,label,summary,[role]") ||
-      // Falling back to whatever is under the cursor is useful for a paragraph
-      // or an image. It is not for <html> or <body>: their textContent is the
-      // entire document, stylesheet text and all, so the badge would read
-      // "DeepSeek · Example Domainbody{background:#…". Resting the cursor in a
-      // corner after a navigation lands on exactly those, so describing them
-      // has to mean describing nothing — the stale label is the better answer.
-      (under.tagName === "HTML" || under.tagName === "BODY" ? null : under)
-    : null;
-  showShape(shadow, payload.typing ? "beam" : shapeFor(under));
-
-  // A label that still matches where the cursor is outranks everything. Once it
-  // goes stale it yields to a fresh description of what is actually under the
-  // cursor, and only comes back when there is nothing else to say — dimmed, to
-  // admit it is history. That ordering is what keeps the badge both permanent
-  // and honest: it never empties, and it never narrates the wrong thing.
-  const current = payload.note || (payload.labelStale ? "" : payload.label);
-  const nearby = describe(subject);
-  const showingStale =
-    !payload.typing && !current && !nearby && Boolean(payload.label);
-  const detail = payload.typing ? "typing…" : current || nearby || payload.label;
-  setBadgeText(detail ? payload.name + " · " + detail : payload.name);
-
-  // Reading owns the blue scheme; anything else hands it straight back. The
-  // read is what the harness cleared on the last real input, so this follows
-  // the same signal the sweep does rather than tracking a second one.
+  // 只为点击历史查询命中目标，普通移动不读取页面内容。
+  const subject = payload.pulse ? document.elementFromPoint(viewX, viewY) : null;
+  // 气泡只显示当前任务和动作状态，不复述页面正文、悬停元素或表单内容。
+  const chinese = navigator.language?.startsWith("zh");
   const readingNow = Boolean(payload.read) && !payload.typing;
-  shadow.getElementById("layer").classList.toggle("reading", readingNow);
-  // A host injected by an older build has no #glow, and the shim reuses whatever
-  // host it finds rather than rebuilding it. Reaching straight through would
-  // throw a TypeError that flush() silently swallows, leaving the cursor frozen
-  // on every page that was already open when the update landed. Missing glow
-  // just means no glow until that page next navigates.
-  const glow = shadow.getElementById("glow");
-  if (glow) glow.classList.toggle("on", readingNow);
-  // A reading label is always current — the sweep rewrites it per line — so the
-  // stale dimming only applies when the badge actually fell back to old text.
-  shadow
-    .getElementById("badge")
-    .classList.toggle("stale", showingStale && !readingNow);
-
+  const current = payload.note || (payload.labelStale ? "" : payload.label);
+  const detail = payload.typing ? (chinese ? "正在输入" : "Typing")
+    : readingNow ? (chinese ? "正在阅读" : "Reading") : current;
+  setBadgeText(detail ? payload.name + " · " + snip(detail) : payload.name);
+  if (payload.wake || payload.pressed) showForAction(payload.pressed);
   placeBadge(viewX, viewY);
 
   // A short trail of what happened, kept in the page for the same reason the
@@ -989,7 +770,10 @@ function renderOverlay(payload) {
     log.push({ text, at: Date.now() });
     if (log.length > 6) log.shift();
   };
-  if (payload.pulse) remember("clicked " + (describe(subject) || "the page"));
+  if (payload.pulse) {
+    const target = subject?.closest("a,button,input,select,textarea,label,summary,[role]");
+    remember("clicked " + (describe(target) || "the page"));
+  }
   if (payload.typing && !previous?.typing) {
     remember("typed into " + (describe(document.activeElement) || "a field"));
   }
@@ -1071,25 +855,9 @@ function renderOverlay(payload) {
     at: Date.now(),
   };
 
-  // Last, so everything the sweep reaches for — the log, the badge, the state
-  // it keeps fresh — already exists by the time it runs.
-  if (readId && (!running || running.id !== readId)) startReadSweep(readId);
+  // 阅读扫描期间继续延长指针可见期。减少动态效果时只显示静态状态。
+  if (!reduced && readId && (!running || running.id !== readId)) startReadSweep(readId);
 
-  /**
-   * Reading, made watchable.
-   *
-   * Snapshotting is most of what an agent does and it dispatches no input at
-   * all, so a window where the agent was reading showed a cursor parked in a
-   * corner under a badge that said "reading" — true, but never *what*. The
-   * sweep walks the cursor along the lines that are actually on screen, marking
-   * each as it passes and naming it in the badge, so someone watching can
-   * follow what the agent took in.
-   *
-   * It runs entirely inside the page: a round trip per line would cost more
-   * than the snapshot it illustrates, and the heredoc that triggered it has
-   * usually exited before the last line is drawn. That also means it must give
-   * up on its own — the sweep object is the only handle anything has on it.
-   */
   function startReadSweep(id) {
     const sweep = { id, done: false };
     host.__egoSweep = sweep;
@@ -1109,6 +877,7 @@ function renderOverlay(payload) {
       // still going when the agent acts again would only ever be interrupted.
       if (index >= lines.length || spent > 2400) {
         sweep.done = true;
+        showForAction(false);
         pointer.style.transitionDuration = "";
         pointer.style.transitionTimingFunction = "";
         return;
@@ -1125,7 +894,8 @@ function renderOverlay(payload) {
       pointer.style.transitionDuration = "100ms";
       pointer.style.transform =
         "translate3d(" + line.x + "px," + baseline + "px,0)";
-      setBadgeText(payload.name + " · reading “" + snip(line.text) + "”");
+      showForAction(false);
+      badge.style.transitionDuration = "100ms";
       placeBadge(line.x - window.scrollX, baseline - window.scrollY);
 
       setTimeout(() => {
@@ -1135,6 +905,8 @@ function renderOverlay(payload) {
         pointer.style.transform =
           "translate3d(" + (line.x + line.width) + "px," + baseline + "px,0)";
 
+        badge.style.transitionDuration = scanMs + "ms";
+        placeBadge(line.x + line.width - window.scrollX, baseline - window.scrollY);
         const band = document.createElement("div");
         band.className = "band read";
         band.style.height = line.height + "px";
@@ -1226,96 +998,33 @@ function renderOverlay(payload) {
     return found.sort((a, b) => a.y - b.y || a.x - b.x);
   }
 
-  /** Short enough for a badge that is drawn into every screenshot. */
+  /** 限制提示长度，避免长任务占满整行。 */
   function snip(text) {
     const value = String(text || "").replace(/\s+/g, " ").trim();
     return value.length > 44 ? value.slice(0, 43) + "…" : value;
   }
 
-  /**
-   * The label, swapped without a jump cut.
-   *
-   * Written synchronously — anything reading the badge sees the new text on the
-   * next tick, and only the fade is deferred. The animation is restarted by hand
-   * because a swap arriving mid-fade would otherwise inherit whatever opacity
-   * the last one had reached and never brighten.
-   */
   function setBadgeText(next) {
     const text = shadow.getElementById("text");
-    if (text.textContent === next) return;
-    text.textContent = next;
-    text.style.animation = "none";
-    void text.offsetWidth;
-    text.style.animation = "";
+    if (text.textContent !== next) text.textContent = next;
   }
 
-  /**
-   * Where the label goes, in viewport coordinates: what matters is where the
-   * cursor currently sits on screen, not where on the page it is marking.
-   *
-   * Near an edge the badge flips back over the cursor, so the label is never the
-   * thing that gets clipped. Past the edge — the cursor scrolled out of view
-   * entirely — it stops following and docks, because a label that leaves with
-   * the cursor tells a watcher nothing about what is still happening.
-   */
+  // 量实际气泡宽高，优先放在箭头右下。窄栏中不够放时翻到另一侧，再限制在视口以内。
   function placeBadge(atX, atY) {
-    const outY = atY < 4 ? "↑" : atY > window.innerHeight - 4 ? "↓" : "";
-    const outX = atX < 4 ? "←" : atX > window.innerWidth - 4 ? "→" : "";
-    // Vertical first: pages scroll that way, so it is the direction that
-    // actually carries the cursor off screen.
-    const away = outY || outX;
-    hint.textContent = away;
-
-    // #layer already carries -scroll, so a viewport target has to be written
-    // back into page coordinates to survive it.
-    const toPage = (x, y) =>
-      "translate(" +
-      Math.round(x + window.scrollX) +
-      "px," +
-      Math.round(y + window.scrollY) +
-      "px)";
-
-    if (!away) {
-      // Trailing the cursor at the offset it used to sit at as a child of it,
-      // then flipped back over it near an edge so the label is never the thing
-      // that gets clipped.
-      badge.classList.remove("docked");
-      badge.style.transform =
-        toPage(atX + 20, atY + 22) +
-        (atX + 340 > window.innerWidth ? " translateX(calc(-100% - 40px))" : "") +
-        (atY + 70 > window.innerHeight ? " translateY(-60px)" : "");
-      return;
-    }
-
-    // Parked against the edge the cursor left by, and held there while the page
-    // keeps moving under it.
-    const width = badge.offsetWidth || 240;
-    const dockX = Math.min(Math.max(atX, 12), Math.max(12, window.innerWidth - width - 12));
-    const dockY = Math.min(Math.max(atY, 12), Math.max(12, window.innerHeight - 40));
-    badge.classList.add("docked");
-    badge.style.transform = toPage(dockX, dockY);
+    const outY = atY < 0 ? "↑" : atY > window.innerHeight ? "↓" : "";
+    const outX = atX < 0 ? "←" : atX > window.innerWidth ? "→" : "";
+    hint.textContent = outY || outX;
+    const width = badge.offsetWidth;
+    const height = badge.offsetHeight;
+    const edge = 8;
+    const x = atX + 18 + width + edge <= window.innerWidth ? atX + 18 : atX - width - 10;
+    const y = atY + 17 + height + edge <= window.innerHeight ? atY + 17 : atY - height - 10;
+    const left = Math.max(edge, Math.min(window.innerWidth - width - edge, x));
+    const top = Math.max(edge, Math.min(window.innerHeight - height - edge, y));
+    badge.style.transform = `translate3d(${Math.round(left + window.scrollX)}px,${Math.round(top + window.scrollY)}px,0)`;
   }
 
-  /** The page's own cursor for this element is the honest source of shape. */
-  function shapeFor(element) {
-    if (!element) return "arrow";
-    const style = getComputedStyle(element).cursor;
-    if (style === "pointer") return "hand";
-    if (style === "text" || style === "vertical-text") return "beam";
-    return "arrow";
-  }
-
-  function showShape(root, id) {
-    for (const shape of root.querySelectorAll("svg.shape")) {
-      shape.classList.toggle("on", shape.id === id);
-    }
-  }
-
-  /**
-   * A short name for the thing under the cursor. Deliberately never reads an
-   * input's value: the agent types passwords into these, and the badge is drawn
-   * into every screenshot.
-   */
+  // 仅历史记录使用操作目标的简短描述，不读取输入值。
   function describe(element) {
     if (!element) return "";
     const candidates = [

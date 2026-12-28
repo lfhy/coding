@@ -169,6 +169,39 @@ async function verifyScreenshots(app, screenshot, id, cwd) {
   assert.deepEqual(after, { size, scroll: 600, resizes: [] }, 'taking a screenshot must not resize or scroll the live page')
 }
 
+/** 通过隔离 Host 的真实 browser_hover 工具验证注入、点击穿透和页面端空闲淡出。 */
+async function verifyAgentPointer(app, fixture, id) {
+  const read = () => webPageScript(app, id, `(() => {
+    const host = document.getElementById('ego-agent-cursor-overlay')
+    const root = host?.__egoShadow
+    const marker = root?.getElementById('marker')
+    const badge = root?.getElementById('badge')
+    const svg = root?.getElementById('arrow')
+    const target = document.getElementById('capture-marker')
+    if (!marker || !badge || !svg || !target) return null
+    const point = svg.getBoundingClientRect()
+    const box = badge.getBoundingClientRect()
+    return {
+      idle: host.__egoIdle, opacity: getComputedStyle(marker).opacity,
+      foreground: svg.firstElementChild.getAttribute('fill'),
+      through: document.elementFromPoint(point.x + 2, point.y + 2) === target,
+      within: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+    }
+  })()`)
+  await Promise.all([
+    fixture.hoverMarker(sessionId),
+    until(async () => {
+      const pointer = await read()
+      return pointer && !pointer.idle && pointer.opacity === '1' && pointer.through
+        && pointer.within && pointer.foreground === '#0b0b0c'
+    }, 'visible Agent pointer on the real hover target', 16_000),
+  ])
+  await until(async () => {
+    const pointer = await read()
+    return pointer?.idle && pointer.opacity === '0' && pointer.through
+  }, 'Agent pointer idle fade', 4500)
+}
+
 async function selectSession(page, name) {
   // 窄窗口可能收起左栏；重新打开会话列表，但不刷新当前工作台。
   const expand = page.getByRole('button', { name: /^(展开侧边栏|Expand sidebar)$/u })
@@ -524,6 +557,7 @@ async function main() {
     const id = await fixtureView(app, `${origin}/`, link)
     assert.ok(id, 'screenshot must be taken on the foreground native page')
     await verifyScreenshots(app, screenshot, id, cwd)
+    await verifyAgentPointer(app, screenshot, id)
     await verifyTerminalClearance(app, page, `${origin}/`, id)
 
     await selectSession(page, otherTitle)
@@ -543,7 +577,7 @@ async function main() {
     assert.equal(popup.length, 0, 'link must not open an independent Electron window')
     assert.equal(page.url(), `${origin}/`, 'desktop Host renderer must remain open')
     passed = true
-    console.log('PASS: native Assistant link, viewport and element screenshots, terminal clearance at 80%, 100%, 115%, two simultaneous native pages, and Session-specific right sidebar')
+    console.log('PASS: native Assistant link, actual Agent hover and idle fade, viewport and element screenshots, terminal clearance at 80%, 100%, 115%, two simultaneous native pages, and Session-specific right sidebar')
   } finally {
     const browserPid = await statePid(join(browserState, 'browser.json')).catch(() => -1)
     const workerPid = await statePid(join(browserState, 'ego-cast.json')).catch(() => -1)

@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 
 const loopback = '127.0.0.1'
-const toolName = 'browser_screenshot'
 const provider = 'native-screenshot-fixture'
 const model = 'native-screenshot-model'
 const credentialRef = 'NATIVE_SCREENSHOT_FIXTURE_KEY'
@@ -47,7 +46,7 @@ function hasPrompt(message, prompt) {
     && message.content.some(block => block?.type === 'text' && block.text === prompt))
 }
 
-/** 宿主会重放待审批请求；只回送已由会话历史核对的本次截图审批。 */
+/** 宿主会重放待审批请求；只回送已由会话历史核对过目标与参数的本次截图或固定标记悬停审批。 */
 async function approveScreenshot(page, expected) {
   return page.evaluate(async ({ origin, sessionId, approvalId, callId, toolName }) => {
     if (location.origin !== origin) return 'host-changed'
@@ -158,8 +157,9 @@ export function createScreenshotToolFixture({ rpc, until }) {
         // 非测试回合（例如会话命名）不能触发工具。
         sendCompletion(response, { content: '截图测试' }, 'stop')
       } else if (!capture.called) {
+        const { toolName } = capture
         assert.ok(Array.isArray(tools) && tools.some(tool => tool?.function?.name === toolName),
-          '真实 Host 请求未提供 browser_screenshot')
+          `真实 Host 请求未提供 ${toolName}`)
         capture.called = true
         sendCompletion(response, { tool_calls: [{ index: 0, id: capture.id, type: 'function',
           function: { name: toolName, arguments: JSON.stringify(capture.args) } }] }, 'tool_calls')
@@ -180,14 +180,17 @@ export function createScreenshotToolFixture({ rpc, until }) {
   /**
    * 对已挂载的测试页执行真实截图；调用方负责检查 PNG 像素、尺寸和页面事件。
    * @param {object} options `sessionId` 属于当前隔离 Host；可指定 `selector` 和工作区内不存在的 `path`。
-   * @returns 回合结算后返回实际落盘路径、持久图片引用及工具的 JSON 结果；断言失败时拒绝。
+   * @param {boolean} checkPointer 是否只悬停在固定的本地测试标记上。
+   * @returns 截图回合返回实际落盘路径、持久图片引用及工具结果；固定悬停只检查回合。
    */
-  async function capture({ sessionId, selector, path }) {
+  async function capture({ sessionId, selector, path }, checkPointer = false) {
+    const toolName = checkPointer ? 'browser_hover' : 'browser_screenshot'
     assert.ok(hostPage !== undefined, '请先准备隔离截图模型')
     assert.ok(new URL(hostPage.url()).origin === hostOrigin, '截图 RPC 页面已离开隔离 Host')
     assert.ok(active === undefined, '截图回合必须顺序执行')
     const id = `call_${randomUUID().replaceAll('-', '')}`
-    const run = { id, prompt: `为截图测试采集当前页面。${id}`, args: {
+    const prompt = checkPointer ? `将指针悬停在本地测试标记上。${id}` : `为截图测试采集当前页面。${id}`
+    const run = { id, toolName, prompt, args: checkPointer ? { selector: '#capture-marker' } : {
       ...selector === undefined ? {} : { selector }, ...path === undefined ? {} : { path },
     }, called: false, finished: false, requests: 0 }
     active = run
@@ -222,7 +225,7 @@ export function createScreenshotToolFixture({ rpc, until }) {
           && typeof event.data.id === 'string' && event.data.id)
         if (!turn && !approved && call && ask && ask.seq > call.seq && !events.some(event =>
           event.type === 'approval/decided' && event.data.id === ask.data.id)) {
-          stage = '确认本次截图审批'
+          stage = '确认本次工具审批'
           if (call.data.arguments !== JSON.stringify(run.args)) {
             run.failure = '审批未发送：截图调用参数不符'
             throw new Error(run.failure)
@@ -243,14 +246,19 @@ export function createScreenshotToolFixture({ rpc, until }) {
       stage = '验证截图结果'
       const calls = events.filter(event => event.type === 'tool/call' && event.seq < turn.seq)
       assert.ok(calls.length === 1 && calls[0].data.name === toolName && calls[0].data.callId === run.id,
-        '回合必须只调用本次真实截图工具')
-      assert.ok(calls[0].data.arguments === JSON.stringify(run.args), '工具调用必须使用指定的截图参数')
+        '回合必须只调用本次目标工具')
+      assert.ok(calls[0].data.arguments === JSON.stringify(run.args), '工具调用必须使用隔离测试指定的参数')
       const block = events.filter(event => event.type === 'tool/result' && event.seq < turn.seq)
         .flatMap(event => event.data.message.content)
         .find(content => content.type === 'tool-result' && content.toolCallId === calls[0].data.callId)
       assert.ok(block, '历史缺少本次截图工具结果')
       const text = block.content.find(content => content.type === 'text')?.text
       assert.ok(block.isError === false, screenshotFailure(text))
+      if (checkPointer) {
+        assert.equal(turn.data.reason.kind, 'completed', '本地指针回合未正常结束')
+        assert.ok(run.finished, '本地模型必须收到指针工具的结果')
+        return
+      }
       let result
       try { result = JSON.parse(text) }
       catch { throw new Error('截图工具结果不是有效的 JSON') }
@@ -274,5 +282,9 @@ export function createScreenshotToolFixture({ rpc, until }) {
     }
   }
 
-  return { prepare, handleRequest, capture }
+  return {
+    prepare, handleRequest,
+    capture: options => capture(options),
+    hoverMarker: sessionId => capture({ sessionId }, true),
+  }
 }
