@@ -58,27 +58,21 @@ interface ConfigRefresh {
 }
 
 interface ConfigRegistration {
-  watcher: FSWatcher
+  close(): Promise<void>
 }
 
-async function findWatchRoot(filename: string): Promise<{ filename: string; root: string; depth: number }> {
+async function canonicalConfigPath(filename: string): Promise<string> {
   let root = dirname(filename)
-  let depth = 0
   while (true) {
     try {
       if (!(await stat(root)).isDirectory()) throw new Error(`config watch parent is not a directory: ${root}`)
       const canonicalRoot = await realpath(root)
-      return {
-        filename: resolve(canonicalRoot, relative(root, filename)),
-        root: canonicalRoot,
-        depth,
-      }
+      return resolve(canonicalRoot, relative(root, filename))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       const parent = dirname(root)
       if (parent === root) throw error
       root = parent
-      depth += 1
     }
   }
 }
@@ -134,54 +128,54 @@ class Hmr extends Service {
   async registerConfig(filename: string, refresh: () => Promise<void> | void): Promise<() => Promise<void>> {
     if (!this.watcher) throw new Error('HMR is not active')
     filename = resolve(this.baseDir, filename)
-    const target = await findWatchRoot(filename)
-    const watchFilename = target.filename
-    if (this.configs.has(watchFilename)) throw new Error(`config path already registered: ${filename}`)
+    const target = await canonicalConfigPath(filename)
+    if (this.configs.has(target)) throw new Error(`config path already registered: ${filename}`)
 
-    const { root, depth } = target
-    const watcher = watch(root, {
-      ...this.config,
-      cwd: undefined,
-      depth,
-      ignored: undefined,
-      ignoreInitial: false,
-    })
-    const registration = { watcher }
-    this.configs.set(watchFilename, registration)
-    const onChange = (path: string) => {
-      const observed = resolve(path)
-      if (observed !== filename && observed !== watchFilename) return
+    // 只检查指定文件，不遍历工作区。原子替换可能保留长度，需同时比较文件身份和纳秒时间。
+    const revision = async () => {
+      try {
+        const info = await stat(target, { bigint: true })
+        return `${info.dev}/${info.ino}/${info.size}/${info.mtimeNs}/${info.ctimeNs}`
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+        throw error
+      }
+    }
+    let closed = false
+    let timer: NodeJS.Timeout | undefined
+    let latest: string | undefined
+    let pending: Promise<void> | undefined
+    const registration: ConfigRegistration = {
+      close: async () => {
+        closed = true
+        clearInterval(timer)
+        await pending
+        await this.configRefreshes.get(registration)?.running
+      },
+    }
+    this.configs.set(target, registration)
+    const check = async () => {
+      const next = await revision()
+      if (closed || latest === next) return
+      latest = next
       this.refreshConfig(registration, filename, refresh)
     }
-    watcher.on('add', onChange)
-    watcher.on('change', onChange)
-    watcher.on('unlink', onChange)
-
-    const ready = Promise.withResolvers<void>()
-    let readyState: 'pending' | 'resolved' | 'rejected' = 'pending'
-    watcher.once('ready', () => {
-      readyState = 'resolved'
-      ready.resolve()
-    })
-    watcher.on('error', (error) => {
-      if (readyState === 'pending') {
-        readyState = 'rejected'
-        ready.reject(error)
-      } else {
-        this.ctx.logger.warn(error)
-      }
-    })
-
     try {
-      await ready.promise
+      await check()
+      if (!closed) {
+        timer = setInterval(() => {
+          if (pending || closed) return
+          pending = check().catch(error => this.ctx.logger.warn(error)).finally(() => { pending = undefined })
+        }, this.config.interval ?? 100)
+        timer.unref()
+      }
       return this.ctx.effect(() => async () => {
-        if (this.configs.get(watchFilename) === registration) this.configs.delete(watchFilename)
-        await watcher.close()
-        await this.configRefreshes.get(registration)?.running
+        if (this.configs.get(target) === registration) this.configs.delete(target)
+        await registration.close()
       }, 'hmr.registerConfig()')
     } catch (error) {
-      this.configs.delete(watchFilename)
-      await watcher.close()
+      this.configs.delete(target)
+      await registration.close()
       throw error
     }
   }
@@ -199,7 +193,7 @@ class Hmr extends Service {
   async* [Service.init]() {
     yield async () => {
       await this.watcher?.close()
-      await Promise.allSettled([...this.configs.values()].map(registration => registration.watcher.close()))
+      await Promise.allSettled([...this.configs.values()].map(registration => registration.close()))
       this.configs.clear()
       await Promise.allSettled([...this.refreshTasks])
     }
