@@ -707,35 +707,44 @@ export class ContinuousModeService {
     if (session.transient || this.isDelegatedAgent(agent) || session.header.parentSession !== undefined) return
     if (session.events.some(event => event.type === 'turn/start' || event.type === 'request/header' || event.type === 'image-gen/created'
       || event.type === 'goal/change')) return
+    // 旧版在空白页点亮 ∞ 就会启动计时并接管团队和档位。只释放未开始的手动等待记录。
+    const rec = this.records.get(agent.id)
+    if (rec) {
+      if (rec.goalId !== undefined || rec.phase !== WORK_PHASE || rec.automatic || rec.iteration || rec.roundsBanked) return
+      this.stopRecord(agent, agent.id, 'disabled')
+      this.lastStops.delete(agent.id)
+      this.queueSave()
+    }
     this.blankAgents.add(agent)
   }
 
   /**
-   * 判断空白会话能否沿用持续模式偏好。已存在的运行或停止记录优先。
+   * 空白会话跟随最新手动偏好。之前在这张空白页上关闭过模式，不会锁住下次新对话。
    * @param agent 当前会话的 Agent，尚未恢复时为空。
    * @returns 是否应在首次真人输入时启动新的持续任务。
    */
   inheritsPersistent(agent) {
     return this.defaults.persistent && this.blankAgents.has(agent) && this.supportsBlindReview()
-      && !this.records.has(agent.id) && !this.suppressed.has(agent.id) && !this.lastStops.has(agent.id)
+      && !this.records.has(agent.id)
   }
 
   /**
    * 领取第一条真人输入时，在组装提示词前同步固定两项选择，此时才开始持续任务计时。
    * @param payload 输入被领取时的会话、消息和轮次。
-   * @returns 无返回值。首步会等待持续模式的异步准备。
+   * @returns 开启持续模式时返回首步需等待的准备任务，其他情况下返回 undefined。
    */
   claimModes({ agent, message, turn }) {
     if (!this.blankAgents.has(agent)) return
     const persistent = this.inheritsPersistent(agent)
     this.blankAgents.delete(agent)
     if (turn !== 1 || message.source.kind !== 'user') return
-    if (this.fastMode.enabled(agent.session, this.defaults.fastMode)) this.fastMode.set(agent.session, true)
+    this.fastMode.set(agent.session, this.defaults.fastMode)
     if (!persistent) return
     const start = this.changeEnabled(agent.id, true, 'inherited')
     this.startingModes.set(agent, start)
     start.catch(error => this.logger.warn?.(`[continuous-mode] could not start persistent mode: ${errorText(error)}`))
       .finally(() => { this.startingModes.delete(agent) })
+    return start
   }
 
   registerTool() {
@@ -2102,12 +2111,14 @@ export class ContinuousModeService {
 
   async status(sessionId) {
     await this.ready
-    const rec = this.records.get(sessionId)
     const agent = this.agents.get(sessionId)
+    // 切到另一张空白页时，先等已经提交的手动偏好落盘。失败时继续显示上一次成功的值。
+    if (this.blankAgents.has(agent)) await this.writeChain.catch(() => {})
+    const rec = this.records.get(sessionId)
     const inherited = this.inheritsPersistent(agent)
     const goal = agent ? this.goals.get(agent) : undefined
     const companion = await this.inspectCompanion()
-    const stop = rec ? null : this.lastStops.get(sessionId) ?? null
+    const stop = rec || inherited ? null : this.lastStops.get(sessionId) ?? null
     const reviewing = Boolean(rec?.reviewing)
     const waiting = Boolean(
       rec
@@ -2118,7 +2129,7 @@ export class ContinuousModeService {
       sessionId,
       enabled: Boolean(rec) || inherited,
       fastMode: Boolean(agent && !this.isDelegatedAgent(agent)
-        && this.fastMode.enabled(agent.session, this.blankAgents.has(agent) && this.defaults.fastMode)),
+        && (this.blankAgents.has(agent) ? this.defaults.fastMode : this.fastMode.enabled(agent.session))),
       waiting: waiting || inherited,
       paused: rec?.suspended === true,
       phase: rec?.phase ?? (inherited ? WORK_PHASE : null),
@@ -2351,11 +2362,38 @@ export class ContinuousModeService {
     }
   }
 
+  /** 保存手动闪电偏好。空白会话直到领取输入才记录最终选择。 */
+  async setFastMode(sessionId, enabled) {
+    await this.ready
+    if (this.disposed) throw new HttpError(503, 'continuous mode service is stopping')
+    const agent = this.agents.get(sessionId)
+    if (!agent || agent.session.transient) throw new HttpError(404, 'session is not active')
+    if (this.isDelegatedAgent(agent)) throw new HttpError(403, 'fast mode is unavailable for delegated agents')
+    await this.persist({ fastMode: enabled })
+    if (!this.blankAgents.has(agent)) this.fastMode.set(agent.session, enabled)
+    return this.status(sessionId)
+  }
+
   async setEnabled(sessionId, enabled, options = {}) {
     await this.ready
     const origin = options.origin === 'auto' ? 'auto' : 'manual'
-    const result = await this.changeEnabled(sessionId, enabled, origin)
     const agent = this.agents.get(sessionId)
+    if (origin === 'manual' && this.blankAgents.has(agent) && !this.records.has(sessionId)) {
+      if (this.disposed) throw new HttpError(503, 'continuous mode service is stopping')
+      if (enabled && !this.supportsBlindReview()) {
+        throw new HttpError(503, 'native independent reviewer is unavailable; persistent mode was not enabled')
+      }
+      // 这里只保存预览，避免为没有发送过消息的工作区提前建立持续任务。
+      const suppressed = !enabled && this.suppressAutomatic(sessionId)
+      try {
+        await this.persist({ persistent: enabled })
+      } catch (error) {
+        if (suppressed) this.suppressed.delete(sessionId)
+        throw error
+      }
+      return this.status(sessionId)
+    }
+    const result = await this.changeEnabled(sessionId, enabled, origin)
     if (origin === 'manual' && result.enabled === enabled && agent && !agent.session.transient && !this.isDelegatedAgent(agent)) {
       await this.persist({ persistent: enabled })
     }
@@ -2381,7 +2419,7 @@ export class ContinuousModeService {
         throw new HttpError(409, 'automatic enabling is not allowed in this session')
       }
       let changed = false
-      if (origin === 'manual' && this.suppressed.delete(sessionId)) changed = true
+      if (origin !== 'auto' && this.suppressed.delete(sessionId)) changed = true
       this.lastStops.delete(sessionId)
       let rec = this.records.get(sessionId)
       if (!rec) {
@@ -2473,20 +2511,8 @@ export class ContinuousModeService {
         const body = await readJsonBody(request)
         const sessionId = validateSessionId(body.sessionId)
         if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean')
-        if (fast) {
-          await this.ready
-          if (this.disposed) throw new HttpError(503, 'continuous mode service is stopping')
-          const agent = this.agents.get(sessionId)
-          if (!agent || agent.session.transient) throw new HttpError(404, 'session is not active')
-          if (this.isDelegatedAgent(agent)) throw new HttpError(403, 'fast mode is unavailable for delegated agents')
-          const previous = this.fastMode.enabled(agent.session, this.blankAgents.has(agent) && this.defaults.fastMode)
-          await this.persist({ fastMode: body.enabled })
-          this.fastMode.set(agent.session, body.enabled, previous)
-          writeJson(response, 200, { ok: true, state: await this.status(sessionId) })
-        } else {
-          const state = await this.setEnabled(sessionId, body.enabled)
-          writeJson(response, 200, { ok: true, state })
-        }
+        const state = fast ? await this.setFastMode(sessionId, body.enabled) : await this.setEnabled(sessionId, body.enabled)
+        writeJson(response, 200, { ok: true, state })
         return
       }
       if (path === `${API_PREFIX}/control`) {
@@ -2590,7 +2616,7 @@ export async function apply(ctx, config: ContinuousModeConfig = {}) {
   ctx.inject(['webServer'], (webCtx) => {
     for (const agent of service.agents.roots()) service.trackBlank(agent)
     webCtx.on('agent/session-start', ({ agent }) => service.trackBlank(agent))
-    webCtx.on('agent/inbox/claimed', payload => service.claimModes(payload))
+    webCtx.on('agent/inbox/claimed', payload => { service.claimModes(payload) })
     webCtx.on('agent/pre-step', async ({ agent }, next) => {
       const pending = service.startingModes.get(agent)
       if (pending) await pending

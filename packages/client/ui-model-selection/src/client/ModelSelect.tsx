@@ -338,7 +338,8 @@ export function ModelSelect(
   const triggerEffort = modeActive ? mode.label : effortLabel
   const triggerLabel = triggerEffort === undefined ? modelLabel : `${modelLabel} · ${triggerEffort}`
   const visibleTriggerLabel = open ? t('trigger.strength') : modelLabel
-  const triggerLabelExtension = renderChildren('conversation.input.model.label', {
+  // 冷恢复时 session.models 会先挂载会话 Agent，完成后模式扩展才能读到它的真实开关。
+  const triggerLabelExtension = state.current === null ? null : renderChildren('conversation.input.model.label', {
     model: { name: modelLabel }, placement: 'trigger', onModeChange: setMode, refreshModel: load,
   })
   const triggerAria = currentChoice === undefined

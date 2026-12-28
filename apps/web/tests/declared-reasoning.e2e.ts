@@ -1,5 +1,5 @@
 // 通过真实模型菜单、会话与请求组装验证推理档位和模式。仅用本地适配器接收模型请求。
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { Browser, Locator, Page } from 'playwright'
@@ -671,6 +671,64 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     }
     expect(tripwire.pageErrors).toEqual([])
   }, 90_000)
+
+  it('跨工作区复用关闭过闪电和 ∞ 的空白页，预览和首条请求都使用最新偏好', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-mode-reuse'))
+    const sidebar = page.locator('#dsh-layout-sidebar')
+    await sidebar.getByRole('tab', { name: '工作', exact: true }).click()
+    const trigger = page.getByRole('button', { name: /^选择模型，当前/ })
+    const effort = page.getByRole('dialog', { name: '推理等级与当前模型' })
+    const fast = effort.getByRole('button', { name: '快速模式' })
+    const slider = effort.getByRole('slider')
+    const settled = () => expect.poll(() => effort.getAttribute('aria-busy')).toBe('false')
+    const openBlank = async (title: string) => {
+      await sidebar.getByRole('treeitem', { name: title, exact: true }).hover()
+      await sidebar.getByRole('button', { name: `在“${title}”中新建会话` }).click()
+      await expect.poll(() => page.getByRole('button', { name: '选择工作区', exact: true }).textContent()).toContain(title)
+      await trigger.click()
+      await settled()
+    }
+    const toggleBoth = async (enabled: boolean) => {
+      await fast.click()
+      await settled()
+      await slider.press(enabled ? 'End' : 'ArrowLeft')
+      await settled()
+      expect(await fast.getAttribute('aria-pressed')).toBe(String(enabled))
+      expect(await slider.getAttribute('aria-valuetext') === 'Persistent').toBe(enabled)
+    }
+    const workspaces = await Promise.all(['draft-a', 'draft-b'].map(async (title) => {
+      const path = join(scaffold.workspaceCwd, title)
+      await mkdir(path)
+      return scaffold.ctx.workspaceRegistry.create(path, title)
+    }))
+    await openBlank('draft-a')
+    await toggleBoth(true)
+    await toggleBoth(false)
+    await page.keyboard.press('Escape')
+    const original = workspaces[0]!.sessionIds[0]!
+    const agent = scaffold.ctx.agents.get(original)!
+    expect(agent.session.events.some(event => event.type === 'fast-mode/change')).toBe(false)
+    await openBlank('draft-b')
+    await toggleBoth(true)
+    await page.keyboard.press('Escape')
+    await openBlank('draft-a')
+    expect(workspaces[0]!.sessionIds).toEqual([original])
+    await expect.poll(() => fast.getAttribute('aria-pressed')).toBe('true')
+    await expect.poll(() => slider.getAttribute('aria-valuetext')).toBe('Persistent')
+    await page.keyboard.press('Escape')
+    await sidebar.getByRole('button', { name: '新建对话', exact: true }).click()
+    await expect.poll(() => trigger.textContent()).toContain('Persistent')
+    const before = adapter.prompts.length
+    const input = page.locator('textarea:visible:enabled').first()
+    await input.fill('验证复用空白会话')
+    await input.press('Enter')
+    await expect.poll(() => adapter.prompts.length, { timeout: 15_000 }).toBe(before + 1)
+    await agent.whenIdle()
+    const prompt = foldRequestHeader(agent.session.events)?.system
+    expect(prompt).toContain((await readFile(join(SNAPSHOT_DIR, 'fast-mode.expected.md'), 'utf8')).trim())
+    expect(prompt).toContain('## Persistent quality mode — autonomous objective setup')
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
 
   it('matches the refreshed accessible snapshot', async () => {
     await compareOrRefreshGolden(UI_EXPECTED, effortSnapshot, MODE)

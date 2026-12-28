@@ -137,7 +137,7 @@ window.__ModuleLoader__.load({
           }
         }
 
-        publish(status)
+        // 首次应答前没有可操作的开关状态，不能把本地占位值当成用户选择。
         void poll()
         return () => {
           active = false

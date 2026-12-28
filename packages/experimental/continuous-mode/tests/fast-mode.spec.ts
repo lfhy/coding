@@ -6,15 +6,12 @@ import { FastMode } from '../src/fast-mode.ts'
 import * as companion from '../src/invariant.ts'
 
 describe('快速模式的会话状态', () => {
-  it('空白预览不会固化偏好，手动关闭后以会话日志为准', () => {
+  it('没有记录时默认关闭，重复关闭不产生多余的事件', () => {
     const mode = new FastMode()
     const session = Session.create(SessionId('preview'))
-    expect(mode.enabled(session, false)).toBe(false)
-    expect(mode.enabled(session, true)).toBe(true)
+    expect(mode.enabled(session)).toBe(false)
+    mode.set(session, false)
     expect(session.events).toHaveLength(0)
-    mode.set(session, false, true)
-    expect(new FastMode().enabled(Session.create(session.id, session.events), true)).toBe(false)
-    expect(session.events).toMatchObject([{ type: 'fast-mode/change', data: { enabled: false } }])
   })
 
   it('选择只记录一次，恢复后保留开关，不添加对话消息或影响其他会话', () => {

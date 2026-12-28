@@ -106,7 +106,7 @@ function okResponse(body: unknown) {
   return { ok: true, json: async () => body } as Response
 }
 
-function renderMenu(initialEnabled = false, phase = 'work') {
+function renderMenu(initialEnabled = false, phase = 'work', initial = directoryState()) {
   let enabled = initialEnabled
   let fastMode = false
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -123,7 +123,7 @@ function renderMenu(initialEnabled = false, phase = 'work') {
     })
   })
   vi.stubGlobal('fetch', fetchMock)
-  const directory = createSnapshotStore<ModelDirectoryState>(directoryState())
+  const directory = createSnapshotStore<ModelDirectoryState>(initial)
   const renderSlot: React.ComponentProps<typeof ModelSelect>['renderSlot'] = (name, owner) =>
     React.createElement(name === 'conversation.input.model.options' ? Chip : Label, { ...owner, sessionId: 's1' })
   const load = vi.fn()
@@ -155,8 +155,23 @@ async function slideTo(index: number) {
 }
 
 describe('模型菜单中的持续模式档位', () => {
+  it('冷恢复时等待会话目录就绪，首次收到模式应答前不展示关闭的开关', async () => {
+    const { directory, fetchMock } = renderMenu(true, 'work', {
+      ...directoryState(), current: null, status: 'loading', groups: [],
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    act(() => { directory.set(directoryState()) })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
+    expect(screen.queryByRole('button', { name: '快速模式' })).toBeNull()
+    await screen.findByRole('button', { name: '快速模式' })
+    expect(slider().getAttribute('aria-valuetext')).toBe('Persistent')
+  })
+
   it('把 ∞ 放在模型原生档位之后，预览不提交，松开时只开启持续模式', async () => {
     const { menu, fetchMock, select } = renderMenu()
+    await within(menu).findByRole('button', { name: '快速模式' })
     const input = slider()
     expect(input.max).toBe('3')
     expect(input.value).toBe('2')
@@ -179,7 +194,7 @@ describe('模型菜单中的持续模式档位', () => {
     await slideTo(3)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(select).not.toHaveBeenCalled()
-    const fast = within(menu).getByRole('button', { name: '快速模式' })
+    const fast = await within(menu).findByRole('button', { name: '快速模式' })
     await act(async () => {
       fast.focus()
       fireEvent.click(fast)
@@ -248,7 +263,7 @@ describe('模型菜单中的持续模式档位', () => {
 
   it.each([true, false])('切换失败时保持模式、档位和弹层，原持续状态为 %s', async (enabled) => {
     const { menu, fetchMock, select } = renderMenu(enabled)
-    if (enabled) await within(menu).findByText('Persistent')
+    await within(menu).findByRole('button', { name: '快速模式' })
     fetchMock.mockRejectedValueOnce(new Error('连接失败'))
     await slideTo(enabled ? 1 : 3)
     expect(slider().title).toBe('连接失败')
@@ -293,7 +308,7 @@ describe('模型菜单中的持续模式档位', () => {
 
   it('闪电独立控制快速模式，切换持续模式时保持点亮，不提交模型档位', async () => {
     const { menu, fetchMock, select } = renderMenu()
-    const fast = within(menu).getByRole('button', { name: '快速模式' })
+    const fast = await within(menu).findByRole('button', { name: '快速模式' })
     expect(fast.getAttribute('aria-pressed')).toBe('false')
     fireEvent.focus(fast)
     expect(screen.getByRole('tooltip').textContent).toBe('1.5 倍速度\n用量更多')

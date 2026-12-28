@@ -39,6 +39,58 @@ async function fixture() {
 }
 
 describe('新会话的模式偏好', () => {
+  it('复用空白会话时沿用最近的手动选择，首条输入前不启动任务或固化闪电', async () => {
+    const { open, start, stateFile } = await fixture()
+    const service = await start()
+    const first = open(service, 'first')
+    const second = open(service, 'second')
+    await service.setEnabled(first.id, false)
+    await service.setEnabled(second.id, true)
+    await service.setFastMode(second.id, true)
+    expect(await service.status(first.id)).toMatchObject({
+      enabled: true, fastMode: true, waiting: true, elapsedMs: 0, goal: null,
+    })
+    expect(second.session.events).toHaveLength(0)
+    expect(JSON.parse(await readFile(stateFile, 'utf8'))).toMatchObject({
+      sessions: {}, defaults: { fastMode: true, persistent: true },
+    })
+    await service.claimModes({ agent: first, turn: 1, message: { source: { kind: 'user' } } })
+    expect(service.ownsSession(first.id)).toBe(true)
+    expect(first.session.events).toMatchObject([{ type: 'fast-mode/change', data: { enabled: true } }])
+    await service.setFastMode(first.id, false)
+    await service.setEnabled(first.id, false)
+    expect(await service.status(second.id)).toMatchObject({ enabled: false, fastMode: false })
+    expect(second.session.events).toHaveLength(0)
+  })
+
+  it('重启时空白页的旧开关和等待记录不覆盖当前偏好，已经发送的对话仍以自身记录为准', async () => {
+    const { open, start, stateFile } = await fixture()
+    await writeFile(stateFile, JSON.stringify({
+      version: 1, defaults: { fastMode: true, persistent: true },
+      suppressed: ['blank'], lastStops: { blank: { reason: 'disabled', at: 10 } },
+      sessions: { waiting: { startedAt: 1 }, active: { startedAt: 1 } },
+    }))
+    const service = await start()
+    const blank = Session.create(SessionId('blank'))
+    blank.append('fast-mode/change', { enabled: false })
+    const agent = open(service, 'blank', blank)
+    const waiting = Session.create(SessionId('waiting'))
+    waiting.append('fast-mode/change', { enabled: true })
+    const reused = open(service, 'waiting', waiting)
+    const active = Session.create(SessionId('active'))
+    active.append('turn/start', { turn: 1 })
+    open(service, 'active', active)
+    expect(await service.status(agent.id)).toMatchObject({ enabled: true, fastMode: true })
+    expect(await service.status(reused.id)).toMatchObject({ enabled: true, elapsedMs: 0 })
+    await service.setFastMode(agent.id, false)
+    await service.setEnabled(agent.id, false)
+    expect(await service.status(reused.id)).toMatchObject({ enabled: false, fastMode: false })
+    await service.claimModes({ agent: reused, turn: 1, message: { source: { kind: 'user' } } })
+    expect(waiting.events.at(-1)).toMatchObject({ type: 'fast-mode/change', data: { enabled: false } })
+    expect(service.ownsSession(reused.id)).toBe(false)
+    expect(await service.status('active')).toMatchObject({ enabled: true, fastMode: false })
+  })
+
   it('并发保存两项偏好，重启后复用空白会话，且直到第一次输入才写入日志', async () => {
     const { open, start, stateFile } = await fixture()
     const first = await start()
@@ -55,7 +107,7 @@ describe('新会话的模式偏好', () => {
     const agent = open(second, 'blank')
     expect(await second.status('blank')).toMatchObject({ enabled: true, fastMode: true, goal: null })
     await second.setEnabled(agent.id, false)
-    second.claimModes({ agent, turn: 1, message: { source: { kind: 'user' } } })
+    await second.claimModes({ agent, turn: 1, message: { source: { kind: 'user' } } })
     expect(agent.session.events).toMatchObject([{ type: 'fast-mode/change', data: { enabled: true } }])
     second.dispose()
     const third = await start()
@@ -79,12 +131,12 @@ describe('新会话的模式偏好', () => {
     ]
     for (const session of sessions) {
       const agent = open(service, session.id, session)
-      service.claimModes({ agent, turn: 1, message: { source: { kind: 'user' } } })
+      await service.claimModes({ agent, turn: 1, message: { source: { kind: 'user' } } })
       expect(await service.status(agent.id)).toMatchObject({ enabled: false, fastMode: false })
       expect(session.events.some(event => event.type === 'fast-mode/change')).toBe(false)
     }
     const scheduled = open(service, 'scheduled')
-    service.claimModes({ agent: scheduled, turn: 1, message: { source: { kind: 'schedule' } } })
+    await service.claimModes({ agent: scheduled, turn: 1, message: { source: { kind: 'schedule' } } })
     expect(await service.status(scheduled.id)).toMatchObject({ enabled: false, fastMode: false })
   })
 
@@ -93,6 +145,7 @@ describe('新会话的模式偏好', () => {
     const service = await start()
     const agent = open(service, 'active')
     await service.setEnabled(agent.id, true)
+    await service.claimModes({ agent, turn: 1, message: { source: { kind: 'user' } } })
     service.stopRecord(agent, agent.id, 'goal-complete', undefined)
     await service.persist()
     expect(await service.status(agent.id)).toMatchObject({ enabled: false })
