@@ -59,8 +59,12 @@ describe('Web 窗口外壳', () => {
     expect(await sidebar.getByRole('button', { name: 'Collapse sidebar', exact: true }).count()).toBe(0)
     // 键盘聚焦即显示提示，Enter 收起侧栏；鼠标点过的入口不再因聚焦重现提示，
     // 所以键盘路径先于点击验证。
+    // 首次打开时外壳先显示，模型配置检查完成前根节点仍可能拒绝聚焦。
+    await page.locator('#root:not([inert]) [data-window-shell]').waitFor({ timeout: 10_000 })
     await toggle.focus()
-    await expect.poll(() => page.getByRole('tooltip', { name: 'Collapse sidebar', exact: true }).count()).toBe(1)
+    expect(await toggle.evaluate(button => button === document.activeElement)).toBe(true)
+    await expect.poll(() => page.getByRole('tooltip', { name: 'Collapse sidebar', exact: true }).count(),
+      { timeout: 5_000 }).toBe(1)
     await toggle.press('Enter')
     await expect.poll(() => frame.getAttribute('data-sidebar-collapsed')).toBe('true')
     await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(56)
