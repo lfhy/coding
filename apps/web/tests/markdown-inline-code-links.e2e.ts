@@ -213,10 +213,13 @@ describe('web e2e: Markdown inline-code links', () => {
       { timeout: 30_000 }).toBe(1)
     expect(await error.count()).toBe(0)
     await page.getByRole('link', { name: 'Open preview' }).click()
-    await expect.poll(async () => (await currentPages(SEED_ID)).filter(item => item.url === linkUrl).length,
-      { timeout: 30_000 }).toBe(2)
-    const sameSession = (await currentPages(SEED_ID)).filter(item => item.url === linkUrl)
-    expect(sameSession.some(item => item.targetId !== firstId)).toBe(true)
+    // 新标签的地址与目标标识会分次就绪。在同一份页面列表上核对数量、原标签和新目标。
+    let sameSession: Awaited<ReturnType<typeof currentPages>> = []
+    await expect.poll(async () => {
+      sameSession = (await currentPages(SEED_ID)).filter(item => item.url === linkUrl)
+      const ids = new Set(sameSession.map(item => item.targetId))
+      return { count: sameSession.length, distinct: ids.size, hasFirst: ids.has(firstId!) }
+    }, { timeout: 30_000 }).toEqual({ count: 2, distinct: 2, hasFirst: true })
     await expect.poll(() => workbench.getByRole('tab', { name: 'Chat link preview' }).count(),
       { timeout: 30_000 }).toBe(2)
     expect(page.url()).toBe(shellUrl)

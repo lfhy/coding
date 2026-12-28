@@ -13,7 +13,7 @@
 // seeded-history seed reused verbatim — no new recording).
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { join, sep } from 'node:path'
+import { basename, join, sep } from 'node:path'
 import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
@@ -43,11 +43,7 @@ describe('web e2e: workspace management (create / rename / flat view / hover aff
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
 
-  /**
-   * Raise the region header's directory dialog and drive it to a directory via
-   * the path-edit affordance. Adding is the header button's only action, so
-   * the click lands in the dialog with no menu in between.
-   */
+  /** 通过路径编辑器切换目录，等面包屑已确认目标，再允许新建文件夹或打开。 */
   async function browseTo(path: string): Promise<Locator> {
     await page.getByRole('button', { name: 'Add workspace' }).click()
     const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
@@ -56,6 +52,9 @@ describe('web e2e: workspace management (create / rename / flat view / hover aff
     const pathInput = dialog.locator('input[aria-label="Edit path"]')
     await pathInput.fill(path)
     await pathInput.press('Enter')
+    await pathInput.waitFor({ state: 'detached', timeout: 10_000 })
+    const current = dialog.getByRole('navigation').getByRole('button').last()
+    await expect.poll(() => current.textContent(), { timeout: 10_000 }).toBe(basename(path))
     return dialog
   }
 
