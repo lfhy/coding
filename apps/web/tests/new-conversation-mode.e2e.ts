@@ -63,6 +63,9 @@ describe('新对话页工作与对话入口', () => {
     const topWork = top.getByRole('tab', { name: 'Work', exact: true })
     const topConversation = top.getByRole('tab', { name: 'Conversations', exact: true })
     const input = page.locator('textarea').last()
+    // 首次进入会加载对话预设并启动 Host 会话。等待输入框真正可编辑，不能只看是否启用。
+    const waitForComposer = () => expect.poll(() => input.evaluate((element: HTMLTextAreaElement) =>
+      !element.disabled && !element.readOnly), { timeout: 15_000 }).toBe(true)
     const offsetFromCenter = await top.evaluate((element) => {
       const capsule = element.getBoundingClientRect()
       const content = element.closest('[data-phase="hero"]')!.getBoundingClientRect()
@@ -89,7 +92,7 @@ describe('新对话页工作与对话入口', () => {
       await captureStableAria(page, '[data-phase="hero"]', scaffold.workspaceCwd), MODE)
 
     await topConversation.click()
-    await expect.poll(() => input.evaluate((element: HTMLTextAreaElement) => !element.disabled && !element.readOnly)).toBe(true)
+    await waitForComposer()
     expect(await topConversation.getAttribute('aria-selected')).toBe('true')
     expect(await sidebar.getByRole('tab', { name: 'Conversations', exact: true }).getAttribute('aria-selected')).toBe('true')
     expect(await page.getByRole('button', { name: 'Choose workspace', exact: true }).count()).toBe(0)
@@ -120,11 +123,11 @@ describe('新对话页工作与对话入口', () => {
     await expect.poll(() => sidebar.getByRole('tab', { name: 'Work', exact: true }).getAttribute('aria-selected'), { timeout: 10_000 }).toBe('true')
     await expect.poll(() => input.inputValue()).toBe('Keep this draft while changing the entry mode.')
     await topConversation.click()
-    await expect.poll(() => input.isEnabled()).toBe(true)
+    await waitForComposer()
     await expect.poll(() => input.inputValue()).toBe('Keep this draft while changing the entry mode.')
     expect(await page.getByRole('button', { name: 'Choose workspace', exact: true }).count()).toBe(0)
     await topWork.click()
-    await expect.poll(() => input.isEnabled()).toBe(true)
+    await waitForComposer()
     expect(await input.inputValue()).toBe('Keep this draft while changing the entry mode.')
     await page.reload({ waitUntil: 'load' })
     await top.waitFor({ timeout: 30_000 })
@@ -132,7 +135,7 @@ describe('新对话页工作与对话入口', () => {
     expect(await topWork.getAttribute('aria-selected')).toBe('true')
     await topConversation.click()
     await expect.poll(() => topConversation.getAttribute('aria-selected')).toBe('true')
-    await expect.poll(() => input.evaluate((element: HTMLTextAreaElement) => !element.disabled && !element.readOnly)).toBe(true)
+    await waitForComposer()
     expect(await page.getByRole('button', { name: /mode$/ }).count()).toBe(0)
     const settled = scaffold.whenTurnSettled(30_000)
     await input.fill('Reply with one short sentence and stop.')
