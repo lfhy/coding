@@ -28,6 +28,9 @@
     - button "插件":
       - img
       - text: 插件
+    - button "MCP 连接":
+      - img
+      - text: MCP 连接
     - button "代理池":
       - img
       - text: 代理池
@@ -46,10 +49,21 @@
     - img
     - textbox "搜索模型平台…"
     - button "Free"
-    - button "cerebras 已配置"
-    - button "minimax-cn 已配置"
-    - button "DeepSeek 已配置"
-    - button "Acme Gateway 已配置"
+    - button "cerebras"
+    - button "删除 cerebras":
+      - img
+    - button "minimax-cn"
+    - button "删除 minimax-cn":
+      - img
+    - button "DeepSeek"
+    - button "删除 DeepSeek":
+      - img
+    - button "Acme Gateway"
+    - button "删除 Acme Gateway":
+      - img
+    - button "登录渠道":
+      - img
+      - text: 登录渠道
     - button "连接 ACP":
       - img
       - text: 连接 ACP
@@ -57,7 +71,6 @@
       - img
       - text: 添加渠道
   - main "Acme Gateway":
-    - button "删除"
     - text: API 地址
     - textbox "API 地址":
       - /placeholder: https://gateway.acme.example/v1
@@ -85,6 +98,7 @@
           - text: acme-large
         - textbox "模型名称 1":
           - /placeholder: 模型名称
+          - text: Acme Large
         - img "视觉"
         - img "推理"
         - button "模型设置 1":
@@ -94,5 +108,3 @@
       - button "添加模型":
         - img
         - text: 添加模型
-    - button "取消"
-    - button "保存"

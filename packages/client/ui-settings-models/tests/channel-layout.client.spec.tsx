@@ -364,6 +364,7 @@ describe('channel settings layout', () => {
     fireEvent.change(keyInput, { target: { value: 'key-two' } })
     fireEvent.blur(keyInput)
     await waitFor(() => { expect(set).toHaveBeenCalledWith({ ref: 'DORMANT_API_KEY', value: 'key-two' }) })
+    await waitFor(() => { expect(keyInput.getAttribute('placeholder')).toBe(en.keyStored) })
     expect(mutate).toHaveBeenCalledTimes(1)
 
     // 目录改动即时写入，并沿用上一次成功提交推进后的 revision。
@@ -381,6 +382,24 @@ describe('channel settings layout', () => {
     expect(mutate.mock.calls[1]?.[0].ops).toHaveLength(1)
     expect(screen.queryByText(en.modelsCustomized)).toBeNull()
     expect(screen.queryByRole('button', { name: en.resetModels })).toBeNull()
+    expect(screen.queryByText(en.conflict)).toBeNull()
+  })
+
+  it('保存后立即切换渠道再切回，使用新端点和最新修订号', async () => {
+    const { mutate, controller } = await mount({ dormantConfigured: true })
+    const rail = within(screen.getByRole('complementary', { name: en.provider }))
+    const select = (name: string) => fireEvent.click(rail.getByRole('button', { name }))
+    select('Dormant')
+    const url = () => screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl })
+    fireEvent.change(url(), { target: { value: 'https://updated.test' } })
+    fireEvent.blur(url())
+    await waitFor(() => { expect(controller.store.getSnapshot().namespaces.get('llm-pi-ai')?.revision).toBe(3) })
+    select('Ready')
+    select('Dormant')
+    expect(url().value).toBe('https://updated.test')
+    fireEvent.change(url(), { target: { value: 'https://updated-again.test' } })
+    fireEvent.blur(url())
+    await waitFor(() => { expect(mutate.mock.calls[1]?.[0].expectedRevision).toBe(3) })
     expect(screen.queryByText(en.conflict)).toBeNull()
   })
 

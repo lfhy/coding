@@ -28,6 +28,9 @@
     - button "插件":
       - img
       - text: 插件
+    - button "MCP 连接":
+      - img
+      - text: MCP 连接
     - button "代理池":
       - img
       - text: 代理池
@@ -46,8 +49,15 @@
     - img
     - textbox "搜索模型平台…"
     - button "Free"
-    - button "minimax-cn 已配置"
-    - button "DeepSeek 已配置"
+    - button "minimax-cn"
+    - button "删除 minimax-cn":
+      - img
+    - button "DeepSeek"
+    - button "删除 DeepSeek":
+      - img
+    - button "登录渠道":
+      - img
+      - text: 登录渠道
     - button "连接 ACP":
       - img
       - text: 连接 ACP
@@ -55,8 +65,6 @@
       - img
       - text: 添加渠道
   - main "minimax-cn":
-    - status: 已保存 minimax-cn。
-    - button "删除"
     - text: API 地址
     - textbox "API 地址":
       - /placeholder: https://gateway.minimax.example/v1
@@ -114,5 +122,3 @@
       - button "添加模型" [disabled]:
         - img
         - text: 添加模型
-    - button "取消"
-    - button "保存"

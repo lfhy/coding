@@ -119,7 +119,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const presetRef = useRef(presetChanges)
   presetRef.current = presetChanges
   const modelIdentity = useRef(new Map<number, ModelIdentity>())
-  const [keyCommitted, setKeyCommitted] = useState(false)
+  const [storedKeyRef, setStoredKeyRef] = useState<string>()
   const root = useMemo(() => schema.rehydrate(namespace.schema), [namespace.schema, schema])
   const node = useMemo(() => schema.nodeAtPath(root, settingsPath), [root, schema, settingsPath])
   const fallback = schema.getPath(namespace.value, settingsPath)
@@ -136,6 +136,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   // 旧的整节渠道没有用户生成的路由 ID；其密钥引用和公开端点仍由宿主提供默认。
   const rootChannel = settingsPath.length === 0
   const keyRef = refFor(schema, namespace, settingsPath, props.provider)
+  const keyCommitted = storedKeyRef === keyRef
   // 未编辑时与列表、标题共用目录的生效名称；只在本字段被编辑后写入名称覆盖。
   const channelName = channelNameDraft ?? props.displayName
   const outboundDraft = schema.getPath(draft, ['outbound'])
@@ -303,7 +304,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     if (submittedKey.length > 0) {
       const stored = await api.credentials.set({ ref: keyRef, value: submittedKey })
       if (!stored.result.ok) return stored.result.error.message
-      setKeyCommitted(true)
+      setStoredKeyRef(keyRef)
       setKeyDraft('')
     }
     const presetResult = await saveModelPresetChanges(api, presetViewRef.current,
@@ -450,7 +451,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     }) : inherited
     const keyPlaceholder = keyLocked
       ? t('keyEnvLocked')
-      : keyState?.configured === true && props.credentialRequired !== true
+      : (keyCommitted || keyState?.configured === true) && props.credentialRequired !== true
         ? t('keyStored')
         : t(rootChannel ? 'keyPlaceholder' : 'keyPlaceholderNative')
     // 渠道详情没有操作区：目录每改一次就提交一次，失败诊断留在详情里。

@@ -48,6 +48,11 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
   const settings = () => page.getByRole('main', { name: '设置', exact: true }).first()
   const providerRail = () => settings().getByRole('complementary', { name: '提供方' })
   const provider = (name: string) => providerRail().getByRole('button').filter({ hasText: name }).first()
+  const removal = (name: string) => providerRail().getByRole('button', { name: '删除 ' + name, exact: true })
+  const removeProvider = async (name: string): Promise<void> => {
+    await provider(name).hover()
+    await removal(name).click()
+  }
   const settingsDocument = () => readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8')
   const settingsDocumentIfPresent = async (): Promise<string> => {
     try { return await settingsDocument() } catch (error) {
@@ -86,7 +91,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       if (detail === 'channel') {
         await hit(dialog.getByRole('main').getByRole('button', { name: '提供方' }))
         await hit(dialog.getByRole('textbox', { name: 'API 地址' }), true)
-        await hit(dialog.getByRole('button', { name: '保存', exact: true }))
+        await hit(dialog.getByRole('textbox', { name: 'API 密钥', exact: true }))
         expect(await dialog.getByRole('main').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
       } else {
         const navigation = dialog.getByRole('navigation')
@@ -182,7 +187,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await modelsNav.getAttribute('aria-current')).toBe('true')
     await provider('DeepSeek').waitFor({ timeout: 10_000 })
     await provider('DeepSeek').click()
-    await providerRail().getByRole('button', { name: 'DeepSeek 已配置' }).waitFor({ timeout: 10_000 })
+    await expect.poll(() => provider('DeepSeek').getAttribute('aria-current')).toBe('true')
     for (const dormant of ['anthropic', 'openai', 'minimax-cn', 'amazon-bedrock']) {
       expect(await provider(dormant).count()).toBe(0)
     }
@@ -316,25 +321,27 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await provider('minimax-cn').click()
     await dialog.getByRole('main', { name: 'minimax-cn', exact: true }).waitFor()
     const key = dialog.getByLabel('API 密钥')
-    const save = dialog.getByRole('button', { name: '保存', exact: true })
+    const before = await settingsDocument()
 
     // 无法进入 HTTP Header 的密钥须由表单指明错误字段，避免保存后首轮请求才触发 ByteString 错误。
     await key.fill('sk-\u{1F600}minimax')
     await dialog.getByText('该 API 密钥格式错误，请检查。').waitFor({ timeout: 10_000 })
-    await expect.poll(async () => save.isEnabled(), { timeout: 10_000 }).toBe(false)
+    expect(await key.getAttribute('aria-invalid')).toBe('true')
+    await key.blur()
+    expect(await settingsDocument()).toBe(before)
+    expect(await scaffold.ctx.credentials.describe(credentialRef('MINIMAX_CN_API_KEY'))).toMatchObject({ configured: false })
 
     // 清空输入恢复提交能力：空字段表示保留已存密钥，不妨碍编辑其他设置。
     await key.fill('')
-    await expect.poll(async () => save.isEnabled(), { timeout: 10_000 }).toBe(true)
+    await expect.poll(() => key.getAttribute('aria-invalid')).toBe('false')
     expect(await dialog.getByText('该 API 密钥格式错误，请检查。').count()).toBe(0)
   }, 60_000)
 
   it('retains a reference-free provider-native profile when saving a blank key', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-native-auth'))
     const dialog = settings()
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await dialog.getByLabel('API 密钥').blur()
     await provider('minimax-cn').waitFor({ timeout: 10_000 })
-    await dialog.getByText('已保存 minimax-cn。', { exact: true }).waitFor({ timeout: 10_000 })
     expect(await dialog.getByRole('img', { name: 'API 密钥已配置' }).count()).toBe(0)
     expect(await dialog.getByRole('img', { name: 'API 密钥缺失' }).count()).toBe(0)
     const document = await readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8')
@@ -344,8 +351,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
 
   it('describes reference-free deletion without claiming a credential exists', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-native-delete'))
-    const settingsDialog = settings()
-    await settingsDialog.getByRole('button', { name: '删除', exact: true }).click()
+    await removeProvider('minimax-cn')
     const deleteDialog = page.getByRole('dialog', { name: '删除 minimax-cn？' })
     await deleteDialog.waitFor({ timeout: 10_000 })
     const snapshot = await captureStableAria(
@@ -380,8 +386,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const key = dialog.getByRole('textbox', { name: 'API 密钥', exact: true })
     await expect.poll(() => key.isEnabled(), { timeout: 10_000 }).toBe(true)
     expect(await key.inputValue()).toBe('')
-    expect(await dialog.getByRole('button', { name: '保存', exact: true }).isEnabled()).toBe(true)
-    expect(await dialog.getByRole('button', { name: '删除', exact: true }).isVisible()).toBe(true)
+    expect(await dialog.getByRole('textbox', { name: 'API 地址' }).isEnabled()).toBe(true)
+    expect(await removal('minimax-cn').isEnabled()).toBe(true)
     const restoredDescribe = page.waitForRequest(request =>
       request.url().endsWith('/api/credentials.describe') && request.postData()?.includes('MINIMAX_CN_API_KEY') === true,
     { timeout: 10_000 })
@@ -398,14 +404,12 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const dialog = settings()
     await provider('minimax-cn').click()
     await dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).fill('sk-e2e-minimax')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    // The profile lands in settings.yaml with only the derived reference, the
-    // key value lands in the harness home's .credentials.yaml, the dormant route
-    // registers, and the topology frame invalidates the page into the row.
+    await dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).blur()
+    // 失焦只在设置里保存引用，密钥写入凭据文件。
     await dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).waitFor({ timeout: 10_000 })
-    await dialog.getByText('已保存 minimax-cn。', { exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(() => dialog.getByLabel('API 密钥').inputValue()).toBe('')
     expect(await dialog.getByText(STALE_EDITOR_CONFLICT).count()).toBe(0)
-    await expect.poll(async () => (await provider('minimax-cn').textContent())?.includes('已配置'), { timeout: 10_000 }).toBe(true)
+    await expect.poll(() => dialog.getByLabel('API 密钥').getAttribute('placeholder')).toBe('已配置——输入新值可替换')
     const document = await readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8')
     expect(document).toContain('minimax-cn:')
     expect(document).toContain('apiKeyEnv: MINIMAX_CN_API_KEY')
@@ -426,13 +430,12 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await url.waitFor({ timeout: 10_000 })
     await url.fill('https://gateway.minimax.example/v1')
     expect(await settingsDocument()).not.toContain('https://gateway.minimax.example/v1')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    // The persistent detail editor is reset after Apply, while the saved URL
-    // remains visible beside the write-only credential field.
+    await url.blur()
+    // 地址提交后应保留新值，密钥仍只写。
     await expect.poll(async () => url.inputValue(), { timeout: 10_000 }).toBe('https://gateway.minimax.example/v1')
-    await dialog.getByText('已保存 minimax-cn。', { exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(settingsDocument).toContain('baseURL: https://gateway.minimax.example/v1')
     expect(await dialog.getByText(STALE_EDITOR_CONFLICT).count()).toBe(0)
-    await dialog.getByRole('button', { name: '保存', exact: true }).waitFor({ timeout: 10_000 })
+    expect(await dialog.getByLabel('API 密钥').inputValue()).toBe('')
     const document = await readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8')
     expect(document).toContain('baseURL: https://gateway.minimax.example/v1')
     expect(document).toContain('apiKeyEnv: MINIMAX_CN_API_KEY')
@@ -444,7 +447,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('fetches a real model listing and imports grouped candidates into an unsaved draft', async () => {
+  it('从本地服务获取模型，按家族和单项导入后自动保存', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-picker'))
     const settingsDialog = settings()
     // minimax-cn 使用 anthropic-messages；夹具预置 cerebras 后仍在界面编辑
@@ -458,9 +461,10 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await provider('cerebras').click()
     await settingsDialog.getByRole('main', { name: 'cerebras', exact: true }).waitFor()
     await settingsDialog.getByRole('textbox', { name: 'API 密钥', exact: true }).fill('sk-e2e-cerebras')
+    await settingsDialog.getByLabel('API 密钥').blur()
+    await expect.poll(() => settingsDialog.getByLabel('API 密钥').inputValue()).toBe('')
     await settingsDialog.getByRole('textbox', { name: 'API 地址' }).fill(modelBaseURL)
-    await settingsDialog.getByRole('button', { name: '保存', exact: true }).click()
-    await settingsDialog.getByText('已保存 cerebras。', { exact: true }).waitFor({ timeout: 10_000 })
+    await settingsDialog.getByRole('textbox', { name: 'API 地址' }).blur()
     await expect.poll(settingsDocument, { timeout: 10_000 }).toContain(`baseURL: ${modelBaseURL}`)
     await provider('cerebras').waitFor({ timeout: 10_000 })
     const searchProviders = providerRail().getByRole('textbox', { name: '搜索模型平台…' })
@@ -508,11 +512,12 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       .toContain('acme-2026-alpha')
     expect(await ids.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).value)))
       .toContain('acme-2026-beta')
-    expect(await settingsDocument()).toBe(documentBefore)
+    await expect.poll(settingsDocument).toContain('acme-2026-beta')
+    expect(await settingsDocument()).not.toBe(documentBefore)
     await picker.getByRole('textbox', { name: '搜索模型 ID 或名称' }).fill('orion')
     await picker.getByRole('button', { name: '添加模型 orion-2025-basic' }).click()
     await picker.getByRole('button', { name: '取消', exact: true }).click()
-    expect(await settingsDocument()).toBe(documentBefore)
+    await expect.poll(settingsDocument).toContain('orion-2025-basic')
 
     const importedIndex = (await ids.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).value)))
       .indexOf('acme-2026-alpha') + 1
@@ -662,10 +667,10 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await firstCard.getByRole('textbox', { name: `上下文窗口 ${importedIndex}` }).fill('256K')
     await firstCard.getByRole('textbox', { name: `最大输出 token ${importedIndex}` }).fill('16K')
     await screenshot('models-settings-expanded-model.png', 1536, 1024)
-    expect(await settingsDocument()).toBe(documentBefore)
+    expect(await settingsDocument()).not.toContain('contextWindow: 256000')
     await firstCard.getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(() => firstCard.count()).toBe(0)
-    await settingsDialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect.poll(settingsDocument).toContain('contextWindow: 256000')
     await expect.poll(settingsDocument, { timeout: 10_000 }).toContain('acme-2026-alpha')
     const saved = await settingsDocument()
     expect(saved).toContain('acme-2026-beta')
@@ -674,7 +679,6 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(saved).toContain('maxTokens: 16000')
     expect(saved).toContain('reasoningEfforts: false')
     expect(saved).not.toContain('sk-e2e-cerebras')
-    await settingsDialog.getByText('已保存 cerebras。', { exact: true }).waitFor({ timeout: 10_000 })
     await expect.poll(async () => settingsDialog.getByRole('textbox', { name: /^模型 ID \d+$/ })
       .evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).value)), { timeout: 10_000 })
       .toEqual(expect.arrayContaining(['acme-2026-alpha', 'acme-2026-beta', 'orion-2025-basic']))
@@ -694,7 +698,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('discards canceled model edits and applies popup Save only to the provider draft', async () => {
+  it('取消保留原有设置，保存模型详情即持久化，并可恢复原值', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-popup-draft'))
     const dialog = settings()
     const ids = dialog.getByRole('textbox', { name: /^模型 ID \d+$/ })
@@ -718,14 +722,14 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await capacity.fill('384K')
     await card.getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(() => card.count()).toBe(0)
-    expect(await settingsDocument()).toBe(documentBefore)
+    await expect.poll(settingsDocument).toContain('contextWindow: 384000')
 
     await trigger.click()
     expect(await capacity.inputValue()).toBe('384K')
     await capacity.fill('256K')
     await card.getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(() => card.count()).toBe(0)
-    expect(await settingsDocument()).toBe(documentBefore)
+    await expect.poll(settingsDocument).toBe(documentBefore)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
@@ -828,8 +832,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await navigation.getByRole('button', { name: '模型' }).getAttribute('aria-current')).toBe('true')
     expect(await fallback.getAttribute('aria-current')).toBeNull()
     expect(await detail.count()).toBe(0)
-    expect(await dialog.getByRole('button', { name: '保存', exact: true }).isVisible()).toBe(true)
-    expect(await dialog.getByRole('button', { name: '删除', exact: true }).isVisible()).toBe(true)
+    expect(await dialog.getByRole('textbox', { name: 'API 地址' }).isVisible()).toBe(true)
+    expect(await removal('cerebras').isEnabled()).toBe(true)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
@@ -987,12 +991,12 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await protocol.click()
     await page.getByRole('menuitem', { name: 'Anthropic Messages', exact: true }).click()
     await name.fill('Acme 网关')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await name.blur()
     await expect.poll(() => protocol.textContent(), { timeout: 10_000 }).toBe('Anthropic Messages')
     // 协议改动重新解析渠道，名称改动同步刷新目录行；不可服务的 profile 会在写入时拒绝。
     await dialog.getByText('Acme 网关', { exact: true }).first().waitFor({ timeout: 10_000 })
     // 保存结果使用刷新后的名称，身份仍是同一个自动生成的渠道 ID。
-    await dialog.getByText(`已保存 Acme 网关 (${declaredRoute})。`, { exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(settingsDocument).toContain('displayName: Acme 网关')
     const document = await readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8')
     expect(document).toContain('api: anthropic-messages')
     expect(document).toContain('displayName: Acme 网关')
@@ -1001,9 +1005,8 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
 
   it('confirms an identified provider deletion before removing its profile and key', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-delete'))
-    const settingsDialog = settings()
     await provider('minimax-cn').click()
-    await settingsDialog.getByRole('button', { name: '删除', exact: true }).click()
+    await removeProvider('minimax-cn')
     const deleteDialog = page.getByRole('dialog', { name: '删除 minimax-cn？' })
     await deleteDialog.waitFor({ timeout: 10_000 })
     const snapshot = await captureStableAria(
@@ -1015,7 +1018,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
 
     await deleteDialog.getByRole('button', { name: '取消', exact: true }).click()
     expect(await readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8')).toContain('minimax-cn:')
-    await settingsDialog.getByRole('button', { name: '删除', exact: true }).click()
+    await removeProvider('minimax-cn')
     await page.getByRole('dialog', { name: '删除 minimax-cn？' })
       .getByRole('button', { name: '删除 minimax-cn', exact: true }).click()
     await expect.poll(
@@ -1055,7 +1058,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await assertName('DeepSeek')
     const customName = '个人 DeepSeek 渠道'
     await nameField.fill(customName)
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await nameField.blur()
     await assertName(customName)
     await expect.poll(async () => (await migratedProfile())?.displayName, { timeout: 10_000 }).toBe(customName)
     expect(await providerRail().getByRole('button', { name: /^DeepSeek(?: 已配置)?$/ }).count()).toBe(0)
@@ -1067,7 +1070,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     await assertName(customName)
 
     await dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).fill('sk-e2e-deepseek-renamed')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await dialog.getByLabel('API 密钥').blur()
     await assertName(customName)
     await expect.poll(() => dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).inputValue()).toBe('')
     await scaffold.ctx.settings.update(settingsNamespace('agent-default-model'), {

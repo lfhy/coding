@@ -130,7 +130,7 @@ describe('web e2e: per-model protocol and default Agent mode', () => {
     await scaffold?.close()
   })
 
-  it('stores a model protocol only after provider Apply and clears it back to channel inheritance', async () => {
+  it('模型弹窗保存后立即持久化协议，可恢复为继承渠道格式', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-model-protocol'))
     await provider('Preference Gateway').click()
     const original = await settingsDocument()
@@ -149,24 +149,17 @@ describe('web e2e: per-model protocol and default Agent mode', () => {
     expect(await selected.textContent()).toBe(inherited)
     await chooseProtocol(selected, 'OpenAI Responses')
     await second.getByRole('button', { name: '保存', exact: true }).click()
-    expect(await settingsDocument()).toEqual(original)
-    const drafted = await modelSettings(CUSTOM_MODEL)
-    expect(await protocolOf(drafted).textContent()).toBe('OpenAI Responses')
-    await drafted.getByRole('button', { name: '取消', exact: true }).click()
-    await settings().getByRole('button', { name: '保存', exact: true }).click()
+    await second.waitFor({ state: 'hidden' })
     await expect.poll(async () => {
       const profiles = (await settingsDocument())['llm-pi-ai'] as {
         providers: Record<string, { models: { id: string; api?: string }[] }>
       }
       return profiles.providers[CUSTOM_PROVIDER]?.models.find(model => model.id === CUSTOM_MODEL)?.api
     }, { timeout: 10_000 }).toBe('openai-responses')
-    // 磁盘写入先于设置镜像刷新和编辑器重挂载；等详情确认保存后再打开模型。
-    await settings().getByRole('status').filter({ hasText: `已保存 Preference Gateway (${CUSTOM_PROVIDER})。` })
-      .waitFor({ timeout: 10_000 })
     const saved = await modelSettings(CUSTOM_MODEL)
+    expect(await protocolOf(saved).textContent()).toBe('OpenAI Responses')
     await chooseProtocol(protocolOf(saved), inherited)
     await saved.getByRole('button', { name: '保存', exact: true }).click()
-    await settings().getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(async () => {
       const profiles = (await settingsDocument())['llm-pi-ai'] as {
         providers: Record<string, { api: string; models: { id: string; api?: string }[] }>
@@ -191,13 +184,12 @@ describe('web e2e: per-model protocol and default Agent mode', () => {
     expect(await mode.inputValue()).toBe('')
     await mode.selectOption('standard')
     await modal.getByRole('button', { name: '取消', exact: true }).click()
+    expect(await settingsDocument()).toEqual(initial)
     const unmodified = await modelSettings(DEEPSEEK_MODEL)
     const modeDraft = unmodified.getByRole('combobox', { name: '默认模式', exact: true })
     expect(await modeDraft.inputValue()).toBe('')
     await modeDraft.selectOption('minimal')
     await unmodified.getByRole('button', { name: '保存', exact: true }).click()
-    expect(await settingsDocument()).toEqual(initial)
-    await settings().getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(async () => {
       const presets = (await settingsDocument())['agent-presets'] as {
         modelDefaults?: Record<string, Record<string, string>>
@@ -218,8 +210,6 @@ describe('web e2e: per-model protocol and default Agent mode', () => {
     expect(await inherited.inputValue()).toBe('minimal')
     await inherited.selectOption('')
     await reopened.getByRole('button', { name: '保存', exact: true }).click()
-    expect((await settingsDocument())['agent-presets']).toEqual(persisted['agent-presets'])
-    await settings().getByRole('button', { name: '保存', exact: true }).click()
     await expect.poll(async () => {
       const presets = (await settingsDocument())['agent-presets'] as {
         modelDefaults?: Record<string, Record<string, string>>
@@ -250,10 +240,6 @@ describe('web e2e: per-model protocol and default Agent mode', () => {
     await provider(channel).click()
     const detail = settings().getByRole('main', { name: channel, exact: true })
     const protocol = protocolOf(detail)
-    const apply = async () => {
-      await detail.getByRole('button', { name: '保存', exact: true }).click()
-      await detail.getByRole('status').filter({ hasText: `已保存 ${channel} (${DEEPSEEK_PROVIDER})。` }).waitFor({ timeout: 10_000 })
-    }
     const saveModel = (modal: Locator) => modal.getByRole('button', { name: '保存', exact: true }).click()
 
     await protocol.waitFor()
@@ -261,6 +247,7 @@ describe('web e2e: per-model protocol and default Agent mode', () => {
     expect(await protocol.textContent()).toBe(CHAT_FORMAT)
     await expectFitsViewport(protocol, 1680)
     await chooseProtocol(protocol, 'OpenAI Responses')
+    await expect.poll(deepSeekProfile).toMatchObject({ ...original, api: 'openai-responses' })
     const model = await modelSettings(DEEPSEEK_MODEL)
     const override = protocolOf(model)
     const inherited = '继承渠道格式 (OpenAI Responses)'
@@ -279,8 +266,6 @@ describe('web e2e: per-model protocol and default Agent mode', () => {
     await expectFitsViewport(protocol, 375)
     await page.setViewportSize({ width: 1680, height: 1000 })
 
-    expect(await deepSeekProfile()).toMatchObject(original)
-    await apply()
     await expect.poll(deepSeekProfile).toMatchObject({
       ...original,
       api: 'openai-responses',
@@ -297,12 +282,10 @@ describe('web e2e: per-model protocol and default Agent mode', () => {
     expect(await protocolOf(reopened).textContent()).toBe('Anthropic Messages')
     await chooseProtocol(protocolOf(reopened), inherited)
     await saveModel(reopened)
-    await apply()
     await expect.poll(deepSeekProfile).toMatchObject({ ...original, api: 'openai-responses' })
-    expect((await deepSeekProfile())?.models?.[0]?.api).toBeUndefined()
+    await expect.poll(async () => (await deepSeekProfile())?.models?.[0]?.api).toBeUndefined()
 
     await chooseProtocol(protocol, CHAT_FORMAT)
-    await apply()
     await expect.poll(deepSeekProfile).toMatchObject(original)
     expect(await protocol.textContent()).toBe(CHAT_FORMAT)
     // 改协议只动档案里的格式字段：路由、凭据引用与凭据文件都保持原样。

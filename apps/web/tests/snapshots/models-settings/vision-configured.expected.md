@@ -28,6 +28,9 @@
     - button "插件":
       - img
       - text: 插件
+    - button "MCP 连接":
+      - img
+      - text: MCP 连接
     - button "代理池":
       - img
       - text: 代理池

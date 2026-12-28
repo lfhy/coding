@@ -189,6 +189,9 @@ export class ModelsSettingsStore {
    */
   acceptSettingsView(view: SettingsNamespaceView): void {
     this.describeFace.acceptView(view)
+    // 详情会在切换渠道时重新挂载，必须立即读到本次写入，不等下一次目录刷新。
+    const snapshot = this.store.getSnapshot()
+    this.store.set({ ...snapshot, namespaces: new Map(snapshot.namespaces).set(view.ns, view) })
   }
 
   /**
@@ -460,6 +463,11 @@ export class ModelsSettingsStore {
       visionModelsError = usableModelsError
     }
     if (generation !== this.generation) return
+    // 模型和凭据目录的响应可能比本页提交更晚到达。用当前镜像保留已确认的新值。
+    const current = this.describeFace.getSnapshot().view
+    if (current !== undefined && current.namespaces !== views) {
+      for (const view of current.namespaces) namespaces.set(view.ns, view)
+    }
     this.store.update((s) => {
       s.status = 'ready'
       s.hasLoaded = true
