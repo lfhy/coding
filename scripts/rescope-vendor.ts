@@ -73,11 +73,19 @@ interface GenericSkip {
   readonly upstream: readonly string[]
 }
 
+// 这两个用例同时引用 Cordis 包和名为 cordis 的预设，只有 import 使用包名。
+const PRESET_IMPORTS = [
+  'apps/cli/tests/computer-use-presets.spec.ts',
+  'packages/client/ui-agent-preset/tests/standalone-entry.client.spec.ts',
+]
+
 const GENERIC_SKIPS: readonly GenericSkip[] = [
   // `vendorPackages` lists vendor/ directory names, joined with 'vendor' below it.
   { file: 'packages/examples/acp-demo/tests/built-bin.e2e.ts', upstream: ['cordis', 'cosmokit', 'schemastery'] },
-  // `Symbol.for('schemastery')` and the `vendor:` metadata field are upstream identifiers.
+  // Schemastery 的全局符号和标准 schema 的 vendor 标记必须前后一致。
+  { file: 'vendor/loader/src/config/diff.ts', upstream: ['schemastery'] },
   { file: 'vendor/schemastery/src/index.ts', upstream: ['schemastery'] },
+  ...PRESET_IMPORTS.map(file => ({ file, upstream: ['cordis'] })),
   // Asserts the vendored-manifest table, which gains an upstream-name column.
   { file: 'scripts/gen-third-party-notices.spec.ts', upstream: RENAMES.map(rename => rename.upstream) },
   // `cordis` is also an agent-preset id — the directory name under
@@ -150,6 +158,7 @@ interface PostCondition {
 }
 
 const POSTCONDITIONS: readonly PostCondition[] = [
+  { file: 'vendor/loader/src/config/diff.ts', text: "['~standard'].vendor === 'schemastery'", count: 1 },
   { file: 'vendor/cordis/package.json', text: '"name": "@deepseek-ai/cordis"', count: 1 },
   { file: 'vendor/hmr/package.json', text: '"name": "@deepseek-ai/cordis-plugin-hmr"', count: 1 },
   { file: 'scripts/cordis-walk.ts', text: '@deepseek-ai\\/cordis', count: 1 },
@@ -177,6 +186,20 @@ const POSTCONDITIONS: readonly PostCondition[] = [
  * quote a neighbouring line the generic pass would rewrite.
  */
 const EXACT_EDITS: readonly ExactEdit[] = [
+  {
+    id: 'loader-schema-diff-import',
+    file: 'vendor/loader/src/config/diff.ts',
+    find: "import type Schema from 'schemastery'",
+    replace: "import type Schema from '@deepseek-ai/schemastery'",
+    expect: 1,
+  },
+  ...PRESET_IMPORTS.map(file => ({
+    id: `preset-context-import-${file}`,
+    file,
+    find: "import { Context } from 'cordis'",
+    replace: "import { Context } from '@deepseek-ai/cordis'",
+    expect: 1,
+  })),
   {
     id: 'cordis-walk-merge-head',
     file: 'scripts/cordis-walk.ts',
@@ -465,6 +488,8 @@ const VENDORED_LIBRARY = /^@deepseek-ai\\/(cosmokit|schemastery)(\\/|$)/
 /** Files the rescope must never rewrite. */
 function excluded(file: string): boolean {
   if (file === 'scripts/rescope-vendor.ts') return true // the mapping itself
+  // EGO 上游产物整体保留原样，不能改写它内嵌的 Schemastery 运行时标识。
+  if (file.startsWith('packages/browser/browser-ego-host/third-party/upstream/')) return true
   if (file.startsWith('website/.dist/')) return true // 生成的网站 bundle
   // Recorded model payloads quote documentation verbatim, so they must mirror the
   // sources on disk — including the notes this rescope leaves alone.
