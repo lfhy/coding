@@ -80,7 +80,7 @@
 
 键入的 API 密钥在它自己的字段上被判定：trim 之后必须非空，且每个字符都是可打印 ASCII（`[\x21-\x7E]`）——这正是 HTTP 标头值所能承载的范围，是 `coding-llm` 中 `normalizeApiKey` 的孪生体，因源码平面分割禁止直接引入而在此镜像。与整行粘贴的 `NAME=value` 环境变量匹配或首尾成对引号包裹的值会以同一条格式失败被拒绝，这项粘贴行检查只在浏览器中运行，因为 resolver 中的一次误判会连带让环境变量这条路也拒绝该密钥。只含空白的输入框会失败而不是被静默丢弃；留空则完全不是失败：在编辑卡片上意味着保持已存储的密钥，在新建卡片上意味着以其他方式鉴权。被拒绝的密钥同时拦截写入与端点探测，因此页面不会白花一次往返去换取字段上已经写明的答案。
 
-创建渠道时每次草稿生成以小写字母开头、包含完整 UUID 的内部路由 ID，并避开目录路由及各设置层已占用的 profile 键；创建后该 ID 固定，修改显示名称不会改变请求、会话、默认模型或凭据使用的路由。最终确认以一次 `settings.mutate` 在 `providers.<route>` 上设置整个 profile，携带打开表单时的 revision，并发修改会以 `settings-conflict` 拒绝；密钥经 `credentials.set` 单独传递，使用 `<ROUTE>_API_KEY` 派生引用，只有键入密钥时才记录 `apiKeyEnv`，原生认证渠道不会指向未设置的密钥。profile 写入成功而密钥写入失败时渠道已经存在，表单返回「渠道信息」并聚焦密钥、锁定 profile 字段，「重试」只写凭据；此时取消、Escape 或遮罩关闭会刷新目录并选中已创建渠道，不撤销 profile。
+创建渠道时每次草稿生成以小写字母开头、包含完整 UUID 的内部路由 ID，并避开目录路由及各设置层已占用的 profile 键；创建后该 ID 固定，修改显示名称不会改变请求、会话、默认模型或凭据使用的路由。最终确认以一次 `settings.mutate` 在 `providers.<route>` 上设置整个 profile，携带打开表单时的 revision，并发修改会以 `settings-conflict` 拒绝；密钥经 `credentials.set` 单独传递，使用 `<ROUTE>_API_KEY` 派生引用，只有键入密钥时才记录 `apiKeyEnv`，原生认证渠道不会指向未设置的密钥。profile 写入成功而密钥写入失败时渠道已经存在，表单返回「渠道信息」并锁定 profile 字段，等目录刷新完成后聚焦密钥输入框，「重试」只写凭据；此时取消、Escape 或遮罩关闭会刷新目录并选中已创建渠道，不撤销 profile。
 
 页面加载完成后直接订阅转发的 owner 事件 `settings/document-updated`、`credentials/updated`、`llm/adapters-updated`，以及本地 `connection/reset`，因此外部的 `settings.yaml` 编辑、第二个标签页或 settings 新生的路由都无需轮询即可收敛。
 

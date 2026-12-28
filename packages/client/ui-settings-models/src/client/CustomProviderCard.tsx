@@ -104,12 +104,14 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   }, [props.autoFocusName])
 
   useLayoutEffect(() => {
-    if (busy || !focusAfterFailure.current) return
-    focusAfterFailure.current = false
+    // 保存渠道会触发目录重读。凭据写入先失败时，等目录就绪再交还焦点。
+    if (busy || props.readOnly || !focusAfterFailure.current) return
     const field = committed && !committedStoresKey.current ? tabRefs.current[0]
       : committed ? keyInputRef.current : nameInputRef.current
-    if (field?.disabled === false) field.focus()
-  }, [activeTab, busy, committed, failure])
+    if (!field || field.disabled) return
+    focusAfterFailure.current = false
+    field.focus()
+  }, [activeTab, busy, committed, failure, props.readOnly])
 
   const disabled = props.readOnly || busy
   const profileDisabled = disabled || committed

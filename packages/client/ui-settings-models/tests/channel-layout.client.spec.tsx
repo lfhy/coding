@@ -295,6 +295,23 @@ describe('channel settings layout', () => {
     expect(set).toHaveBeenCalledWith({ ref: deriveKeyRef(route), value: 'sk-acme' })
   })
 
+  it('凭据提交失败时若渠道目录仍在刷新，待输入可用再把焦点还给密钥字段', async () => {
+    let release!: () => void
+    const customWriteGate = new Promise<void>((resolve) => { release = resolve })
+    const { controller, mutate, set } = await mount({ customWriteGate, failCustomCredentialOnce: true })
+    const dialog = await submitCustomChannel('sk-test')
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    act(() => { controller.store.update((state) => { state.status = 'loading' }) })
+    await act(async () => { release(); await customWriteGate })
+    expect(await within(dialog).findByText('credential store unavailable')).toBeTruthy()
+    const key = within(dialog).getByLabelText<HTMLInputElement>(en.keyInput)
+    expect(key.disabled).toBe(true)
+    act(() => { controller.store.update((state) => { state.status = 'ready' }) })
+    expect(key.disabled).toBe(false)
+    expect(document.activeElement).toBe(key)
+    expect(set).toHaveBeenCalledOnce()
+  })
+
   it('keeps the generated route selected after a credential-only retry succeeds', async () => {
     const { mutate, set, controller } = await mount({ failCustomCredentialOnce: true })
     const dialog = await submitCustomChannel('sk-acme')
