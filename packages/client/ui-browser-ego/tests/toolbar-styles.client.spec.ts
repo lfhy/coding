@@ -15,6 +15,12 @@ function rule(selector: string): string {
 }
 
 describe('Agent 浏览器工具栏样式', () => {
+  it('常用导航与地址栏共用一行，面板变窄时不挤占页面高度', () => {
+    expect(rule('.toolbar {')).toContain('height: 38px')
+    expect(rule('.toolbar {')).not.toContain('flex-wrap: wrap')
+    expect(rule('.address {')).toContain('min-width: 0')
+  })
+
   it('帧图和视频始终等比放在工具栏以下，固有高度不参与网格布局', () => {
     expect(rule('.stage {')).toContain('grid-template: minmax(0, 1fr) / minmax(0, 1fr)')
     expect(rule('.frameAction {')).toContain('position: absolute')

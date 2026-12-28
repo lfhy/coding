@@ -203,6 +203,8 @@ export function createOverlayManager(options: OverlayManagerOptions): OverlayMan
         current = request.id
         currentFocus = request.focus !== false
         currentDismissOnBlur = request.dismissOnBlur !== false
+        // 浮层内部仍用 CSS 像素排版，必须与提交锚点的主框架使用同一缩放。
+        target.webContents.setZoomFactor(window.webContents.getZoomFactor())
         target.setBounds({ x, y, width, height })
         attach(target)
         target.webContents.send(RENDER_CHANNEL, request.content)

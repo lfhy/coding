@@ -10,7 +10,7 @@ import type {} from 'coding-client-ui-open-in-app/client'
 import type {} from 'coding-client-ui-layout/client'
 import type {} from 'coding-client-locale/client'
 import type {} from 'coding-client-ui-settings/client'
-import { IconBrowseOutline16 } from 'coding-client-ui-icons'
+import { IconBrowserTab } from 'coding-client-ui-icons'
 import { nativeDesktopOverlay } from 'coding-client-ui-primitives'
 import { BrowserEgoController } from './controller.ts'
 import { watchActivity, WATCH_ID, WATCH_KIND } from './activity.ts'
@@ -148,7 +148,7 @@ export function apply(ctx: ClientContext): void {
     multiple: true,
     reuseAddress: true,
     title: () => t('title'),
-    guide: [{ id: 'browser-ego-watch', order: 90, title: () => t('title'), icon: IconBrowseOutline16,
+    guide: [{ id: 'browser-ego-watch', order: 90, title: () => t('title'), icon: IconBrowserTab,
       create: async (sessionId) => {
         const response = await fetch('/api/ego/pages', { method: 'POST',
           headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId }) })

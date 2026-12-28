@@ -18,14 +18,17 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 44px;
+  flex: none;
+  box-sizing: border-box;
+  height: 38px;
   min-width: 0;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
+  padding: 4px 6px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  background: var(--dsw-alias-bg-base);
 }
 
 .address {
+  position: relative;
   display: flex;
   align-items: center;
   flex: 1;
@@ -33,14 +36,22 @@
 }
 
 .address > span {
+  box-sizing: border-box;
   flex: 1;
   min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--dsw-radius-sm);
 }
 
-.address input { min-width: 0; font: var(--dsw-font-xs-13); }
+.address input { min-width: 0; font: var(--dsw-font-xxs-12); }
+.address:focus-within input { padding-right: 24px; }
+.address button[type='submit'] { position: absolute; right: 0; visibility: hidden; }
+.address:focus-within button[type='submit'] { visibility: visible; }
 .address input[aria-invalid="true"] { outline: 2px solid var(--dsw-alias-state-warn-label); }
 .addressError { margin: 0; padding: 4px 12px; color: var(--dsw-alias-state-warn-label); font: var(--dsw-font-xxs-12); }
 .iconButton {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -49,16 +60,16 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
 .iconButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .iconButton:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
 .iconButton:disabled { opacity: 0.4; cursor: default; }
 /* 指针已隐藏：图标退到次要色，用户一眼看出页面上的指针为什么不见了。 */
-.iconButton[data-pointer='hidden'] { color: var(--dsw-alias-label-secondary); }
+.iconButton[data-pointer='hidden'] { color: var(--dsw-alias-label-tertiary); }
 
 .stage {
   position: relative;
@@ -183,7 +194,6 @@
 }
 
 /* 下载入口：工具栏右侧的图标带进行中数量；列表占满面板内容区，内部滚动。 */
-.downloadsAnchor { position: relative; display: inline-flex; }
 .downloadBadge {
   position: absolute;
   top: 1px;

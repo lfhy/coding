@@ -12,7 +12,7 @@ const input = { targetId: 'target-1', visible: true, bounds: { x: 40, y: 50, wid
 function fixture() {
   const frame = { url: `${origin}/` }
   const contents = Object.assign(new EventEmitter(), {
-    mainFrame: frame, isDestroyed: () => false,
+    mainFrame: frame, isDestroyed: () => false, getZoomFactor: vi.fn(() => 1),
   })
   const window = Object.assign(new EventEmitter(), {
     webContents: contents, isDestroyed: () => false,
@@ -31,6 +31,24 @@ function fixture() {
 
 describe('桌面 Agent 页面呈现 IPC', () => {
   beforeEach(() => { vi.clearAllMocks() })
+
+  it('按窗口缩放把 CSS 矩形换成原生坐标，左右和上下一律向内取整', () => {
+    const { handler, event, contents, present, dispose } = fixture()
+    contents.getZoomFactor.mockReturnValue(0.8)
+    const scaled = { ...input, bounds: { x: 501, y: 51, width: 746, height: 822 } }
+    handler(event, scaled)
+    expect(present).toHaveBeenLastCalledWith({
+      targetId: input.targetId, visible: true, bounds: { x: 401, y: 41, width: 596, height: 657 },
+    })
+    contents.getZoomFactor.mockReturnValue(1.25)
+    handler(event, input)
+    expect(present).toHaveBeenLastCalledWith({
+      targetId: input.targetId, visible: true, bounds: { x: 50, y: 63, width: 625, height: 499 },
+    })
+    expect(() => { handler(event, scaled) }).toThrow('Invalid Agent browser presentation')
+    expect(present).toHaveBeenCalledTimes(2)
+    dispose()
+  })
 
   it('把校验过的矩形交给页面宿主，撤回时报告不可见', () => {
     const { handler, event, present, raiseOverlay, dispose } = fixture()

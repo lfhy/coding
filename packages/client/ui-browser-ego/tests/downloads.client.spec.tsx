@@ -31,7 +31,7 @@ const progressing: EgoDownloadItem = { id: 'download-1', filename: '安装包.dm
 const completed: EgoDownloadItem = { id: 'download-2', filename: 'report.zip', state: 'completed',
   receivedBytes: 8, totalBytes: 8, path: '/tmp/report.zip' }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 function bridge(items: EgoDownloadItem[] = [progressing, completed]) {
   let listener: ((item: EgoDownloadItem) => void) | null = null
@@ -77,6 +77,34 @@ function mount(options: {
 }
 
 describe('工作台下载列表', () => {
+  it('不足 480px 时把附加操作移入菜单，重新分栏后可直接操作', async () => {
+    let width = 479
+    const measures: VoidFunction[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(refresh: VoidFunction) { measures.push(refresh) }
+      observe() {}
+      disconnect() {}
+    })
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+    const setPointer = vi.fn(async () => true)
+    mount({ downloads: bridge().downloads, setPointer })
+    const more = await screen.findByRole('button', { name: 'More browser actions' })
+    expect(more.textContent).toBe('1')
+    expect(screen.queryByRole('button', { name: 'Downloads' })).toBeNull()
+    fireEvent.click(more)
+    fireEvent.click(await screen.findByText('Hide page pointer'))
+    await waitFor(() => { expect(setPointer).toHaveBeenCalledWith(false) })
+    fireEvent.click(more)
+    expect(await screen.findByText('Phone 390 × 844')).toBeTruthy()
+    fireEvent.click(screen.getByText('Downloads'))
+    expect(await screen.findByRole('group', { name: 'Downloads' })).toBeTruthy()
+    width = 480
+    act(() => { for (const refresh of measures) refresh() })
+    expect(screen.queryByRole('button', { name: 'More browser actions' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Downloads' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Page size' })).toBeTruthy()
+  })
+
   it('列出下载的进度与状态，并允许取消进行中的下载', async () => {
     const { downloads, push } = bridge()
     mount({ downloads })

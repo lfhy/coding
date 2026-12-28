@@ -1,6 +1,8 @@
 # 浏览器使用
 
-默认浏览器由 [`coding-browser-ego-host`](../../packages/browser/browser-ego-host/README.md) 在 `ctx.egoBrowser` 上提供受限工具定义、按会话隔离的 ego-lite 页面和经 Host 信任检查的实时观察路由；[模型工具消费方](../../packages/browser/tool-browser-ego/README.md)按会话权限与审批策略注册 `browser_*`，右侧[Agent 浏览器面板](../../packages/client/ui-browser-ego/README.md)读取所属会话的画面和页面列表。`ctx.egoBrowser` 不直接向模型注册 `ego_*`；会话空间名从完整 Session id 派生，不信任模型指定的空间。宿主实现与未开放的上游操作以包 README 为准。
+默认浏览器由 [`coding-browser-ego-host`](../../packages/browser/browser-ego-host/README.md) 在 `ctx.egoBrowser` 上提供受限工具定义、按会话隔离的 ego-lite 页面和经 Host 信任检查的实时观察路由；[模型工具消费方](../../packages/browser/tool-browser-ego/README.md)按会话权限与审批策略注册 `browser_*`，右侧[Agent 浏览器面板](../../packages/client/ui-browser-ego/README.md)按会话同步页面列表，按页面保留预览尺寸。`ctx.egoBrowser` 不直接向模型注册 `ego_*`；会话空间名从完整 Session id 派生，不信任模型指定的空间。宿主实现与未开放的上游操作以包 README 为准。
+
+[工具栏](../../packages/client/ui-browser-ego/README.md#浏览器工具栏)按面板宽度安排操作入口。Web/CLI 在面板内绘制画面流。[桌面端](../../packages/client/ui-browser-ego/README.md#桌面端原生呈现)由面板上报可见矩形，主进程将原生网页限制在工具栏和终端底栏分隔条之间。底栏展开或调整高度时，页面继续运行。
 
 `ctx.egoBrowser.recordViewport` 的 [`ViewportRecording`](../../packages/browser/browser-ego-host/src/recording.ts) 在 `data` 中返回一张 JPEG 拼图。`columns` 和 `rows` 标明列数和行数，`timestampsMs` 依次列出各帧相对首帧的毫秒数。消费方只把持久附件引用和帧序信息写入工具结果，具体用法见[网页动效采样](../../packages/browser/tool-browser-ego/README.md#网页动效采样)。
 

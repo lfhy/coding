@@ -7,7 +7,7 @@ import type {
 import { AgentBrowserPanel, type AgentBrowserProps } from '../src/client/AgentBrowserPanel.tsx'
 import type { WorkbenchExternalTab } from 'coding-client-ui-open-in-app/src/client/store.ts'
 import type { BrowserEgoView } from '../src/client/controller.ts'
-import type { EgoNativeSurface } from '../src/client/native.ts'
+import type { EgoNativeSurface, EgoSurfaceRequest } from '../src/client/native.ts'
 import { concealEgoSurface, nativeEgoSurface } from '../src/client/native.ts'
 import { en } from '../src/client/locales.ts'
 
@@ -148,17 +148,18 @@ describe('桌面端原生呈现', () => {
     const view = mount(ready, { surface: { present }, overlay })
     await settle(() => { fireEvent.click(screen.getByRole('button', { name: 'Page size' })) })
     const request = show.mock.calls[0]?.[0]
-    expect(request?.id).toBe('browser-viewport-menu')
+    expect(request?.id).toMatch(/^browser-viewport-menu-[\w-]+$/u)
+    if (!request) throw new Error('缺少页面尺寸菜单')
     expect(request?.content.html).toContain('Phone 390 × 844')
     // 浮层盖在原生页面上；网页视图不需要撤回，也不会切回帧流。
     expect(present).not.toHaveBeenCalledWith(expect.objectContaining({ visible: false }))
     expect(view.drawFrames).toHaveBeenLastCalledWith(false)
     expect(screen.queryByAltText('Current page view')).toBeNull()
     await settle(() => {
-      listener?.({ id: 'browser-viewport-menu', type: 'command', command: 'mobile' })
-      listener?.({ id: 'browser-viewport-menu', type: 'command', command: 'mobile' })
+      listener?.({ id: request.id, type: 'command', command: 'mobile' })
+      listener?.({ id: request.id, type: 'command', command: 'mobile' })
     })
-    expect(hide).toHaveBeenCalledWith('browser-viewport-menu')
+    expect(hide).toHaveBeenCalledWith(request.id)
     expect(view.props.previewViewport).toHaveBeenCalledOnce()
     expect(view.props.previewViewport).toHaveBeenCalledWith('first', 390, 844)
     rect.mockRestore()
@@ -200,6 +201,68 @@ describe('桌面端原生呈现', () => {
       targetId: 'first', visible: true, bounds: { x: 81, y: 92, width: 549, height: 328 },
     })
     area.mockRestore()
+  })
+
+  it('底栏开始展开时先预留最终高度和分隔条，面板还在旧尺寸也不压住终端', async () => {
+    const present = vi.fn(async (_request: EgoSurfaceRequest) => undefined)
+    const frame = document.createElement('div')
+    frame.dataset.windowFrame = ''
+    frame.innerHTML = '<div id="dsh-layout-workbench"><div role="tabpanel"></div></div>'
+      + '<div id="dsh-layout-workbench-bottom"></div>'
+      + '<div role="separator" aria-controls="dsh-layout-workbench-bottom"></div>'
+    document.body.appendChild(frame)
+    const panel = frame.querySelector<HTMLElement>('[role="tabpanel"]')!
+    let edge = 758
+    const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this === frame) return new DOMRect(0, 8, 960, 750)
+      if (this.id === 'dsh-layout-workbench-bottom') return new DOMRect(0, edge, 960, 758 - edge)
+      if (this.getAttribute('role') === 'separator') return new DOMRect(0, edge - 4, 960, 8)
+      return new DOMRect(300, 96, 660, 662)
+    })
+    try {
+      mount(ready, { surface: { present }, container: panel })
+      const height = () => present.mock.lastCall?.[0].bounds.height
+      expect(height()).toBe(662)
+      await act(async () => {
+        frame.style.setProperty('--layout-bottom-height', '260px')
+        frame.setAttribute('data-bottom-open', 'true')
+      })
+      expect(height()).toBe(398)
+      edge = 442
+      await act(async () => { frame.style.setProperty('--layout-bottom-height', '316px') })
+      expect(height()).toBe(342)
+      // 收缩时实际边界暂时落后于目标高度。
+      await act(async () => { frame.style.setProperty('--layout-bottom-height', '200px') })
+      expect(height()).toBe(342)
+      edge = 558
+      fireEvent.resize(window)
+      expect(height()).toBe(458)
+      await act(async () => { frame.removeAttribute('data-bottom-open') })
+      expect(height()).toBe(662)
+    } finally {
+      measure.mockRestore()
+      frame.remove()
+    }
+  })
+
+  it('收到尺寸改变后立即更新边界，重复尺寸不重复发送', () => {
+    const present = vi.fn(async () => undefined)
+    let height = 600
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 60, 500, height))
+    const callbacks: (() => void)[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { callbacks.push(callback) }
+      observe() {}
+      disconnect() {}
+    })
+    try {
+      mount(ready, { surface: { present } })
+      height = 390
+      for (const callback of callbacks) callback()
+      expect(present).toHaveBeenLastCalledWith(expect.objectContaining({ bounds: { x: 0, y: 60, width: 500, height } }))
+      for (const callback of callbacks) callback()
+      expect(present).toHaveBeenCalledTimes(2)
+    } finally { rect.mockRestore() }
   })
 
   it('面板被隐藏或工作台列退出可访问树时不再占据窗口', async () => {

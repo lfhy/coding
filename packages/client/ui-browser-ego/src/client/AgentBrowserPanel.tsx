@@ -4,17 +4,16 @@ import {
   type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type WheelEvent,
 } from 'react'
 import {
-  Icon, IconChevronLeftOutline14, IconChevronRightOutline14, IconCloseOutline16,
-  IconDownloadOutline16, IconFolderOpenOutline16, IconRefreshOutline16, IconWarningOutline16,
+  Icon, IconFolderOpenOutline16, IconWarningOutline16,
 } from 'coding-client-ui-icons'
 import { Button, Input, Toast, Tooltip, type DesktopOverlayBridge } from 'coding-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, HostObservable } from 'coding-client-ui-slots'
 import type {} from 'coding-client-ui-open-in-app/client'
-import { BrowserViewportControls, type BrowserViewportChoice } from './BrowserViewportControls.tsx'
+import { BrowserViewportControls, type BrowserViewportChoice, type BrowserToolbarAction } from './BrowserViewportControls.tsx'
 import type { BrowserEgoController, BrowserEgoView, NavigateOutcome } from './controller.ts'
 import { pointOnFrame } from './geometry.ts'
 import { mergeDownload, type EgoDownloadItem, type EgoDownloadsBridge } from './downloads.ts'
-import { concealEgoSurface, type EgoNativeSurface, type EgoSurfaceBounds } from './native.ts'
+import { concealEgoSurface, terminalCeiling, type EgoNativeSurface, type EgoSurfaceBounds } from './native.ts'
 import { NS } from './locales.ts'
 import type { EgoBrowserCapture } from './settings.ts'
 import { createMsePlayer } from './video.ts'
@@ -158,6 +157,21 @@ export function AgentBrowserPanel({
   const image = useRef<HTMLImageElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const stage = useRef<HTMLDivElement>(null)
+  const toolbar = useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(false)
+  useLayoutEffect(() => {
+    const element = toolbar.current
+    if (element === null || typeof ResizeObserver === 'undefined') return
+    // 分栏宽度独立于窗口。隐藏的保活标签保留上次的工具栏，重新显示时再测量。
+    const measure = () => {
+      const width = element.clientWidth
+      if (width > 0) setCompact(width < 480)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => { observer.disconnect() }
+  }, [])
   const [downloadItems, setDownloadItems] = useState<readonly EgoDownloadItem[]>([])
   const [downloadsOpen, setDownloadsOpen] = useState(false)
   const [downloadBusy, setDownloadBusy] = useState<string | null>(null)
@@ -284,11 +298,18 @@ export function AgentBrowserPanel({
     }
     let timer: ReturnType<typeof setTimeout> | null = null
     let last = ''
+    let revision = 0
     const send = (visible: boolean, bounds: EgoSurfaceBounds): void => {
       const key = `${targetId}|${visible}|${bounds.x},${bounds.y},${bounds.width},${bounds.height}`
       if (key === last) return
       last = key
-      void surface.present({ targetId, visible, bounds }).catch(() => { if (last === key) last = '' })
+      const sent = ++revision
+      void surface.present({ targetId, visible, bounds }).catch(() => {
+        // 窗口正在缩小时主进程可能已拒绝旧尺寸。不要让旧网页挡住新内容。
+        if (sent !== revision) return
+        last = ''
+        if (visible) concealEgoSurface(surface, targetId)
+      })
     }
     /**
      * 原生视图固定压在网页内容之上，不服从任何 `z-index`：整屏浮层（原图预览、确认框、
@@ -300,6 +321,9 @@ export function AgentBrowserPanel({
     const retreated = (): boolean => overlayOpen() || downloadsOpen || floating
       || node.closest('[inert]') !== null
     const panel = node.closest('[role="tabpanel"]')
+    const workbench = node.closest('#dsh-layout-workbench')
+    const frame = workbench?.closest<HTMLElement>('[data-window-frame]') ?? null
+    const bottom = frame?.querySelector('#dsh-layout-workbench-bottom') ?? null
     const report = (): void => {
       if (retreated()) {
         send(false, EMPTY_BOUNDS)
@@ -307,13 +331,16 @@ export function AgentBrowserPanel({
       }
       const rect = node.getBoundingClientRect()
       const clip = panel?.getBoundingClientRect() ?? rect
+      const column = workbench?.getBoundingClientRect() ?? clip
       // 各边向内取整，不能分别四舍五入起点和高度，否则下沿会越过底栏。
-      const x = Math.max(0, Math.ceil(rect.left), Math.ceil(clip.left))
-      const y = Math.max(0, Math.ceil(rect.top), Math.ceil(clip.top))
+      const x = Math.ceil(Math.max(0, rect.left, clip.left, column.left))
+      const y = Math.ceil(Math.max(0, rect.top, clip.top, column.top))
       const bounds = {
         x, y,
-        width: Math.floor(Math.min(rect.left + rect.width, clip.left + clip.width, document.documentElement.clientWidth || Infinity)) - x,
-        height: Math.floor(Math.min(rect.top + rect.height, clip.top + clip.height, document.documentElement.clientHeight || Infinity)) - y,
+        width: Math.floor(Math.min(rect.left + rect.width, clip.left + clip.width,
+          column.left + column.width, document.documentElement.clientWidth || Infinity)) - x,
+        height: Math.floor(Math.min(rect.top + rect.height, clip.top + clip.height, column.top + column.height,
+          terminalCeiling(frame, bottom), document.documentElement.clientHeight || Infinity)) - y,
       }
       if (bounds.width < 320 || bounds.height < 200) {
         send(false, EMPTY_BOUNDS)
@@ -329,6 +356,11 @@ export function AgentBrowserPanel({
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(report)
     observer?.observe(node)
     if (panel) observer?.observe(panel)
+    if (workbench) observer?.observe(workbench)
+    if (bottom) observer?.observe(bottom)
+    // 同一帧先缩短原生页，再让终端展开。等待 ResizeObserver 只能看到插值后的网格尺寸。
+    const layout = new MutationObserver(report)
+    if (frame) layout.observe(frame, { attributes: true, attributeFilter: ['data-bottom-open', 'style'] })
     /**
      * 只在让位状态翻转时重新上报：聊天流式输出会持续改 DOM，不能每次变更都读布局。
      * 让位必须立刻生效（浮层已经在画了），恢复则走去抖，等浮层收起动画结束后再放回视图。
@@ -348,7 +380,9 @@ export function AgentBrowserPanel({
     panel?.addEventListener('scroll', report)
     return () => {
       if (timer !== null) clearTimeout(timer)
+      ++revision
       observer?.disconnect()
+      layout.disconnect()
       overlays.disconnect()
       globalThis.removeEventListener('resize', report)
       panel?.removeEventListener('scroll', report)
@@ -539,17 +573,33 @@ export function AgentBrowserPanel({
       setViewportBusy(false)
     }
   }
+  const tools: BrowserToolbarAction[] = []
+  if (surface === null) {
+    tools.push({ command: 'external', label: t('openWindow'), icon: 'browser-external', run: () => { void openWindow() } })
+  }
+  tools.push({
+    command: 'pointer', label: pointerHidden ? t('showPointer') : t('hidePointer'),
+    icon: pointerHidden ? 'browser-pointer-hidden' : 'browser-pointer',
+    run: () => { void togglePointer() },
+  })
+  if (downloads !== null) {
+    tools.push({
+      command: 'downloads', label: t('downloads'), icon: 'browser-download',
+      run: () => { setDownloadsOpen(current => !current) },
+    })
+  }
+
   return <section className={css.root} hidden={!shown} aria-label={t('title')}>
-    <div className={css.toolbar}>
-      <Tooltip label={t('back')} side="bottom"><button type="button" className={css.iconButton}
+    <div className={css.toolbar} ref={toolbar}>
+      <Tooltip label={t('back')} side="top"><button type="button" className={css.iconButton}
         aria-label={t('back')} disabled={selected === undefined || view.pending}
-        onClick={() => { void move('back') }}><IconChevronLeftOutline14 /></button></Tooltip>
-      <Tooltip label={t('forward')} side="bottom"><button type="button" className={css.iconButton}
+        onClick={() => { void move('back') }}><Icon name="browser-back" size={14} /></button></Tooltip>
+      <Tooltip label={t('forward')} side="top"><button type="button" className={css.iconButton}
         aria-label={t('forward')} disabled={selected === undefined || view.pending}
-        onClick={() => { void move('forward') }}><IconChevronRightOutline14 /></button></Tooltip>
-      <Tooltip label={t('reload')} side="bottom"><button type="button" className={css.iconButton}
+        onClick={() => { void move('forward') }}><Icon name="browser-forward" size={14} /></button></Tooltip>
+      <Tooltip label={t('reload')} side="top"><button type="button" className={css.iconButton}
         aria-label={t('reload')} disabled={selected === undefined || view.pending}
-        onClick={() => { void move('reload') }}><IconRefreshOutline16 size={14} /></button></Tooltip>
+        onClick={() => { void move('reload') }}><Icon name="browser-reload" size={16} /></button></Tooltip>
       <form className={css.address} onSubmit={(event) => { void submitAddress(event) }}>
         <label htmlFor={`ego-address-${sessionId}-${tab.id}`} className={css.srOnly}>{t('address')}</label>
         <Input id={`ego-address-${sessionId}-${tab.id}`} type="text" inputMode="url" spellCheck={false}
@@ -563,35 +613,27 @@ export function AgentBrowserPanel({
             }
           }}
           onChange={(event) => { setAddress(event.target.value); setAddressError(false) }} />
-        <Tooltip label={t('openAddress')} side="bottom"><button type="submit" className={css.iconButton}
+        <Tooltip label={t('openAddress')} side="top"><button type="submit" className={css.iconButton}
           aria-label={t('openAddress')} disabled={view.phase !== 'ready' || view.pending}>
-          <IconChevronRightOutline14 size={14} /></button></Tooltip>
+          <Icon name="browser-go" size={16} /></button></Tooltip>
       </form>
-      {surface === null && <Tooltip label={t('openWindow')} side="bottom"><button type="button" className={css.iconButton}
-        aria-label={t('openWindow')} onClick={() => { void openWindow() }}>
-        <Icon name="open-window" size={16} /></button></Tooltip>}
-      <Tooltip label={pointerHidden ? t('showPointer') : t('hidePointer')} side="bottom">
-        <button type="button" className={css.iconButton} data-pointer={pointerHidden ? 'hidden' : 'shown'}
-          aria-label={pointerHidden ? t('showPointer') : t('hidePointer')}
-          onClick={() => { void togglePointer() }}>
-          <Icon name={pointerHidden ? 'pointer-hidden' : 'pointer-shown'} size={16} />
-        </button>
-      </Tooltip>
-      {downloads !== null && <div className={css.downloadsAnchor}>
-        <Tooltip label={t('downloads')} side="bottom"><button type="button" className={css.iconButton}
-          aria-label={t('downloads')} aria-expanded={downloadsOpen}
-          onClick={() => { setDownloadsOpen(open => !open) }}>
-          <IconDownloadOutline16 size={16} />
-          {activeDownloads > 0 && <span className={css.downloadBadge}>{activeDownloads}</span>}
-        </button></Tooltip>
-      </div>}
+      {!compact && tools.map(tool =>
+        <Tooltip key={tool.command} label={tool.label} side="top">
+          <button type="button" className={css.iconButton} aria-label={tool.label}
+            data-pointer={tool.command === 'pointer' ? (pointerHidden ? 'hidden' : 'shown') : undefined}
+            aria-expanded={tool.command === 'downloads' ? downloadsOpen : undefined}
+            onClick={tool.run}>
+            <Icon name={tool.icon} size={tool.command === 'external' ? 14 : 15} />
+            {tool.command === 'downloads' && activeDownloads > 0 && <span className={css.downloadBadge}>{activeDownloads}</span>}
+          </button>
+        </Tooltip>)}
+      <BrowserViewportControls sessionId={sessionId} targetId={selectedTarget} t={t}
+        previewing={previewActive} visible={shown} tools={compact ? tools : []} activeDownloads={activeDownloads}
+        currentWidth={(selectedTarget === null ? null : previewSize(selectedTarget)?.width) ?? selected?.viewportW ?? null}
+        currentHeight={(selectedTarget === null ? null : previewSize(selectedTarget)?.height) ?? selected?.viewportH ?? null}
+        disabled={selected === undefined || view.pending || view.phase !== 'ready' || viewportBusy}
+        overlay={overlay} onPreview={chooseViewport} onExit={exitViewport} />
     </div>
-    <BrowserViewportControls sessionId={sessionId} targetId={selectedTarget} t={t}
-      previewing={previewActive} visible={shown}
-      currentWidth={(selectedTarget === null ? null : previewSize(selectedTarget)?.width) ?? selected?.viewportW ?? null}
-      currentHeight={(selectedTarget === null ? null : previewSize(selectedTarget)?.height) ?? selected?.viewportH ?? null}
-      disabled={selected === undefined || view.pending || view.phase !== 'ready' || viewportBusy}
-      overlay={overlay} onPreview={chooseViewport} onExit={exitViewport} />
     {addressError && <p className={css.addressError} role="alert">{t('invalidAddress')}</p>}
     <div className={css.stage} ref={stage}>
       {downloadsOpen
@@ -603,7 +645,7 @@ export function AgentBrowserPanel({
             <Tooltip label={t('closeDownloads')} side="bottom"><button type="button"
               className={css.iconButton} aria-label={t('closeDownloads')}
               onClick={() => { setDownloadsOpen(false) }}>
-              <IconCloseOutline16 size={14} /></button></Tooltip>
+              <Icon name="workbench-close" size={14} /></button></Tooltip>
           </header>
           {downloadItems.length === 0
             ? <p className={css.downloadsEmpty}>{t('downloadsEmpty')}</p>
@@ -625,7 +667,7 @@ export function AgentBrowserPanel({
                     ? <Tooltip label={t('downloadCancel')} side="bottom"><button type="button"
                       aria-label={t('downloadCancel')} disabled={downloadBusy === item.id}
                       onClick={() => { void downloadAction('cancel', item.id) }}>
-                      <IconCloseOutline16 size={14} /></button></Tooltip>
+                      <Icon name="workbench-close" size={14} /></button></Tooltip>
                     : <Tooltip label={t('downloadReveal')} side="bottom"><button type="button"
                       aria-label={t('downloadReveal')} disabled={downloadBusy === item.id}
                       onClick={() => { void downloadAction('reveal', item.id) }}>
@@ -633,7 +675,7 @@ export function AgentBrowserPanel({
                   {item.state !== 'progressing' && <Tooltip label={t('downloadSave')} side="bottom">
                     <button type="button" aria-label={t('downloadSave')} disabled={downloadBusy === item.id}
                       onClick={() => { void downloadAction('save', item.id) }}>
-                      <IconDownloadOutline16 size={14} /></button></Tooltip>}
+                      <Icon name="browser-download" size={14} /></button></Tooltip>}
                 </span>
               </li>
             })}</ul>}

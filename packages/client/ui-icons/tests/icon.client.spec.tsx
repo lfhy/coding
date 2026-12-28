@@ -122,6 +122,19 @@ describe('语义图标适配', () => {
     expect(view.container.querySelector('svg')?.getAttribute('width')).toBe('16')
   })
 
+  it.each([
+    'browser-back', 'browser-forward', 'browser-reload', 'browser-go', 'browser-external',
+    'browser-pointer', 'browser-pointer-hidden', 'browser-download', 'browser-viewport', 'browser-more',
+    'browser-tab', 'workbench-chevron', 'workbench-close', 'terminal-tab', 'terminal-new',
+  ] as const)('工作台 %s 保持官方线宽与主题颜色，尺寸由按钮指定', (name) => {
+    const view = render(<Icon name={name} size={15} className="toolbar-glyph" />)
+    const svg = view.container.querySelector('svg.toolbar-glyph')
+    expect(svg?.getAttribute('aria-hidden')).toBe('true')
+    expect(svg?.getAttribute('width')).toBe('15')
+    expect(svg?.getAttribute('stroke-width')).toBe('1')
+    expect(svg?.querySelector('[stroke="currentColor"], [fill="currentColor"]')).not.toBeNull()
+  })
+
   it('工作台终端菜单使用透明内部的线性图标', () => {
     const view = render(<Icon name="terminal-menu" size={18} className="menu-icon" />)
     const glyph = render(<IconTerminalOutline16 />)

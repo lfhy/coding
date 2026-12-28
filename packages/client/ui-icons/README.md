@@ -2,7 +2,10 @@
 
 本包是浏览器客户端图标的独立组件边界。`Icon` 按产品语义名称选取图形，调用方只提供 `name`、可选的 `size`（默认 16px）与 `className`，一般图标颜色继承 `currentColor`，按钮的可访问名称仍由按钮自身提供。`sidebar` 映射到 Semi 的侧边栏图形，`files-panel` 使用该图形的右侧变体，`bottom-panel` 映射到终端图形。具体的 Semi 组件、旋转和尺寸适配仅在本包；业务组件不直接引用 `@douyinfe/semi-icons`。
 
-原有具名的 `ic_ds_*` 图形完整迁入本包并保持各自默认尺寸；`ui-primitives` 继续转发这些导出，使旧组件无需一次性迁移。新图标先扩展 `IconName` 的语义映射，再让调用方使用统一的 `<Icon name="…" />`。`terminal-menu` 映射到本包导出的 `IconTerminalOutline16`，与工作台功能菜单的其他图标同族；模型能力开关分别使用 `model-vision` 的图片图形与 `model-reasoning` 的推理图形，图标本身不承载按钮名称；底栏开关的 `bottom-panel` 仍使用原有语义图形；`open-window` 使用设计系统的线性外开图形，供「在浏览器窗口中打开」这类把内容交给独立窗口的动作使用，不再由本包自绘；Agent 浏览器的页面指针开关用一对眼睛语义：`pointer-shown` 是睁眼（指针可见），`pointer-hidden` 是闭眼（已隐藏）。
+原有具名的 `ic_ds_*` 图形完整迁入本包并保持各自默认尺寸；`ui-primitives` 继续转发这些导出，使旧组件无需一次性迁移。新图标先扩展 `IconName` 的语义映射，再让调用方使用统一的 `<Icon name="…" />`。`terminal-menu` 映射到本包导出的 `IconTerminalOutline16`，与工作台功能菜单的其他图标同族；模型能力开关分别使用 `model-vision` 的图片图形与 `model-reasoning` 的推理图形，图标本身不承载按钮名称；底栏开关的 `bottom-panel` 仍使用原有语义图形。`open-window` 用于把内容交给独立窗口的操作。
+
+[Agent 浏览器工具栏](../ui-browser-ego/README.md#浏览器工具栏)通过[包入口](src/index.ts)使用 dsh 的 Regular 线性图标。导航使用 `browser-back`、`browser-forward`、`browser-reload`、`browser-go` 和 `browser-external`。页面指针可见时使用 `browser-pointer`，隐藏时使用 `browser-pointer-hidden`，按钮名称提示点击后的操作。下载、页面尺寸和窄栏更多操作分别使用 `browser-download`、`browser-viewport` 和 `browser-more`。
+
 `model-fast` 和 `model-fast-active` 分别使用 Semi 的 `IconLightningStroked` 和 `IconBolt`，以描边和实心闪电表示快速模式关闭和开启。`model-infinity` 用无穷符号标示推理滑轨最右端的持续模式档位，颜色继承自所在控件。
 `model-reset` 将现有的 `IconRefreshOutline16` 水平镜像，用逆时针箭头表示「重置为默认」。
 `favorite` 使用统一的线性心形图形，选中状态由业务按钮的颜色和 `aria-pressed` 表达。

@@ -1,6 +1,7 @@
 /** Host 主 frame 才能请求原生浮层；越权窗口、子 frame 与畸形内容一律拒绝。 */
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import type { OverlayBounds, OverlayContent, OverlayManager, OverlayRequest } from './overlay-manager.ts'
+import { rendererBounds } from './renderer-bounds.ts'
+import type { OverlayContent, OverlayManager, OverlayRequest } from './overlay-manager.ts'
 
 const CHANNEL = 'coding:desktop-overlay'
 const ID = /^[a-zA-Z0-9._~-]{1,128}$/u
@@ -24,17 +25,6 @@ function originOf(value: string): boolean {
   return match !== null && Number(match[1]) <= 65535
 }
 
-function boundsOf(value: unknown, window: BrowserWindow): OverlayBounds | null {
-  if (!record(value) || Object.keys(value).sort().join() !== 'height,width,x,y') return null
-  const { x, y, width, height } = value
-  if (![x, y, width, height].every(item => typeof item === 'number' && Number.isSafeInteger(item))) return null
-  const area = { x: x as number, y: y as number, width: width as number, height: height as number }
-  if (area.x < 0 || area.y < 0 || area.width < 1 || area.height < 1) return null
-  const content = window.getContentBounds()
-  if (area.x + area.width > content.width || area.y + area.height > content.height) return null
-  return area
-}
-
 function contentOf(value: unknown): OverlayContent | null {
   if (!record(value) || Object.keys(value).sort().join() !== 'css,html') return null
   const { html, css } = value
@@ -52,9 +42,9 @@ function requestOf(value: unknown, window: BrowserWindow): OverlayRequest | null
   if (typeof value.id !== 'string' || !ID.test(value.id)) return null
   if (value.focus !== undefined && typeof value.focus !== 'boolean') return null
   if (value.dismissOnBlur !== undefined && typeof value.dismissOnBlur !== 'boolean') return null
-  const bounds = boundsOf(value.bounds, window)
+  const bounds = rendererBounds(value.bounds, window)
   const content = contentOf(value.content)
-  return bounds === null || content === null ? null : {
+  return bounds === undefined || content === null ? null : {
     id: value.id, bounds, content,
     ...value.focus === undefined ? {} : { focus: value.focus },
     ...value.dismissOnBlur === undefined ? {} : { dismissOnBlur: value.dismissOnBlur },

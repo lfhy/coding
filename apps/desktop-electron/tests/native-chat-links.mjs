@@ -231,6 +231,87 @@ async function hostStopped(hostHome, expected) {
   catch { return false }
 }
 
+/** 对照 Electron 子视图和底栏的真实位置，确认缩放、拖动和收起后仍是同一张网页。 */
+async function verifyTerminalClearance(app, page, hostURL, id) {
+  const bottom = page.locator('#dsh-layout-workbench-bottom')
+  const divider = page.locator('[role="separator"][aria-controls="dsh-layout-workbench-bottom"]')
+  const toggle = open => page.getByRole('button', {
+    name: open ? /显示终端底栏|Show terminal panel/u : /隐藏终端底栏|Hide terminal panel/u,
+  }).filter({ visible: true }).first()
+  const zoom = factor => app.evaluate(({ BrowserWindow }, { url, factor }) => {
+    const window = BrowserWindow.getAllWindows().find(item => item.webContents.getURL() === url)
+    window.webContents.setZoomFactor(factor)
+  }, { url: hostURL, factor })
+  const position = async () => app.evaluate(async ({ BrowserWindow }, { url, id }) => {
+    const window = BrowserWindow.getAllWindows().find(item => item.webContents.getURL() === url)
+    const view = window.contentView.children.find(child => child.webContents?.id === id)
+    if (!view?.getVisible()) return null
+    const scale = window.webContents.getZoomFactor()
+    const edge = await window.webContents.executeJavaScript(`(() => {
+      const handle = document.querySelector('[role="separator"][aria-controls="dsh-layout-workbench-bottom"]')
+      return (handle || document.querySelector('[data-window-frame]')).getBoundingClientRect()[handle ? 'top' : 'bottom']
+    })()`)
+    const bounds = view.getBounds()
+    return { gap: edge * scale - bounds.y - bounds.height, height: bounds.height }
+  }, { url: hostURL, id })
+  // 缩放可能把视图从停靠切换为全屏，必须等旧布局的按钮和动画退出再点击。
+  const settled = async () => {
+    await page.locator('[data-window-frame]').evaluate(async (frame) => {
+      const tick = () => new Promise(resolve => requestAnimationFrame(resolve))
+      await tick()
+      await tick()
+      await Promise.allSettled(frame.getAnimations().map(animation => animation.finished))
+    })
+  }
+  const aligned = async () => {
+    let sample
+    await until(async () => {
+      sample = await position()
+      return sample && sample.gap >= 0 && sample.gap < 3 && sample.height > 0
+    }, 'native page aligned above terminal divider', 6000)
+    return sample.height
+  }
+  try {
+    for (const level of [1, 0.8, 1.15]) {
+      await zoom(level)
+      await settled()
+      const before = await aligned()
+      await toggle(true).click()
+      await divider.waitFor({ state: 'visible' })
+      const visible = await aligned()
+      assert.ok(visible < before, 'opening the bottom terminal must shrink the native page')
+      await settled()
+      const original = Number(await divider.getAttribute('aria-valuenow'))
+      await divider.hover()
+      const handle = await divider.boundingBox()
+      assert.ok(handle)
+      const x = handle.x + handle.width * 0.6
+      const y = handle.y + handle.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x, y - 32, { steps: 8 })
+      await page.mouse.up()
+      await until(async () => Number(await divider.getAttribute('aria-valuenow')) > original,
+        `terminal divider moved at ${level}×`, 3000)
+      assert.ok(await aligned() < visible, 'raising the terminal must move the native page edge')
+      if (level === 1) {
+        const terminal = bottom.locator('.xterm-rows:visible').first()
+        await until(async () => (await terminal.innerText()).trim().length > 0, 'terminal prompt', 10000)
+        const box = await terminal.boundingBox()
+        assert.ok(box)
+        await page.mouse.click(box.x + box.width - 24, box.y + 16)
+        await page.keyboard.insertText("printf 'workbench-%s\\n' 'ok'")
+        await page.keyboard.press('Enter')
+        await until(async () => (await terminal.innerText()).includes('workbench-ok'), 'terminal input below native page', 8000)
+      }
+      await toggle(false).click()
+      await divider.waitFor({ state: 'detached' })
+      await settled()
+      assert.ok(await aligned() > visible, 'the original page must refill the workbench')
+    }
+  } finally { await zoom(1) }
+}
+
 async function main() {
   assert.equal(process.platform, 'darwin', 'native link test requires macOS')
   const isolated = packaged
@@ -389,6 +470,7 @@ async function main() {
     const id = await fixtureView(app, `${origin}/`, link)
     assert.ok(id, 'screenshot must be taken on the foreground native page')
     await verifyScreenshots(app, screenshot, id, cwd)
+    await verifyTerminalClearance(app, page, `${origin}/`, id)
 
     await selectSession(page, otherTitle)
     await page.getByText(otherMessage, { exact: true }).waitFor({ state: 'visible' })
@@ -406,7 +488,7 @@ async function main() {
     assert.equal(popup.length, 0, 'link must not open an independent Electron window')
     assert.equal(page.url(), `${origin}/`, 'desktop Host renderer must remain open')
     passed = true
-    console.log('PASS: native Assistant link, viewport and element screenshots, and Session-specific right sidebar')
+    console.log('PASS: native Assistant link, viewport and element screenshots, terminal clearance at 80%, 100%, 115%, and Session-specific right sidebar')
   } finally {
     const browserPid = await statePid(join(browserState, 'browser.json')).catch(() => -1)
     const workerPid = await statePid(join(browserState, 'ego-cast.json')).catch(() => -1)

@@ -13,7 +13,7 @@ const request = { id: 'menu', bounds: { x: 10, y: 20, width: 180, height: 120 },
 function fixture() {
   const frame = { url: `${origin}/` }
   const contents = Object.assign(new EventEmitter(), {
-    mainFrame: frame, isDestroyed: () => false,
+    mainFrame: frame, isDestroyed: () => false, getZoomFactor: vi.fn(() => 1),
   })
   const window = Object.assign(new EventEmitter(), {
     webContents: contents, isDestroyed: () => false,
@@ -31,6 +31,14 @@ function fixture() {
 
 describe('桌面原生浮层 IPC', () => {
   beforeEach(() => { vi.clearAllMocks() })
+
+  it('原生菜单使用与缩放后工具栏一致的坐标', async () => {
+    const { contents, handler, event, show, dispose } = fixture()
+    contents.getZoomFactor.mockReturnValue(0.8)
+    await handler(event, { action: 'show', request })
+    expect(show).toHaveBeenCalledWith({ ...request, bounds: { x: 8, y: 16, width: 144, height: 96 } })
+    dispose()
+  })
 
   it('只让窗口主 frame 呈现和关闭浮层，载荷按完整形状校验', async () => {
     const { handler, event, show, hide, dispose } = fixture()

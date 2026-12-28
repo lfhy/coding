@@ -18,6 +18,7 @@ vi.mock('electron', () => ({
   WebContentsView: class {
     readonly webContents = Object.assign(new EventEmitter(), {
       send: vi.fn(),
+      setZoomFactor: vi.fn(),
       focus: vi.fn(),
       isDestroyed: vi.fn(() => false),
       setWindowOpenHandler: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock('electron', () => ({
 
 function fixture() {
   const children: unknown[] = []
-  const contents = Object.assign(new EventEmitter(), { focus: vi.fn() })
+  const contents = Object.assign(new EventEmitter(), { focus: vi.fn(), getZoomFactor: vi.fn(() => 1) })
   const window = Object.assign(new EventEmitter(), {
     webContents: contents,
     isDestroyed: () => false,
@@ -71,12 +72,14 @@ describe('桌面通用浮层管理器', () => {
       setVisible: ReturnType<typeof vi.fn>
       webContents: {
         send: ReturnType<typeof vi.fn>
+        setZoomFactor: ReturnType<typeof vi.fn>
         focus: ReturnType<typeof vi.fn>
         close: ReturnType<typeof vi.fn>
       }
     }
     expect(view.setBackgroundColor).toHaveBeenCalledWith('#00000000')
     expect(view.setBounds).toHaveBeenCalledWith(request.bounds)
+    expect(view.webContents.setZoomFactor).toHaveBeenCalledWith(1)
     expect(view.setVisible).toHaveBeenCalledWith(true)
     expect(view.webContents.send).toHaveBeenCalledWith('coding:desktop-overlay-render', content)
     expect(view.webContents.focus).toHaveBeenCalledOnce()

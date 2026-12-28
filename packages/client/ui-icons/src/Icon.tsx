@@ -48,6 +48,7 @@ import SemiRefresh2 from '@douyinfe/semi-icons/lib/es/icons/IconRefresh2'
 import { IconCloudOutline16, IconRefreshOutline16, IconTerminalOutline16, IconThinkOutline16 } from './legacy.tsx'
 import { PptMark } from './PptMark.tsx'
 import type { IconProps } from './props.ts'
+import { workbenchIcons } from './workbench.tsx'
 
 /** 工具栏格式按钮的语义名称；与 `formatting` 映射的键一一对应。 */
 export type FormatIconName = 'format-bold' | 'format-italic' | 'format-underline' | 'format-strike' | 'format-align-left'
@@ -62,7 +63,7 @@ export type IconName = 'sidebar' | 'files-panel' | 'bottom-panel' | 'terminal-me
   | 'drag-handle' | 'home' | 'conversation' | 'recent' | 'file' | 'file-slides' | 'file-mindmap' | 'file-flowchart'
   | 'files' | 'file-other'
   | 'pointer-shown' | 'pointer-hidden'
-  | 'file-word' | 'file-excel' | 'notes' | FormatIconName | FindIconName
+  | 'file-word' | 'file-excel' | 'notes' | FormatIconName | FindIconName | keyof typeof workbenchIcons
 
 /** 查找与替换工具条上的语义图标；与 `findIcons` 的键一一对应。 */
 export type FindIconName = 'find-case' | 'find-whole-word' | 'find-regex' | 'find-replace' | 'find-replace-all'
@@ -106,6 +107,10 @@ export interface SemanticIconProps extends IconProps {
  * @returns 隐藏于无障碍树的语义图标。
  */
 export function Icon({ name, size = 16, className }: SemanticIconProps) {
+  if (Object.hasOwn(workbenchIcons, name)) {
+    const Glyph = workbenchIcons[name as keyof typeof workbenchIcons]
+    return <Glyph size={size} className={className} />
+  }
   if (name in findIcons) {
     const Glyph = findIcons[name as FindIconName]
     return <Glyph size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />

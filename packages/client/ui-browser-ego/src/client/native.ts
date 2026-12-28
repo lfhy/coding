@@ -49,3 +49,20 @@ export function concealEgoSurface(surface: EgoNativeSurface, targetId: string | 
   if (targetId === null || targetId === undefined) return
   void surface.present({ targetId, visible: false, bounds: EMPTY }).catch(() => undefined)
 }
+
+/**
+ * 给底栏和水平分隔条留出空间。展开时预留网格的目标高度，缩小时仍以尚未退去的实际边界为限。
+ * @param frame 当前浏览器所属的工作台布局根。
+ * @param bottom 同一布局内的终端底栏。
+ * @returns 浏览器可占据的最下边界；底栏未显示时不增加裁剪。
+ */
+export function terminalCeiling(frame: HTMLElement | null, bottom: Element | null): number {
+  if (!frame?.hasAttribute('data-bottom-open') || !bottom) return Infinity
+  const handle = frame.querySelector('[role="separator"][aria-controls="dsh-layout-workbench-bottom"]')
+  const divider = handle?.getBoundingClientRect()
+  const rect = bottom.getBoundingClientRect()
+  const height = Number.parseFloat(frame.style.getPropertyValue('--layout-bottom-height'))
+  const target = height > 0 ? frame.getBoundingClientRect().bottom - height : Infinity
+  const edge = Math.min(target, rect.height > 0 ? rect.top : Infinity)
+  return divider && divider.height > 0 ? Math.min(edge - divider.height / 2, divider.top) : edge
+}

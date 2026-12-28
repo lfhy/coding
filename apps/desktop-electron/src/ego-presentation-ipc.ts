@@ -1,5 +1,6 @@
 /** 工作台只能调整由页面宿主创建的页面位置；任何越权请求在这里拒绝。 */
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { rendererBounds } from './renderer-bounds.ts'
 import type { EgoPageHostHandle } from './ego-page-host.ts'
 
 const CHANNEL = 'coding:ego-present'
@@ -25,14 +26,8 @@ function presentation(value: unknown, window: BrowserWindow): Presentation | und
   if (!record(value) || Object.keys(value).sort().join() !== 'bounds,targetId,visible') return undefined
   const { targetId, visible, bounds } = value
   if (typeof targetId !== 'string' || !ID.test(targetId) || typeof visible !== 'boolean') return undefined
-  if (!record(bounds) || Object.keys(bounds).sort().join() !== 'height,width,x,y') return undefined
-  const { x, y, width, height } = bounds
-  if (![x, y, width, height].every(item => typeof item === 'number' && Number.isSafeInteger(item))) return undefined
-  const area = { x: x as number, y: y as number, width: width as number, height: height as number }
-  if (area.x < 0 || area.y < 0 || area.width < 0 || area.height < 0) return undefined
-  if (visible && (area.width < 1 || area.height < 1)) return undefined
-  const content = window.getContentBounds()
-  if (area.x + area.width > content.width || area.y + area.height > content.height) return undefined
+  const area = rendererBounds(bounds, window, !visible)
+  if (area === undefined) return undefined
   return { targetId, visible, bounds: area }
 }
 

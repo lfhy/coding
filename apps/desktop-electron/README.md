@@ -20,7 +20,7 @@ make dev
 
 开发 Host 使用 `~/.dsh-electron-dev`，默认工作目录为其中的 `workspace/`，Electron `userData` 位于 `electron-user-data/`；开发实例拒绝与安装版主目录（`~/.coding`）重叠。开发 Host 从仓库源码启动，需要 PATH 中的 Node，且不自动使用安装版设置与凭据。手动真实 API 测试须显式设置环境变量或只在隔离的 `workspace/.env` 中配置；Host 不读取仓库根目录 `.env`，不要将密钥写进仓库。
 
-`pnpm run test:electron:chat-links` 验收已构建的开发态壳；先按 `make dev` 所需命令构建 Host、Web、Go helper 与 Electron 壳。`pnpm run test:electron:chat-links:packaged` 验收已有的 `dist/Coding.app`：在 macOS 图形会话中把签名包复制到短临时路径，以独立 HOME、浏览器状态和单实例锁启动，不安装或操作正在运行的应用。
+`pnpm run test:electron:chat-links` 验收已构建的开发态壳；先按 `make dev` 所需命令构建 Host、Web、Go helper 与 Electron 壳。`pnpm run test:electron:chat-links:packaged` 验收已有的 `dist/Coding.app`：在 macOS 图形会话中把签名包复制到短临时路径，以独立 HOME、浏览器状态和单实例锁启动，不安装或操作正在运行的应用。两种验收都在 100%、80% 和 115% 界面缩放下打开、拉高、收起底栏终端，检查网页下沿与分隔条的位置并在终端执行本地回显。
 
 两种模式都点击预置会话中的 Assistant 链接，验证原生视图绘制网页、空闲时不取帧、截图期间不重排，以及切换会话时只显示各自的右栏。本地模型替身触发真实的截图工具；测试不读用户会话、设置或凭据。退出不确定时保留隔离目录供检查。
 
@@ -46,7 +46,7 @@ helper 的启动取消、协议失败和 fallback 关闭都保留 12 秒清理�
 
 桌面上的 Agent 页面由主进程的页面宿主承载，每个页面对应一个 `WebContentsView`。主进程先建立虚拟 CDP 端点（`ego-cdp-broker.ts`），再将地址作为 `EGO_LINUX_CDP_URL` 传入本次 Go helper 的显式启动环境，Host 从 helper 继承该环境。[ego 运行时](../../packages/browser/browser-ego-host/README.md) 因此不再启动本机浏览器，而是把 `Target.*` 之外的命令转发到页面自己的调试会话；`Target.createTarget`、`Target.createBrowserContext` 与它们的释放由页面宿主实现，目标 id 由端点铸造，所以只有页面宿主登记的页面可见。模型工具仍是[浏览器工具](../../packages/browser/tool-browser-ego/)登记的 `browser_*` 全套，审批与结果不变，页面里的虚拟光标、动作标签与快照都来自运行时原本的实现。端点按连接记录 CDP 会话：同一页面重复 attach 时回收最久未用的那个（单连接 64 个上限同样只做淘汰），未知会话按 Chromium 的 `Session with given id not found` 答复，运行时据此重新 attach，因此长时间浏览不会因会话堆积让整条连接失效。
 
-[Agent 浏览器面板](../../packages/client/ui-browser-ego/README.md#桌面端原生呈现)通过 preload 上报工具栏下方、工作台底栏上方的可用矩形，主进程把同一个视图移进窗口。`egoBrowser.present` 只接受回环 Host 主 frame 和窗口内整数矩形。隐藏或切换标签时，撤回请求只影响对应的页面；后台标签不能撤下正在显示的网页。撤回不会关闭页面，页面内容、输入与命令仍走原来的通道。
+[Agent 浏览器面板](../../packages/client/ui-browser-ego/README.md#桌面端原生呈现)通过 preload 上报工具栏下方、工作台底栏上方的可用矩形，主进程把同一个视图移进窗口。`egoBrowser.present` 只接受回环 Host 主 frame 和窗口内整数矩形。打开底栏时先按目标高度为终端和分隔条留出空间，拖动时继续以可见区域为限。[坐标换算](src/renderer-bounds.ts)按主框架当前缩放比例将网页和浮层的 CSS 像素转换为窗口坐标，四边向内取整。隐藏或切换标签时，撤回请求只影响对应的页面；后台标签不能撤下正在显示的网页。撤回不会关闭页面，页面内容、输入与命令仍走原来的通道。
 
 手动预览时，[页面宿主](src/ego-page-host.ts)保留目标 CSS 宽高，按可用宽高算出能完整显示画面的最大比例，上限为 1。`WebContentsView` 的边界和 CDP 的 `scale` 使用同一比例，画面水平、垂直居中。窗口或工作台布局变化时重新计算比例，按页面串行提交尺寸调整。退出预览后清除设备模拟，视图跟随当前可用矩形。模型工具 `browser_viewport` 不启用这套手动预览缩放。
 
