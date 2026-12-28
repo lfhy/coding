@@ -390,6 +390,21 @@ describe('watch', () => {
     }, { timeout: 5000 })
   })
 
+  it('连续覆盖设置文件并在原子替换后继续编辑，各次已稳定的值都能热更新', async () => {
+    const path = join(await tempDir(), 'settings.yaml')
+    const document = (fontSize: number) => `ui-theme:\n  theme: light\n  fontSize: ${fontSize}\n`
+    await writeFile(path, document(14))
+    const ctx = await boot({ path, debounceMs: 10 })
+    const scope = ctx.settings.register(settingsNamespace('ui-theme'), ThemeSchema)
+    for (const size of [15, 16, 17, 18, 19]) {
+      if (size === 17) await writeFileAtomic(path, document(size), { mode: 0o600 })
+      else await writeFile(path, document(size))
+      await vi.waitFor(() => {
+        expect(scope.get()).toEqual({ theme: 'light', fontSize: size })
+      }, { timeout: 5000 })
+    }
+  })
+
   it('keeps the last good document over an invalid edit, then recovers', async () => {
     const dir = await tempDir()
     const path = join(dir, 'settings.yaml')

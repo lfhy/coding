@@ -230,12 +230,13 @@ export class FileSettingsProvider extends SettingsProvider {
   }
 
   override async* [Service.init](): AsyncGenerator<() => Promise<void> | void, void, void> {
-    // The base init loads and publishes; a parse failure there is a boot
-    // failure: an existing-but-invalid document must fail loud, never be
-    // silently ignored or overwritten.
+    // 首次加载必须先验证并发布已有文档。文档非法时直接阻止启动，不能静默覆盖。
     yield* super[Service.init]()
     const watcher = this.spec.watch
       ? chokidarWatch(await canonicalizeWatchPath(this.spec.filename), {
+        // 原生通知可能合并紧邻的覆盖写入。只轮询设置路径的元数据，并保留原子替换语义。
+        usePolling: true,
+        atomic: true,
         ignoreInitial: true,
         awaitWriteFinish: {
           stabilityThreshold: this.spec.debounceMs,
@@ -249,9 +250,7 @@ export class FileSettingsProvider extends SettingsProvider {
         this.queueRefresh()
       })
       watcher.on('ready', () => {
-        // The base init's load raced the watcher's own setup: a change written
-        // between that read and the watcher becoming active never fires an
-        // event. One reconcile at ready closes the gap.
+        // 从首次读取到监听就绪之间的写入也必须可见。
         if (this.closed) return
         this.queueRefresh()
       })
@@ -261,7 +260,7 @@ export class FileSettingsProvider extends SettingsProvider {
       })
     }
     yield async () => {
-      // Quiesce every operation chain, even when no watcher is configured.
+      // 即使关闭了监听，仍要等已入队的操作结束。
       this.closed = true
       await watcher?.close()
       await this.operations
