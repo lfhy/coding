@@ -3477,6 +3477,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'payload', description: '.signal - the turn abort signal. Scope-filtered dispatch (`coding-scope`): agent-scoped listeners receive only that agent.' }],
   },
   {
+    name: 'agent/request-finish',
+    mode: 'waterfall',
+    signature: '\'agent/request-finish\'(this: Scoped<Agent>, payload: RequestFinish & { agent: Agent }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>',
+    summary: '在每次模型响应结束时运行。未接管时调用 next()，失败再交给原有错误恢复策略。 Scope-filtered dispatch（`coding-scope`）只向所属 Agent 的作用域分发。',
+    description: '在每次模型响应结束时运行。未接管时调用 next()，失败再交给原有错误恢复策略。 Scope-filtered dispatch（`coding-scope`）只向所属 Agent 的作用域分发。',
+    parameters: [{ name: 'payload', description: '所属 Agent、尝试身份、模型配置、时间和结束原因。' }, { name: 'next', description: '继续应用后续策略。' }],
+  },
+  {
     name: 'agent/request-history',
     mode: 'waterfall',
     signature: '\'agent/request-history\'(this: Scoped<Agent>, payload: { agent: Agent; session: Session; config: LlmCallConfig; inputModalities?: readonly ModelModality[]; turn: number; step: number; signal: AbortSignal }, next: () => Promise<void>): Promise<void>',
@@ -4821,6 +4829,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    isModelListed?(provider: string, model: string): boolean;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
   },
   {
+    name: 'LlmAttemptId',
+    declaration: 'export type LlmAttemptId = Branded<\'LlmAttemptId\'>;',
+  },
+  {
     name: 'LlmCallConfig',
     declaration: 'export interface LlmCallConfig {\n    provider: string;\n    model: string;\n    reasoningEffort?: ReasoningEffortId;\n    temperature?: number;\n    maxTokens?: number;\n    stop?: string[];\n}',
   },
@@ -5395,6 +5407,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RequestErrorAction',
     declaration: 'export type RequestErrorAction = {\n    kind: \'retry\';\n} | undefined;',
+  },
+  {
+    name: 'RequestFinish',
+    declaration: 'export interface RequestFinish {\n    turn: number;\n    step: number;\n    attemptId: LlmAttemptId;\n    config: LlmCallConfig;\n    reason: FinishReason;\n    usage?: TokenUsage;\n    startTime: number;\n    endTime: number;\n    retryPolicy: ResolvedRetryPolicy | undefined;\n    signal: AbortSignal;\n}',
+  },
+  {
+    name: 'RequestFinishAction',
+    declaration: 'export type RequestFinishAction = {\n    kind: \'retry\';\n    beforeResend?: () => void | Promise<void>;\n} | undefined;',
   },
   {
     name: 'RequestHeaderReason',

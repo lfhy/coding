@@ -319,7 +319,8 @@ describe('ACP prompt lifecycle', () => {
   })
 
   it('does not attribute an unrelated Agent failure during prompt admission', async () => {
-    harness = await makeBridgeHarness({ imageCapable: true, script: [textResponse('answer')] })
+    // 步骤开始前失败的无关请求回到队首，下一次唤醒会依次处理两条输入。
+    harness = await makeBridgeHarness({ imageCapable: true, script: [textResponse('other'), textResponse('answer')] })
     const validationStarted = Promise.withResolvers<undefined>()
     const releaseValidation = Promise.withResolvers<undefined>()
     harness.attachments!.beforeValidate = () => {
@@ -348,7 +349,8 @@ describe('ACP prompt lifecycle', () => {
     releaseValidation.resolve(undefined)
 
     await expect(prompt).resolves.toEqual({ stopReason: 'end_turn' })
-    expect(messageText(harness)).toBe('answer')
+    expect(harness.adapter.requests).toHaveLength(2)
+    expect(messageText(harness)).toBe('otheranswer')
   })
 
   it('does not queue admitted content into an agent retired during storage', async () => {

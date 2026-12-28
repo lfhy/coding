@@ -641,7 +641,7 @@ describe('agent loop', () => {
   })
 
   it('stops after a throwing pre-step listener and retains later steering until a wakeup', async () => {
-    const adapter = new MockAdapter([textResponse('recovered')])
+    const adapter = new MockAdapter([textResponse('recovered'), textResponse('resumed')])
     const ctx = await harness(adapter)
     const agent = ctx.agentLoop.create(SessionId('failed-steering'), { provider: 'mock', model: 'mock' })
     let fail = true
@@ -663,9 +663,10 @@ describe('agent loop', () => {
     send(agent, 'resume')
     await waitForIdle(ctx, agent)
 
-    expect(adapter.requests).toHaveLength(1)
-    expect(agent.session.events.filter(event => event.type === 'turn/start')).toHaveLength(2)
+    expect(adapter.requests).toHaveLength(2)
+    expect(agent.session.events.filter(event => event.type === 'turn/start')).toHaveLength(3)
     expect(JSON.stringify(adapter.requests[0]?.messages)).toContain('pending steering')
+    expect(userTexts(agent)).toEqual(['pending steering', 'prompt', 'resume'])
   })
 
   it('inject() while idle durably stages context without opening a turn', async () => {
@@ -942,7 +943,7 @@ describe('agent loop', () => {
   })
 
   it('a throwing agent/pre-step listener fails the proposal, not the loop', async () => {
-    const adapter = new MockAdapter([textResponse('second turn ok')])
+    const adapter = new MockAdapter([textResponse('first turn ok'), textResponse('second turn ok')])
     const ctx = await harness(adapter)
     const agent = ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
 
@@ -959,16 +960,17 @@ describe('agent loop', () => {
 
     send(agent, 'first')
     await waitForIdle(ctx, agent)
-    // The first proposal failed inside a balanced turn without calling the model.
+    // 进入步骤前的失败只关闭轮次，不发送模型请求。
     expect(errors.map(error => error.message)).toEqual(['boom in pre-step'])
     expect(adapter.requests.length).toBe(0)
     expect(agent.session.events.some(event => event.type === 'turn/start')).toBe(true)
     expect(agent.session.events.some(event => event.type === 'turn/end')).toBe(true)
 
-    // The loop survived: a second prompt runs a normal completed turn.
+    // 下一次唤醒先处理退回的请求，再处理新请求。
     send(agent, 'second')
     await waitForIdle(ctx, agent)
-    expect(adapter.requests.length).toBe(1)
+    expect(adapter.requests.length).toBe(2)
+    expect(userTexts(agent)).toEqual(['first', 'second'])
     const lastTurnEnd = agent.session.events.findLast(e => e.type === 'turn/end')
     expect(lastTurnEnd?.type === 'turn/end' && lastTurnEnd.data.reason).toEqual({ kind: 'completed' })
   })

@@ -230,7 +230,31 @@ type PreStepDecision =
   | { kind: 'enter'; messages: UserMessage[] }
 ```
 
-`agent/request-error` 在失败的模型步骤关闭之后、其轮次关闭之前运行。listener 可以在失败轮次的 signal 仍然存活时修复持久状态或 await 策略工作。处理该错误的 listener 返回 `{ kind: 'retry' }` 且不调用 `next()`；默认的 `undefined` 会让失败保持终态。
+模型返回结束原因后，驱动器先调用 `agent/request-finish`。监听器可在当前步骤内请求重发，`beforeResend` 在本次流完成结算后运行。重发会沿用已提交的用户输入，重新准备模型配置并检查取消信号。时间为 Unix 毫秒时间戳，尝试标识只在本次 Agent 生命周期内有效。
+
+```ts type-equiv
+/** 只在本次 Agent 生命周期内唯一的模型请求尝试标识。 */
+type LlmAttemptId = Branded<'LlmAttemptId'>
+
+/** dsh 的一次请求结束通知。失败重试和正常完成都会经过这里。 */
+interface RequestFinish {
+  turn: number
+  step: number
+  attemptId: LlmAttemptId
+  config: LlmCallConfig
+  reason: FinishReason
+  usage?: TokenUsage
+  startTime: number
+  endTime: number
+  retryPolicy: ResolvedRetryPolicy | undefined
+  signal: AbortSignal
+}
+
+/** 重发前等待上一次流完成结算，可异步刷新上下文。 */
+type RequestFinishAction = { kind: 'retry'; beforeResend?: () => void | Promise<void> } | undefined
+```
+
+结束原因是失败或中止、且没有策略接管时，驱动器调用 `agent/request-error`。原有重试和压缩策略可以返回 `{ kind: 'retry' }`。如果没有策略接管，失败会关闭当前步骤和轮次。
 
 ```ts type-equiv
 /** Action returned by a listener that owns model-request recovery. */
@@ -799,7 +823,7 @@ A fully configured agent and live session were published. Setup is composition-o
 
 Types: [Scoped](scope.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:187`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:208`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentdisposed--emit"></a>
 
@@ -821,7 +845,7 @@ An agent left the registry; AgentLoop emits this after driver quiescence and sco
 
 Types: [Scoped](scope.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:196`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:217`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agenterror--emit"></a>
 
@@ -845,7 +869,7 @@ A step or turn errored. The machine reports a failure here even when the error h
 
 Types: [Scoped](scope.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:335`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:366`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentinboxclaimed--emit"></a>
 
@@ -869,7 +893,7 @@ One message left the inbox inside its open turn. If the proposed step is rejecte
 
 Types: [Scoped](scope.md) · [UserMessage](session.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:225`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:246`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentinboxdiscarded--emit"></a>
 
@@ -890,7 +914,7 @@ One message was discarded from the live inbox.
 
 Types: [Scoped](scope.md) · [UserMessage](session.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:233`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:254`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentinboxinserted--emit"></a>
 
@@ -911,7 +935,7 @@ One message entered the live inbox.
 
 Types: [Scoped](scope.md) · [UserMessage](session.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:214`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:235`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentpre-step--waterfall"></a>
 
@@ -936,7 +960,7 @@ Reject a proposed step or replace the messages that enter it. Calling `next()` p
 
 Types: [Scoped](scope.md) · [UserMessage](session.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:259`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:280`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentrequest--waterfall"></a>
 
@@ -962,7 +986,7 @@ Replace the frozen call configuration. `await next()` yields the config the mach
 
 Types: [LlmCallConfig](llm-streaming.md) · [Scoped](scope.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:272`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:293`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentrequest-error--waterfall"></a>
 
@@ -991,7 +1015,29 @@ Handle one failed model-request attempt before the loop retries or closes its st
 
 Types: [LlmFailure](llm-streaming.md) · [ResolvedRetryPolicy](llm-streaming.md) · [Scoped](scope.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:305`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:336`](../../packages/core/agent/src/runtime-types.ts)
+
+<a id="agentrequest-finish--waterfall"></a>
+
+#### `agent/request-finish` — waterfall
+
+在每次模型响应结束时运行。未接管时调用 next()，失败再交给原有错误恢复策略。 Scope-filtered dispatch（`coding-scope`）只向所属 Agent 的作用域分发。
+
+```ts cordis-catalog
+/**
+ * 在每次模型响应结束时运行。未接管时调用 next()，失败再交给原有错误恢复策略。
+ * Scope-filtered dispatch（`coding-scope`）只向所属 Agent 的作用域分发。
+ * @param payload - 所属 Agent、尝试身份、模型配置、时间和结束原因。
+ * @param next - 继续应用后续策略。
+ * @returns 重发请求的动作，或不重试。
+ * @mode waterfall
+ */
+'agent/request-finish'(this: Scoped<Agent>, payload: RequestFinish & { agent: Agent }, next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/core/agent/src/runtime-types.ts:319`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentrequest-history--waterfall"></a>
 
@@ -1021,7 +1067,7 @@ Source: [`packages/core/agent/src/runtime-types.ts:305`](../../packages/core/age
 
 Types: [LlmCallConfig](llm-streaming.md) · [ModelModality](llm-streaming.md) · [Scoped](scope.md) · [Session](session.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:289`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:310`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentsession-start--emit"></a>
 
@@ -1045,7 +1091,7 @@ The session lifecycle began, once before the first turn. Use `agent.inject()` to
 
 Types: [Scoped](scope.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:245`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:266`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentstatus--emit"></a>
 
@@ -1068,7 +1114,7 @@ Agent status changed (`idle` ⇄ `running`). A waking delivery enters `running` 
 
 Types: [Scoped](scope.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:206`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:227`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agentturn-stopping--serial"></a>
 
@@ -1099,7 +1145,7 @@ The turn is about to close: the model owes no response (no live tool calls, no f
 
 Types: [Scoped](scope.md)
 
-Source: [`packages/core/agent/src/runtime-types.ts:323`](../../packages/core/agent/src/runtime-types.ts)
+Source: [`packages/core/agent/src/runtime-types.ts:354`](../../packages/core/agent/src/runtime-types.ts)
 
 <a id="agent-loop-events"></a>
 

@@ -1,0 +1,122 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -453 +453,2 @@
+-			seq = append();
++			seq = append();
++			if (seq === void 0) return this.abandon();
+@@ -576 +577,10 @@
+-		this.lifetimeSignal = lifetimeSignal;
++		this.lifetimeSignal = lifetimeSignal;
++		if (projections.bindHost) {
++			this.phase = { kind: "idle", lastTurn };
++			this.host = projections.bindHost(this);
++			this.dispatch = this.host.dispatch;
++			this.scope = this.host.scope;
++			this.ctx = this.host.ctx;
++			this.inbox = new ReactLoopInbox(projections.inbox, session, this.dispatch);
++			return;
++		}
+@@ -620 +630 @@
+-			if (!options.keepInbox) this.inbox.clear();
++			if (!options.keepInbox && !options.drainInbox) this.inbox.clear();
+@@ -623 +633,2 @@
+-				if (!options.keepInbox) this.phase.wakeRequested = false;
++				if (options.drainInbox) this.phase.wakeRequested = true;
++				else if (!options.keepInbox) this.phase.wakeRequested = false;
+@@ -713 +724,2 @@
+-		const claimed = this.inbox.claim(target, position.turn);
++		const claimed = this.inbox.claim(target, position.turn);
++		if (this.host) return this.host.preStep(claimed, position, signal);
+@@ -761 +773,3 @@
+-			while (true) {
++			const external = this.host?.externalTurn(turn, signal);
++			if (external) turnEnds = await external;
++			else while (true) {
+@@ -822 +836 @@
+-				error: error instanceof LlmError ? error.failure : {
++				error: this.host ? this.host.failure(error) : error instanceof LlmError ? error.failure : {
+@@ -858 +872,2 @@
+-		const { assembly } = decision;
++		const { assembly } = decision;
++		const journal = this.host ?? this.session;
+@@ -861 +876,4 @@
+-			const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal);
++			const bound = this.host && await this.host.request(turn, step, decision, firstAttempt, signal);
++			const { config, preparedCall } = bound ?? await this.prepareRequest(turn, step, decision.selection, signal);
++			const startsRequestSeries = firstAttempt && decision.startsRequestSeries === true;
++			if (!bound) {
+@@ -868 +885,0 @@
+-			const startsRequestSeries = firstAttempt && decision.startsRequestSeries === true;
+@@ -881 +898,2 @@
+-			if (context !== void 0 && !contextAdmitted) this.session.append("user/message", context, { surfaceOp: "append" });
++			if (context !== void 0 && !contextAdmitted) this.session.append("user/message", context, { surfaceOp: "append" });
++			}
+@@ -883 +901 @@
+-			const request = this.buildRequest(config, preparedCall, assembly.tools, {
++			const request = bound?.request ?? this.buildRequest(config, preparedCall, assembly.tools, {
+@@ -888 +906,2 @@
+-				this.dispatch.emit("agent/assistant-stream", { frame });
++				if (this.host) this.host.stream(frame);
++				else this.dispatch.emit("agent/assistant-stream", { frame });
+@@ -905 +924 @@
+-				if (finish.kind === "error" || finish.kind === "aborted") live.settle("assistant/attempt", () => this.session.append("assistant/attempt", {
++				if (finish.kind === "error" || finish.kind === "aborted") live.settle("assistant/attempt", () => journal.append("assistant/attempt", {
+@@ -910 +929 @@
+-				action = await this.dispatch.waterfall("agent/request-finish", {
++				const payload = {
+@@ -921 +940,2 @@
+-				}, () => Promise.resolve(void 0));
++				};
++				action = this.host ? await this.host.finish(payload) : await this.dispatch.waterfall("agent/request-finish", payload, () => Promise.resolve(void 0));
+@@ -928 +948 @@
+-						if (content.length > 0) live.settle("assistant/message", () => this.session.append("assistant/message", {
++						if (content.length > 0) live.settle("assistant/message", () => journal.append("assistant/message", {
+@@ -943 +963 @@
+-						else live.settle("assistant/attempt", () => this.session.append("assistant/attempt", {
++						else live.settle("assistant/attempt", () => journal.append("assistant/attempt", {
+@@ -948 +968 @@
+-					} else live.settle("assistant/attempt", () => this.session.append("assistant/attempt", {
++					} else live.settle("assistant/attempt", () => journal.append("assistant/attempt", {
+@@ -960 +980 @@
+-					if (!live.ended) live.settle("assistant/attempt", () => this.session.append("assistant/attempt", {
++					if (!live.ended) live.settle("assistant/attempt", () => journal.append("assistant/attempt", {
+@@ -971 +991 @@
+-				if (finish.kind === "error" || finish.kind === "aborted") throw LlmError.fromFailure(finish.failure);
++				if (finish.kind === "error" || finish.kind === "aborted") throw this.host ? this.host.error(finish.failure) : LlmError.fromFailure(finish.failure);
+@@ -980 +1000 @@
+-				live.settle("assistant/message", () => this.session.append("assistant/message", {
++				live.settle("assistant/message", () => journal.append("assistant/message", {
+@@ -989 +1009,2 @@
+-				if (toolCalls.length === 0) return { kind: "completed" };
++				if (toolCalls.length === 0) return { kind: "completed" };
++				if (this.host) return this.host.tools(turn, step, toolCalls, signal);
+@@ -1543 +1564 @@
+-export { AgentLoop, AgentLoop as default, DEFAULT_MAX_PARALLEL_TOOL_CALLS };
++export { AgentLoop, AgentLoop as default, DEFAULT_MAX_PARALLEL_TOOL_CALLS, ReactLoopAgent, inboxProjectionDefinition };
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -18 +18,5 @@
+-      "types": "./lib/types/index.d.ts",
++      "types": "./lib/types/index.d.ts",
++      "default": "./lib/index.js"
++    },
++    "./host": {
++      "types": "./lib/types/host.d.ts",
+diff --git a/lib/types/host.d.ts b/lib/types/host.d.ts
+new file mode 100644
+--- /dev/null
++++ b/lib/types/host.d.ts
+@@ -0,0 +1,11 @@
++/** Hosted entry only. Do not pull the upstream plugin's global Cordis declaration merging into the host type graph. */
++export declare const DEFAULT_MAX_PARALLEL_TOOL_CALLS: number
++export declare const ReactLoopAgent: abstract new (...args: never[]) => object
++export interface InboxState<M> {
++  readonly queues: Readonly<Record<'next-turn' | 'next-step', readonly M[]>>
++  readonly claim: { readonly pending: readonly M[], readonly interrupted: readonly M[] }
++}
++export declare const inboxProjectionDefinition: {
++  init<M>(): InboxState<M>
++  apply<M>(state: InboxState<M>, event: { readonly type: string, readonly seq: number, readonly data: unknown }): InboxState<M>
++}

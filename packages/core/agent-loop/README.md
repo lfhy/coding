@@ -2,13 +2,15 @@
 
 agent（智能体）的唯一具体实现插件和循环驱动器。其包内部实现满足 `Agent` 接口，并驱动会话、轮次和步骤的生命周期。
 
-这是 harness 中唯一包含具体循环逻辑的包。其他所有内容要么是抽象服务，要么是针对扩展点的插件：新行为应放入插件，而不是这里。
+[Coding 驱动器](src/agent.ts) 继承 [`@deepseek-ai/dsh-agent-loop` 0.4.0-rc.1](package.json) 的 `ReactLoopAgent`。[发行包补丁](../../../patches/@deepseek-ai__dsh-agent-loop@0.4.0-rc.1.patch) 提供 `./host` 入口和 `bindHost`。官方驱动器负责排队、轮次、步骤、流式响应、重发和工具中断恢复。`CodingHost` 在同一个 Agent 上接入模型选择、提示词、视觉处理、工具调度、权限、ACP 和会话日志。扩展行为通过 Cordis 服务和事件注册。
 
 ## 服务：`AgentLoop`（ctx 键：`agentLoop`）
 
 ### 公开 API
 
-创建与恢复属于同一个受回滚保护的事务：构造私有会话、具体 agent 和带作用域的上下文；等待可选 setup；进入两个注册表；依次宣告 `session/created` 和 `agent/created`；发出 `agent/session-start`；此后才启动驱动器。Setup 作为受信任的同进程组合代码，接收完整的带作用域 `Context`，并且不得驱动尚未发布的 agent。普通的类型化身份与选项输入按只读约定借用；seed 事件和会话元数据会跨越持久会话边界，因此系统会对其进行验证并创建快照。可选的 `AbortSignal` 只取消加载／setup／发布，并在返回的 handle 可见前分离。
+创建与恢复在同一类可回滚事务中完成。工厂先构造私有会话、驱动器和带作用域的上下文，再等待可选的 setup。随后进入两个注册表，发出 `session/created`，恢复上次中断时已领取但尚未进入步骤的输入，再依次发出 `agent/created` 和 `agent/session-start`。恢复队列本身不会唤醒 Agent。
+
+Setup 是受信任的同进程组合代码，接收完整的带作用域 `Context`，不得驱动尚未发布的 Agent。身份与选项按只读约定借用。种子事件和会话元数据会经过校验和快照。可选的 `AbortSignal` 只取消加载、setup 和发布，在返回的 handle 可见前分离。
 
 调用方 fiber 与 AgentLoop 提供方共同拥有 agent。`AgentFactory.createAgent(ownerCtx, options)` 与 `resume(ownerCtx, options)` 显式接收调用方所有权，而工厂为 `sessions`/`llm`/`tools`/`systemPrompt` 保留自身的依赖上下文；这样，调用方可以只注入 `agents`，而不会缩减新 agent 的服务接口。调用方卸载、handle dispose（资源释放）或提供方卸载都会汇合到同一个记忆化的完全停稳边界。提供方关闭会同时等待资源 teardown，以及已经观测到停用的公开 create/resume 包装层，因此依赖消失后，任何 continuation 都无法继续发布。
 
@@ -23,11 +25,17 @@ agent（智能体）的唯一具体实现插件和循环驱动器。其包内部
 
 配置驱动的 `ctx.agentLoop.create()` 路径让循环 fiber 拥有其 agent（该路径会丢弃 handle）。对于以编程方式创建的 agent，handle 持有者是唯一面向消费方的 teardown 能力；AgentLoop 提供方卸载是一条独立的结构性 teardown 边，而不是向应用代码公开的另一个 handle。
 
+### 内核依赖
+
+安装和部署都使用 pnpm 锁文件中的 dsh 版本。生产部署关闭自动安装 peer 依赖，因此本包显式声明驱动器、会话、工具及其要求的运行时同级依赖。更新内核时同步核对 [Host 接入补丁](../../../patches/@deepseek-ai__dsh-agent-loop@0.4.0-rc.1.patch)、[历史格式补丁](../../../patches/@deepseek-ai__dsh-session-format-v0-to-v1@0.4.0-rc.1.patch)与 [Host 装配测试](tests/hosted-driver.spec.ts)。Coding 版本和插件包版本独立于内核版本。
+
 ### Coding 会话兼容
 
-Coding 继续使用原有 JSONL 和 SQLite 格式。Agent 创建或恢复时只处理本次打开的会话，使用 dsh 0.4.0-rc.1 的迁移链构造 v4 内存视图。迁移不会批量扫描个人数据目录或覆盖原日志。旧版在步骤前写入的首条输入，在内核视图中移动到所属步骤内。ACP 对话直接构造 v4 记录，保留无本地模型步骤的语义。
+Coding 的 JSONL 与 SQLite 后端均按 v0 读写。[会话恢复逻辑](src/kernel-history.ts) 在创建或恢复 Agent 时，按需为该会话的已有历史构建 v4 内存视图，校验日志并确定下一轮编号。应用启动时无需批量迁移，续聊直接追加到原日志。
 
-ACP 消息、执行目标、快速模式、图库与画布、PPT、状态和视觉描述使用 `plugin:coding/record`。记录保留原类型、原始序号和完整载荷。引用仍按 Coding 序号解释，内核合并流式分片或插入系统消息不会改变图库标识和图片来源。仅允许 [Coding 记录清单](src/kernel-records.ts) 中的类型。其他未知必需事件、失序的 ACP 消息和损坏的图片请求引用会中止本次恢复，不会被跳过。
+早期日志可以先提交用户输入和标题，再进入首个本地模型步骤。内核视图按原输入顺序将它们作为首次模型请求的历史，重新计算标题、命令、压缩和消息替换中的序号引用。有用户输入但没有本地步骤的历史（如 ACP 对话）直接构造 v4 记录，不补造模型调用。
+
+Coding 自有的 13 类事件包括 ACP 消息、执行目标、快速模式、图库与画布、PPT、状态和视觉描述。它们以 `plugin:coding/record` 进入内核视图，保留类型、原序号和完整载荷，不生成额外模型消息。图片和工具来源仍能按 Coding 序号查回原记录。恢复时，驱动器按[记录清单](src/kernel-records.ts)逐条核对，拒绝未知必需事件、扩展记录缺失或失序、异常 ACP 消息和损坏的图片请求引用。
 
 ### 注入的服务
 
@@ -57,27 +65,35 @@ interface Config {
 
 ### 包内部具体驱动器
 
-具体 `ReactLoopAgent`、其 inbox 与运行控制均为包内部实现。包根只导出插件／服务／配置约定，包导出映射不提供 `./src/*` 逃逸路径；生命周期拥有方通过 `ctx.agents` 创建 agent，而不是点名、构造或启动驱动器内部组件。一个准备完成的会话只能由一个具体驱动器认领；所有可观测行为都通过会话事件和 `agent/*` 事件分类体系发生。
+一个准备完成的会话只能由一个驱动器认领。插件通过 `ctx.agents` 创建或恢复 Agent，通过会话事件与 `agent/*` 事件观察执行。本包不公开驱动器、队列的内部实现或 `./src/*` 导出。
 
-统一的 `send()` 原语按（`target` × `wakeup`）路由内容与来源；`followup`/`steer`/`inject` 是它的固定预设别名。`followup()` 追加到 `next-turn` FIFO 并唤醒驱动器，`steer()` 追加到 `next-step` inbox 并唤醒驱动器，`inject()` 则追加到同一个 `next-step` inbox，但不唤醒驱动器。在轮次边界，驱动器会先打开持久轮次，再原子领取待处理的 next-step 输入和一条排队提示词；在步骤之间则只领取 next-step 输入。领取操作通过仅执行删除的 splice 移除整批消息，并为每条消息各发出一次 `agent/inbox/claimed { message, turn }`。原生模型目标随后由 `agent/pre-step` 返回拒绝结果，或返回将进入拟议步骤的完整消息。拒绝后，已领取批次保持已删除，并关闭不含步骤的轮次；领取后插入的输入仍等待后续处理，而空闲注入会一直等待，直到 follow-up 或 steering 唤醒驱动器。
+`send()` 同时指定目标队列和是否唤醒。三种常用调用中，`followup()` 把消息加入 `next-turn` 队尾并唤醒，`steer()` 加入 `next-step` 并唤醒，`inject()` 加入 `next-step` 但不唤醒。驱动器先记录 `turn/start`，再领取全部 `next-step` 输入及一条 `next-turn` 消息。轮次内后续步骤只领取 `next-step` 输入。
+
+原生模型的 `agent/pre-step` 可以接受、改写或显式拒绝这批输入。拒绝会消耗候选消息。若在记录 `step/start` 前发生异常，或调用方在这段时间内取消并要求保留输入，驱动器按原顺序把尚未处理的消息放回 `next-turn` 队首，跳过已在队列中的标识。已进入步骤的输入不再退回。ACP 会在写入用户消息时确认领取，避免把已交给外部程序的请求自动重发。
 
 进入步骤的消息按来源决定其表层落位：普通输入以 `surfaceOp: 'append'` 追加到模型可见历史尾部；Host 重跑失败轮次时投递的复制消息（来源带 `retry: {turn, replaceSeq}`）改用单节点 `replace` 顶替原节点，内容和位置都与失败那次相同，因此重跑不会让模型或对话记录多出第二条用户消息。
 
 ACP 目标沿用同一 Agent、轮次与队列，但不执行原生提示词组装、`agent/pre-step`、模型调用或本地工具步骤。每批认领的消息先写入会话，刷新并从持久化后端读回确认后，再交给可选的 `acpExecution` 提供方；轮次结束检查、排队的引导消息和取消仍由同一驱动器管理。外部提供方须在发送前持久化真实请求，并在远端响应经校验后记录匹配的完成事件；循环校验日志顺序、预算、请求目标和完成结果，再刷新并读回响应记录后才报告成功。缺失完成记录不代表远端没有副作用，循环不会自动重试。外部进程的沙箱与权限由提供方负责；缺席时明确失败，不回退原生模型。跨渠道历史交接尚未实现，循环在认领输入前拒绝不兼容历史及临时会话。
 
-每次 inbox 变更都会在修改实时投影之前，先发布一条规范化的 `agent/inbox/spliced` 事件。因此，插入、编辑、移除、领取与取消都通过同一组标准 splice 坐标回放。普通删除携带 `outcome: 'canceled'` 并发出 `agent/inbox/discarded { message }`；领取使用不带 outcome 的纯删除，随后由循环发出 `agent/inbox/claimed`。每次插入都会发出 `agent/inbox/inserted { message }`。`MessageId` 在两个待处理列表之间保持唯一，持久事件的同步观察方可以从 splice 前投影重建被移除的值。
+[队列投影](src/agent.ts) 按 `agent/inbox/spliced` 记录重建插入、编辑、移除、领取与取消。普通删除的记录携带 `outcome: 'canceled'`，并逐条通知 `agent/inbox/discarded`。领取使用不带 outcome 的纯删除，随后逐条发出 `agent/inbox/claimed`。每次插入都会通知 `agent/inbox/inserted`。两个待处理列表共享 `MessageId` 唯一性约束。
 
 ### 循环生命周期（`agent.ts`）
 
 驱动器在其整个生命周期内拥有一个 agent，并在 `ctx.agents.withInitiator(agent, ...)` 内运行。包私有的编排入口点会恢复确切的 Agent，一次性派生 `agent.session`，并让操作局部的辅助函数捕获它，而不是通过浅层接口继续传递具体驱动器或每次操作的 `Session`。如果显式 `Session` 正是辅助函数的实际接口，该辅助函数会保留它；创建、持久化加载、未发布 setup、服务、worker、进程、持久化和 wire 协议则继续保留各自的显式身份。[agent 服务](../agent/README.md#initiating-agent-scope)规定传播、teardown 和分离工作规则。
 
-每次提供方调用成功结束时，都会恰好追加一个 `assistant/message` 完成锚点，包括无内容调用和以 `max-tokens` 结束的调用。该锚点原样记录组装后的内容，在 `sourceEventSeqs` 中列出确切的分片 seq（流没有分片时为 `[]`），并在用量可用时包含用量；空内容不会进入派生消息历史。轮次取消打断流式输出时，如果非空文本或推理内容已送达用户，循环也会追加一个带 `interrupted: true` 的锚点。该锚点引用对应的分片 seq，并把已渲染的前缀放入派生消息历史，使下一次请求包含用户看到的内容。未分派的工具调用会被省略，空流或只包含工具调用的流不会生成锚点；提供方故障也不提交 assistant 内容（决策）。
+驱动器把每次尝试的流式输出按原协议写为 `assistant/chunk`。最终接受的回复追加一条 `assistant/message`，包括无内容回复和以 `max-tokens` 结束的回复。`sourceEventSeqs` 只引用该次尝试的分片，空流对应 `[]`。用量可用时一并记录。空内容不进入派生历史。
+
+取消打断流式输出时，已送达的非空文本或推理内容会以 `interrupted: true` 写入助手消息，供下一次请求重建。未分派的工具调用会被省略。空流、只包含工具调用的中断流和提供方故障都不会生成可供模型回放的助手消息。
 
 在 `agent/request` 返回提供方／模型调用配置后，循环会调用 `ctx.llm.prepareCall()`，在活跃轮次信号的控制下校验由适配器负责的字段，并填入配置的推理（reasoning）强度和输出 token 默认值。准备完成的调用会在这次异步解析、`request/header` 日志记录和最终分派期间保留同一项确切的适配器注册，因此 HMR（热模块替换）不会把某个适配器的能力解析结果与另一适配器的请求混用。紧接准备后，`agent/request-history` 允许监听器先在会话日志中持久替换表层；所有监听器必须调用 `next()`，否则该次请求失败。循环随后重新调用 `session.deriveMessages()`，使主请求的冻结消息与最新日志投影精确一致。请求 header 会记录生效配置以及哪些字段来自适配器。下一次 waterfall（瀑布式事件）前，循环会从提议中移除这些带标记字段，使当前精确路由重新填入自身默认值；未带标记的显式设置会跨步骤和路由变化保留。没有已注册适配器的路由会保留原定配置，使 `llm/stream` 监听器可以接管并短路该请求；最终分派仍会以 `NO_ADAPTER` 拒绝未得到处理的路由。新循环实例在恢复时会遵循同一套适配器默认值标记规则。
 
-插件失败会结束当前轮次，而不是结束循环。最终适配器选择、分发与迭代失败会以终止错误或中止结束的形式由 `ctx.llm` 传来，并进入 `agent/request-error`；middleware、结果处理、工具及其他扩展失败仍会抛出并直接关闭轮次。恢复逻辑会接收请求坐标、不可变的提供方事实、准备完成的适配器注册所捕获的不可变重试策略以及轮次信号；middleware 接管未准备路由时，该策略缺失。处理失败的监听器返回 `{ kind: 'retry' }`；未被处理的失败是终态。AgentLoop 为当前准入操作或轮次拥有一个取消信号。有效的 `cancel(cause)` 在未设置 `keepInbox` 时清除待处理工作，并以协作方式中止该信号；空闲取消是空操作。abort 触发后、活动收敛到空闲前到达的唤醒输入会被锁存（`wakeRequested`），并在 driver 自身的收敛边界重放，无需再发一条唤醒 send 即可执行；`keepInbox` 当时只保留待处理工作而不唤醒它，需要后续一次唤醒 send 才恢复，`drainInbox`（隐含 `keepInbox`）则在中止收敛时替调用方锁存这次唤醒，让已排队的输入立刻开新轮执行——用户点停止时排队的消息正是走这条。`disposed` 取消从不锁存，而 agent 已处于空闲时发送的唤醒总是打开自己的 turn 边界（即使消息已被清除，状态也会显示瞬态 `idle → running → idle` 对）。持久 `turn/end` 为 `user` 和 `parent` 记录 `aborted`，dispose 则记录 `disposed`；未分发的模型工具调用会收到合成的 `tool/call` 与 `ABORTED_BEFORE_DISPATCH` 结果对。取消原因只影响报告方式，不影响如何处理在取消后完成终结的结果上下文。dispose 会等待忽略信号的工作完成，然后才从注册表移除。显式取消决策与取消收敛窗口唤醒锁存规定生命周期与竞态约定。
+响应结束后，驱动器通过 [`agent/request-finish`](../agent/README.md#实时事件) 决定是否重发。错误或中止响应可继续交给 `agent/request-error`。驱动器先等待可选的 `beforeResend()`，再重新准备调用并发送。重发不会重复写入用户输入或提交被替代的回复。未处理的失败、插件异常和工具调度失败会结束当前轮次，驱动器可在后续唤醒时继续工作。
 
-在步骤内，独占调用形成屏障；并行安全调用使用有界滚动池，并在启动前重新分类。只有分发和调用主体的执行会发生重叠。策略、持久结果和结果上下文仍保持模型顺序。中止会阻止启动新的调用，等待已启动调用的结果处理完毕，并保留其完成终结后的结果上下文，不区分取消原因。内部调度器故障会停止新的分发，等待已启动的分发，然后在不虚构工具结果的情况下到达轮次错误边界。
+`cancel(cause)` 默认清空待处理输入并中止当前活动。设置 `keepInbox: true` 会保留待处理输入，等待下一次唤醒。`drainInbox: true` 隐含保留输入，并在中止完成后立即处理队列。界面上的停止按钮使用后者。中止后、回到空闲前收到的唤醒请求会在当前活动结束后生效。`disposed` 不会唤醒新轮次。已开始的轮次用 `turn/end` 记录 `aborted` 及具体取消原因。释放 Agent 时会等待仍在运行的工作结束，再撤销作用域和注册。
+
+在步骤内，独占调用形成屏障。并行安全调用由有界滚动池调度，启动前重新分类。只有分发和执行主体可以并行，策略检查、持久结果和结果上下文保持模型顺序。中止会阻止新的分发并等待已经开始的调用，保留已完成的结果上下文。明确因取消跳过的调用收到 `ABORTED_BEFORE_DISPATCH` 错误。
+
+步骤异常退出时，驱动器在 `step/end` 前按模型请求顺序为仍缺结果的工具请求补记错误。没有启动记录时使用 `TOOL_NOT_STARTED`。已有 `tool/call` 且没有结果时使用 `TOOL_OUTCOME_UNKNOWN`，并引用原调用序号。恢复只补齐对话记录，不重新执行工具。
 
 ### 插件负责的内容
 
@@ -138,7 +154,7 @@ ACP 目标沿用同一 Agent、轮次与队列，但不执行原生提示词组�
 
 #### 模型看到的内容
 
-如果后续请求回放一个中止的步骤，取消所阻止分发的每个工具调用都有错误码 `ABORTED_BEFORE_DISPATCH`，结果文本为 `Error: tool call aborted before dispatch`。
+因取消明确跳过的调用使用 `ABORTED_BEFORE_DISPATCH`，结果文本为 `Error: tool call aborted before dispatch`。若步骤异常退出，补记的结果会区分未记录启动与执行结果未知。对于可能产生副作用且结果未知的调用，应先核实外部状态，再决定是否重试。
 
 #### Token 影响
 

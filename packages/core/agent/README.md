@@ -10,7 +10,11 @@ Agent 接口、注册表、进程本地发起方作用域，以及 `agent/*` 事
 
 ### 公开 API
 
-带作用域的注册接口：`Agent.ctx` 是 agent 的作用域上下文（`dsh-scope`，键 = 该 agent）。通过它注册工具／段／变量／监听器，只对该 agent 生效，并在 dispose（资源释放）时全部撤销。`agentEvents(ctx, agent)` 是普通 agent 主体操作的融合分发器（一次完成载体 + 注入主体）；其通知 mode 会调用每个监听器，并同时收容同步抛出和返回 Promise 的拒绝。注册表生命周期对复用一个稳定路由载体。`assembleContextFor(agent)` 构建按 agent 的组装上下文（同时包含 `agent` + `scope`）。`installAgentLlmTarget(agentCtx, target)` 在提示词组装期间快照可变的提供方／模型／推理（reasoning）强度选择，将路由应用到提示词变量，并将完整目标应用到一个步骤的请求路由；如果没有选定推理强度，则会清除继承的推理强度，使该目标使用适配器／提供方默认值。`CreateAgentOptions.setup(agentCtx)` 和 `ResumeAgentOptions.setup(agentCtx)` 在新建或恢复的 agent 尚未发布时，组合其带作用域的世界。Setup 是受信任、仅用于组合的同进程代码：只有创建完成后才能驱动 agent。
+`Agent.ctx` 是以该 Agent 为键的作用域上下文。通过它注册的工具、提示词段、变量和监听器只对该 Agent 生效，释放作用域时一并撤销。`agentEvents(ctx, agent)` 同时绑定路由载体和事件主体。通知会调用每个监听器，分别处理同步抛错和 Promise 拒绝。注册表为同一 Agent 的创建与释放复用一个路由载体。
+
+`assembleContextFor(agent)` 创建包含 `agent` 和 `scope` 的组装上下文。[`installModelSelection(agentCtx, selection)`](src/model-selection.ts) 在提示词组装时记录选中的提供方、模型和推理强度，确保同一步骤的提示词变量与实际请求使用同一目标。未选择推理强度时，清除继承值并采用适配器或提供方的默认值。
+
+`CreateAgentOptions.setup(agentCtx)` 和 `ResumeAgentOptions.setup(agentCtx)` 在 Agent 发布前组装其作用域。只有创建完成后才能驱动 Agent。
 
 `AgentOptions` 提供初始的提供方／模型路由，以及可选的正数 `maxTokens` 输出上限。具体循环会解析确切模型的适配器默认值，把生效上限记录到请求 header，并应用到每次对话模型请求；显式 Agent 选项优先，省略时由适配器或提供方路由默认值控制。
 
@@ -27,6 +31,8 @@ ACP 的发送意图、完成响应及外部文本增量使用仅日志事件，�
 - `ctx.agents.list(): Agent[]`
 - `ctx.agents.roots(): Agent[]`：在没有所属 agent 上下文的情况下创建的实时 agent；带谱系的恢复会话仍可能是运行时根。
 
+<a id="initiating-agent-scope"></a>
+
 #### 发起方 Agent 作用域
 
 `AgentLoop` 在发起方边界内运行每个具体驱动器的完整生命周期。并发驱动器彼此隔离：子驱动器的 continuation 携带子 agent，而 `withInitiator()` 返回后，父 continuation 立即重新取得父 agent；drain 跟踪持续到子驱动器的 Promise 结算。创建、持久化加载和未发布 setup 位于子边界之外，因此由父 agent 发起的 setup 会继承父 agent，而 `agentCtx.agent` 显式标识子 agent。
@@ -40,7 +46,7 @@ ACP 的发送意图、完成响应及外部文本增量使用仅日志事件，�
 
 #### 工厂 API（创建）
 
-Agent *创建* 由实现 `AgentFactory` 的插件（`dsh-agent-loop`）提供，并通过 `setFactory` 注册。这样，创建功能留在 `dsh-agent` 接口上，消费方（UI、ACP（Agent Client Protocol）桥接层）可以面向 `ctx.agents` 编程，而不依赖具体循环包。注册表会把已经 traced 的 Service 规范化为具体目标，并通过调用方上下文重新 trace 每次调用；这既避免嵌套 Cordis shadow，也会把显式、绑定调用方的 `ownerCtx` 传给普通工厂。
+[循环插件](../agent-loop/README.md) 实现 `AgentFactory` 并通过 `setFactory` 注册。界面和 ACP 桥接层可直接通过 `ctx.agents` 创建 Agent，无需依赖具体的循环包。注册表把已追踪的 Service 还原到具体目标，再用每次调用的上下文重新追踪，避免嵌套 Cordis shadow，并将绑定调用方的 `ownerCtx` 传给普通工厂。
 
 - `ctx.agents.setFactory(factory: AgentFactory): () => void`：注册创建工厂（循环在构造时调用）。第二个工厂会导致抛出；dispose 时清空槽位。
 - `ctx.agents.create({ sessionId, meta?, seed?, agentOptions?, setup?, signal?, transient? }): Promise<AgentHandle>`：创建会话和 agent，在不发布的情况下等待可选 setup，然后通过最终的 `SessionStore.enter()` 与 `AgentRegistry.enter()` 检查发布。传入 `transient: true` 时，会话在第一次创建通知之前标记为不落盘；从此 agent 的作用域创建子 Agent 时该标记继承，且不能在该作用域恢复持久会话。不支持并发创建同一 ID：多个操作可以进行准备，但只有一个能进入；每个失败方都会回滚其私有作用域／会话／驱动器。可选且只用于创建的 `signal` 会取消未发布的 setup，并在返回 handle 前分离；之后的取消使用 `handle.dispose()` 或 `agent.cancel()`。发布包含在回滚范围内，回滚期间每条已交付创建边都会成对处理。未注册工厂时拒绝。
@@ -54,9 +60,15 @@ Agent *创建* 由实现 `AgentFactory` 的插件（`dsh-agent-loop`）提供，
 
 生命周期边有两个重要的本地注意事项。`agent/created` 在作用域 setup 之后、会话与 agent 注册表条目都存在之后运行。Setup 是受信任、仅用于组合的代码；紧随其后且不可 veto 的 `agent/session-start` 通知是第一个受支持的启动注入点。`agent/disposed` 始终表示确切 agent 已离开注册表。AgentLoop 在其驱动器完全停稳后发出该事件，而有序 teardown 此时可能仍在分离会话并撤销作用域；直接注册的自定义 agent 自行拥有任何更强的驱动器顺序约定。
 
-大多数拦截点都是协作式 waterfall（瀑布式事件）。`agent/pre-step` 接收一个 payload，携带主体 `agent`、独占的已领取 `UserMessage[]` 以及拟进入的 `turn`、`step` 与取消 `signal`；当工具已经要求继续请求时，该批次可以为空。`agent/request-history` 在确切调用配置准备完成、主请求读取消息历史前运行；它提供 `agent`、`session`、冻结的生效 `config`、同次精确解析的可选 `inputModalities`、请求坐标和取消信号。监听器必须调用 `next()`，可以先在日志中提交表层替换；不能通过返回值替代消息，模态缺席也不能被解释为模型不支持某项输入。agent 作用域轮次扩展点在 payload 中携带显式 `AbortSignal`；其余轮次作用域扩展点通过其请求值接收它。监听器可以配合信号，但不得将它保留为控制另一轮次的权限。`agent/request-error` 是失败模型请求的恢复 waterfall：它接收请求坐标、规范化失败事实、可用时提供服务的注册项重试策略以及信号。拥有恢复权的监听器返回 `{ kind: 'retry' }` 且不调用 `next()`。`agent/turn-stopping` 在本可完成的轮次关闭前运行。信号生命周期由显式取消决策拥有；作用域分发与终止结算由 agent 作用域 runtime 设计 设计记录拥有。
+`agent/pre-step` 把本次领取的 `UserMessage[]`、所属 `agent`、拟进入的 `turn` 和 `step` 以及取消信号交给监听器。工具要求继续请求时，输入批次可以为空。请求配置确定后，`agent/request-history` 提供会话、冻结配置和可选的 `inputModalities`。监听器可以先在日志中提交历史替换，必须调用 `next()`，不能用返回值替换消息。缺少 `inputModalities` 表示输入能力未知。
 
-`PreStepDecision` 要么是 `{ kind: 'reject' }`，要么是 `{ kind: 'enter', messages }`。enter 分支是拟进入步骤的完整、带标识且冻结的批次。包装下游 enter 的监听器会保留该批次，除非有意替换它；新增消息遵循 waterfall 的自然返回顺序。领取操作已经把候选消息从 inbox 删除，因此 reject 不会保留它们；领取后插入的消息仍等待后续边界。
+模型响应结束后，`agent/request-finish` 按尝试分发。除轮次和步骤外，监听器还能读取本次 Agent 生命周期内唯一的 `attemptId`、生效配置、起止时间、结束原因、可用时的用量与适配器重试策略，以及本轮取消信号。监听器调用 `next()` 可将决定交给下游。若没有监听器接管，`error` 和 `aborted` 结束原因会交给 `agent/request-error` 的恢复策略。未处理的失败会结束当前轮次。
+
+`agent/request-finish` 的监听器可返回 `{ kind: 'retry', beforeResend }`。驱动器结束本次尝试后等待可选的 `beforeResend()`，再在同一步骤内重发。回调失败或本轮被取消时，驱动器不会发起下一次请求。监听器不得保留本轮信号来控制其他轮次。轮次即将正常结束时，驱动器串行分发 `agent/turn-stopping`。
+
+`PreStepDecision` 为 `{ kind: 'reject' }` 或 `{ kind: 'enter', messages }`。后者包含本步骤完整的带标识、已冻结的输入批次。包装下游结果时，除非有意替换，监听器应保留原批次。新增消息按 waterfall 的返回顺序排列。
+
+显式 `reject` 会消耗已领取的候选批次。若在记录 `step/start` 之前抛错，驱动器会把仍待处理的原始输入按顺序退到 `next-turn` 队首，排在随后入队的消息前。已明确取消的消息不会恢复。详见[队列与取消规则](../agent-loop/README.md#包内部具体驱动器)。
 
 inbox 的实时通知刻意采用逐消息的最小载荷：`agent/inbox/inserted { message }`、`agent/inbox/claimed { message, turn }` 与 `agent/inbox/discarded { message }`。它们补充持久 `agent/inbox/spliced` 投影，但不引入另一层生命周期封套。
 
@@ -72,7 +84,7 @@ inbox 的实时通知刻意采用逐消息的最小载荷：`agent/inbox/inserte
 - `agent.followup(message)`：将一条普通 `next-turn` 消息排队并唤醒驱动器。它不返回完成 handle；消息 id 标识 inbox 的插入、领取与丢弃事实，而不标识之后的输出或 `turn/end`。
 - `agent.steer(message)`：将会唤醒的 `next-step` steering（中途引导）输入排队。agent 空闲时会同步启动一个轮次；驱动器运行期间收到的后续 steering 会在下一个步骤边界被消费。
 - `agent.inject(message)`：将不会唤醒的 `next-step` 上下文排队。运行中的驱动器会在最近的后续 pre-step 边界领取它；idle 驱动器则会让它保持待处理，直至 `followup()` 或 `steer()` 唤醒驱动器。若某次请求的 pre-step 已经领取完批次，它可能赶不上该请求。
-- `agent.cancel(cause, options?)`：取消活跃驱动器，并在未设置 `options.keepInbox` 时持久取消全部待处理 inbox 工作。空闲取消是空操作。
+- `agent.cancel(cause, options?)` 中止当前活动，默认清空并持久记录取消的队列项。设置 `keepInbox: true` 可保留待处理输入，等待下次唤醒。设置 `drainInbox: true` 会保留输入，并在本次中止结束后立即处理仍在队列中的消息。
 - `agent.whenIdle()`：观察整个 agent 达到完全停稳，包括当前驱动器退役前调度的替代工作。它不结算任何特定消息。
 - `agent.session`、`agent.status`、`agent.options`、`agent.id`、`agent.ctx`
 
@@ -120,6 +132,6 @@ inbox 的实时通知刻意采用逐消息的最小载荷：`agent/inbox/inserte
 - **环境身份可能比存活状态更久**：消费方在生命周期敏感工作前，仍要检查 `agent.status`、取消状态和所属能力约定。
 - **委派以外的 agent 间通道**：共享状态、流式子输出和后台／轮询语义仍在当前同步 `ctx.subagents` seam 之外。
 - **`agent/session-start` 不能为启动设置门禁**：它仍是同步且不可 veto 的通知；必须在发布前完成的异步组合属于工厂的 `setup(agentCtx)` 事务。
-- **`cancel()` 默认清空 inbox**：它会中止正在处理的轮次以及排队和 steering 工作；`cancel(cause, { keepInbox: true })` 只中止轮次并保留待处理项。仍不存在只中止步骤、同时让正在处理的轮次继续运行的操作（停止 API 设计记录）。
+- **取消以整轮为单位**。调用方可以保留未执行的输入，不能只取消当前步骤并让原轮次继续。
 - **每条附加 `UserMessage` 恰好携带一个 `MessageSource`**：多个插件合并到一次工具调用上的贡献会归入同一来源，因此该消息无法列出多个生产者。
 - **`SessionStartSource` 预留 `'clear'`/`'compact'`，但还没有发出方**：在驱动子系统落地前，只会出现 `'startup'`/`'resume'`（`TODO(compaction)`）。

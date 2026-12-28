@@ -568,7 +568,7 @@ export class AgentLoop extends Service implements AgentFactory {
       throw abort.signal.reason instanceof Error ? abort.signal.reason : new Error(String(abort.signal.reason))
     }
     try {
-      const agent = machine = new ReactLoopAgent(loopCtx, id, options, session)
+      const agent = machine = new ReactLoopAgent(loopCtx, id, options, session, abort.signal)
       // 段随 agent 的 fiber 释放；同一会话里逐字相同，前缀因此保持可复用。
       const cwd = session.header.cwd
       if (cwd !== undefined) {
@@ -589,6 +589,9 @@ export class AgentLoop extends Service implements AgentFactory {
           detachSession = agent.ctx.sessions.enter(session)
           detachAgent = loopCtx.agents.enter(agent, ownerCtx.agent)
           agent.ctx.sessions.announce(session)
+          assertLive()
+          // 已登记的会话才能持久记录中断前尚未进入步骤的输入。
+          agent.inbox.restoreInterrupted()
           assertLive()
           loopCtx.agents.announce(agent)
           assertLive()

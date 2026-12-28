@@ -72,6 +72,8 @@ minimumReleaseAgeExclude:
   - '@agentclientprotocol/codex-acp@2.15.0'
 
 patchedDependencies:
+  # 暴露官方驱动器并接入 Coding 的请求、工具、ACP 和日志边界，调度与流执行仍由上游拥有。
+  '@deepseek-ai/dsh-agent-loop@0.4.0-rc.1': patches/@deepseek-ai__dsh-agent-loop@0.4.0-rc.1.patch
   # 旧版 Coding 的封闭扩展记录进入 v4 的 plugin: 命名空间，不放开其它未知类型。
   '@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1': patches/@deepseek-ai__dsh-session-format-v0-to-v1@0.4.0-rc.1.patch
   '@earendil-works/pi-ai@0.82.1': patches/@earendil-works__pi-ai@0.82.1.patch

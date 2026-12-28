@@ -104,6 +104,44 @@ describe('Coding 会话与 dsh 内核', () => {
     expect([...types].sort()).toEqual([...CODING_EVENTS].sort())
   })
 
+  it('旧消息先于首个步骤且已有标题时，标题仍引用同一条输入，原始顺序不变', () => {
+    const early = log('early', [
+      ['turn/start', turn], ['user/message', message, { surfaceOp: 'append' }],
+      ['session/title', { title: '旧标题', messageSeqs: [1], source: { kind: 'fallback' } }],
+      ['step/start', step], ['step/end', step], ['turn/end', result],
+    ])
+    const view = restoreKernelHistory(early.header, early.events)
+    const input = view.events.find(row => row.type === 'user/message')
+    const title = view.events.find(row => row.type === 'session/title')
+    expect(title?.data).toMatchObject({ messageSeqs: [input?.seq] })
+    expect(input?.data).toMatchObject({ id: message.id })
+    expect(early.events[1]?.type).toBe('user/message')
+    expect(early.events[2]?.data).toMatchObject({ messageSeqs: [1] })
+  })
+
+  it('原有标题和扩展事件可用于分支，继承边界按合并流式分片后的坐标定位', () => {
+    const original = native()
+    const id = SessionId('child')
+    const prefix = original.events.slice(0, -1)
+    const child = Session.create(id, prefix, {
+      ...original.header, id, parentSession: original.id, seedLength: prefix.length,
+    })
+    const view = restoreKernelHistory(child.header, child.events)
+    expect(view.header.isSeeded).toBe(true)
+    expect(view.events[view.inheritedEventCount]).toMatchObject({ type: 'session/end-seed', data: { inherited: true } })
+    expect(readKernelArtifact(view)).toEqual(view)
+    verifyCodingRecords(child.events, view.events)
+  })
+
+  it('发现错误的图片请求引用时报告原始事件序号，不能只根据附件数量恢复', () => {
+    const original = native()
+    const rows = JSON.parse(JSON.stringify(original.events)) as SessionEvent[]
+    const description = rows[5]
+    if (!description) throw new Error('缺少测试记录')
+    Object.assign(description.data, { requestSeqs: [1] })
+    expect(() => restoreKernelHistory(original.header, rows)).toThrow(/vision\/description.*seq 5/)
+  })
+
   it('不放开未知事件，不接受丢失、伪造、损坏或版本不符的插件事实', () => {
     const source = native()
     const artifact = restoreKernelHistory(source.header, source.events)

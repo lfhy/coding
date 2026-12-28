@@ -2,7 +2,7 @@ import { freezeMessage, MessageId } from 'coding-llm'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Events } from '@deepseek-ai/cordis'
-import type { Agent } from 'coding-agent'
+import type { Agent, LlmAttemptId } from 'coding-agent'
 import { scopeTarget } from 'coding-scope'
 import * as ScopeInvariant from 'coding-scope/invariant'
 import InvariantRegistry from 'coding-invariants'
@@ -56,6 +56,13 @@ describe('scoped-dispatch invariants', () => {
       'agent/pre-step': [{ agent, messages: [message], turn: 1, step: 1, signal }, () => Promise.resolve({ kind: 'enter', messages: [message] })],
       'agent/request': [{ agent, turn: 1, step: 1, signal }, () => Promise.resolve(config)],
       'agent/request-history': [{ agent, session, config, turn: 1, step: 1, signal }, () => Promise.resolve()],
+      'agent/request-finish': [
+        {
+          agent, turn: 1, step: 1, attemptId: 'check:1' as LlmAttemptId, config,
+          reason: { kind: 'stop' }, startTime: 1, endTime: 2, retryPolicy: undefined, signal,
+        },
+        () => Promise.resolve(undefined),
+      ],
       'agent/request-error': [
         {
           agent,

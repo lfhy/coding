@@ -8,7 +8,7 @@
 
 [Cordis](cordis-primer.md) 是 dsh 底层的框架：插件向共享上下文贡献服务、类型化事件和可逆的副作用。产品的每一部分都是插件，包括模型适配器、工具注册表、会话日志，以及 agent loop（智能体循环）本身，因此每一部分都可以从配置替换。
 
-不存在需要打补丁的特权内核：扩展 dsh 的方式是把插件挂载到其他插件旁边，而各项注册都是副作用，会在其插件卸载时撤销。
+Coding 通过[Agent 循环插件](../packages/core/agent-loop/README.md)把模型选择、工具权限和会话存储接到 dsh 的驱动器。应用布局、品牌资源和消息组件由 Coding 客户端提供。扩展功能通过 Cordis 注册，卸载插件时撤销相应注册。
 
 ## Profile 与组合包
 
@@ -64,7 +64,7 @@ dsh --profile web --dump-config
 
 ## 轮次流程
 
-一个**步骤**是一次模型请求加上它调用的工具。一个**轮次**包含零个或多个步骤：它在领取首条输入之前打开，并在不再欠下任何工作时关闭。
+一个**步骤**包含模型请求及其工具调用。一次请求可以在同一步骤内重试。一个**轮次**包含零个或多个步骤，在领取首条输入之前开始，在本轮工作完成或中止时关闭。
 
 原生模型执行沿以下步骤流转：
 
@@ -78,7 +78,10 @@ turn/start
      append entered messages as user/message
      agent/request -> prepare exact model
      agent/request-history -> derive model history from the log
-     llm/stream -> assistant/chunk* -> assistant/message
+     llm/stream -> assistant/chunk*
+     agent/request-finish -> agent/request-error on delegated failure
+       retry -> beforeResend? -> agent/request in the same step
+       accepted reply -> assistant/message
      tool/call* -> tools/pre-execute -> tools/execute -> tools/post-execute -> tool/result*
      step/end
      tools owe another request, or next-step input arrived -> claim -> next step
@@ -86,17 +89,19 @@ turn/start
 turn/end
 ```
 
-ACP 外部目标使用同一轮次和消息队列：输入写入会话并请求持久化后，由外部执行提供方处理。该分支不创建原生模型步骤或本地工具事件；外部进程的权限与沙箱由其提供方负责，缺少提供方时不会回退原生模型。
+ACP 外部目标使用同一轮次和消息队列。输入写入会话并确认持久化后，由外部执行提供方处理。该分支不创建原生模型步骤或本地工具事件。外部进程的权限与沙箱由其提供方负责。缺少提供方时不会回退原生模型，远端执行结果未确认时也不会自动重发。
 
-`turn/*`、`step/*`、`user/message`、`assistant/*` 和 `tool/*` 是持久会话事件；其余是分属三个事件域的实时扩展点。`agent/pre-step`、`agent/request`、`agent/request-history`、`llm/stream` 和三个 `tools/*` 事件是 waterfall（瀑布式事件），其监听器必须调用 `next()` 才能委托下去；`agent/turn-stopping` 是 serial 事件，没有 `next()`。
+`turn/*`、`step/*`、`user/message`、`assistant/*` 和 `tool/*` 是持久会话事件。图中的 `agent/*`、`llm/stream` 和 `tools/*` 是实时扩展点。其中 `agent/turn-stopping` 串行分发，没有 `next()`。其余按 waterfall 分发，监听器调用 `next()` 将决定交给下游。
 
-输入通过同一个 inbox 到达驱动器。有些消息会立即唤醒它；注入的上下文会留在 inbox 中，直到另一条消息将其唤醒。
+输入通过同一个 inbox 到达驱动器。普通发送和中途引导可以唤醒驱动器，注入的上下文本身不会唤醒它。若在进入步骤前发生异常，或调用方在此时取消并要求保留输入，待处理的候选消息退回队首。
 
-`agent/pre-step` 决定本步骤领取什么输入。监听器可以改写已领取的消息，也可以直接拒绝它们；首次领取被拒绝或被改写为空时，仍会关闭一个不含步骤的持久轮次，因此日志会记录这次尝试。每个步骤读取插件注册的提示词片段和工具 schema。最终模型配置解析后，`agent/request-history` 可先提交模型可见历史的持久替换，循环随后重新从日志派生主请求消息；[视觉理解降级](subsystems/vision-understanding.md)使用这一扩展点。
+每次准备步骤时，驱动器组装提示词片段与工具 schema，再由 `agent/pre-step` 决定接纳哪些输入。首次领取的批次若被拒绝或改写为空，日志仍会记录一个不含步骤的轮次。模型配置确定后，`agent/request-history` 监听器可以先将历史替换写入会话，驱动器随后从日志派生模型消息。[视觉理解降级](subsystems/vision-understanding.md)使用这一扩展点。
 
 详情见[时序图](agent-lifecycle.md)、[工具流水线](tool-execution-pipeline.md)和[取消与错误恢复](subsystems/core.md#the-agent-handle)。
 
 ## 会话日志
+
+Coding 按原格式向 JSONL 或 SQLite 追加事件。Agent 读取已有会话时，按需构造对应的 v4 内存视图，详见[会话兼容](../packages/core/agent-loop/README.md#coding-会话兼容)。
 
 会话日志是模型所见上下文的来源。`deriveMessages()` 从中投影出模型历史，原始 `assistant/chunk` 事件则保证回放和 UI 保真。fork、恢复、transcript（文本记录）、遥测和持久化都派生自该事件流。
 

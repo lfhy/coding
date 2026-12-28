@@ -55,45 +55,60 @@ export function readKernelArtifact(artifact: SessionFormatArtifact): SessionForm
   return reader.finish()
 }
 
-/** 早期 Coding 将首条输入记在首个步骤之前。仅在同一轮内前移已有步骤，不制造任何模型调用。 */
-function orderInitialInput(events: readonly SessionEvent[]): readonly SessionEvent[] {
-  const first = events.findIndex(row => row.type === 'user/message' || row.type === 'step/start')
-  const step = events[first + 1]
-  const input = events[first]
-  if (input?.type !== 'user/message' || step?.type !== 'step/start') return events
-  const previous = events[first - 1]
-  if (previous?.type !== 'turn/start' || previous.data.turn !== step.data.turn) return events
-  const move = (seq: number) => seq === first ? first + 1 : seq
-  return events.map((event, index) => {
-    if (index === first) return { ...step, seq: first }
-    if (index === first + 1) return { ...input, seq: first + 1 }
-    if (index < first) return event
-    const raw = event as unknown as SessionFormatEvent
-    const { data } = raw
+/**
+ * 旧版允许在首次本地步骤以前提交用户输入和标题，dsh 要求先建立系统提示词头。
+ * 仅在内核投影中将这段输入作为首个本地步骤的历史，保持输入相对顺序并重映射引用。
+ * 不跨越继承边界，不修改用户磁盘上的投递、轮次和消息归属。
+ */
+function legacyRows(events: readonly SessionEvent[], cut: number | undefined): readonly SessionFormatEvent[] {
+  const rows = events.map((event): SessionFormatEvent => {
+    const data = codingRecord(event)
+    if (data === undefined) return event as unknown as SessionFormatEvent
+    return { type: 'coding/record', time: event.time, seq: event.seq, data, ignorable: true }
+  })
+  const step = rows.findIndex(row => row.type === 'step/start')
+  if (step < 0) return rows
+  const prefix = rows.slice(0, step + 1)
+  const inputs = prefix.filter(row => row.type === 'user/message')
+  if (inputs.length === 0) return rows
+  const moved = new Set(inputs.map(row => row.seq))
+  for (const row of prefix) {
+    if (!isRecord(row.data)) continue
+    if ((row.type === 'session/title' || row.type === 'session/title-llm-request') && Array.isArray(row.data.messageSeqs)
+      && row.data.messageSeqs.some(seq => typeof seq === 'number' && moved.has(seq))) moved.add(row.seq)
+  }
+  if (cut !== undefined && cut <= step && inputs.some(input => input.seq < cut)) {
+    throw new Error('不能将继承的会话输入移动到新分支')
+  }
+  const ordered = [...prefix.filter(row => !moved.has(row.seq)), ...prefix.filter(row => moved.has(row.seq)), ...rows.slice(step + 1)]
+  const mapping = new Map(ordered.map((row, index) => [row.seq, index]))
+  const remap = (value: SessionFormatJsonValue | undefined): number => {
+    const mapped = typeof value === 'number' ? mapping.get(value) : undefined
+    if (mapped === undefined) throw new TypeError('会话序号引用不存在')
+    return mapped
+  }
+  return ordered.map((row, seq) => {
+    const { type, surfaceOp, sourceEventSeqs } = row
+    let data = row.data
     if (isRecord(data)) {
-      if ((raw.type === 'session/title' || raw.type === 'session/title-llm-request') && Array.isArray(data.messageSeqs)) {
-        return { ...raw, data: { ...data, messageSeqs: data.messageSeqs.map(move) } }
-      }
-      if (raw.type === 'command/done' && typeof data.sourceEventSeq === 'number') {
-        return { ...raw, data: { ...data, sourceEventSeq: move(data.sourceEventSeq) } }
-      }
-      if ((raw.type === 'compaction/summary' || raw.type === 'compaction/prune') && isRecord(data.shadowedRange)
-        && typeof data.shadowedRange.start === 'number' && typeof data.shadowedRange.end === 'number'
+      if ((type === 'session/title' || type === 'session/title-llm-request') && Array.isArray(data.messageSeqs)) {
+        data = { ...data, messageSeqs: data.messageSeqs.map(remap) }
+      } else if (type === 'command/done' && data.sourceEventSeq !== undefined) {
+        data = { ...data, sourceEventSeq: remap(data.sourceEventSeq) }
+      } else if ((type === 'compaction/summary' || type === 'compaction/prune') && isRecord(data.shadowedRange)
         && Array.isArray(data.shadowedSeqs)) {
-        const { start, end } = data.shadowedRange
-        return {
-          ...raw, data: { ...data, shadowedSeqs: data.shadowedSeqs.map(move), shadowedRange: { start: move(start), end: move(end) } },
+        data = {
+          ...data, shadowedSeqs: data.shadowedSeqs.map(remap),
+          shadowedRange: { start: remap(data.shadowedRange.start), end: remap(data.shadowedRange.end) },
         }
       }
     }
-    if (!('surfaceOp' in event)) return event
-    const op = event.surfaceOp
     return {
-      ...event,
-      ...event.sourceEventSeqs === undefined ? {} : { sourceEventSeqs: event.sourceEventSeqs.map(move) },
-      ...typeof op === 'object' ? { surfaceOp: { ...op, start: move(op.start), end: move(op.end) } } : {},
+      ...row, seq, data,
+      ...Array.isArray(sourceEventSeqs) ? { sourceEventSeqs: sourceEventSeqs.map(remap) } : {},
+      ...isRecord(surfaceOp) ? { surfaceOp: { ...surfaceOp, start: remap(surfaceOp.start), end: remap(surfaceOp.end) } } : {},
     }
-  }) as SessionEvent[]
+  })
 }
 
 /**
@@ -120,12 +135,7 @@ export function restoreKernelHistory(header: SessionHeader, events: readonly Ses
     artifact = readKernelArtifact({ header: current, inheritedEventCount: seedLength ?? 0, events: rows })
   } else {
     const reader = legacy.createRestore({ type: 'session', ...header, delegationDepth }, strict)
-    for (const event of orderInitialInput(events)) {
-      const data = codingRecord(event)
-      reader.decodeRow(data === undefined ? event : {
-        type: 'coding/record', time: event.time, seq: event.seq, data, ignorable: true,
-      })
-    }
+    for (const row of legacyRows(events, seedLength)) reader.decodeRow(row)
     artifact = reader.finish()
   }
   verifyCodingRecords(events, artifact.events)

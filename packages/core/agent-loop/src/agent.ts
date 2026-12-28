@@ -1,37 +1,24 @@
 /**
- * Default Agent driver over queued turns and step-boundary input. Every request
- * is derived from the session log.
- * @module dsh-agent-loop/agent
+ * dsh 负责驱动轮次、队列、流式响应、重试和工具中断恢复。
+ * Coding 在同一 Agent 上提供现有的模型选择、预设、审批、ACP 和持久化边界。
+ * @module coding-agent-loop/agent
  */
-
+import type { Context } from '@deepseek-ai/cordis'
+import { ReactLoopAgent as DshDriver, inboxProjectionDefinition, type InboxState } from '@deepseek-ai/dsh-agent-loop/host'
 import type {
-  Agent,
-  AgentCancelCause,
-  AgentEventDispatch,
-  AgentOptions,
-  AgentStatus,
-  CancelOptions,
-  InboxTarget,
-  PreStepDecision,
-  RequestErrorAction,
+  Agent, AgentEventDispatch, AgentOptions, PreStepDecision, RequestFinish, RequestFinishAction,
 } from 'coding-agent'
-import { Inbox, agentEvents, assembleContextFor, assertExecutionHistoryCompatible } from 'coding-agent'
-import type { GenerateOptions, LlmCallConfig, PreparedLlmCall } from 'coding-llm'
-import {
-  BlockAssembler,
-  LlmError,
-  createAssistantMessage,
-  deepFreeze,
-  errorChain,
-  markAgentLoopRequest,
-} from 'coding-llm'
+import { agentEvents, assembleContextFor, assertExecutionHistoryCompatible } from 'coding-agent'
+import type { GenerateOptions, LlmCallConfig, LlmFailure, PreparedLlmCall, StreamChunk, ToolCallBlock } from 'coding-llm'
+import { LlmError, deepFreeze, errorChain, markAgentLoopRequest } from 'coding-llm'
 import type { Scope } from 'coding-scope'
 import { createScope } from 'coding-scope'
-import type { EpochHeader, RequestContext, Session, SessionId, TurnEndReason, UserMessage } from 'coding-session'
+import type {
+  EpochHeader, RequestContext, Session, SessionEventMap, SessionId, TurnEndReason, UserMessage,
+} from 'coding-session'
 import { canonicalHeader, headerEquals } from 'coding-session'
 import { joinContextSections, renderContextSections, renderPrompt } from 'coding-system-prompt'
 import type { PromptAssembly } from 'coding-system-prompt'
-import type { Context } from '@deepseek-ai/cordis'
 import { restoreKernelTurn } from './kernel-history.ts'
 import { runAcpTurn } from './acp-turn.ts'
 import { claimedSurfaceIntent } from './claimed-surface.ts'
@@ -39,23 +26,63 @@ import { ExecutionTargetProjection } from './execution-target.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { executeToolCalls } from './tool-calls.ts'
 
-type Phase =
-  | { kind: 'idle'; lastTurn: number }
-  | {
-    kind: 'maintenance'
-    abort: AbortController
-    lastTurn: number
-    wakeRequested: boolean
-  }
-  | { kind: 'running'; abort: AbortController; turn: number; step: number; wakeRequested: boolean }
-
 type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>
+type EnterStep = { kind: 'enter'; messages: UserMessage[]; assembly: PromptAssembly }
 
-type PreparedStep =
-  | { kind: 'reject' }
-  | { kind: 'enter'; messages: UserMessage[]; assembly: PromptAssembly }
+/** 只在此处适配 dsh 的带品牌序号和 Coding 的数字序号。队列状态转换由官方投影实现。 */
+function projectInbox(session: Session): () => InboxState<UserMessage> {
+  let state = inboxProjectionDefinition.init<UserMessage>()
+  let cursor = session.header.seedLength ?? 0
+  const read = (): InboxState<UserMessage> => {
+    if (cursor === session.seq) return state
+    const events = session.events
+    while (cursor < events.length) {
+      const event = events[cursor]
+      if (!event) throw new Error(`会话队列缺少序号 ${cursor}`)
+      if (event.type === 'agent/inbox/spliced' || event.type === 'step/start'
+        || event.type === 'turn/end' || event.type === 'session/end-seed') {
+        state = inboxProjectionDefinition.apply(state, event)
+      } else if (event.type === 'user/message' && state.claim.pending.length !== 0) {
+        // ACP 不产生 step/start。已写入会话的输入不能在远端失败后自动再次投递。
+        state = { ...state, claim: { ...state.claim, pending: [] } }
+      }
+      cursor++
+    }
+    return state
+  }
+  read()
+  return read
+}
 
-/** Remove adapter-derived values before plugins propose the next request config. */
+type HostedAgent = Agent & {
+  readonly scope: Scope
+  readonly inbox: Agent['inbox'] & { restoreInterrupted(): void }
+  wake(): void
+}
+
+interface HostBinding {
+  inbox(): InboxState<UserMessage>
+  bindHost(agent: Agent): CodingHost
+}
+
+// 上游发行包只公开插件工厂。仓库的版本补丁暴露同一驱动器，并允许注入现有的 Host 协议。
+const KernelDriver = DshDriver as new (
+  context: Context, id: SessionId, options: AgentOptions, session: Session,
+  binding: HostBinding, lastTurn: number, lifetime: AbortSignal,
+) => HostedAgent
+
+/** 由官方 ReactLoopAgent 实例直接持有作用域、队列、取消信号和唯一的调度循环。 */
+export class ReactLoopAgent extends KernelDriver {
+  constructor(loopCtx: Context, id: SessionId, options: AgentOptions, session: Session, lifetime = new AbortController().signal) {
+    const inbox = projectInbox(session)
+    const lastTurn = restoreKernelTurn(session.header, session.events)
+    super(loopCtx, id, options, session, {
+      inbox, bindHost: agent => new CodingHost(loopCtx, agent),
+    }, lastTurn, lifetime)
+  }
+}
+
+/** 新的请求不得沿用上一次模型适配器补出的参数。 */
 function requestProposal(header: EpochHeader): LlmCallConfig {
   if (header.adapterDefaults === undefined) return header.config
   const proposal = { ...header.config }
@@ -64,181 +91,40 @@ function requestProposal(header: EpochHeader): LlmCallConfig {
   return proposal
 }
 
-/** Drives one session through turn and step boundaries. */
-export class ReactLoopAgent implements Agent {
-  readonly inbox: Inbox
-  private phase: Phase
-  private activityDone: Promise<void> = Promise.resolve()
-
-  /** The agent-scoped registration boundary; the lifecycle owner unwinds it after the driver exits. */
+/** 只承接 Coding 与上游约定不同的服务，不持有另一个驱动器或消息队列。 */
+class CodingHost {
   readonly scope: Scope
   readonly ctx: Context
-
-  /** Fused dispatcher, built once in the constructor so hot-path dispatches never allocate. */
-  private readonly dispatch: AgentEventDispatch
-
-  /** Whether this loop instance has appended its initial/resume request anchor. */
-  private requestHeaderLogged = false
+  readonly dispatch: AgentEventDispatch
   private readonly runtimeContext: RuntimeContextProjection
   private readonly executionTarget: ExecutionTargetProjection
+  private requestHeaderLogged = false
+  private chunkSeqs: number[] = []
+  private position: { turn: number; step: number } | undefined
 
-  constructor(
-    private loopCtx: Context,
-    public readonly id: SessionId,
-    public readonly options: AgentOptions,
-    public readonly session: Session,
-  ) {
-    this.dispatch = agentEvents(loopCtx, this)
-    this.inbox = new Inbox(session, {
-      inserted: (message) => { this.dispatch.emit('agent/inbox/inserted', { message }) },
-      discarded: (message) => { this.dispatch.emit('agent/inbox/discarded', { message }) },
-      claimed: (message, turn) => { this.dispatch.emit('agent/inbox/claimed', { message, turn }) },
-    })
-    const lastTurn = restoreKernelTurn(session.header, session.events)
-    this.phase = { kind: 'idle', lastTurn }
-    this.scope = createScope(loopCtx, this)
-    this.ctx = this.scope.ctx.extend({ agent: this })
-    this.runtimeContext = new RuntimeContextProjection(this.ctx, session)
-    this.executionTarget = new ExecutionTargetProjection(this.ctx, session)
+  constructor(private readonly loopCtx: Context, private readonly agent: Agent) {
+    this.dispatch = agentEvents(loopCtx, agent)
+    this.scope = createScope(loopCtx, agent)
+    this.ctx = this.scope.ctx.extend({ agent })
+    this.runtimeContext = new RuntimeContextProjection(this.ctx, agent.session)
+    this.executionTarget = new ExecutionTargetProjection(this.ctx, agent.session)
   }
 
-  get status(): AgentStatus {
-    return this.phase.kind === 'idle' || this.phase.kind === 'maintenance' ? 'idle' : 'running'
-  }
-
-  /** Commit a phase and publish its externally visible status transition. */
-  private setPhase(next: Phase): void {
-    const previousStatus = this.status
-    this.phase = next
-    const status = this.status
-    if (status !== previousStatus) {
-      this.dispatch.emit('agent/status', { status })
+  /** 只有当前执行目标指向 ACP 时才接管轮次，不允许不兼容的外部历史回退到本地模型。 */
+  externalTurn(turn: number, signal: AbortSignal): Promise<StepEndReason> | undefined {
+    const execution = this.executionTarget.current()
+    if (execution.kind === 'acp' || this.executionTarget.hasExternalHistory()) {
+      assertExecutionHistoryCompatible(this.agent.session, execution)
     }
+    if (execution.kind === 'acp') return runAcpTurn(this.loopCtx, this.agent, this.dispatch, execution, turn, signal)
+    return undefined
   }
 
-  send(message: UserMessage, target: InboxTarget, wakeup: boolean): void {
-    // Waking input cannot join an aborted activity, so it starts the next turn.
-    // Captured before the insertion so a reentrant cancel from a splice observer cannot reclassify it.
-    const wakingAfterAbort = wakeup && this.phase.kind !== 'idle' && this.phase.abort.signal.aborted
-    const resolvedTarget = wakingAfterAbort ? 'next-turn' : target
-    this.inbox.splice(resolvedTarget, Infinity, 0, [message])
-    if (wakeup) this.wakeDriver(wakingAfterAbort)
-  }
-
-  followup(input: UserMessage): void {
-    this.send(input, 'next-turn', true)
-  }
-
-  steer(input: UserMessage): void {
-    this.send(input, 'next-step', true)
-  }
-
-  inject(input: UserMessage): void {
-    this.send(input, 'next-step', false)
-  }
-
-  cancel(cause: AgentCancelCause, options: CancelOptions = {}): void {
-    const drain = options.drainInbox === true
-    if (!options.keepInbox && !drain) {
-      this.inbox.clear()
-      if (this.phase.kind !== 'idle') this.phase.wakeRequested = false
-    } else if (drain && this.phase.kind !== 'idle') {
-      // 用户点停止时已排队的输入仍是要执行的工作：锁存一次唤醒，让 driver 在
-      // 中止收敛到空闲的边界上自己开新轮消费它，而不是停在那里等下一次发送。
-      this.phase.wakeRequested = true
-    }
-    if (this.phase.kind !== 'idle') this.phase.abort.abort(cause)
-  }
-
-  runMaintenance<T>(job: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    if (this.phase.kind !== 'idle') throw new Error(`agent "${this.id}" already has active work`)
-    const done = Promise.withResolvers<void>()
-    const maintenance: Phase = {
-      kind: 'maintenance',
-      abort: new AbortController(),
-      lastTurn: this.phase.lastTurn,
-      wakeRequested: false,
-    }
-    this.setPhase(maintenance)
-    this.activityDone = done.promise
-    return (async () => {
-      try {
-        return await job(maintenance.abort.signal)
-      } finally {
-        this.setPhase({ kind: 'idle', lastTurn: maintenance.lastTurn })
-        if (maintenance.wakeRequested && this.inbox.hasPending) this.wakeDriver()
-        done.resolve()
-      }
-    })()
-  }
-
-  /**
-   * Start one driver, or latch its wake behind maintenance or an aborted
-   * activity. A wake sent while idle always opens its turn boundary, even
-   * when its message was cleared; only a latched replay is suppressed when
-   * the queue no longer holds the wake.
-   * @param wakeAfterAbort - the {@link send} classification, captured before
-   *   the inbox insertion so a reentrant cancel cannot reclassify it.
-   */
-  private wakeDriver(wakeAfterAbort = false): void {
-    if (this.phase.kind !== 'idle') {
-      // Maintenance and aborted drivers cannot deliver the wake: latch it for
-      // replay at convergence. Live drivers claim queued work themselves;
-      // disposal never latches, so teardown waits on no model turn.
-      const reason = this.phase.abort.signal.reason as AgentCancelCause | undefined
-      if (reason?.kind !== 'disposed' && (this.phase.kind === 'maintenance' || wakeAfterAbort)) {
-        this.phase.wakeRequested = true
-      }
-      return
-    }
-    const driver = Promise.withResolvers<void>()
-    this.activityDone = driver.promise
-    this.setPhase({
-      kind: 'running',
-      abort: new AbortController(),
-      turn: this.phase.lastTurn,
-      step: 0,
-      wakeRequested: false,
-    })
-    this.loopCtx.agents.withInitiator(this, () => this.kick()).then(driver.resolve, driver.reject)
-  }
-
-  async whenIdle(): Promise<void> {
-    let activity: Promise<void>
-    do {
-      await (activity = this.activityDone)
-    } while (activity !== this.activityDone)
-  }
-
-  /** Report one failure at its live boundary, then preserve it for driver containment. */
-  private throwError(error: unknown): never {
-    const turn = this.phase.kind === 'running' ? this.phase.turn : this.phase.lastTurn
-    const step = this.phase.kind === 'running' ? this.phase.step : 0
-    this.dispatch.emit('agent/error', { turn, step, error })
-    throw error
-  }
-
-  private async kick(): Promise<void> {
-    try {
-      while (await this.turn()) {}
-    } catch (_error) {
-      // Reported failures and cancellation are contained at the driver boundary.
-    } finally {
-      /* v8 ignore next -- kick owns a running phase until this driver boundary */
-      if (this.phase.kind === 'running') {
-        const { turn, wakeRequested } = this.phase
-        this.setPhase({ kind: 'idle', lastTurn: turn })
-        if (wakeRequested && this.inbox.hasPending) this.wakeDriver()
-      }
-    }
-  }
-
-  private async preStep(target: InboxTarget, position: { turn: number; step: number }): Promise<PreparedStep> {
-    /* v8 ignore next -- private callers establish the running phase before proposing a step */
-    if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": pre-step outside running phase`)
-    const signal = this.phase.abort.signal
-    const claimed = this.inbox.claim(target, position.turn)
-    const assembly = await this.loopCtx.systemPrompt.assemble(assembleContextFor(this, signal))
+  /** 官方队列已经认领本批输入，插件仍可在步骤开始前改写或拒绝它。 */
+  async preStep(
+    claimed: UserMessage[], position: { turn: number; step: number }, signal: AbortSignal,
+  ): Promise<{ kind: 'reject' } | EnterStep> {
+    const assembly = await this.loopCtx.systemPrompt.assemble(assembleContextFor(this.agent, signal))
     signal.throwIfAborted()
     const sections = renderContextSections(assembly)
     const context = this.runtimeContext.project(joinContextSections(sections), sections)
@@ -253,185 +139,72 @@ export class ReactLoopAgent implements Agent {
     return decision.kind === 'reject' ? decision : { ...decision, assembly }
   }
 
-  /** Open one turn before claiming its first proposed step. */
-  private async turn(): Promise<boolean> {
-    if (this.phase.kind !== 'running') {
-      this.throwError(new Error(`agent "${this.id}": turn without driver reservation`))
-    }
-    const phase = this.phase
-    const { signal } = phase.abort
-    signal.throwIfAborted()
-    const turn = phase.turn + 1
-    try {
-      this.session.append('turn/start', { turn })
-    } catch (error: unknown) {
-      this.throwError(error)
-    }
-    phase.turn = turn
-    let turnEnds: TurnEndReason | null = null
-    let target: InboxTarget = 'next-turn'
-    try {
-      const execution = this.executionTarget.current()
-      if (execution.kind === 'acp' || this.executionTarget.hasExternalHistory()) {
-        assertExecutionHistoryCompatible(this.session, execution)
-      }
-      if (execution.kind === 'acp') {
-        turnEnds = await runAcpTurn(this.loopCtx, this, this.dispatch, execution, turn, signal)
-      } else {
-        while (true) {
-          signal.throwIfAborted()
-          const step = phase.step + 1
-          const decision = await this.preStep(target, { turn, step })
-          if (decision.kind === 'reject') {
-            turnEnds = { kind: 'blocked' }
-            return false
-          }
-          if (turnEnds && decision.messages.length === 0) break
-          // 被移除或被改为空的首条输入仍拥有轮次，但不会触发模型调用。
-          if (phase.step === 0 && decision.messages.length === 0) {
-            turnEnds = { kind: 'completed' }
-            return false
-          }
-          signal.throwIfAborted()
-          this.session.append('step/start', { turn, step })
-          phase.step = step
-          try {
-            for (const message of decision.messages) {
-              this.session.append('user/message', message, claimedSurfaceIntent(message))
-            }
-            // 任一步骤达到 token 上限后，后续正常完成不能覆盖该原因。
-            const stepEnd = await this.step(decision.assembly)
-            if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepEnd
-          } finally {
-            this.session.append('step/end', { turn, step })
-          }
-          signal.throwIfAborted()
-          if (turnEnds && this.inbox.nextStep.length === 0) {
-            await this.dispatch.serial('agent/turn-stopping', { turn, signal })
-            signal.throwIfAborted()
-          }
-          if (turnEnds && this.inbox.nextStep.length === 0) break
-          target = 'next-step'
-        }
-      }
-    } catch (error: unknown) {
-      if (signal.aborted) {
-        turnEnds = { kind: 'aborted', reason: signal.reason as AgentCancelCause }
-        throw error
-      }
-      // Every failure is structured: an `LlmError` keeps its facts, anything
-      // else flattens to `errorChain` text under the `UNKNOWN` code.
-      turnEnds = {
-        kind: 'error',
-        error: error instanceof LlmError
-          ? error.failure
-          : { message: errorChain(error), code: 'UNKNOWN' },
-      }
-      this.throwError(error)
-    } finally {
-      try {
-        // oxlint-disable-next-line typescript/no-non-null-assertion -- every exit assigns a turn ending
-        this.session.append('turn/end', { turn, reason: turnEnds! })
-      } catch (error: unknown) {
-        this.throwError(error)
+  /** 原有流式卡片和存储后端只消费 Coding 分片。尝试重发时不重复写入用户输入。 */
+  async request(turn: number, step: number, decision: EnterStep, firstAttempt: boolean, signal: AbortSignal) {
+    if (firstAttempt) {
+      for (const message of decision.messages) {
+        this.agent.session.append('user/message', message, claimedSurfaceIntent(message))
       }
     }
-    if (!this.inbox.hasPending) return false
-    phase.abort = new AbortController()
-    // A fresh controller makes a latch set on the old one stale: the live driver claims the queue itself.
-    phase.wakeRequested = false
-    phase.step = 0
-    return true
+    const { assembly } = decision
+    return this.buildRequest(turn, step, assembly.tools, renderPrompt(assembly), signal)
   }
 
-  private async step(assembly: PromptAssembly): Promise<StepEndReason | null> {
-    /* v8 ignore next -- private callers establish the running phase before executing a step */
-    if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": step outside running phase`)
-    const { turn, step, abort: { signal } } = this.phase
-    signal.throwIfAborted()
-    const system = renderPrompt(assembly)
-
-    while (true) {
-      const { request, preparedCall } = await this.buildRequest(
-        turn, step, assembly.tools, system, signal,
-      )
-      const assembler = new BlockAssembler()
-      const chunkSeqs: number[] = []
-      try {
-        const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request)
-        signal.throwIfAborted()
-        for await (const chunk of stream) {
-          signal.throwIfAborted()
-          chunkSeqs.push(this.session.append('assistant/chunk', { turn, step, chunk }).seq)
-          assembler.push(chunk)
-        }
-        signal.throwIfAborted()
-      } catch (error: unknown) {
-        if (signal.aborted) {
-          const content = assembler.interruptedBlocks()
-          if (content.length > 0) {
-            this.session.append('assistant/message', {
-              turn,
-              step,
-              message: createAssistantMessage({
-                content,
-                source: { provider: request.provider, model: request.model },
-              }),
-              interrupted: true,
-              ...assembler.usage === undefined ? {} : { usage: assembler.usage },
-            }, { surfaceOp: 'append', sourceEventSeqs: chunkSeqs })
-          }
-        }
-        throw error
-      }
-      const finish = assembler.finish
-      if (finish.kind === 'error' || finish.kind === 'aborted') {
-        const action = await this.dispatch.waterfall(
-          'agent/request-error', {
-            turn,
-            step,
-            provider: request.provider,
-            failure: finish.failure,
-            retryPolicy: preparedCall?.retryPolicy,
-            signal,
-          },
-          () => Promise.resolve<RequestErrorAction>(undefined),
-        )
-        signal.throwIfAborted()
-        if (action?.kind !== 'retry') {
-          throw new LlmError(finish.failure.message, finish.failure.code, finish.failure)
-        }
-        continue
-      }
-
-      const message = createAssistantMessage({
-        content: assembler.blocks(),
-        source: {
-          provider: request.provider,
-          model: request.model,
-          ...assembler.replayState !== undefined ? { replayState: assembler.replayState } : {},
-        },
-      })
-      this.session.append(
-        'assistant/message',
-        {
-          turn,
-          step,
-          message,
-          ...assembler.usage === undefined ? {} : { usage: assembler.usage },
-        },
-        { surfaceOp: 'append', sourceEventSeqs: chunkSeqs },
-      )
-      if (finish.kind === 'max-tokens') return { kind: 'max-tokens' }
-
-      const toolCalls = message.content.filter(block => block.type === 'tool-call')
-      if (toolCalls.length === 0) return { kind: 'completed' }
-      const { concluded } = await executeToolCalls(
-        this.loopCtx, turn, step, toolCalls, signal,
-        context => this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context]),
-      )
-      return concluded ? { kind: 'completed' } : null
+  /** dsh 的流式分片已完成单次快照，按原日志协议同步交付，避免向客户端重复广播。 */
+  stream(frame: { type: 'start'; turn: number; step: number } | { type: 'chunk'; chunk: StreamChunk } | { type: 'end' }): void {
+    if (frame.type === 'start') {
+      this.position = { turn: frame.turn, step: frame.step }
+      this.chunkSeqs = []
+    } else if (frame.type === 'chunk') {
+      if (!this.position) throw new Error('助手分片缺少尝试起点')
+      this.chunkSeqs.push(this.agent.session.append('assistant/chunk', { ...this.position, chunk: frame.chunk }).seq)
+    } else {
+      this.position = undefined
     }
+  }
+
+  /** v4 单次尝试的流在原日志中已经按分片保存，成功或被打断时才追加最终助手消息。 */
+  append(...entry:
+    | ['assistant/message', SessionEventMap['assistant/message']]
+    | ['assistant/attempt', { turn: number; step: number }]
+  ): { seq: number | undefined } {
+    const { session } = this.agent
+    if (entry[0] === 'assistant/attempt') return { seq: this.chunkSeqs.at(-1) }
+    const { turn, step, message, usage, interrupted } = entry[1]
+    return session.append('assistant/message', {
+      turn, step, message,
+      ...usage === undefined ? {} : { usage },
+      ...interrupted === undefined ? {} : { interrupted },
+    }, { surfaceOp: 'append', sourceEventSeqs: this.chunkSeqs })
+  }
+
+  /** 保留失败重试和压缩策略，同时允许 dsh 的结束事件在重发前执行异步操作。 */
+  finish(payload: RequestFinish): Promise<RequestFinishAction> {
+    return this.dispatch.waterfall('agent/request-finish', payload, () => {
+      const { turn, step, config, reason, retryPolicy, signal } = payload
+      if (reason.kind !== 'error' && reason.kind !== 'aborted') return Promise.resolve(undefined)
+      return this.dispatch.waterfall('agent/request-error', {
+        turn, step, provider: config.provider, failure: reason.failure, retryPolicy, signal,
+      }, () => Promise.resolve(undefined))
+    })
+  }
+
+  error(failure: LlmFailure): LlmError {
+    return new LlmError(failure.message, failure.code, failure)
+  }
+
+  failure(error: unknown): LlmFailure {
+    return error instanceof LlmError ? error.failure : { message: errorChain(error), code: 'UNKNOWN' }
+  }
+
+  /** 沿用同一 Agent 的权限、审批和并行调度策略，保留远程执行环境。 */
+  async tools(turn: number, step: number, calls: ToolCallBlock[], signal: AbortSignal): Promise<StepEndReason | null> {
+    const { inbox } = this.agent
+    const { concluded } = await executeToolCalls(
+      this.loopCtx, turn, step, calls, signal,
+      context => inbox.splice('next-step', inbox.nextStep.length, 0, [context]),
+    )
+    return concluded ? { kind: 'completed' } : null
   }
 
   /** 组装冻结请求，并绑定解析其确切模型默认值的适配器注册。 */
@@ -441,24 +214,22 @@ export class ReactLoopAgent implements Agent {
     tools: GenerateOptions['tools'] & object,
     system: string,
     signal: AbortSignal,
-  ): Promise<{ request: GenerateOptions; preparedCall?: PreparedLlmCall }> {
-    const { session } = this
+  ): Promise<{ request: GenerateOptions; config: LlmCallConfig; preparedCall?: PreparedLlmCall }> {
+    const { session, options, id } = this.agent
 
-    // A loop instance starts from its declared route, restoring only an explicit
-    // effort owned by that exact model. Later steps re-resolve marked defaults.
+    // 只继承同一模型上明确设置的推理档位，避免把旧适配器默认值传给新的路由。
     const persistedHeader = session.requestHeader()
     const persistedConfig = persistedHeader?.config
-    const route = { provider: this.options.provider ?? '', model: this.options.model ?? '' }
+    const route = { provider: options.provider ?? '', model: options.model ?? '' }
     const reasoningEffort = persistedConfig?.provider === route.provider
       && persistedConfig.model === route.model
       && persistedHeader?.adapterDefaults?.reasoningEffort !== true
       ? persistedConfig.reasoningEffort
       : undefined
-    const maxTokens = this.options.maxTokens
+    const maxTokens = options.maxTokens
     const seedConfig = deepFreeze(structuredClone(
-      this.requestHeaderLogged
-        // oxlint-disable-next-line typescript/no-non-null-assertion -- the instance logged the header it now folds
-        ? requestProposal(persistedHeader!)
+      this.requestHeaderLogged && persistedHeader !== undefined
+        ? requestProposal(persistedHeader)
         : {
           ...route,
           ...reasoningEffort === undefined ? {} : { reasoningEffort },
@@ -471,7 +242,7 @@ export class ReactLoopAgent implements Agent {
     )
     signal.throwIfAborted()
     if (!proposedConfig.provider || !proposedConfig.model) {
-      throw new Error(`agent "${this.id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or supply both via the agent/request waterfall`)
+      throw new Error(`agent "${id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or supply both via the agent/request waterfall`)
     }
     let config: LlmCallConfig
     let preparedCall: PreparedLlmCall | undefined
@@ -479,7 +250,7 @@ export class ReactLoopAgent implements Agent {
       preparedCall = await this.loopCtx.llm.prepareCall(proposedConfig, signal)
       config = preparedCall.config
     } catch (error: unknown) {
-      // Middleware may serve an unregistered route; terminal dispatch still requires an adapter.
+      // 中间件仍可处理未注册的路由，真正的模型调用必须有对应的适配器。
       if (!(error instanceof LlmError) || error.code !== 'NO_ADAPTER') throw error
       config = proposedConfig
     }
@@ -511,12 +282,12 @@ export class ReactLoopAgent implements Agent {
       ...system ? { system } : {},
       ...tools.length > 0 ? { tools } : {},
     })
-    const baseline = this.session.requestHeader()
+    const baseline = session.requestHeader()
     if (!this.requestHeaderLogged) {
-      this.session.append('request/header', { header, reason: baseline === undefined ? 'initial' : 'resume' })
+      session.append('request/header', { header, reason: baseline === undefined ? 'initial' : 'resume' })
       this.requestHeaderLogged = true
     } else if (baseline === undefined || !headerEquals(baseline, header)) {
-      this.session.append('request/header', { header, reason: 'change' })
+      session.append('request/header', { header, reason: 'change' })
     }
 
     const contextWindow = preparedCall?.context?.contextWindow
@@ -538,9 +309,9 @@ export class ReactLoopAgent implements Agent {
       messages: session.deriveMessages(),
       ...header.system !== undefined ? { system: header.system } : {},
       ...header.tools !== undefined ? { tools: header.tools } : {},
-      sessionId: this.session.id,
+      sessionId: session.id,
       signal,
     }))
-    return { request, ...preparedCall === undefined ? {} : { preparedCall } }
+    return { request, config: header.config, ...preparedCall === undefined ? {} : { preparedCall } }
   }
 }

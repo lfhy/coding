@@ -5,8 +5,9 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { Branded } from 'coding-brand'
 import type { Scoped } from 'coding-scope'
-import type { LlmCallConfig, LlmFailure, ModelModality, ResolvedRetryPolicy } from 'coding-llm'
+import type { FinishReason, LlmCallConfig, LlmFailure, ModelModality, ResolvedRetryPolicy, TokenUsage } from 'coding-llm'
 import type { AgentCancelCause, Session, SessionId, UserMessage } from 'coding-session'
 export type { AgentCancelCause } from 'coding-session'
 import type { Inbox } from './inbox.ts'
@@ -81,6 +82,26 @@ export type PreStepDecision =
 
 /** Action returned by a listener that owns model-request recovery. */
 export type RequestErrorAction = { kind: 'retry' } | undefined
+
+/** 只在本次 Agent 生命周期内唯一的模型请求尝试标识。 */
+export type LlmAttemptId = Branded<'LlmAttemptId'>
+
+/** dsh 的一次请求结束通知。失败重试和正常完成都会经过这里。 */
+export interface RequestFinish {
+  turn: number
+  step: number
+  attemptId: LlmAttemptId
+  config: LlmCallConfig
+  reason: FinishReason
+  usage?: TokenUsage
+  startTime: number
+  endTime: number
+  retryPolicy: ResolvedRetryPolicy | undefined
+  signal: AbortSignal
+}
+
+/** 重发前等待上一次流完成结算，可异步刷新上下文。 */
+export type RequestFinishAction = { kind: 'retry'; beforeResend?: () => void | Promise<void> } | undefined
 
 /** Why a session lifecycle began; seeded creates are `startup`, while persisted loads are `resume`. */
 export type SessionStartSource = 'startup' | 'resume' | 'clear' | 'compact'
@@ -287,6 +308,16 @@ declare module '@deepseek-ai/cordis' {
      * @mode waterfall
      */
     'agent/request-history'(this: Scoped<Agent>, payload: { agent: Agent; session: Session; config: LlmCallConfig; inputModalities?: readonly ModelModality[]; turn: number; step: number; signal: AbortSignal }, next: () => Promise<void>): Promise<void>
+    /**
+     * 在每次模型响应结束时运行。未接管时调用 next()，失败再交给原有错误恢复策略。
+     * Scope-filtered dispatch（`coding-scope`）只向所属 Agent 的作用域分发。
+     * @param payload - 所属 Agent、尝试身份、模型配置、时间和结束原因。
+     * @param next - 继续应用后续策略。
+     * @returns 重发请求的动作，或不重试。
+     * @mode waterfall
+     */
+    'agent/request-finish'(this: Scoped<Agent>, payload: RequestFinish & { agent: Agent },
+      next: () => Promise<RequestFinishAction>): Promise<RequestFinishAction>
     /**
      * Handle one failed model-request attempt before the loop retries or closes
      * its step. A listener returns `{ kind: 'retry' }` without calling `next()`

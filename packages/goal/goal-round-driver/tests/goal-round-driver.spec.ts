@@ -639,10 +639,9 @@ describe('same-session goal driving', () => {
     expect(test.ctx.goals.get(test.agent)).toMatchObject({ phase: 'paused' })
   })
 
-  it('fails closed when a downstream pre-step hook throws', async () => {
+  it('步骤开始前失败时停止目标驱动并把未执行的轮次退回队列', async () => {
     const test = await harness([])
-    // Registered after goal-round-driver's own listener: the throw propagates back
-    // through goal-round-driver's next() await, dropping the whole step proposal.
+    // 此处失败发生在目标预留之后、模型步骤开始之前。
     let threw = false
     test.ctx.on('agent/pre-step', async ({ messages }, next) => {
       if (messages[0]?.source.kind === 'goal' && !threw) {
@@ -656,7 +655,8 @@ describe('same-session goal driving', () => {
     const goal = await waitForGoal(test.ctx, test.agent, current => current?.activation === 'disarmed')
     expect(goal).toMatchObject({ phase: 'active', roundsStarted: 0 })
     expect(test.adapter.requests).toHaveLength(0)
-    expect(test.agent.inbox.nextTurn).toHaveLength(0)
+    expect(test.agent.inbox.nextTurn.map(message => message.source))
+      .toEqual([expect.objectContaining({ kind: 'goal', round: 1 })])
   })
 
   it('a retry turn on a non-goal failure leaves the goal reservation untouched', async () => {
