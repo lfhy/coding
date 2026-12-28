@@ -8,6 +8,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { observeTerminalAppearance, TERMINAL_APPEARANCE } from 'coding-client-ui-primitives'
 import type { PropsLocale } from 'coding-client-ui-slots'
 import { NS } from './locales.ts'
 import { parseTerminalServerFrame, type TerminalServerFrame } from './terminal-frame.ts'
@@ -92,12 +93,7 @@ export function TerminalPane({ title, active, terminalUrl, onPhase, focusRequest
     /* v8 ignore next -- 画面容器无条件渲染，effect 执行时 ref 已设置。 */
     if (node === null) return
     const instance = new Terminal({
-      cursorBlink: true,
-      cursorStyle: 'block',
-      cursorInactiveStyle: 'outline',
-      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      fontSize: 13,
-      minimumContrastRatio: 4.5,
+      ...TERMINAL_APPEARANCE,
       scrollback: 5_000,
     })
     const addon = new FitAddon()
@@ -107,21 +103,7 @@ export function TerminalPane({ title, active, terminalUrl, onPhase, focusRequest
       addon.fit()
       initialSize.current = { cols: instance.cols, rows: instance.rows }
     }
-    const updateTheme = (): void => {
-      const style = getComputedStyle(node)
-      instance.options.theme = {
-        background: style.backgroundColor,
-        foreground: style.color,
-        cursor: style.color,
-        cursorAccent: style.backgroundColor,
-        selectionBackground: style.color,
-        selectionInactiveBackground: style.color,
-        selectionForeground: style.backgroundColor,
-      }
-    }
-    updateTheme()
-    const themeObserver = new MutationObserver(updateTheme)
-    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'style'] })
+    const releaseAppearance = observeTerminalAppearance(instance, node)
     instance.textarea?.setAttribute('aria-label', tRef.current('terminalLabel'))
     terminal.current = instance
 
@@ -142,7 +124,7 @@ export function TerminalPane({ title, active, terminalUrl, onPhase, focusRequest
       /* v8 ignore next -- 断开 observer 后的哨兵只防御浏览器已排队的晚到回调。 */
       resize.current = () => {}
       observer.disconnect()
-      themeObserver.disconnect()
+      releaseAppearance()
       input.dispose()
       instance.dispose()
       terminal.current = undefined
@@ -216,7 +198,7 @@ export function TerminalPane({ title, active, terminalUrl, onPhase, focusRequest
 
   const reconnectable = status.phase !== 'connecting' && status.phase !== 'connected'
   return <section className={css.pane} data-active={active ? '' : undefined} aria-label={title}>
-    <div className={css.screen} ref={element} />
+    <div className={css.screen} ref={element} data-terminal-screen />
     {status.phase !== 'connected' && <div className={css.notice} role="status" aria-live="polite">
       <span>{statusText(status, t)}</span>
       {reconnectable && <button type="button" className={css.action}

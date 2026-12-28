@@ -40,6 +40,7 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@deepseek-ai/dsh-agent-loop`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-api-terminal-controller`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-attachment`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-client-ui-sidebar-terminal`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-commands`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-compaction`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-error`](https://github.com/deepseek-ai/deepseek-harness) | MIT |

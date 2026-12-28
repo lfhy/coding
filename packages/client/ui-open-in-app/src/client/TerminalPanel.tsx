@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { observeTerminalAppearance, TERMINAL_APPEARANCE } from 'coding-client-ui-primitives'
 import { isTerminalResumeId, TERMINAL_RESUME_PROTOCOL } from 'coding-host-open-in-app/shared'
 import type { SessionId } from 'coding-session/types'
 import type { PropsLocale } from 'coding-client-ui-slots'
@@ -133,12 +134,7 @@ export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequ
     /* v8 ignore next -- 终端容器在此组件中无条件渲染，effect 执行时 ref 已设置。 */
     if (node === null) return
     const instance = new Terminal({
-      cursorBlink: true,
-      cursorStyle: 'block',
-      cursorInactiveStyle: 'outline',
-      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      fontSize: 13,
-      minimumContrastRatio: 4.5,
+      ...TERMINAL_APPEARANCE,
       scrollback: 5_000,
     })
     const addon = new FitAddon()
@@ -148,22 +144,7 @@ export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequ
       addon.fit()
       initialSize.current = { cols: instance.cols, rows: instance.rows }
     }
-    const updateTheme = () => {
-      const style = getComputedStyle(node)
-      instance.options.theme = {
-        background: style.backgroundColor,
-        foreground: style.color,
-        cursor: style.color,
-        cursorAccent: style.backgroundColor,
-        // xterm 用不透明背景盖住选区，选中字符依靠样式中的顶层规则保持可见。
-        selectionBackground: style.color,
-        selectionInactiveBackground: style.color,
-        selectionForeground: style.backgroundColor,
-      }
-    }
-    updateTheme()
-    const themeObserver = new MutationObserver(updateTheme)
-    themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'style'] })
+    const releaseAppearance = observeTerminalAppearance(instance, node)
     instance.textarea?.setAttribute('aria-label', t('terminal.label'))
     terminal.current = instance
 
@@ -184,7 +165,7 @@ export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequ
       /* v8 ignore next -- 断开 observer 后的哨兵只防御浏览器已排队的晚到回调。 */
       resize.current = () => {}
       observer.disconnect()
-      themeObserver.disconnect()
+      releaseAppearance()
       input.dispose()
       instance.dispose()
       terminal.current = undefined
@@ -308,7 +289,7 @@ export function TerminalPanel({ shown, terminalUrl, t, panelId, tabId, focusRequ
           </button>
         )}
       </div>
-      <div className={css.screen} ref={element} />
+      <div className={css.screen} ref={element} data-terminal-screen />
     </section>
   )
 }

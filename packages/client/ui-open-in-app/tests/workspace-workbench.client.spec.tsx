@@ -327,7 +327,7 @@ describe('WorkspaceWorkbench shell', () => {
       expect(icon?.getAttribute('height')).toBe('18')
     }
     const terminal = within(menu).getByRole('button', { name: zh['workbench.menu.terminal'] })
-    expect(terminal.querySelector('svg rect')?.getAttribute('stroke')).toBe('currentColor')
+    expect(terminal.querySelectorAll('svg path[stroke="currentColor"][vector-effect="non-scaling-stroke"]')).toHaveLength(2)
     expect(terminal.querySelector('.semi-icon')).toBeNull()
   })
 

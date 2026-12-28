@@ -181,3 +181,51 @@
   z-index: 8;
   pointer-events: none;
 }
+
+/* dsh 的光标观察器只更新当前终端的四个颜色变量，不污染程序自己的 ANSI 调色板。 */
+[data-terminal-screen] .xterm .xterm-rows .xterm-cursor {
+  opacity: 1;
+}
+
+[data-terminal-screen] .xterm .xterm-rows .xterm-cursor.xterm-cursor-block {
+  background-color: var(--terminal-cursor, var(--dsw-alias-label-primary));
+  color: var(--terminal-cursor-accent, var(--dsw-alias-bg-base));
+}
+
+[data-terminal-screen] .xterm .xterm-rows .xterm-cursor.xterm-cursor-block:not(.xterm-cursor-blink) {
+  background-color: var(--terminal-cursor, var(--dsw-alias-label-primary)) !important;
+  color: var(--terminal-cursor-accent, var(--dsw-alias-bg-base)) !important;
+}
+
+[data-terminal-screen] .xterm .xterm-rows .xterm-cursor.xterm-cursor-outline {
+  outline-color: var(--terminal-cursor, var(--dsw-alias-label-primary));
+}
+
+[data-terminal-screen] .xterm .xterm-rows .xterm-cursor.xterm-cursor-bar {
+  box-shadow: 1px 0 0 var(--terminal-cursor, var(--dsw-alias-label-primary)) inset;
+}
+
+[data-terminal-screen] .xterm .xterm-rows .xterm-cursor.xterm-cursor-underline {
+  border-bottom-color: var(--terminal-cursor, var(--dsw-alias-label-primary));
+}
+
+[data-terminal-screen] .xterm .xterm-rows.xterm-focus .xterm-cursor.xterm-cursor-block.xterm-cursor-blink {
+  animation: terminal-cursor-blink 1s step-end infinite;
+}
+
+@keyframes terminal-cursor-blink {
+  0% {
+    background-color: var(--terminal-cursor);
+    color: var(--terminal-cursor-accent);
+  }
+  50% {
+    background-color: var(--terminal-cursor-cell-background);
+    color: var(--terminal-cursor-cell-foreground);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-terminal-screen] .xterm .xterm-rows.xterm-focus .xterm-cursor.xterm-cursor-blink {
+    animation: none !important;
+  }
+}

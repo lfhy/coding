@@ -122,19 +122,19 @@ function TerminalTabs(props: TerminalPanelProps): React.JSX.Element {
                     dispatch({ type: 'select', id: tab.id, focus: event.detail !== 0 })
                   }}
                   onKeyDown={(event) => { selectWithKeyboard(event, index) }}>
-                  <Icon name="bottom-panel" size={14} />
+                  <Icon name="terminal-tab" size={16} />
                   <span>{name}</span>
                 </button>
                 <button type="button" className={css.tabClose} aria-label={t('terminal.closeTab', { name })}
-                  title={t('terminal.closeTab', { name })} onClick={() => { closeTab(tab.id) }}>×</button>
+                  title={t('terminal.closeTab', { name })} onClick={() => { closeTab(tab.id) }}><Icon name="workbench-close" size={14} /></button>
               </div>
             )
           })}
         </div>
         <button ref={addButton} type="button" className={css.iconButton} aria-label={t('terminal.newTab')}
-          title={t('terminal.newTab')} onClick={addTab}>+</button>
+          title={t('terminal.newTab')} onClick={addTab}><Icon name="terminal-new" size={16} /></button>
         <button type="button" className={css.iconButton} aria-label={t('workbench.bottom.hide')}
-          title={t('workbench.bottom.hide')} onClick={closeBottom}>×</button>
+          title={t('workbench.bottom.hide')} onClick={closeBottom}><Icon name="workbench-close" size={14} /></button>
       </header>
       <div className={css.panels}>
         {tabs.map(tab => (

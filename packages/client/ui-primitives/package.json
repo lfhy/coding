@@ -27,6 +27,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@deepseek-ai/dsh-client-ui-sidebar-terminal": "0.4.0-rc.1",
     "coding-client-ui-icons": "workspace:^",
     "@shikijs/langs": "^4.3.1",
     "@types/mdast": "^4.0.4",
@@ -51,6 +52,7 @@
   },
   "devDependencies": {
     "coding-invariants": "workspace:^",
+    "@xterm/xterm": "^6.0.0",
     "@types/react": "~18.3.1",
     "@types/react-dom": "~18.3.0",
     "@deepseek-ai/cordis": "workspace:^"

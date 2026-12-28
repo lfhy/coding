@@ -1075,7 +1075,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
                 id={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')} title={name}
                 onClick={(event) => { selectTab(tab.id, event.detail !== 0) }}>
                 <span className={css.tabGlyph} aria-hidden="true">
-                  {tab.type === 'terminal' ? <Icon name="terminal-menu" size={14} />
+                  {tab.type === 'terminal' ? <Icon name="terminal-tab" size={16} />
                     : tab.type === 'history' ? <IconBranchOutline16 size={14} />
                       : tab.type === 'file-manager' ? <IconFolderOpenOutline16 size={14} /> : <FileGlyph />}
                 </span>
@@ -1142,7 +1142,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
               <button type="button" ref={menuTerminalButton} className={css.functionItem} onClick={() => {
                 actions.openTerminal()
               }}>
-                <Icon name="terminal-menu" size={18} />
+                <Icon name="terminal-tab" size={18} />
                 <span>{t('workbench.menu.terminal')}</span>
               </button>
               <button type="button" className={css.functionItem} onClick={showFiles}>

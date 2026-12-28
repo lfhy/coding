@@ -72,3 +72,4 @@ export { ChatUserBubble, ChatAssistantBody, ChatComposerCard, ChatComposerAction
 export { extractMarkdownPlainText } from './markdown/plain-text.ts'
 export type { MarkdownPlainTextMode, MarkdownPlainTextOptions } from './markdown/plain-text.ts'
 export * from 'coding-client-ui-icons'
+export { observeTerminalAppearance, TERMINAL_APPEARANCE } from './terminal-appearance.ts'

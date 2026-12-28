@@ -32,6 +32,8 @@ vi.mock('@xterm/xterm', () => ({
       this.textarea = document.createElement('textarea')
       node.append(this.textarea)
     }
+    readonly parser = { registerOscHandler: () => ({ dispose: vi.fn() }) }
+    onRender() { return { dispose: vi.fn() } }
     onData() { return { dispose: vi.fn() } }
     focus(): void { this.textarea?.focus() }
     write(value: string): void {

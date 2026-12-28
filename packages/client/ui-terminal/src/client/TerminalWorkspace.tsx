@@ -1,7 +1,7 @@
 /** 已连接主机的中间内容：平面面板层（每个窗口自带标签）+ 分隔条层。 */
 import { useRef, useState } from 'react'
 import {
-  Button, IconChevronDownOutline14, IconCloseOutline16, IconPlusOutline16, IconSparkle16,
+  Button, Icon, IconChevronDownOutline14, IconSparkle16,
   Menu, type MenuEntry,
 } from 'coding-client-ui-primitives'
 import type { PropsLocale } from 'coding-client-ui-slots'
@@ -125,7 +125,7 @@ export function TerminalWorkspace({
     <div className={css.toolbar}>
       <div className={css.tools}>
         <button type="button" className={css.tool} aria-label={t('newTerminal')} title={t('newTerminal')}
-          onClick={() => { open('row') }}><IconPlusOutline16 size={14} /></button>
+          onClick={() => { open('row') }}><Icon name="terminal-new" size={16} /></button>
         <Menu open={menuOpen} align="end" items={splits}
           anchor={<button type="button" className={css.tool} aria-label={t('split')} title={t('split')}
             aria-expanded={menuOpen} onClick={() => { setMenuOpen(value => !value) }}>
@@ -146,7 +146,7 @@ export function TerminalWorkspace({
     {view.layout === null || view.panes.length === 0
       ? <div className={css.empty}>
         <p role="status">{t('noTerminal')}</p>
-        <Button variant="primary" icon={<IconPlusOutline16 size={16} />} onClick={() => { open('row') }}>
+        <Button variant="primary" icon={<Icon name="terminal-new" size={16} />} onClick={() => { open('row') }}>
           {t('newTerminal')}
         </Button>
       </div>
@@ -205,7 +205,10 @@ export function TerminalWorkspace({
                 }
                 setTabDrag(null)
               }}>
-              <span className={css.dot} data-phase={phases[pane.id] ?? 'connecting'} aria-hidden="true" />
+              <span className={css.glyph} aria-hidden="true">
+                <Icon name="terminal-tab" size={16} />
+                <span className={css.dot} data-phase={phases[pane.id] ?? 'connecting'} />
+              </span>
               <button type="button" className={css.tabLabel} aria-pressed={pane.id === view.activePaneId}
                 title={pane.title} draggable
                 onDragStart={(event) => {
@@ -221,7 +224,7 @@ export function TerminalWorkspace({
                 }}>{pane.title}</button>
               <button type="button" className={css.tabClose} aria-label={t('closeTerminal', { title: pane.title })}
                 title={t('closeTerminal', { title: pane.title })}
-                onClick={() => { actions.closePane(pane.id) }}><IconCloseOutline16 size={12} /></button>
+                onClick={() => { actions.closePane(pane.id) }}><Icon name="workbench-close" size={14} /></button>
             </div>
             <TerminalPane title={pane.title} active={pane.id === view.activePaneId} t={t}
               focusRequest={focusRequest}

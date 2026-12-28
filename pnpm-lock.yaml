@@ -3760,6 +3760,9 @@ importers:
 
   packages/client/ui-primitives:
     dependencies:
+      '@deepseek-ai/dsh-client-ui-sidebar-terminal':
+        specifier: 0.4.0-rc.1
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
       '@shikijs/langs':
         specifier: ^4.3.1
         version: 4.3.1
@@ -3833,6 +3836,9 @@ importers:
       '@types/react-dom':
         specifier: ~18.3.0
         version: 18.3.7(@types/react@18.3.31)
+      '@xterm/xterm':
+        specifier: ^6.0.0
+        version: 6.0.0
       coding-invariants:
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
@@ -13041,6 +13047,11 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.0
 
+  '@deepseek-ai/dsh-client-ui-sidebar-terminal@0.4.0-rc.1':
+    resolution: {integrity: sha512-5kbHtyvCiUfST7eHIU6PQttM4m140rOsTVxfT6FcQzCW/LCrmNVDgKYJJIwxxsgr9rPuQQdW7ExnZ/08hbW0rg==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.3.0
+
   '@deepseek-ai/dsh-commands@0.4.0-rc.1':
     resolution: {integrity: sha512-Fp272TRtozxOHKbqi9XWNA39ocf8Hy3u1XlzTjuw+/Yz/skv6ZKkEFo3abNf1P0SShGsNe+1SXwmn63PSoV8Kg==}
     peerDependencies:
@@ -19429,6 +19440,10 @@ snapshots:
       '@deepseek-ai/dsh-error': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
 
   '@deepseek-ai/dsh-brand@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
+    dependencies:
+      '@deepseek-ai/cordis': link:vendor/cordis
+
+  '@deepseek-ai/dsh-client-ui-sidebar-terminal@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
 

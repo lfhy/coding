@@ -22,7 +22,7 @@
 
 窗口层是**平面**的：所有分组按创建顺序渲染在同一个固定父级下，`terminal-layout.ts` 的 `layoutRects` 只算比例位置，交换、拆分与关闭都只改样式。分组因此不会被重新挂载——重挂会销毁 xterm 并关掉 WebSocket，Host 随即终止那条 PTY，正在跑的命令和滚动历史都会丢。新建或关闭分组时只有被关掉的那个连接会关。
 
-xterm 画面的基础布局（helpers、测量元素、viewport 与选区层级）由 [ui-theme](../ui-theme/README.md) 的全局样式表 `xterm.css` 统一提供，本包只写自己的间距与背景。
+每个终端分组与工作台终端共用[终端显示设置](../ui-primitives/README.md#终端输出)。切换明暗主题时，各分组保留终端程序通过 OSC 指定的颜色，直到程序重置对应颜色。xterm 的基础布局和光标样式由 [ui-theme 的全局样式表](../ui-theme/src/styles/xterm.css) 统一提供，本包只定义页面间距与背景。
 
 ## 状态与边界
 
