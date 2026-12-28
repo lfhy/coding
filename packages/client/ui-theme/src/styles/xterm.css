@@ -60,6 +60,30 @@
   cursor: text;
 }
 
+/* xterm 6 使用自己的滚动条。保留原命中区，只把滑块可见部分缩到四个像素。 */
+.xterm .xterm-scrollable-element > .scrollbar {
+  cursor: default;
+}
+
+.xterm .xterm-scrollable-element > .scrollbar.invisible {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.xterm .xterm-scrollable-element > .scrollbar.visible {
+  opacity: 1;
+  z-index: 11;
+}
+
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  clip-path: inset(0 1px 0 max(0px, calc(100% - 5px)) round 2px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .xterm .xterm-scrollable-element > .scrollbar.invisible.fade { transition: opacity 300ms linear; }
+  .xterm .xterm-scrollable-element > .scrollbar.visible { transition: opacity 100ms linear; }
+}
+
 /*
  * 终端滚动条：比全局 8px 皮肤更细，且空闲时完全透明——只有指针落在终端上
  * 或拖动滑块时才显形，避免常驻滑块压住最后一列文字。

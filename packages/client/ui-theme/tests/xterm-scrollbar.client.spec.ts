@@ -8,6 +8,12 @@ const css = readFileSync(fileURLToPath(new URL('../src/styles/xterm.css', import
 const declarationText = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
 
 describe('xterm.css terminal scrollbar', () => {
+  it('xterm 6 的模拟滚动条在空闲时隐藏，显示时只裁剪滑块', () => {
+    expect(declarationText).toMatch(/\.scrollbar\.invisible\s*\{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/u)
+    expect(declarationText).toMatch(/\.scrollbar\.vertical > \.slider\s*\{[^}]*clip-path:\s*inset/u)
+    expect(declarationText).toMatch(/\.scrollbar\.visible\s*\{[^}]*opacity:\s*1/u)
+  })
+
   it('uses a thin bar and keeps the resting thumb transparent until hover', () => {
     expect(declarationText).toMatch(/\.xterm \.xterm-viewport::-webkit-scrollbar\s*\{[^}]*width:\s*4px/u)
     expect(declarationText).toMatch(/\.xterm \.xterm-viewport::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*transparent/u)
