@@ -701,40 +701,38 @@ export function fixtureUserPrompts(fixtureText: string): string[] {
 }
 
 /**
- * Seed a recorded session fixture into the scaffold's persistence root
- * through the REAL backend API (throwaway Context + SessionStore + JSONL
- * plugin — the semantic-checkpoint precedent), never raw file writes: no
- * knowledge of bucket hashing, filename encoding, or compression, and
- * malformed session events fail loud at seed time. The fixture's tokenized identity
- * ({{sessionId}}/{{cwd}}) is realized for this world before parsing.
- * @param scaffold - the target scaffold.
- * @param fixtureText - raw recorded session.jsonl contents.
- * @param id - the seeded session id (stable for deterministic goldens).
- * @param agentPreset - the preset the recorded session was composed from,
- *   for scenarios asserting what a resumed session reports running.
- * @returns the seeded id.
- */
-/**
- * Realize a recorded seed fixture against one scaffold: substitute the
- * `{{sessionId}}`/`{{cwd}}` placeholders and rewrite the recorded cwd to the
- * scaffold's workspace. Idempotent, so a caller may realize early (e.g. to
- * price content exactly as the host will fold it) and still pass the result
- * through {@link seedSession}.
- * @param scaffold - the booted scaffold whose workspace the seed targets.
- * @param fixtureText - the committed seed fixture text.
- * @param id - the session id the seed is realized for.
- * @returns the realized fixture text.
+ * 还原回放身份和目录。Web 录制只保留工具占位符，写入真实后端前将其还原为空清单。
+ * 只处理请求头中的确切标记，保留消息正文、真实工具定义和异常数据供正常校验。
+ * @param scaffold 本次回放使用的隔离宿主。
+ * @param fixtureText 录制文件或已还原的同一文件。
+ * @param id 冷会话标识。
+ * @returns 可重复调用的还原结果，供计量和持久化共享。
  */
 export function realizeSeedFixture(scaffold: WebScaffold, fixtureText: string, id: string): string {
   const realized = fixtureText
     .split('{{sessionId}}').join(id)
     .split('{{cwd}}').join(scaffold.workspaceCwd)
+    .split('\n').map((line) => {
+      if (!line.includes('{{tools}}')) return line
+      const row = JSON.parse(line) as { type?: string; data?: { header?: { tools?: unknown } } }
+      if (row.type !== 'request/header' || row.data?.header?.tools !== '{{tools}}') return line
+      row.data.header.tools = []
+      return JSON.stringify(row)
+    }).join('\n')
   const fixtureCwd = (JSON.parse(realized.split('\n', 1)[0]!) as { cwd?: string }).cwd
   return fixtureCwd === undefined
     ? realized
     : realized.split(fixtureCwd).join(scaffold.workspaceCwd)
 }
 
+/**
+ * 通过实际存储后端写入已结束的录制会话，避免恢复时触发中断修复。
+ * @param scaffold 隔离宿主。
+ * @param fixtureText 录制的日志文本。
+ * @param id 固定的测试会话标识。
+ * @param agentPreset 录制时使用的预设。
+ * @returns 已写入的会话标识。
+ */
 export async function seedSession(
   scaffold: WebScaffold,
   fixtureText: string,

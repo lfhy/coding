@@ -104,6 +104,24 @@ describe('Coding 会话与 dsh 内核', () => {
     expect([...types].sort()).toEqual([...CODING_EVENTS].sort())
   })
 
+  it('工具的原生语法与 JSON 参数随请求头一同保留，其他语法和额外字段仍会被拒绝', () => {
+    const inputFormat = { type: 'grammar', syntax: 'lark', definition: 'start: /.+/', description: '原生参数' }
+    const tool = { name: 'edit', description: '修改文件', parameters: { type: 'object' }, inputFormat }
+    const session = log('grammar', [
+      ['turn/start', turn], ['step/start', step],
+      ['request/header', { header: { config: model, system: '编辑', tools: [tool] }, reason: 'initial' }],
+      ['step/end', step], ['turn/end', result],
+    ])
+    const restored = readKernelArtifact(restoreKernelHistory(session.header, session.events))
+    expect(restored.events.find(row => row.type === 'request/header')?.data).toMatchObject({ header: { tools: [tool] } })
+    for (const malformed of [{ syntax: 'other' }, { definition: '' }, { extra: true }]) {
+      const events = structuredClone(session.events)
+      const row = events.find(event => event.type === 'request/header')!
+      Object.assign(row.data.header.tools![0]!.inputFormat!, malformed)
+      expect(() => restoreKernelHistory(session.header, events)).toThrow(/inputFormat/)
+    }
+  })
+
   it('旧消息先于首个步骤且已有标题时，标题仍引用同一条输入，原始顺序不变', () => {
     const early = log('early', [
       ['turn/start', turn], ['user/message', message, { surfaceOp: 'append' }],

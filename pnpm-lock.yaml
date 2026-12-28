@@ -11,7 +11,7 @@ overrides:
 patchedDependencies:
   '@deepseek-ai/dsh-agent-loop@0.4.0-rc.1': 082ca77f3f9b32bc62953628010e49354e1c5c90474ca367ac0a9abadebd657f
   '@deepseek-ai/dsh-api-terminal-controller@0.4.0-rc.1': d73bec7d70b9c221b79f5460ecb3f13840278c0754396d5bbce2fed500aad1ee
-  '@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1': b4debe2b8ddbb40115cbb7e4a3b4dcdf04aa2533a9978097513c6c10c86f8fb8
+  '@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1': ce93893468d5b920dbef227a5b8b87c48201d7820b903f8f851b374ead9cbeee
   '@earendil-works/pi-ai@0.82.1': c1dca494c10df6e136b2981b276a589d2c1528d16e3e64a55ae024004b2281ed
   node-pty@1.2.0-beta.15: b40ae545608897914bd25fb009c97eeac478c34e8a910298ddcb01b746534bb0
 
@@ -19509,7 +19509,7 @@ snapshots:
       '@deepseek-ai/dsh-compaction-image-offload': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@0.4.0-rc.1(a7773816b874d99adab2109ab1f92279))(@deepseek-ai/dsh-compaction@0.4.0-rc.1(12a6338b0c4756e8cb14a8b067787fe7))(@deepseek-ai/dsh-llm@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)))(@deepseek-ai/dsh-session@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis))))
       '@deepseek-ai/dsh-session': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)))
       '@deepseek-ai/dsh-session-format': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
-      '@deepseek-ai/dsh-session-format-v0-to-v1': 0.4.0-rc.1(patch_hash=b4debe2b8ddbb40115cbb7e4a3b4dcdf04aa2533a9978097513c6c10c86f8fb8)(@deepseek-ai/cordis@vendor+cordis)
+      '@deepseek-ai/dsh-session-format-v0-to-v1': 0.4.0-rc.1(patch_hash=ce93893468d5b920dbef227a5b8b87c48201d7820b903f8f851b374ead9cbeee)(@deepseek-ai/cordis@vendor+cordis)
       '@deepseek-ai/dsh-session-format-v1-to-v2': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis))
       '@deepseek-ai/dsh-session-format-v2-to-v3': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis))
       '@deepseek-ai/dsh-session-format-v3-to-v4': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis))
@@ -19520,7 +19520,7 @@ snapshots:
       - '@deepseek-ai/dsh-error'
       - '@deepseek-ai/dsh-llm'
 
-  '@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1(patch_hash=b4debe2b8ddbb40115cbb7e4a3b4dcdf04aa2533a9978097513c6c10c86f8fb8)(@deepseek-ai/cordis@vendor+cordis)':
+  '@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1(patch_hash=ce93893468d5b920dbef227a5b8b87c48201d7820b903f8f851b374ead9cbeee)(@deepseek-ai/cordis@vendor+cordis)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-session-format': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
@@ -19532,7 +19532,7 @@ snapshots:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-llm': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis))
       '@deepseek-ai/dsh-session-format': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
-      '@deepseek-ai/dsh-session-format-v0-to-v1': 0.4.0-rc.1(patch_hash=b4debe2b8ddbb40115cbb7e4a3b4dcdf04aa2533a9978097513c6c10c86f8fb8)(@deepseek-ai/cordis@vendor+cordis)
+      '@deepseek-ai/dsh-session-format-v0-to-v1': 0.4.0-rc.1(patch_hash=ce93893468d5b920dbef227a5b8b87c48201d7820b903f8f851b374ead9cbeee)(@deepseek-ai/cordis@vendor+cordis)
       '@deepseek-ai/dsh-util-values': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-error'
@@ -19541,7 +19541,7 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-session-format': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
-      '@deepseek-ai/dsh-session-format-v0-to-v1': 0.4.0-rc.1(patch_hash=b4debe2b8ddbb40115cbb7e4a3b4dcdf04aa2533a9978097513c6c10c86f8fb8)(@deepseek-ai/cordis@vendor+cordis)
+      '@deepseek-ai/dsh-session-format-v0-to-v1': 0.4.0-rc.1(patch_hash=ce93893468d5b920dbef227a5b8b87c48201d7820b903f8f851b374ead9cbeee)(@deepseek-ai/cordis@vendor+cordis)
       '@deepseek-ai/dsh-session-format-v1-to-v2': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-error@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis))
     transitivePeerDependencies:
       - '@deepseek-ai/dsh-error'

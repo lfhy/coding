@@ -14,3 +14,14 @@ diff --git a/lib/index.js b/lib/index.js
 +			countValue(data.sourceSeq, "Coding record sourceSeq");
 +			releasedV0Record(data.value, "Coding record value");
 +			return;
+@@ -1134 +1141,9 @@
+-	]);
++	], ["inputFormat"]);
++	if (schema.inputFormat !== void 0) {
++		const field = label + " inputFormat";
++		const format = exactRecord(schema.inputFormat, field, ["type", "syntax", "definition"], ["description"]);
++		literalValue(format.type, ["grammar"], field + " type");
++		literalValue(format.syntax, ["lark"], field + " syntax");
++		nonEmptyString(format.definition, field + " definition");
++		if (format.description !== void 0) stringValue(format.description, field + " description");
++	}
