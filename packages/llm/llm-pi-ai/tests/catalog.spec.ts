@@ -102,6 +102,8 @@ describe('hand-declared providers', () => {
     expect(await ctx.llm.listModels('acme-gateway')).toEqual([
       { provider: 'acme-gateway', id: 'acme-large', name: 'Acme Large', inputModalities: ['text'] },
     ])
+    expect(ctx.llm.isModelListed('acme-gateway', 'acme-large')).toBe(true)
+    expect(ctx.llm.isModelListed('acme-gateway', 'removed')).toBe(false)
     const info = await ctx.llm.resolveModelInfo('acme-gateway', 'acme-large')
     expect(info).toMatchObject({
       provider: 'acme-gateway',

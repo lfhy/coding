@@ -54,6 +54,7 @@ function api(overrides: {
   describeSettings?: () => Promise<RpcResponse<{ writable: boolean; namespaces: typeof NAMESPACES }>>
   describeCredentials?: (refs: string[]) => Promise<RpcResponse<{ credentials: Record<string, unknown> }>>
   models?: () => Promise<RpcResponse<{
+    fallback?: { provider: string; model: string }
     groups: Array<{
       id: string
       name: string
@@ -165,6 +166,28 @@ describe('ModelsSettingsStore', () => {
     const configuredStore = new ModelsSettingsStore(configured.face, settingsSchema, configured.mirror)
     await configuredStore.load()
     expect(onboardingReadiness(configuredStore.store.getSnapshot())).toEqual({ kind: 'needs-setup', reason: 'no-models' })
+  })
+
+  it('默认模型缺失时仅接受 Host 指定且在可用目录里的回退模型，不改写设置', async () => {
+    const fallback = { provider: 'free', model: 'auto' }
+    const mutate = vi.fn()
+    let model = 'auto'
+    const { face, mirror } = api({
+      providers: async () => ok({ providers: [
+        { provider: 'free', displayName: 'Free', settingsNs: '', settingsPath: [], active: true },
+      ] as never }),
+      models: async () => ok({ groups: [{ id: 'free', name: 'Free', models: [{ id: model, name: 'Auto' }] }],
+        failures: [], fallback }),
+      mutate,
+    })
+    const store = new ModelsSettingsStore(face, settingsSchema, mirror)
+    await store.load()
+    expect(onboardingReadiness(store.store.getSnapshot())).toEqual({ kind: 'ready' })
+    expect(store.store.getSnapshot().namespaces.get('agent-default-model')?.value).toMatchObject({ model: 'stale' })
+    model = 'another-model'
+    await store.load()
+    expect(onboardingReadiness(store.store.getSnapshot())).toEqual({ kind: 'needs-selection' })
+    expect(mutate).not.toHaveBeenCalled()
   })
 
   it('offers other configured routes when the preset DeepSeek default is stale', async () => {

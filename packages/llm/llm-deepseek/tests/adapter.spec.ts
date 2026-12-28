@@ -742,6 +742,8 @@ describe('plugin registration and config', () => {
       baseURL: server.url,
     })
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek' }])
+    expect(ctx.llm.isModelListed('deepseek-official', 'deepseek-v4-flash')).toBe(true)
+    expect(ctx.llm.isModelListed('deepseek-official', 'removed')).toBe(false)
     expect(ctx.llm.listConfigurableProviders()).toEqual([{
       provider: 'deepseek-official',
       displayName: 'DeepSeek',

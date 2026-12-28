@@ -53,6 +53,9 @@ describe('AgentDefaultModelConfig', () => {
     expect(bench.defaultModel.currentSelection()).toEqual({
       provider: 'acme-gateway', model: 'acme-large', reasoningEffort: 'high',
     })
+    expect(bench.defaultModel.baseSelection).toEqual({
+      provider: 'deepseek-official', model: 'deepseek-v4-flash',
+    })
     await bench.ctx.fiber.dispose()
   })
 

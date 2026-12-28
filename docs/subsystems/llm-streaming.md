@@ -777,6 +777,14 @@ registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHa
 listProviders(): LlmProviderInfo[]
 
 /**
+ * 同步读取适配器的本地目录，不发起发现请求，也不限制已选模型的实际路由。
+ * @param provider - 渠道 ID。
+ * @param model - 完整模型 ID。
+ * @returns 渠道未注册或模型已下架时为 false，无法同步确认目录时为 undefined。
+ */
+isModelListed(provider: string, model: string): boolean | undefined
+
+/**
  * Declare provider routes an adapter plugin can activate through
  * configuration. Registration is all-or-nothing: an empty list, invalid
  * entry, or a provider already declared by any registration throws
@@ -877,7 +885,7 @@ async prepareCall(config: LlmCallConfig, signal?: AbortSignal): Promise<Prepared
 stream(options: GenerateOptions): AsyncIterable<StreamChunk>
 ```
 
-Source: [`packages/llm/llm/src/index.ts:287`](../../packages/llm/llm/src/index.ts)
+Source: [`packages/llm/llm/src/index.ts:295`](../../packages/llm/llm/src/index.ts)
 
 <a id="llm-events"></a>
 

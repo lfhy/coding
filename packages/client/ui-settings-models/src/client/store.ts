@@ -97,9 +97,10 @@ export interface ModelsSettingsState {
   /** 已配置或无配置地址、存活且凭据可用的渠道从成功目录返回的模型。 */
   usableModels: readonly ModelChoice[]
   /** 模型目录整体失败；不能将其解释为空模型列表。 */
-  usableModelsError: string | null  /** 单个渠道的目录失败；其他渠道的成功候选仍可选择。 */
+  usableModelsError: string | null
+  /** 单个渠道的目录失败；其他渠道的成功候选仍可选择。 */
   onboardingModelFailures: readonly ModelCatalogFailure[]
-  /** agent-default-model 分节经 schema 路径解析出的当前选择。 */
+  /** 新会话使用的默认选择，含 Host 在原模型缺失时给出的回退。 */
   onboardingDefault: { provider: string; model: string } | null
 }
 
@@ -377,7 +378,7 @@ export class ModelsSettingsStore {
     const defaultSection = namespaces.get('agent-default-model')
     const defaultProvider = defaultSection === undefined ? undefined : this.schema.getPath(defaultSection.value, ['provider'])
     const defaultModel = defaultSection === undefined ? undefined : this.schema.getPath(defaultSection.value, ['model'])
-    const onboardingDefault = typeof defaultProvider === 'string' && typeof defaultModel === 'string'
+    const savedDefault = typeof defaultProvider === 'string' && typeof defaultModel === 'string'
       ? { provider: defaultProvider, model: defaultModel } : null
     const rows: ProviderRow[] = providers.map((entry) => {
       const namespace = namespaces.get(entry.settingsNs)
@@ -417,6 +418,7 @@ export class ModelsSettingsStore {
     let visionModels: ModelChoice[] = []
     let visionModelsError: string | null = null
     let usableModels: ModelChoice[] = []
+    let onboardingDefault = savedDefault
     let usableModelsError: string | null = null
     let onboardingModelFailures: ModelCatalogFailure[] = []
     let catalog: ReadonlyMap<string, readonly CatalogModel[]> = new Map()
@@ -426,6 +428,7 @@ export class ModelsSettingsStore {
       if (!response.result.ok) {
         usableModelsError = response.result.error.message
       } else {
+        onboardingDefault = response.result.value.fallback ?? savedDefault
         acpChannels = response.result.value.groups.filter(group => group.kind === 'acp')
         const native = response.result.value.groups.filter(group => group.kind !== 'acp')
         catalog = new Map(native.map(group => [group.id, group.models]))

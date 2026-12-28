@@ -25,6 +25,7 @@
     - option "笔记专用模式"
     - option "对话模式"
     - option "终端模式"
+    - option "视频模式"
   - text: 上下文窗口
   - textbox "上下文窗口 2":
     - /placeholder: 256K

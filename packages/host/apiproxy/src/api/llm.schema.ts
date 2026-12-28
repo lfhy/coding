@@ -7,7 +7,7 @@ import { z } from 'zod'
 import type { RequestPayload, ResponseValue } from './rpc-map.ts'
 import type { Wire } from './rpc.schema.ts'
 import type { ConfigurableProviderView, DiscoveredModelView } from './llm.ts'
-import { modelCatalogFailureSchema, modelProviderGroupSchema } from './sessions.schema.ts'
+import { modelCatalogFailureSchema, modelProviderGroupSchema, modelSelectionSchema } from './sessions.schema.ts'
 
 /** ConfigurableProviderView row of llm.providers. */
 export const configurableProviderViewSchema = z.object({
@@ -30,10 +30,11 @@ export const llmProvidersValueSchema = z.object({
 /** llm.models request payload. */
 export const llmModelsRequestSchema = z.object({}) satisfies z.ZodType<Wire<RequestPayload<'llm.models'>>>
 
-/** llm.models response value. */
+/** 模型目录及新会话可用的回退选择。 */
 export const llmModelsValueSchema = z.object({
   groups: z.array(modelProviderGroupSchema),
   failures: z.array(modelCatalogFailureSchema),
+  fallback: modelSelectionSchema.optional(),
 }) satisfies z.ZodType<Wire<ResponseValue<'llm.models'>>>
 
 /** DiscoveredModelView row of llm.discoverModels. */

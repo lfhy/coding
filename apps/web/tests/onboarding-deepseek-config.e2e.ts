@@ -29,8 +29,9 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
   const browserConsole: string[] = []
 
   beforeAll(async () => {
-    scaffold = await launchWebScaffold({ deepSeekMissingCredential: true, localePreference: null })
-    // 独立 Home 的旧默认不可用，要求用户明确选定当前目录中的可启动模型。
+    // 本场景覆盖部署默认值也不可用、用户必须手动选择的引导。
+    scaffold = await launchWebScaffold({ deepSeekMissingCredential: true, localePreference: null,
+      defaultModel: { provider: 'unavailable-e2e', model: 'missing-model' } })
     await scaffold.ctx.settings.update(settingsNamespace('agent-default-model'), {
       provider: 'unavailable-e2e', model: 'missing-model',
     })
@@ -76,7 +77,7 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
     const start = onboarding.getByRole('button', { name: '开始使用' })
     const defaultModel = onboarding.getByRole('combobox', { name: '默认模型' })
     expect(await start.isDisabled()).toBe(true)
-    // Free 已可供选择，但无有效默认选择时仍不能绕过引导。
+    // 这里的部署没有指定 Free 作为回退，仍需手动选定默认模型。
     expect(await defaultModel.isEnabled()).toBe(true)
     await page.keyboard.press('Escape')
     expect(await onboarding.count()).toBe(1)
@@ -94,11 +95,12 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
     await onboardingCard.waitFor({ state: 'detached' })
     const secret = `dsh_onboarding_${randomBytes(12).toString('hex')}`
     await keyInput.fill(secret)
-    await onboarding.getByRole('button', { name: '保存', exact: true }).click()
-    await introChannels.getByRole('button', { name: 'DeepSeek 已配置' }).waitFor({ timeout: 15_000 })
+    await keyInput.blur()
+    await expect.poll(() => keyInput.inputValue()).toBe('')
     expect(await onboarding.count()).toBe(1)
     expect(await start.isDisabled()).toBe(true)
-    await expect.poll(() => defaultModel.locator('option').count(), { timeout: 15_000 }).toBeGreaterThan(1)
+    await expect.poll(() => defaultModel.getByRole('option', { name: /DeepSeek-V4-Pro/ }).count(),
+      { timeout: 15_000 }).toBe(1)
 
     const stored = await readFile(join(scaffold.harnessHome, '.credentials.yaml'), 'utf8')
     expect(stored.includes(`DEEPSEEK_API_KEY: ${secret}`)).toBe(true)
@@ -220,7 +222,10 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
     await settings.getByRole('button', { name: '添加模型' }).click()
     const customModelId = settings.getByLabel('模型 ID 2')
     await customModelId.fill('private-preview')
+    const settingsPath = join(scaffold.harnessHome, 'settings.yaml')
+    await expect.poll(() => readFile(settingsPath, 'utf8')).toContain('id: private-preview')
     await settings.getByLabel('模型名称 2').fill('Private Preview')
+    await expect.poll(() => readFile(settingsPath, 'utf8')).toContain('name: Private Preview')
     await settings.getByRole('button', { name: '模型设置 2' }).click()
     const privatePreview = page.getByRole('dialog', { name: '模型设置 2' })
     expect(await privatePreview.evaluate(node => node.parentElement?.parentElement === document.body)).toBe(true)
@@ -251,10 +256,7 @@ describe.skipIf(MODE === 'record')('web e2e: first-run DeepSeek credential setup
     await compareOrRefreshGolden(MODELS_CARD_EXPECTED, modelCard, MODE)
     await privatePreview.getByRole('button', { name: '保存', exact: true }).click()
     await privatePreview.waitFor({ state: 'detached' })
-    const settingsPath = join(scaffold.harnessHome, 'settings.yaml')
-    expect(await readFile(settingsPath, 'utf8')).not.toContain('id: private-preview')
-    await settings.getByRole('button', { name: '保存', exact: true }).click()
-    await expect.poll(() => readFile(settingsPath, 'utf8'), { timeout: 15_000 }).toContain('id: private-preview')
+    await expect.poll(() => readFile(settingsPath, 'utf8'), { timeout: 15_000 }).toContain('maxTokens: 64000')
     const savedSettings = await readFile(settingsPath, 'utf8')
     expect(savedSettings).toContain('id: deepseek-v4-pro')
     expect(savedSettings).toContain('id: private-preview')
@@ -305,7 +307,8 @@ describe.skipIf(MODE === 'record')('web e2e: 375px first-run model setup', () =>
   let tripwire: ReturnType<typeof watchConsole>
 
   beforeAll(async () => {
-    scaffold = await launchWebScaffold({ deepSeekMissingCredential: true, localePreference: null })
+    scaffold = await launchWebScaffold({ deepSeekMissingCredential: true, localePreference: null,
+      defaultModel: { provider: 'unavailable-mobile-e2e', model: 'missing-model' } })
     await scaffold.ctx.settings.update(settingsNamespace('agent-default-model'), {
       provider: 'unavailable-mobile-e2e', model: 'missing-model',
     })
@@ -380,17 +383,17 @@ describe.skipIf(MODE === 'record')('web e2e: 375px first-run model setup', () =>
     await deepSeek.click()
 
     const key = onboarding.getByLabel('API 密钥', { exact: true })
-    const save = detail.getByRole('button', { name: '保存', exact: true })
+    await assertHit(key)
     await key.fill(`dsh_mobile_${randomBytes(12).toString('hex')}`)
-    await assertHit(save)
     if (process.env.DSH_SCREENSHOT_DIR !== undefined) {
       await page.screenshot({ path: join(process.env.DSH_SCREENSHOT_DIR, 'onboarding-mobile-detail-375.png'), fullPage: false })
     }
-    await save.click()
+    await key.blur()
 
     const model = onboarding.getByRole('combobox', { name: '默认模型' })
     const start = onboarding.getByRole('button', { name: '开始使用' })
-    await expect.poll(() => model.locator('option').count(), { timeout: 15_000 }).toBeGreaterThan(1)
+    await expect.poll(() => model.getByRole('option', { name: /DeepSeek-V4-Pro/ }).count(),
+      { timeout: 15_000 }).toBe(1)
     expect(await start.isDisabled()).toBe(true)
     await assertLayout()
     await assertHit(model)

@@ -142,7 +142,10 @@ export function ModelSelect(
               : css.toneNeutral
   const showStars = previewMode || ultra || isMax
   const sliderStyle = { '--reasoning-position': showSlider ? Math.max(0, previewIndex) / sliderMax : 1 } as CSSProperties
-  const hasEffortPanel = modeActive || new Set(effortStops.map(level => level.effort)).size > 1
+  // Auto 等没有推理档位的原生模型也能沿用闪电。保留入口直到用户成功关闭它。
+  const fastOnly = !modeActive && reasoning === undefined && currentChoice !== undefined
+    && currentChoice.group.kind !== 'acp' && (mode?.fastMode === true || mode?.pending === true)
+  const hasEffortPanel = modeActive || fastOnly || new Set(effortStops.map(level => level.effort)).size > 1
     || (effortStops.length > 0 && effortIndex < 0)
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const filteredModels = provider?.models.filter(model =>
@@ -399,7 +402,7 @@ export function ModelSelect(
                     ><Icon name={mode.fastMode ? 'model-fast-active' : 'model-fast'} size={16} /></button>
                   </Tooltip>
                 )}
-                <strong className={css.currentEffort}>{previewLabel ?? t('empty.efforts')}</strong>
+                <strong className={css.currentEffort}>{fastOnly ? t('effort.fast') : previewLabel ?? t('empty.efforts')}</strong>
                 {(modeActive || reasoning !== undefined) && (
                   <Tooltip label={t('effort.reset')} side="top" delayMs={400}>
                     <button
@@ -437,7 +440,7 @@ export function ModelSelect(
                   </div>
                 ))}
               </div>
-              <div className={css.sliderGroup}>
+              {!fastOnly && <div className={css.sliderGroup}>
                 {showSlider && (
                   <label htmlFor={`${id}-effort`} className={css.visuallyHidden}>{t('effort.adjust')}</label>
                 )}
@@ -490,7 +493,7 @@ export function ModelSelect(
                 {showSlider && activeEffort?.description !== undefined && (
                   <div id={`${id}-effort-description`} className={css.visuallyHidden}>{activeEffort.description}</div>
                 )}
-              </div>
+              </div>}
               {!modeActive && effortStops.length === 1 && effortStops[0] !== undefined && (
                 <button
                   ref={(node) => { effortControlRef.current = node }}

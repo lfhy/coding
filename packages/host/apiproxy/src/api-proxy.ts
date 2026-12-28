@@ -663,6 +663,8 @@ export interface ApiProxyDefaults {
    * reaches the sessions that have not run a turn yet.
    */
   defaultModelSelection: () => ModelSelection
+  /** 已保存的模型从本地目录移除后，普通新会话可使用的部署默认值。 */
+  fallbackModelSelection?: Readonly<Pick<ModelSelection, 'provider' | 'model'>>
   /**
    * Record a selection as the new default. Either absent, or a closure that
    * may itself decline — the gateway plugin always passes one, and it no-ops
@@ -1136,8 +1138,25 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     ?? DEFAULT_SESSION_LOG_COMPRESSION_LEVEL
   const coldBlankProbeMaxBytes = defaults.coldBlankProbeMaxBytes
     ?? DEFAULT_COLD_BLANK_PROBE_MAX_BYTES
+  /** 仅在原选择明确缺失且部署模型确实存在时回退，不把未知目录当作空目录。 */
+  function missingModelFallback(preferred: ModelSelection): ModelSelection | undefined {
+    const fallback = defaults.fallbackModelSelection
+    if (fallback === undefined || preferred.provider.startsWith(ACP_PREFIX)
+      || (preferred.provider === fallback.provider && preferred.model === fallback.model)) return undefined
+    const llm = ctx.get('llm')
+    if (llm?.isModelListed(preferred.provider, preferred.model) !== false
+      || llm.isModelListed(fallback.provider, fallback.model) !== true) return undefined
+    return { provider: fallback.provider, model: fallback.model }
+  }
+
+  /** 输入栏、预设和首条模型请求都读取同一份有效默认值，保留用户原始配置。 */
+  function initialModelSelection(): ModelSelection {
+    const preferred = defaults.defaultModelSelection()
+    return missingModelFallback(preferred) ?? preferred
+  }
+
   /** 创建时可传同一次模式解析的模型快照；恢复与 fork 仍读取调用当下的默认值。 */
-  const agentOptions = (selection: ModelSelection = defaults.defaultModelSelection()): AgentOptions => {
+  const agentOptions = (selection: ModelSelection = initialModelSelection()): AgentOptions => {
     const { provider, model } = selection
     return { provider, model }
   }
@@ -1168,29 +1187,20 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     return result
   }
 
-  /**
-   * Install or return the session-local model selection that prompt assembly snapshots.
-   *
-   * Precedence, resolved on EVERY read rather than seeded once: a selection
-   * made in this process, else the session's own latest logged request/header,
-   * else the live Agent default. Re-reading keeps the two tiers exact in both
-   * directions: a session with a recorded request derives its selection from
-   * its log, while a blank session (New Session reuses one rather than minting
-   * another) reads any default saved after it was created. There is no create-time
-   * per-session override tier on this wire — if one returns (a create-options
-   * contribution), it must fold in between the selection and the log.
-   */
+  /** 会话内选定的模型优先，其次为最近请求头。尚未请求过模型的空白页实时读取默认值。 */
   function selectionFor(agent: Agent): WebModelSelectionRef {
     const installed = selections.get(agent)
     if (installed !== undefined) return installed
     let picked: ModelSelection | undefined
     const selection: WebModelSelectionRef = {
       get current(): ModelSelection {
-        if (picked !== undefined) return picked
-        // Incrementally folded by the session, so a per-step read costs
-        // O(new events) rather than a rescan.
         const logged = agent.session.requestHeader()?.config
-        if (logged === undefined) return defaults.defaultModelSelection()
+        if (picked !== undefined) {
+          if (logged !== undefined || missingModelFallback(picked) === undefined) return picked
+          // 空白页中手动指定的模型也可能被改名。释放旧选择后，首条请求的实际路由由日志接管。
+          picked = undefined
+        }
+        if (logged === undefined) return initialModelSelection()
         return {
           provider: logged.provider,
           model: logged.model,
@@ -1724,7 +1734,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
         } catch (error: unknown) {
           throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
         }
-        const selection = { ...defaults.defaultModelSelection() }
+        const selection = { ...initialModelSelection() }
         const composition = await composeAgent(await freshPresetId(presetId, selection))
         return (await ctx.agents.create({
           sessionId,
@@ -3317,7 +3327,7 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     host: {
       describe(request) {
         // TODO: version 应读取 apps/cli 的 package.json；当前保留占位值。
-        const selection = defaults.defaultModelSelection()
+        const selection = initialModelSelection()
         const managedHostToken = process.env[MANAGED_HOST_RECORD_TOKEN_ENV]
         return Promise.resolve(ok(request, {
           version: process.env.DSH_APP_VERSION ?? '0.0.1',
@@ -3830,7 +3840,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       },
 
       async models(request) {
-        return ok(request, await buildModelCatalog(ctx))
+        const catalog = await buildModelCatalog(ctx)
+        const fallback = missingModelFallback(defaults.defaultModelSelection())
+        return ok(request, { ...catalog, ...fallback === undefined ? {} : { fallback } })
       },
 
       async discoverModels(request, signal) {

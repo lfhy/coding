@@ -67,16 +67,17 @@ export class AgentDefaultModelConfig extends Service {
     model: z.string().required(),
   })
 
+  /** 部署指定的原始选择，不含用户层的渠道、模型或推理档位覆盖。 */
+  readonly baseSelection: Readonly<Config>
   private source: () => AgentDefaultModelSettings
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'agentDefaultModel')
-    const entry: AgentDefaultModelSettings = { provider: config.provider, model: config.model }
-    this.source = () => entry
-    installSettingsSection(ctx, AGENT_DEFAULT_MODEL_SETTINGS_NAMESPACE, AGENT_DEFAULT_MODEL_SETTINGS_SCHEMA, entry, {
+    this.baseSelection = Object.freeze({ provider: config.provider, model: config.model })
+    this.source = () => this.baseSelection
+    installSettingsSection(ctx, AGENT_DEFAULT_MODEL_SETTINGS_NAMESPACE, AGENT_DEFAULT_MODEL_SETTINGS_SCHEMA, this.baseSelection, {
       setSource: (current) => { this.source = current },
-      // Every consumer reads through currentSelection(), so no registration-level fact
-      // needs rebuilding when the settings document changes.
+      // 消费方在使用时读取最新选择，无需随文档变动重建注册。
       onChange: () => {},
     })
   }

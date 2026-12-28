@@ -547,6 +547,8 @@ describe('LlmRuntime', () => {
     ctx.llm.registerAdapter(['plain'], new ScriptedAdapter(SCRIPT))
     expect(ctx.llm.listProviders()).toEqual([{ id: 'plain', name: 'plain' }])
     await expect(ctx.llm.listModels('plain')).resolves.toEqual([])
+    expect(ctx.llm.isModelListed('plain', 'unlisted')).toBeUndefined()
+    expect(ctx.llm.isModelListed('missing', 'unlisted')).toBe(false)
     await expect(ctx.llm.listModels('missing')).rejects.toMatchObject({ code: 'NO_ADAPTER' })
     await expect(ctx.llm.resolveModelInfo('plain', 'unlisted')).resolves.toEqual({
       provider: 'plain', id: 'unlisted', name: 'unlisted',

@@ -190,3 +190,76 @@ describe('web e2e: the composer model switch is the default for later sessions',
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 })
+
+describe('内置 Free 渠道为失效的新对话默认值提供回退', () => {
+  let scaffold: WebScaffold
+  let browser: Browser
+  let page: Page
+  const saved = { provider: ROUTE, model: 'kimi-k3.2-flash', reasoningEffort: 'high' }
+  const renamed = 'global:kimi-k3.2-flash'
+
+  beforeAll(async () => {
+    scaffold = await launchWebScaffold({ localePreference: null })
+    await scaffold.ctx.settings.update(settingsNamespace('llm-pi-ai'), { providers: {
+      [ROUTE]: {
+        displayName: 'Acme Gateway', api: 'openai-completions', baseURL: 'https://gateway.acme.example/v1',
+        models: [{ id: saved.model, name: 'Kimi Flash', reasoningEfforts: { off: null, high: 'high' } }],
+      },
+    } })
+    await scaffold.ctx.settings.update(settingsNamespace('agent-default-model'), saved)
+    browser = await chromium.launch()
+    page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: ZH_BROWSER_LOCALE })
+    await page.goto(scaffold.baseUrl)
+    await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
+  }, 120_000)
+
+  afterAll(async () => {
+    await browser?.close()
+    await scaffold?.close()
+  })
+
+  it('在设置中修改模型 ID 后，新对话与重载使用 Auto，恢复 ID 后沿用原选择', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-renamed-default'))
+    const trigger = page.getByRole('button', { name: /^选择模型，当前/ })
+    const onboarding = page.getByRole('dialog', { name: '配置模型，开始使用' })
+    const fast = page.getByRole('button', { name: '快速模式' })
+    const changeId = async (id: string) => {
+      await page.getByRole('button', { name: '设置', exact: true }).click()
+      const settings = page.getByRole('main', { name: '设置', exact: true }).first()
+      await settings.getByRole('button', { name: '模型', exact: true }).click()
+      await settings.getByRole('button', { name: 'Acme Gateway', exact: true }).click()
+      await settings.getByRole('textbox', { name: '模型 ID 1', exact: true }).fill(id)
+      await expect.poll(async () => (await scaffold.ctx.llm.listModels(ROUTE)).map(item => item.id)).toEqual([id])
+      await page.keyboard.press('Escape')
+      await settings.waitFor({ state: 'detached' })
+    }
+    const expectAuto = async () => {
+      await expect.poll(() => trigger.textContent(), { timeout: 10_000 }).toBe('Auto')
+      // 重载时会话目录可能先于引导的凭据和设置联接完成。
+      await expect.poll(() => page.locator('#root').evaluate(root => (root as HTMLElement).inert)).toBe(false)
+      expect(await onboarding.count()).toBe(0)
+      expect(await page.locator('textarea:visible:enabled').count()).toBe(1)
+      expect(scaffold.ctx.settings.get(settingsNamespace('agent-default-model'))).toEqual(saved)
+      await trigger.click()
+      await expect.poll(() => fast.getAttribute('aria-pressed')).toBe('true')
+      expect(await page.getByRole('slider').count()).toBe(0)
+      await page.keyboard.press('Escape')
+    }
+    await expect.poll(() => trigger.textContent()).toBe('Kimi FlashHigh')
+    await trigger.click()
+    await fast.click()
+    await expect.poll(() => fast.getAttribute('aria-disabled')).toBe('false')
+    await page.keyboard.press('Escape')
+    await changeId(renamed)
+    await page.getByRole('button', { name: '新建对话', exact: true }).first().click()
+    await expectAuto()
+    await Promise.all([
+      page.waitForResponse(response => response.url().includes('/continuous-mode/api-v2/status?')),
+      page.reload(),
+    ])
+    await expectAuto()
+    await changeId(saved.model)
+    await expect.poll(() => trigger.textContent()).toBe('Kimi FlashHigh')
+    expect(await onboarding.count()).toBe(0)
+  }, 60_000)
+})

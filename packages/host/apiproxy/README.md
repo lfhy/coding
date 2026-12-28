@@ -16,13 +16,15 @@
 
 `ApiProxyService` 消费 `ctx.agentDefaultModel`；它不持有提供方／模型配置或 Settings 分节。共享服务在 `agent-default-model` 下注册 `{provider, model, reasoningEffort?}`：base 组合包的组合条目是底层，`settings.yaml` 把用户选择叠加其上。
 
-原生会话依次从本进程内的选择、会话日志中最新的 `request/header` 和部署默认值解析模型。已经跑过一轮的会话从自己的日志推导选择，空白会话则能观察到创建之后保存的默认值。
+原生会话优先使用本进程内为该会话选定的模型，其次读取会话日志中最新的 `request/header`，最后读取当前默认值。复用空白会话时也会读取创建后保存的默认值。
 
-`session.selectModel` 仅在选择原生模型时尝试保存部署默认值。它存储已解析的 `ModelSelection`，包括适配器实体化的默认推理（reasoning）强度。完整分节写入会在所选模型没有推理强度时清除已存值。存储失败只记日志，不会撤销会话选择。没有设置提供方的部署保留组合条目，切换只对当前会话生效。
+在首个模型请求前，若原生渠道已移除或已选模型从本地目录消失，网关会重新解析默认值。仅当 [`ctx.llm.isModelListed`](../../llm/llm/README.md#公开-api) 确认已存选择缺失且部署默认模型存在时，网关才使用 `ApiProxyDefaults.fallbackModelSelection`（发行版为 Free → Auto）。回退只采用部署的渠道与模型，保留用户设置中的原选择和推理强度。目录状态未知、已有请求头或选用 ACP 时均不回退。
+
+回退时，`llm.models` 的可选字段 `fallback` 向首次引导提供新会话的有效选择。`host.describe`、新会话预设、`session.models` 的 `current` 和首条请求使用相同的默认值解析规则。模型请求失败不会触发这项回退。
+
+`session.selectModel` 仅在选择原生模型时尝试保存用户默认值。它存储已解析的 `ModelSelection`，包括适配器实体化的默认推理（reasoning）强度。完整分节写入会在所选模型没有推理强度时清除已存值。存储失败只记日志，不会撤销会话选择。没有设置提供方的部署保留组合条目，切换只对当前会话生效。
 
 Settings 分节中的 `reasoningEffort` 在 agent-default-model 插件配置中刻意没有对应字段：seam 按字段把用户层合并到组合条目之上，因此缺席的键无法覆盖已有键，组合层中的推理强度会在以后选择没有推理强度的模型时继续存在。推理强度的部署默认值属于按模型解析的适配器 profile。
-
-存储的选择独立于目录成员关系。默认值指向不可用的提供方时，它仍会作为会话的 `current` 送到 `session.models`，让选择器请求用户重新选择，而不是静默选用其他模型。反过来，适配器也可以服务其目录中未公布的模型。
 
 `session.models` 和 `llm.models` 共用原生模型与外部执行渠道的目录。每个原生模型可携带适配器按精确路由解析的 `inputModalities`（`text`／`image`）及推理强度；字段缺席表示能力未知，显式只有 `text` 表示不接受图片。`llm.discoverModels` 返回的端点候选不提供这些能力，也不会自动进入目录；用户保存配置后，由已注册适配器重新解析。
 

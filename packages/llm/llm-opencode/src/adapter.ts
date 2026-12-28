@@ -316,6 +316,10 @@ export class FreeChannelAdapter extends LlmAdapter {
     return CHANNEL_RETRY_POLICY
   }
 
+  override isModelListed(_provider: string, model: string): boolean {
+    return model === AUTO_MODEL_ID || freeChannelModel(model) !== undefined
+  }
+
   override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     const catalog = FREE_CHANNEL_MODELS.map(model => modelInfo(provider, model))
     return Promise.resolve([autoModelInfo(provider), ...catalog])

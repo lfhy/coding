@@ -488,6 +488,8 @@ describe('Auto failover route', () => {
     expect(info.context?.contextWindow).toBe(Math.min(...LlmOpencode.AUTO_MODEL_CANDIDATES.map(m => m.contextWindow)))
     const models = await ctx.llm.listModels('free')
     expect(models.map(model => model.id)).toContain('auto')
+    expect(models.every(model => ctx.llm.isModelListed('free', model.id))).toBe(true)
+    expect(ctx.llm.isModelListed('free', 'removed')).toBe(false)
     await ctx.fiber.dispose()
   })
 })

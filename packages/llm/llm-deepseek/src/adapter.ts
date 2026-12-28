@@ -210,6 +210,10 @@ export class DeepSeekAdapter extends LlmAdapter {
     return this.config.options().retryPolicy
   }
 
+  override isModelListed(_provider: string, model: string): boolean {
+    return this.config.options().models.some(entry => entry.id === model)
+  }
+
   override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     return Promise.resolve(this.config.options().models.map(model => modelInfo(provider, model)))
   }

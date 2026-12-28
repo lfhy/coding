@@ -2362,7 +2362,12 @@ export class ContinuousModeService {
     }
   }
 
-  /** 保存手动闪电偏好。空白会话直到领取输入才记录最终选择。 */
+  /**
+   * 保存手动闪电偏好。空白会话直到领取输入才记录最终选择。
+   * @param sessionId 用户操作的会话。
+   * @param enabled 是否开启快速模式。
+   * @returns 保存后的会话状态。会话不可用或写入失败时拒绝。
+   */
   async setFastMode(sessionId, enabled) {
     await this.ready
     if (this.disposed) throw new HttpError(503, 'continuous mode service is stopping')
@@ -2374,6 +2379,13 @@ export class ContinuousModeService {
     return this.status(sessionId)
   }
 
+  /**
+   * 更新持续模式，只有手动选择会成为后续空白会话的偏好。
+   * @param sessionId 目标会话。
+   * @param enabled 是否开启持续模式。
+   * @param options 指定自动开启来源，默认按手动选择处理。
+   * @returns 当前会话状态。模式不可用或偏好保存失败时拒绝。
+   */
   async setEnabled(sessionId, enabled, options = {}) {
     await this.ready
     const origin = options.origin === 'auto' ? 'auto' : 'manual'

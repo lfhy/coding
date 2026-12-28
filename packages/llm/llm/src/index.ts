@@ -199,6 +199,14 @@ export abstract class LlmAdapter {
   }
 
   /**
+   * 仅由持有本地目录的适配器实现，供空白会话同步判断默认模型是否仍在目录中。
+   * @param provider - 适配器已注册的渠道。
+   * @param model - 完整模型 ID。
+   * @returns 当前目录是否列出该模型。动态目录无法同步判断时不实现此方法。
+   */
+  isModelListed?(provider: string, model: string): boolean
+
+  /**
    * List models this adapter can currently advertise for one owned provider.
    * The result is advisory: an adapter may accept unlisted model ids, and
    * consumers must not turn absence into request rejection.
@@ -421,6 +429,17 @@ export class LlmRuntime extends Service {
    */
   listProviders(): LlmProviderInfo[] {
     return [...this.adapters.values()].map(({ provider }) => ({ ...provider }))
+  }
+
+  /**
+   * 同步读取适配器的本地目录，不发起发现请求，也不限制已选模型的实际路由。
+   * @param provider - 渠道 ID。
+   * @param model - 完整模型 ID。
+   * @returns 渠道未注册或模型已下架时为 false，无法同步确认目录时为 undefined。
+   */
+  isModelListed(provider: string, model: string): boolean | undefined {
+    const entry = this.adapters.get(provider)
+    return entry === undefined ? false : entry.adapter.isModelListed?.(provider, model)
   }
 
   /**

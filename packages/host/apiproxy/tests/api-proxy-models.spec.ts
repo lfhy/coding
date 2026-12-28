@@ -45,7 +45,7 @@ class CatalogAdapter extends LlmAdapter {
     return { id: provider, name: this.name }
   }
 
-  override listModels(): Promise<readonly LlmModelInfo[]> {
+  override listModels(_provider: string): Promise<readonly LlmModelInfo[]> {
     return this.models instanceof Error
       ? Promise.reject(this.models)
       : Promise.resolve(this.models)
@@ -681,6 +681,68 @@ describe('Web session model selection', () => {
     })
     expect(expectValue(await api.sessions.models(request({ sessionId }))).current)
       .toEqual({ provider: 'deepseek-official', model: 'private-preview', reasoningEffort: 'max' })
+    await ctx.fiber.dispose()
+  })
+
+  it('默认模型改名或渠道移除时，空白页和首条请求回退到部署模型，保留用户设置', async () => {
+    const { ctx, sessionId, agent } = await harness()
+    const fallback = { provider: 'free', model: 'auto' }
+    const saved = { provider: 'gateway', model: 'kimi-k3.2-flash', reasoningEffort: ReasoningEffortId('max') }
+    const save = vi.fn(async () => {})
+    const listed = new Map([['free', 'auto'], ['gateway', saved.model]])
+    class LocalCatalog extends CatalogAdapter {
+      override isModelListed(provider: string, model: string) { return listed.get(provider) === model }
+      override listModels(provider: string) {
+        const id = listed.get(provider)!
+        return Promise.resolve([{ provider, id, name: id }])
+      }
+    }
+    const free = ctx.llm.registerAdapter(['free'], new LocalCatalog('Free', []))
+    const gateway = ctx.llm.registerAdapter(['gateway'], new LocalCatalog('Gateway', [], REASONING))
+    const api = createApiProxy(ctx, {
+      defaultModelSelection: () => saved, fallbackModelSelection: fallback, saveDefaultModelSelection: save, cwd: '/tmp',
+    })
+    const current = async () => expectValue(await api.sessions.models(request({ sessionId }))).current
+    expect(await current()).toEqual(saved)
+    expect(expectValue(await api.llm.models(request({})))).not.toHaveProperty('fallback')
+    expectValue(await api.sessions.selectModel(request({ sessionId, ...saved })))
+    listed.set('gateway', 'global:kimi-k3.2-flash')
+    expect(await current()).toEqual(fallback)
+    expect(expectValue(await api.host.describe(request({})))).toMatchObject(fallback)
+    expect(expectValue(await api.llm.models(request({}))).fallback).toEqual(fallback)
+    expect((await ctx.systemPrompt.assemble()).variables).toMatchObject(fallback)
+    const seed = { ...saved, temperature: 0.25 }
+    expect(await agentEvents(ctx, agent).waterfall(
+      'agent/request', { turn: 1, step: 0, signal: new AbortController().signal }, () => Promise.resolve(seed),
+    )).toEqual({ ...fallback, temperature: 0.25 })
+    listed.set('gateway', saved.model)
+    expect(await current()).toEqual(saved)
+    gateway()
+    expect(await current()).toEqual(fallback)
+    free()
+    expect(await current()).toEqual(saved)
+    expect(expectValue(await api.llm.models(request({})))).not.toHaveProperty('fallback')
+    expect(save).toHaveBeenCalledExactlyOnceWith(saved)
+    await ctx.fiber.dispose()
+  })
+
+  it('新会话回退不改变已有请求，也不替换无法同步判断目录的动态模型', async () => {
+    const { ctx, sessionId } = await harness({ provider: 'gone', model: 'original' })
+    const fallback = { provider: 'free', model: 'auto' }
+    ctx.llm.registerAdapter(['free'], new class extends CatalogAdapter {
+      override isModelListed() { return true }
+    }('Free', [{ provider: 'free', id: 'auto', name: 'Auto' }]))
+    let saved = { provider: 'gone', model: 'original' }
+    const api = createApiProxy(ctx, {
+      defaultModelSelection: () => saved, fallbackModelSelection: fallback, cwd: '/tmp',
+    })
+    expect(expectValue(await api.llm.models(request({}))).fallback).toEqual(fallback)
+    expect(expectValue(await api.sessions.models(request({ sessionId })))).toMatchObject({ current: saved, routable: false })
+    for (const provider of ['empty', 'broken', 'acp:gone']) {
+      saved = { provider, model: 'dynamic' }
+      expect(expectValue(await api.host.describe(request({})))).toMatchObject(saved)
+      expect(expectValue(await api.llm.models(request({})))).not.toHaveProperty('fallback')
+    }
     await ctx.fiber.dispose()
   })
 

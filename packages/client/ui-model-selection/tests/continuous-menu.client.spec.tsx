@@ -306,6 +306,25 @@ describe('模型菜单中的持续模式档位', () => {
     await waitFor(() => { expect(screen.getByRole('dialog', { name: '选择模型' })).toBeTruthy() })
   })
 
+  it('回退至无推理档位的 Auto 时，仍可查看并关闭继承的闪电', async () => {
+    const { menu, directory, select } = renderMenu()
+    const fast = await within(menu).findByRole('button', { name: '快速模式' })
+    fireEvent.click(fast)
+    await waitFor(() => { expect(fast.getAttribute('aria-disabled')).toBe('false') })
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    act(() => { directory.update((state) => {
+      state.current = { provider: 'free', model: 'auto' }
+      state.groups = [{ id: 'free', name: 'Free', models: [{ id: 'auto', name: 'Auto' }] }]
+    }) })
+    fireEvent.click(screen.getByRole('button', { name: /选择模型，当前 Auto/ }))
+    const inherited = screen.getByRole('button', { name: '快速模式', pressed: true })
+    expect(screen.queryByRole('slider')).toBeNull()
+    expect(screen.queryByRole('switch')).toBeNull()
+    fireEvent.click(inherited)
+    await screen.findByRole('dialog', { name: '选择模型' })
+    expect(select).not.toHaveBeenCalled()
+  })
+
   it('闪电独立控制快速模式，切换持续模式时保持点亮，不提交模型档位', async () => {
     const { menu, fetchMock, select } = renderMenu()
     const fast = await within(menu).findByRole('button', { name: '快速模式' })

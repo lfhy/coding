@@ -9,7 +9,7 @@
  */
 
 import type { RpcRequest, RpcResponse } from './rpc.ts'
-import type { ModelCatalogFailure, ModelProviderGroup } from './sessions.ts'
+import type { ModelCatalogFailure, ModelProviderGroup, ModelSelection } from './sessions.ts'
 
 /** Wire view of one configurable provider. */
 export interface ConfigurableProviderView {
@@ -42,11 +42,16 @@ export interface LlmApi {
   providers(request: RpcRequest<{}>): Promise<RpcResponse<{ providers: ConfigurableProviderView[] }>>
 
   /**
-   * Host-scoped model catalog over every registered provider route: the
-   * settings surface's models view, needing no session. Per-provider listing
-   * failures ride `failures` without failing the sound groups.
+   * 读取设置和引导共用的模型目录。
+   * @param request - 不含会话标识的空载荷请求。
+   * @returns 各渠道的模型、独立的失败信息及新会话正在使用的回退选择。
    */
-  models(request: RpcRequest<{}>): Promise<RpcResponse<{ groups: ModelProviderGroup[]; failures: ModelCatalogFailure[] }>>
+  models(request: RpcRequest<{}>): Promise<RpcResponse<{
+    groups: ModelProviderGroup[]
+    failures: ModelCatalogFailure[]
+    /** 已保存的模型缺失时，新对话实际使用的部署默认模型。 */
+    fallback?: ModelSelection
+  }>>
 
   /**
    * Interrogate a provider endpoint the configuration surface is still

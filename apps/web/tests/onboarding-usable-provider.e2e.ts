@@ -58,7 +58,7 @@ describe.skipIf(MODE === 'record')('web e2e: another usable provider ends first-
     await deepSeek.waitFor({ timeout: 10_000 })
     await deepSeek.click()
     expect(await deepSeek.getAttribute('aria-current')).toBe('true')
-    const setupKey = onboarding.getByRole('textbox', { name: 'API 密钥', exact: true })
+    const setupKey = onboarding.getByLabel('API 密钥', { exact: true })
     await setupKey.waitFor({ timeout: 10_000 })
 
     const add = channels.getByRole('button', { name: '添加渠道', exact: true })
@@ -113,7 +113,7 @@ describe.skipIf(MODE === 'record')('web e2e: another usable provider ends first-
     await add.click()
     await name.fill('E2E Gateway')
     await createDialog.getByRole('textbox', { name: 'API 地址' }).fill('https://gateway.example/v1')
-    await createDialog.getByRole('textbox', { name: 'API 密钥' }).fill(CUSTOM_KEY)
+    await createDialog.getByLabel('API 密钥', { exact: true }).fill(CUSTOM_KEY)
     const beforeNext = scaffold.ctx.settings.get(settingsNamespace('llm-pi-ai'))
     await createDialog.getByRole('button', { name: '下一步', exact: true }).click()
     expect(scaffold.ctx.settings.get(settingsNamespace('llm-pi-ai'))).toEqual(beforeNext)
@@ -146,8 +146,10 @@ describe.skipIf(MODE === 'record')('web e2e: another usable provider ends first-
     const keyRef = `${customRoute.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
     expect(profile.apiKeyEnv).toBe(keyRef)
     await onboarding.getByRole('complementary', { name: '提供方' })
-      .getByRole('button', { name: 'E2E Gateway 已配置' }).waitFor({ timeout: 15_000 })
+      .getByRole('button', { name: 'E2E Gateway', exact: true }).waitFor({ timeout: 15_000 })
     await onboarding.getByRole('main', { name: 'E2E Gateway', exact: true }).waitFor()
+    await expect.poll(() => onboarding.getByLabel('API 密钥', { exact: true }).getAttribute('placeholder'))
+      .toBe('已配置——输入新值可替换')
     expect(await onboarding.count()).toBe(1)
     const start = onboarding.getByRole('button', { name: '开始使用' })
     expect(await start.isDisabled()).toBe(true)
@@ -168,7 +170,7 @@ describe.skipIf(MODE === 'record')('web e2e: another usable provider ends first-
     await onboarding.waitFor({ state: 'detached', timeout: 15_000 })
     expect(await page.locator('#root').evaluate(root => (root as HTMLElement).inert)).toBe(false)
 
-    // 只有刚创建的渠道可用，DeepSeek 仍无凭据；默认选项必须属于新路由。
+    // 即使存在内置渠道，也应保存显式选中的新路由。
     const settingsDocument = await readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8')
     expect(settingsDocument).toContain(`${customRoute}:`)
     expect(settingsDocument).toContain(`apiKeyEnv: ${keyRef}`)
@@ -214,7 +216,7 @@ describe.skipIf(MODE === 'record')('web e2e: another usable provider ends first-
     const deepSeek = settings.getByRole('complementary', { name: '提供方' }).getByRole('button', { name: 'DeepSeek', exact: true })
     await deepSeek.waitFor({ timeout: 10_000 })
     await deepSeek.click()
-    await settings.getByRole('textbox', { name: 'API 密钥', exact: true }).waitFor({ timeout: 10_000 })
+    await settings.getByLabel('API 密钥', { exact: true }).waitFor({ timeout: 10_000 })
     expect(await page.getByRole('dialog', { name: ONBOARDING_TITLE }).count()).toBe(0)
 
     expect((await page.content()).includes('sk-e2e-minimax')).toBe(false)

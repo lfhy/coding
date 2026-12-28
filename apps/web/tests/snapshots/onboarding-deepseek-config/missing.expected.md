@@ -5,6 +5,11 @@
     - textbox "搜索模型平台…"
     - button "Free"
     - button "DeepSeek"
+    - button "删除 DeepSeek":
+      - img
+    - button "登录渠道":
+      - img
+      - text: 登录渠道
     - button "连接 ACP":
       - img
       - text: 连接 ACP
@@ -12,7 +17,6 @@
       - img
       - text: 添加渠道
   - main "DeepSeek":
-    - button "删除"
     - text: API 地址
     - textbox "API 地址":
       - /placeholder: https://api.deepseek.com
@@ -62,8 +66,6 @@
       - button "添加模型":
         - img
         - text: 添加模型
-    - button "取消"
-    - button "保存"
   - text: 默认模型
   - combobox "默认模型":
     - option "选择提供方和模型" [selected]

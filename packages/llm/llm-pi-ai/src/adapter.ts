@@ -250,6 +250,10 @@ export class PiAiAdapter extends LlmAdapter {
     return this.current().profiles.get(provider)?.retryPolicy
   }
 
+  override isModelListed(provider: string, model: string): boolean {
+    return this.current().models.getModel(provider, model) !== undefined
+  }
+
   override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     return Promise.resolve().then(() => {
       const snapshot = this.current()
