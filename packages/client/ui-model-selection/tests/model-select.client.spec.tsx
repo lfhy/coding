@@ -480,8 +480,8 @@ describe('ModelSelect reasoning effort', () => {
 
     const checkPlacement = (maxWidth: number): void => {
       const dialog = screen.getByRole('dialog') as HTMLElement
-      const left = anchorLeft + Number.parseFloat(dialog.style.left)
       const width = Number.parseFloat(dialog.style.width)
+      const left = anchorRight - Number.parseFloat(dialog.style.right) - width
       expect(left).toBeGreaterThanOrEqual(68)
       expect(left + width).toBeLessThanOrEqual(viewport - 12)
       expect(width).toBeLessThanOrEqual(maxWidth)

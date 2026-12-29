@@ -1,22 +1,14 @@
-/**
- * Trigger candidate menu: renders the InputTriggerService menu store into the
- * conversation.input.overlay anchor. Closed state renders null (the overlay
- * slot stays mounted); groups render in roster order under localized title
- * rows, pending groups as a loading row; pointer picks route back through
- * the service (combobox pattern — focus never leaves the textarea, so rows
- * are mousedown-handled and the highlight is exposed via
- * aria-activedescendant on the listbox).
- */
-import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react'
+/** 输入区候选菜单保留编辑器焦点，由 aria-activedescendant 指明当前选项。 */
+import { Fragment, useEffect, useRef } from 'react'
 import clsx from 'clsx'
-import { useAnchoredMaxHeight } from 'coding-client-ui-primitives'
-import type { PropsLocale } from 'coding-client-ui-slots'
+import { PopupFade, useAnchoredMaxHeight } from 'coding-client-ui-primitives'
+import type { InjectFace, PropsLocale } from 'coding-client-ui-slots'
 import css from './MenuView.module.css'
 import type { MenuViewInjected } from './slots.ts'
 import type { MenuKey } from './locales.ts'
 
-/** Full menu props: injected face + the locale seat. */
-export type MenuViewProps = MenuViewInjected & PropsLocale<'slash.menu'>
+/** 框架绑定的菜单快照、操作和文案。 */
+export type MenuViewProps = InjectFace<MenuViewInjected> & PropsLocale<'slash.menu'>
 
 /** Design cap on the list height (figma SLASH 39:26572 MenuDropdown). */
 const MAX_HEIGHT = 320
@@ -27,15 +19,12 @@ function optionId(source: string, index: number): string {
 }
 
 /**
- * Render the candidate menu overlay entry.
- * @param props - injected face (the menu store and the pick route); `t` rides the standard locale seat.
- * @returns the dropdown while open; null while closed.
+ * @param props - 当前会话的输入菜单和选择、关闭操作。
+ * @returns 点击命令按钮时淡入淡出的菜单，或键入触发时即时显示的列表。
  */
-export function MenuView({ menu, onPick, onDismiss, t }: MenuViewProps) {
-  const state = useSyncExternalStore(
-    fn => menu.subscribe(fn),
-    () => menu.getSnapshot(),
-  )
+export function MenuView({ useMenu, useLauncher, onPick, onDismiss, t }: MenuViewProps) {
+  const state = useMenu(snapshot => snapshot)
+  const launched = useLauncher(source => source !== null)
   const listRef = useRef<HTMLDivElement>(null)
   // The list is bottom-anchored above the composer; clamp the design cap to
   // the space above it, re-measured on every store update (the anchor moves
@@ -63,10 +52,9 @@ export function MenuView({ menu, onPick, onDismiss, t }: MenuViewProps) {
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => { document.removeEventListener('pointerdown', onPointerDown, true) }
   }, [state.open, onDismiss])
-  if (!state.open) return null
-  return (
+  const list = state.open && (
     <div
-      ref={listRef}
+      ref={launched ? undefined : listRef}
       className={css.menu}
       style={{ maxHeight }}
       role="listbox"
@@ -119,4 +107,6 @@ export function MenuView({ menu, onPick, onDismiss, t }: MenuViewProps) {
       </div>
     </div>
   )
+  if (state.open && !launched) return list
+  return <PopupFade panelRef={listRef}>{list}</PopupFade>
 }

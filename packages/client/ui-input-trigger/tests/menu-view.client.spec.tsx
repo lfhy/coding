@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createSnapshotStore } from 'coding-client-runtime/client'
-import { makeTranslate } from 'coding-client-test-runtime'
+import { bindSnapshotSelector, makeTranslate } from 'coding-client-test-runtime'
 import { zh as commonZh } from 'coding-client-locale/src/locales/zh.ts'
 import { zh } from '../src/client/locales.ts'
 import type { MenuState, TriggerHit } from 'coding-client-ui-input-trigger/client'
@@ -57,11 +57,13 @@ afterEach(() => {
 // unknown source comes back verbatim (its raw name).
 const t = makeTranslate(zh, commonZh)
 
-function mount(state: MenuState) {
+function mount(state: MenuState, source: string | null = null) {
   const menu = createSnapshotStore<MenuState>(state)
+  const launcher = createSnapshotStore<string | null>(source)
   const onPick = vi.fn()
   const onDismiss = vi.fn()
-  const view = render(<MenuView menu={menu} onPick={onPick} onDismiss={onDismiss} t={t} />)
+  const view = render(<MenuView useMenu={bindSnapshotSelector(menu)} useLauncher={bindSnapshotSelector(launcher)}
+    onPick={onPick} onDismiss={onDismiss} t={t} />)
   return { menu, onPick, onDismiss, view }
 }
 
@@ -72,6 +74,20 @@ function titles(container: HTMLElement): string[] {
 }
 
 describe('MenuView', () => {
+  it.each([null, 'command'])('仅按钮启动的候选菜单等待淡出，启动来源 %s', async (source) => {
+    const { menu } = mount(openState(), source)
+    const panel = screen.getByRole('listbox')
+    const fade = Promise.withResolvers<undefined>()
+    Object.defineProperty(panel, 'getAnimations', {
+      value: () => [{ transitionProperty: 'opacity', finished: fade.promise }],
+    })
+    act(() => { menu.set(CLOSED) })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(panel.isConnected).toBe(source !== null)
+    await act(async () => { fade.resolve(undefined) })
+    expect(panel.isConnected).toBe(false)
+  })
+
   it('renders null while closed and appears when the store opens', () => {
     const { menu, view } = mount(CLOSED)
     expect(view.container.childElementCount).toBe(0)
@@ -198,7 +214,8 @@ describe('MenuView', () => {
     const onDismiss = vi.fn()
     render(
       <div data-composer-card="">
-        <MenuView menu={menu} onPick={vi.fn()} onDismiss={onDismiss} t={t} />
+        <MenuView useMenu={bindSnapshotSelector(menu)} useLauncher={bindSnapshotSelector(createSnapshotStore<string | null>(null))}
+          onPick={vi.fn()} onDismiss={onDismiss} t={t} />
         <button type="button" data-testid="composer-button" />
       </div>,
     )

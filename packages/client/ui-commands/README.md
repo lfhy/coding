@@ -16,6 +16,8 @@
 
 `/client` 入口导出插件主体（`apply`／`inject`）、`CommandUiRuntime`、目录类和 popup 类及其状态类型，以及固定的约定类型；外层组件本身是 overlay 注册的内部实现。
 
+从菜单选中命令后，选项面板通过 [`PopupFade`](../ui-primitives/README.md) 淡入淡出。直接按回车执行命令时，面板即时开合。打开方式由 `PopupState.via` 标识，关闭后立即清空。按 Escape 或选择成功时，只有仍在前台的原会话会通过 `ctx.conversation.focusInput` 请求输入框回焦。点击面板外部时，焦点交给点击目标。
+
 ## 模型体验
 
 间接影响，途径是本包的派发与 `claim.submit` 路径触发的 host `command.execute` RPC：匹配命中的命令，其 handler 会修改 host 领域状态，其他包再把该状态投影进下一个请求（`/plan` 的 handler 翻转 plan 模式，其归属包注入 `plan:policy` 系统提示词 section），而命令行本身、detached result 与所有菜单／notice 渲染都留在客户端，永不进入会话日志。

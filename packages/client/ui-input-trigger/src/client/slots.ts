@@ -25,16 +25,18 @@ declare module 'coding-client-ui-slots' {
   }
 }
 
-/** Injected business face of the MenuView overlay entry (copy rides the standard locale seat, not this face). */
+/** 输入菜单与按钮共用启动来源，键入触发的候选列表无需等待过渡。 */
 export interface MenuViewInjected {
-  /** The service's menu state store (read-only here; MenuView subscribes). */
-  menu: SnapshotStore<MenuState>
+  hooks: {
+    menu: SnapshotStore<MenuState>
+    launcher: SnapshotStore<string | null>
+  }
   /**
-   * Pointer pick routed back through the service pipeline.
-   * @param source - source (group) name.
-   * @param index - candidate index within the group.
+   * 通过服务提交指针选中的候选项。
+   * @param source - 候选来源名称。
+   * @param index - 组内的候选项索引。
    */
   onPick: (source: string, index: number) => void
-  /** Dismiss the menu (external pointer outside the composer area). */
+  /** 在输入区外按下指针时收起菜单。 */
   onDismiss: () => void
 }

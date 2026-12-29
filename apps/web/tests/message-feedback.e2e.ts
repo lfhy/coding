@@ -77,7 +77,9 @@ describe('web e2e: durable per-message feedback', () => {
     await editor.fill(NOTE)
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(() => editor.count(), { timeout: 10_000 }).toBe(0)
-    await page.getByText(NOTE, { exact: true }).waitFor({ timeout: 10_000 })
+    // 淡出中的文本框已退出交互，但仍短暂保留相同的备注。先确认按钮显示已保存的值，再确认编辑器卸载。
+    await page.getByRole('button', { name: NOTE, exact: true }).waitFor({ timeout: 10_000 })
+    await page.locator('textarea[aria-label="Feedback note"]').waitFor({ state: 'detached' })
 
     // The durable assertion: a cold browser re-reads the sidecar over the wire.
     const warningStart = tripwire.warnings.length

@@ -64,13 +64,12 @@ export function apply(ctx: ClientContext): void {
       order: 0,
       locale: MENU_NS,
       inject: (sessionId): MenuViewInjected => {
-        // Session-scoped slot: resolve this session's controller (the slot
-        // frame hands ids, not ctx — the registered id→ctx interchange).
+        // 候选与按钮启动状态必须来自同一会话的控制器。
         const actx = sessions.scope(sessionId)
         if (actx === undefined) throw new Error(`ui-input-trigger: session "${String(sessionId)}" resolved no scope`)
         const controller = inputTriggers.sessionOf(actx)
         return {
-          menu: controller.menu,
+          hooks: { menu: controller.menu, launcher: controller.launcher },
           onPick: (source, index) => { controller.pick(source, index) },
           onDismiss: () => { controller.dismiss() },
         }

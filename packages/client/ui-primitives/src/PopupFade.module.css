@@ -1,0 +1,16 @@
+.panel[inert] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel {
+    transition: opacity var(--ds-transition-duration) var(--ds-ease-out);
+  }
+
+  @starting-style {
+    .panel {
+      opacity: 0;
+    }
+  }
+}

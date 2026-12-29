@@ -22,7 +22,8 @@ export function useAnchoredMaxHeight(ref: RefObject<HTMLElement>, cap: number, s
   const [maxHeight, setMaxHeight] = useState(cap)
   useLayoutEffect(() => {
     const el = ref.current
-    if (el === null) return
+    // 退出中的面板只保留最后的画面，不再随编辑器测量或订阅滚动。
+    if (el === null || el.hasAttribute('inert')) return
     const fit = () => {
       setMaxHeight(Math.min(cap, Math.max(0, el.getBoundingClientRect().bottom - MARGIN)))
     }

@@ -1,10 +1,10 @@
 /** 受控下拉菜单。`portal` 模式固定于视口，适用于侧栏等会裁剪浮层的容器。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
-import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { IconCheckOutline16, IconChevronRightOutline14 } from 'coding-client-ui-icons'
 import { usePointerGrace } from './pointer-grace.ts'
+import { PopupFade } from './PopupFade.tsx'
 import css from './Menu.module.css'
 
 /** 可选择的菜单行，可带子菜单或独立的行尾动作。 */
@@ -379,7 +379,6 @@ export function Menu({ open, anchor, header, items, selectedId, selectedIds, mul
 
   const list = open && (
     <div
-      ref={listRef}
       className={clsx(css.list, dense && css.denseList, compact && css.compactList, hasSubmenu ? css.hasSubmenu : css.scrollable,
         portal && css.portal, matchAnchorWidth && css.matchAnchorWidth,
         side === 'top' && !portal && css.sideTop, align === 'end' && !portal && css.alignEnd)}
@@ -450,7 +449,7 @@ export function Menu({ open, anchor, header, items, selectedId, selectedIds, mul
       onPointerLeave={closeOnPointerLeave ? () => { if (open) armClose() } : undefined}
     >
       {anchor}
-      {portal ? (list !== false && createPortal(list, portalContainer ?? document.body)) : list}
+      <PopupFade panelRef={listRef} portal={portal ? portalContainer ?? 'body' : undefined}>{list}</PopupFade>
     </span>
   )
 }

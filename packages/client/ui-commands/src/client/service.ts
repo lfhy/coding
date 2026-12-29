@@ -198,12 +198,9 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
   }
 
   /**
-   * Resolve the per-session popup controller (lazy; dies with the session
-   * scope). The controller's consume callback dispatches the scoped
-   * consume-token event back to this session; focusComposer reaches the
-   * composer through the overlay slot currency.
-   * @param actx - session-scope ctx.
-   * @returns the resident controller.
+   * 在会话作用域内复用命令选项面板。选择完成或按 Escape 后只请求当前会话回焦。
+   * @param actx - 拥有面板的会话上下文。
+   * @returns 随会话作用域销毁的控制器。
    */
   popupFor(actx: ClientContext): PopupSelectController<ClientSessionContext> {
     const sessions = this.sessions()
@@ -218,31 +215,18 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
           ? { kind: 'span', span: segment.span }
           : { kind: 'bare-token', token: segment.token },
       }) === true,
-      focusComposer: () => { this.focusHooks.get(id)?.() },
+      focusComposer: () => {
+        if (sessions.list.getSnapshot().current === id && sessions.scope(id) === actx) {
+          actx.get('conversation')?.focusInput(id)
+        }
+      },
     })
     popups.set(id, controller)
     actx.effect(() => () => {
       controller.dispose()
       popups.delete(id)
-      this.focusHooks.delete(id)
     }, 'command: session popup')
     return controller
-  }
-
-  /** Composer focus hooks by session (the overlay wiring binds the textarea focus here). */
-  private readonly focusHooks = new Map<SessionId, () => void>()
-
-  /**
-   * Bind one session's composer-focus hook (overlay slot wiring; unbind on unmount).
-   * @param id - session id.
-   * @param focus - textarea focus callback.
-   * @returns the unbind disposer.
-   */
-  bindComposerFocus(id: SessionId, focus: () => void): () => void {
-    this.focusHooks.set(id, focus)
-    return () => {
-      if (this.focusHooks.get(id) === focus) this.focusHooks.delete(id)
-    }
   }
 
   /** Menu candidates: host catalog + contribution availability, then position filtering and fuzzy name ranking. */

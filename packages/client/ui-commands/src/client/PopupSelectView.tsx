@@ -1,18 +1,8 @@
-/**
- * Official popupSelect shell: renders one session's PopupSelectController
- * store into the conversation.input.overlay anchor. Unlike the slash menu
- * (combobox — textarea keeps focus), this shell HOLDS focus while open: the
- * inner search input takes focus, plain typing filters the loaded options
- * locally, Enter/↑↓ drive the filtered highlight (scrolled into view), Escape
- * dismisses back to the composer, and ←→ keep the search input's native
- * caret. Any pointer interaction outside the box dismisses (the click's own
- * target takes focus). Closed state renders null; the overlay slot stays
- * mounted. The card height clamps to the space above the composer.
- */
+/** 会话命令选项面板在输入栏上方展开，搜索框持有焦点。关闭后由触发方式决定是否归还焦点。 */
 import { useEffect, useRef } from 'react'
 import { useSyncExternalStore } from 'react'
 import clsx from 'clsx'
-import { IconCheckOutline16, RiskConfirmation, useAnchoredMaxHeight } from 'coding-client-ui-primitives'
+import { IconCheckOutline16, PopupFade, RiskConfirmation, useAnchoredMaxHeight } from 'coding-client-ui-primitives'
 import type { PropsLocale } from 'coding-client-ui-slots'
 import { filterOptions } from './popup.ts'
 import type { PopupSelectController } from './popup.ts'
@@ -31,9 +21,9 @@ export interface PopupSelectInjected {
 export type PopupSelectViewProps = PopupSelectInjected & PropsLocale<'command'>
 
 /**
- * Render the popupSelect shell overlay entry.
- * @param props - injected face: the session's shell controller; `t` rides the standard locale seat.
- * @returns the select card while open; null while closed.
+ * 菜单选取后淡入选项面板，直接回车执行命令时即时显示。
+ * @param props - 会话的命令面板控制器与翻译函数。
+ * @returns 可筛选的选项面板或风险确认框。
  */
 export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
   const state = useSyncExternalStore(
@@ -74,14 +64,11 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
     if (state.open && state.confirming === null) searchRef.current?.focus()
   }, [state.open, state.confirming])
 
-  if (!state.open) return null
-
   const rows = filterOptions(state.options, state.search)
   const confirmation = state.confirming?.confirmation
 
   const onKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>): void => {
-    // ArrowLeft/ArrowRight fall through on purpose: the search input keeps
-    // its native caret movement.
+    // 左右方向键交给搜索框移动光标。
     switch (ev.key) {
       case 'ArrowDown':
         ev.preventDefault()
@@ -103,60 +90,59 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
     }
   }
 
-  return (
-    <>
-      {state.confirming === null && (
-        <div
-          ref={cardRef}
-          className={css.card}
-          style={{ maxHeight }}
-          aria-label={t('overlay.aria', { command: String(state.command) })}
-          onKeyDown={onKeyDown}
-        >
-          <input
-            ref={searchRef}
-            className={css.search}
-            type="text"
-            placeholder={t('search.placeholder')}
-            aria-label={t('search.aria')}
-            value={state.search}
-            readOnly={state.submitting}
-            onChange={(ev) => { popup.setSearch(ev.currentTarget.value) }}
-          />
-          {state.error !== null && (
-            <div className={css.error} role="alert">
-              <span className={css.errorText}>{state.error}</span>
-              {state.status === 'failed' && (
-                <button type="button" className={css.retry} onClick={() => { popup.retry() }}>{t('retry')}</button>
-              )}
-            </div>
-          )}
-          {state.status === 'pending' && <div className={css.status}>{t('status.loading')}</div>}
-          {state.submitting && <div className={css.status}>{t('status.applying')}</div>}
-          {state.status === 'ready' && rows.length === 0 && <div className={css.status}>{t('status.empty')}</div>}
-          {state.status === 'ready' && (
-            <div role="listbox" aria-label={t('listbox.aria', { command: String(state.command) })} className={css.viewport}>
-              {rows.map((option, index) => (
-                <div
-                  key={option.id}
-                  role="option"
-                  aria-selected={index === state.active}
-                  className={clsx(css.row, index === state.active && css.rowActive)}
-                  // mousedown would race the document capture listener; the shell
-                  // owns focus anyway, so a plain click (inside the card → no
-                  // dismiss) works.
-                  onClick={() => { void popup.select(index) }}
-                  onMouseEnter={() => { popup.highlight(index) }}
-                >
-                  <span className={css.label}>{option.label}</span>
-                  {option.detail !== undefined && <span className={css.detail}>{option.detail}</span>}
-                  {option.active === true && <span className={css.check}><IconCheckOutline16 /></span>}
-                </div>
-              ))}
-            </div>
+  const card = state.open && state.confirming === null && (
+    <div
+      ref={state.via === 'enter' ? cardRef : undefined}
+      className={css.card}
+      style={{ maxHeight }}
+      aria-label={t('overlay.aria', { command: String(state.command) })}
+      onKeyDown={onKeyDown}
+    >
+      <input
+        ref={searchRef}
+        className={css.search}
+        type="text"
+        placeholder={t('search.placeholder')}
+        aria-label={t('search.aria')}
+        value={state.search}
+        readOnly={state.submitting}
+        onChange={(ev) => { popup.setSearch(ev.currentTarget.value) }}
+      />
+      {state.error !== null && (
+        <div className={css.error} role="alert">
+          <span className={css.errorText}>{state.error}</span>
+          {state.status === 'failed' && (
+            <button type="button" className={css.retry} onClick={() => { popup.retry() }}>{t('retry')}</button>
           )}
         </div>
       )}
+      {state.status === 'pending' && <div className={css.status}>{t('status.loading')}</div>}
+      {state.submitting && <div className={css.status}>{t('status.applying')}</div>}
+      {state.status === 'ready' && rows.length === 0 && <div className={css.status}>{t('status.empty')}</div>}
+      {state.status === 'ready' && (
+        <div role="listbox" aria-label={t('listbox.aria', { command: String(state.command) })} className={css.viewport}>
+          {rows.map((option, index) => (
+            <div
+              key={option.id}
+              role="option"
+              aria-selected={index === state.active}
+              className={clsx(css.row, index === state.active && css.rowActive)}
+              // 外部按下监听器已排除卡片内的操作，选择在完整点击后执行。
+              onClick={() => { void popup.select(index) }}
+              onMouseEnter={() => { popup.highlight(index) }}
+            >
+              <span className={css.label}>{option.label}</span>
+              {option.detail !== undefined && <span className={css.detail}>{option.detail}</span>}
+              {option.active === true && <span className={css.check}><IconCheckOutline16 /></span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+  return (
+    <>
+      {state.via === 'enter' ? card : <PopupFade panelRef={cardRef}>{card}</PopupFade>}
       {confirmation !== undefined && (
         <RiskConfirmation
           open

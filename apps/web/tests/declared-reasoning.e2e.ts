@@ -152,6 +152,44 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await scaffold?.close()
   })
 
+  it('模型面板在原位置淡入淡出，减少动态效果时直接关闭', async () => {
+    const trigger = page.getByRole('button', { name: /^选择模型，当前/ })
+    const effort = page.getByRole('dialog', { name: '推理等级与当前模型' })
+    const events = await trigger.evaluateHandle((button) => {
+      const parent = button.parentElement!
+      const samples: { closing: boolean; left: number; pointer: string }[] = []
+      const record = (event: TransitionEvent) => {
+        const panel = event.target
+        if (!(panel instanceof HTMLElement) || panel.parentElement !== parent || panel === button
+          || event.propertyName !== 'opacity') return
+        samples.push({ closing: panel.inert, left: panel.getBoundingClientRect().left, pointer: getComputedStyle(panel).pointerEvents })
+      }
+      parent.addEventListener('transitionrun', record)
+      return { samples, stop: () => { parent.removeEventListener('transitionrun', record) } }
+    })
+    try {
+      await trigger.click()
+      await expect.poll(() => effort.evaluate(node => getComputedStyle(node).opacity)).toBe('1')
+      await trigger.click()
+      await expect.poll(() => events.evaluate(trace => trace.samples.length)).toBe(2)
+      const [enter, exit] = await events.evaluate(trace => trace.samples)
+      expect(enter?.closing).toBe(false)
+      expect(exit).toEqual({ closing: true, left: enter?.left, pointer: 'none' })
+      await expect.poll(() => page.locator('[aria-label="推理等级与当前模型"]').count()).toBe(0)
+
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await trigger.click()
+      expect(await effort.evaluate(node => getComputedStyle(node).transitionDuration)).toBe('0s')
+      await trigger.click()
+      expect(await page.locator('[aria-label="推理等级与当前模型"]').count()).toBe(0)
+      expect(await events.evaluate(trace => trace.samples.length)).toBe(2)
+    } finally {
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await events.evaluate((trace) => { trace.stop() })
+      await events.dispose()
+    }
+  })
+
   it('在模型公布的推理档位后追加持续模式，原生档位仍提交模型声明的值', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-declared-reasoning'))
     const trigger = page.getByRole('button', { name: /^选择模型/ })

@@ -17,6 +17,7 @@
 - 当组件约定要求保留列结构时，源码文本、终端输出和 diff 行不得换行；使用共享滚动条样式，不得定义组件专用滚动条选择器。
 - 呈现规则写在 CSS 中。React 内联样式可以传递组件局部自定义属性值，但不得编码主题分支。
 - 添加过渡动画或仅悬停可见的控件时，保留清晰可见的键盘焦点和减少动态效果行为。
+- 锚定浮层复用 [`PopupFade`](../packages/client/ui-primitives/README.md)，仅过渡透明度。时长 `--ds-transition-duration` 和缓动 `--ds-ease-out` 由[主题基础样式](../packages/client/ui-theme/src/styles/base.css)提供。系统启用“减少动态效果”时，浮层直接显示或关闭。
 
 ## 变更系统
 

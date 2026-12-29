@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, ReactNode, RefObject } from 'react'
-import { createPortal } from 'react-dom'
 import {
   IconBranchOutline16, IconChevronRightOutline14, IconDownloadOutline16, IconListPenOutline16,
-  IconRefreshOutline16, Modal, Toast,
+  IconRefreshOutline16, Modal, PopupFade, Toast,
 } from 'coding-client-ui-primitives'
 import type { PropsLocale } from 'coding-client-ui-slots'
 import type { SessionId } from 'coding-client-runtime/client'
@@ -385,8 +384,8 @@ export function GitOverview({
         <span className={css.rowSummary}>{changeSummary}</span>
         <IconChevronRightOutline14 className={isOpen ? css.chevronOpen : css.chevron} aria-hidden="true" />
       </button>}
-      {isOpen && createPortal(
-        <div ref={popover} id={popoverId} className={css.popover} role="region" aria-label={t('overview.git.title')}
+      <PopupFade panelRef={popover} portal="body">{isOpen && (
+        <div id={popoverId} className={css.popover} role="region" aria-label={t('overview.git.title')}
           style={position ?? { visibility: 'hidden', left: 0, top: 0 }}
           onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true) } }}>
           {git === null ? (
@@ -403,13 +402,13 @@ export function GitOverview({
               <span className={css.branchCurrent} title={git.branch ?? undefined}>{git.branch ?? t('overview.git.detached')}</span>
               <IconChevronRightOutline14 className={showBranches ? css.chevronOpen : css.chevron} aria-hidden="true" />
             </button>
-            {showBranches && branchList && <div ref={branchMenu} id={branchListId} className={css.branchList} role="group"
+            <PopupFade panelRef={branchMenu}>{showBranches && branchList && <div id={branchListId} className={css.branchList} role="group"
               aria-label={t('overview.git.branchList')}
               style={branchPosition ?? { visibility: 'hidden', left: 0, top: 0 }}>
               {branchList.branches.map(branch => <button key={branch} type="button" className={css.branchOption}
                 aria-current={branch === git.branch ? 'true' : undefined} disabled={busy !== null}
                 onClick={() => { void switchBranch(branch) }}>{branch}</button>)}
-            </div>}
+            </div>}</PopupFade>
             <div className={css.metrics}>
               {git.files.length > 0 && <div className={css.metricRow}>
                 <span className={css.metricHeading}>
@@ -442,8 +441,8 @@ export function GitOverview({
             </div>}
             {error && <p role="alert" className={css.error}>{error}</p>}
           </>}
-        </div>, document.body,
-      )}
+        </div>
+      )}</PopupFade>
       {auth === null && toast && <Toast key={toast.seq} text={toast.text} onDone={() => { setToast(null) }} />}
       <Modal open={auth !== null} trapFocus onClose={cancelAuth} title={t('overview.git.auth.title')}
         closeLabel={t('overview.git.auth.cancel')} description={t('overview.git.auth.description', { remote: auth?.remote ?? '' })}

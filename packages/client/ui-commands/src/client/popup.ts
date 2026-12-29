@@ -52,10 +52,12 @@ export interface PopupSelectDeps {
   focusComposer(): void
 }
 
-/** Popup shell state (the shell component renders from here; closed = render null). */
+/** 命令选项面板的当前状态，关闭时立即停止接受输入。 */
 export interface PopupState {
   readonly open: boolean
-  /** Command name the shell is open for (null while closed). */
+  /** 从候选菜单进入，或直接用回车执行命令。 */
+  readonly via: TokenSegment['via'] | null
+  /** 面板对应的命令名，关闭时为空。 */
   readonly command: string | null
   /** Options-load lifecycle; 'failed' keeps the shell open for retry(). */
   readonly status: 'pending' | 'ready' | 'failed'
@@ -76,7 +78,7 @@ export interface PopupState {
 }
 
 const CLOSED: PopupState = {
-  open: false, command: null, status: 'pending', options: [], search: '', active: 0,
+  open: false, via: null, command: null, status: 'pending', options: [], search: '', active: 0,
   submitting: false, confirming: null, acknowledged: false, error: null,
 }
 
@@ -124,19 +126,17 @@ export class PopupSelectController<TCtx = unknown> {
   constructor(private readonly deps: PopupSelectDeps) {}
 
   /**
-   * Open the shell for one command: publish pending state and fetch options
-   * once through the business spec. A reopen supersedes the previous shell
-   * (its options fetch is aborted, its late settlements are dropped).
-   * @param command - command name the shell serves.
-   * @param spec - the registered popupSelect spec.
-   * @param context - open-time context snapshot, handed verbatim to options/onSelect.
-   * @param segment - open-time token segment snapshot for post-select consumption.
+   * 每次打开只取一次选项。重开时取消上次加载，丢弃旧面板的迟到结果。
+   * @param command - 命令名。
+   * @param spec - 已注册的选项和选择回调。
+   * @param context - 原样交给选项与选择回调的会话快照。
+   * @param segment - 打开方式和成功选择后要消费的输入片段。
    */
   open(command: string, spec: PopupSpec<TCtx>, context: TCtx, segment: TokenSegment): void {
     this.binding?.abort.abort()
     const binding: OpenBinding<TCtx> = { command, spec, context, segment, abort: new AbortController() }
     this.binding = binding
-    this.state.set({ ...CLOSED, open: true, command })
+    this.state.set({ ...CLOSED, open: true, command, via: segment.via })
     this.load(binding)
   }
 

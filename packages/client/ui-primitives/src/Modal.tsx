@@ -49,7 +49,7 @@ export function Modal({
     if (dialog === null) return
     const focusable = [...dialog.querySelectorAll<HTMLElement>(
       'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-    )].filter(node => getComputedStyle(node).visibility !== 'hidden')
+    )].filter(node => !node.closest('[inert]') && getComputedStyle(node).visibility !== 'hidden')
     const first = focusable[0]
     const last = focusable.at(-1)
     if (first === undefined || last === undefined) return

@@ -14,9 +14,8 @@ import {
   useCallback, useEffect, useRef, useState,
   type CSSProperties,
 } from 'react'
-import { createPortal } from 'react-dom'
 import {
-  IconDislikeOutline16, IconLikeOutline16, Tooltip, useAnchoredPosition,
+  IconDislikeOutline16, IconLikeOutline16, PopupFade, Tooltip, useAnchoredPosition,
 } from 'coding-client-ui-primitives'
 import type { MessageFeedbackRating } from 'coding-message-feedback/types'
 import type { MessageFeedbackActionProps } from './slots.ts'
@@ -285,9 +284,8 @@ export function MessageFeedbackActions({ messageId, ensure, rate, toggle, clearN
       {!(rating !== undefined && noteOpen) && noteFailure !== null && (
         <span className={css.failure} role="status">{noteFailure}</span>
       )}
-      {rating !== undefined && noteOpen && createPortal(
+      <PopupFade panelRef={panelRef} portal="body">{rating !== undefined && noteOpen && (
         <div
-          ref={panelRef}
           className={css.notePanel}
           role="dialog"
           aria-label={t('note.dialog')}
@@ -316,9 +314,8 @@ export function MessageFeedbackActions({ messageId, ensure, rate, toggle, clearN
             </button>
           </div>
           {noteFailure !== null && <span className={css.failure} role="status">{noteFailure}</span>}
-        </div>,
-        document.body,
-      )}
+        </div>
+      )}</PopupFade>
     </>
   )
 }

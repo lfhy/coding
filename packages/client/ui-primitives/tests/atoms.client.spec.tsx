@@ -609,7 +609,10 @@ describe('Menu', () => {
 describe('Modal', () => {
   it('keeps Tab inside an opt-in blocking dialog', () => {
     render(<Modal open trapFocus title="Model settings" onClose={() => {}}
-      footer={<button type="button">Save</button>}><button type="button">Vision</button></Modal>)
+      footer={<><button type="button">Save</button>
+        <div {...{ inert: '' }}><button type="button">Closing menu item</button></div></>}>
+      <button type="button">Vision</button>
+    </Modal>)
     const close = screen.getByRole('button', { name: 'Close' })
     const save = screen.getByRole('button', { name: 'Save' })
     save.focus()

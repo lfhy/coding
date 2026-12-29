@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
 import { isRemoteWorkspacePath, summarizeVisibleSubagents, type JobView } from 'coding-client-runtime/client'
-import { IconAgentPresetOutline16, IconChecklistOutline14, IconChevronRightOutline14, IconCloseOutline16 } from 'coding-client-ui-primitives'
+import { IconAgentPresetOutline16, IconChecklistOutline14, IconChevronRightOutline14, IconCloseOutline16, PopupFade } from 'coding-client-ui-primitives'
 import type { PropsLocale, PropsRenderSlots, PropsRuntime } from 'coding-client-ui-slots'
 // 投影键由各自能力包声明，卡片只消费现有会话数据。
 import type {} from 'coding-session-stats/client'
@@ -228,9 +227,8 @@ export function OverviewCard({
           </dl>
         </div>
       </section>
-      {overviewExpanded && expanded !== null && createPortal(
+      <PopupFade key={sessionId} panelRef={popover} portal="body">{overviewExpanded && expanded !== null && (
         <div
-          ref={popover}
           id={popoverId}
           className={css.collaborationPopover}
           role="region"
@@ -240,9 +238,8 @@ export function OverviewCard({
           {expanded === 'subagents'
             ? renderSlot('conversation.overview.subagents', { collapse: () => { collapse('subagents') } })
             : renderSlot('conversation.overview.jobs', { collapse: () => { collapse('jobs') } })}
-        </div>,
-        document.body,
-      )}
+        </div>
+      )}</PopupFade>
     </div>
   )
 }

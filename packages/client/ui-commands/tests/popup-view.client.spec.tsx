@@ -77,6 +77,25 @@ function rowLabels(): string[] {
 }
 
 describe('PopupSelectView', () => {
+  it('从命令菜单打开的选项卡片淡出时先归还焦点，结束后才卸载', async () => {
+    const focusComposer = vi.fn()
+    const popup = new PopupSelectController<string>({ consume: () => true, focusComposer })
+    render(<PopupSelectView popup={popup} t={t} />)
+    await act(async () => { popup.open('theme', spec(), 'ctx', { via: 'menu', span: { start: 0, end: 0, draftRev: 1 } }) })
+    const search = screen.getByRole('textbox', { name: '筛选选项' })
+    const card = search.parentElement!
+    const fade = Promise.withResolvers<undefined>()
+    Object.defineProperty(card, 'getAnimations', {
+      value: () => [{ transitionProperty: 'opacity', finished: fade.promise }],
+    })
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect(focusComposer).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(card.hasAttribute('inert')).toBe(true)
+    await act(async () => { fade.resolve(undefined) })
+    expect(card.isConnected).toBe(false)
+  })
+
   it('renders null while closed, opens with focus in the search input', async () => {
     const popup = new PopupSelectController<string>({ consume: () => true, focusComposer: () => {} })
     const view = render(<PopupSelectView popup={popup} t={t} />)

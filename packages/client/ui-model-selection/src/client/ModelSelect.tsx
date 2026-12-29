@@ -10,7 +10,7 @@ import {
   IconChevronRightOutline14, IconSearchOutline16, IconSettingsOutline16,
   IconWarningOutline16,
 } from 'coding-client-ui-icons'
-import { Toast, Tooltip } from 'coding-client-ui-primitives'
+import { PopupFade, Toast, Tooltip } from 'coding-client-ui-primitives'
 import type { OwnerOf, PropsLocale, PropsRenderSlots } from 'coding-client-ui-slots'
 import type { ModelSelectInjected } from './slots.ts'
 import css from './ModelSelect.module.css'
@@ -19,7 +19,7 @@ type Pane = 'effort' | 'models'
 type ModelChildSlots = Pick<PropsRenderSlots<'conversation.input.model.options' | 'conversation.input.model.label'>, 'renderSlot'>
 
 interface MenuPlacement {
-  left: number
+  right: number
   width: number
 }
 
@@ -43,7 +43,8 @@ function measureMenuPlacement(root: HTMLElement, wide: boolean): MenuPlacement {
   const anchor = root.getBoundingClientRect()
   const width = Math.max(0, Math.min(wide ? 600 : 260, visibleRight - visibleLeft))
   const left = Math.max(visibleLeft, Math.min(anchor.right - width, visibleRight - width))
-  return { left: left - anchor.left, width }
+  // 收起时触发器从固定宽度恢复为模型名宽度，右边缘仍与发送按钮相邻。
+  return { right: anchor.right - (left + width), width }
 }
 
 /**
@@ -198,7 +199,7 @@ export function ModelSelect(
     const root = rootRef.current
     const place = (): void => {
       const next = measureMenuPlacement(root, pane === 'models')
-      setMenuPlacement(previous => previous?.left === next.left && previous.width === next.width ? previous : next)
+      setMenuPlacement(previous => previous?.right === next.right && previous.width === next.width ? previous : next)
     }
     place()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
@@ -351,6 +352,14 @@ export function ModelSelect(
       ? t('trigger.aria', { model: modelLabel })
       : t('trigger.ariaEffort', { model: modelLabel, effort: triggerEffort })
   const canReset = !modeLocked && (modeActive || effectiveEffort !== reasoning?.defaultEffort)
+  const panelProps = {
+    id: `${id}-menu`,
+    style: menuPlacement ?? undefined,
+    role: 'dialog',
+    tabIndex: -1,
+    'aria-modal': false,
+    'aria-busy': state.status === 'loading' || busy || mode?.pending === true,
+  }
   return (
     <div ref={rootRef} className={css.root} onKeyDown={onRootKeyDown}>
       <button
@@ -376,140 +385,133 @@ export function ModelSelect(
         {!modeActive && <IconChevronDownOutline14 className={clsx(css.chevron, open && css.chevronOpen)} />}
       </button>
 
-      {open && (
-        <div
-          id={`${id}-menu`}
-          className={clsx(css.menu, pane === 'models' ? css.wideMenu : css.effortMenu, pane === 'effort' && effortTone)}
-          style={menuPlacement === null ? undefined : { left: menuPlacement.left, width: menuPlacement.width }}
-          role="dialog"
-          tabIndex={-1}
-          aria-modal="false"
-          aria-label={pane === 'models' ? t('models.aria') : t('effort.aria')}
-          aria-busy={state.status === 'loading' || busy || mode?.pending === true}
-        >
-          {pane === 'effort' && (
-            <>
-              <div className={css.effortHeader}>
-                {mode && (
-                  <Tooltip label={mode.issue ? mode.title : t('effort.fastTip')} side="top" delayMs={400}>
-                    <button
-                      type="button"
-                      className={css.fastMode}
-                      aria-label={t('effort.fast')}
-                      aria-pressed={mode.fastMode}
-                      aria-disabled={modeLocked}
-                      onClick={() => { if (!modeLocked) void mode.setFastMode(!mode.fastMode) }}
-                    ><Icon name={mode.fastMode ? 'model-fast-active' : 'model-fast'} size={16} /></button>
-                  </Tooltip>
-                )}
-                <strong className={css.currentEffort}>{fastOnly ? t('effort.fast') : previewLabel ?? t('empty.efforts')}</strong>
-                {(modeActive || reasoning !== undefined) && (
-                  <Tooltip label={t('effort.reset')} side="top" delayMs={400}>
-                    <button
-                      type="button"
-                      className={css.reset}
-                      aria-label={t('effort.reset')}
-                      aria-disabled={!canReset}
-                      onClick={() => { if (canReset) void chooseEffort(undefined) }}
-                    ><Icon name="model-reset" size={14} /></button>
-                  </Tooltip>
-                )}
-                <button
-                  type="button"
-                  className={css.modelLink}
-                  aria-label={t('models.currentAria', { model: modelLabel })}
-                  onClick={() => { setPane('models') }}
-                >
-                  <span className={css.modelName}>{modelLabel}</span>
-                  <IconChevronRightOutline14 className={css.cellChevron} />
-                </button>
-              </div>
-              <div className={css.compactMessages}>
-                {state.status === 'loading' && state.groups.length === 0
-                  && <div role="status" className={css.status}>{t('status.loading')}</div>}
-                {state.error !== null && lastActionRef.current === 'load' && (
-                  <div role="alert" className={css.error}>
-                    <span>{t('error.action', { message: state.error })}</span>
-                    <button type="button" className={css.retry} onClick={() => { reload() }}>{t('action.reload')}</button>
-                  </div>
-                )}
-                {state.failures.map(failure => (
-                  <div className={css.warning} key={failure.id}>
-                    <span>{t('warning.groupLoad', { name: failure.name, message: failure.message })}</span>
-                    <button type="button" className={css.retry} onClick={() => { reload() }}>{t('action.reload')}</button>
-                  </div>
-                ))}
-              </div>
-              {!fastOnly && <div className={css.sliderGroup}>
-                {showSlider && (
-                  <label htmlFor={`${id}-effort`} className={css.visuallyHidden}>{t('effort.adjust')}</label>
-                )}
-                <div className={css.sliderRow}>
-                  {(showSlider || modeActive) && (
-                    <div
-                      className={clsx(css.sliderRail, showStars && css.starRail, previewIndex < 0 && css.sliderUnspecified)}
-                      style={sliderStyle}
-                    >
-                      <span className={css.sliderFill} aria-hidden="true" />
-                      {showSlider && (
-                        <>
-                          <span className={css.railDots} aria-hidden="true">
-                            {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
-                            {mode && <span />}
-                          </span>
-                          <span className={clsx(css.railDots, css.railDotsActive)} aria-hidden="true">
-                            {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
-                            {mode && <span />}
-                          </span>
-                          <input
-                            ref={(node) => { effortControlRef.current = node }}
-                            id={`${id}-effort`}
-                            className={css.slider}
-                            type="range"
-                            min={0}
-                            max={sliderMax}
-                            step={1}
-                            value={Math.max(0, previewIndex)}
-                            aria-valuetext={previewLabel}
-                            aria-description={mode?.title}
-                            aria-describedby={activeEffort?.description === undefined ? undefined : `${id}-effort-description`}
-                            title={modeActive || mode?.issue ? mode.title : undefined}
-                            disabled={modeLocked}
-                            onChange={(event) => { setDraftIndex(event.currentTarget.valueAsNumber) }}
-                            onPointerUp={(event) => { void commitEffort(event.currentTarget.valueAsNumber) }}
-                            onPointerCancel={() => { setDraftIndex(null) }}
-                            onKeyUp={(event) => {
-                              if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
-                                void commitEffort(event.currentTarget.valueAsNumber)
-                              }
-                            }}
-                          />
-                        </>
-                      )}
-                    </div>
-                  )}
-                  {renderChildren('conversation.input.model.options', { mode, locked: locked || busy, asStop: showSlider })}
+      <PopupFade>
+        {open && pane === 'effort' && (
+          <div {...panelProps} className={clsx(css.menu, css.effortMenu, effortTone)} aria-label={t('effort.aria')}>
+            <div className={css.effortHeader}>
+              {mode && (
+                <Tooltip label={mode.issue ? mode.title : t('effort.fastTip')} side="top" delayMs={400}>
+                  <button
+                    type="button"
+                    className={css.fastMode}
+                    aria-label={t('effort.fast')}
+                    aria-pressed={mode.fastMode}
+                    aria-disabled={modeLocked}
+                    onClick={() => { if (!modeLocked) void mode.setFastMode(!mode.fastMode) }}
+                  ><Icon name={mode.fastMode ? 'model-fast-active' : 'model-fast'} size={16} /></button>
+                </Tooltip>
+              )}
+              <strong className={css.currentEffort}>{fastOnly ? t('effort.fast') : previewLabel ?? t('empty.efforts')}</strong>
+              {(modeActive || reasoning !== undefined) && (
+                <Tooltip label={t('effort.reset')} side="top" delayMs={400}>
+                  <button
+                    type="button"
+                    className={css.reset}
+                    aria-label={t('effort.reset')}
+                    aria-disabled={!canReset}
+                    onClick={() => { if (canReset) void chooseEffort(undefined) }}
+                  ><Icon name="model-reset" size={14} /></button>
+                </Tooltip>
+              )}
+              <button
+                type="button"
+                className={css.modelLink}
+                aria-label={t('models.currentAria', { model: modelLabel })}
+                onClick={() => { setPane('models') }}
+              >
+                <span className={css.modelName}>{modelLabel}</span>
+                <IconChevronRightOutline14 className={css.cellChevron} />
+              </button>
+            </div>
+            <div className={css.compactMessages}>
+              {state.status === 'loading' && state.groups.length === 0
+                && <div role="status" className={css.status}>{t('status.loading')}</div>}
+              {state.error !== null && lastActionRef.current === 'load' && (
+                <div role="alert" className={css.error}>
+                  <span>{t('error.action', { message: state.error })}</span>
+                  <button type="button" className={css.retry} onClick={() => { reload() }}>{t('action.reload')}</button>
                 </div>
-                {showSlider && activeEffort?.description !== undefined && (
-                  <div id={`${id}-effort-description`} className={css.visuallyHidden}>{activeEffort.description}</div>
+              )}
+              {state.failures.map(failure => (
+                <div className={css.warning} key={failure.id}>
+                  <span>{t('warning.groupLoad', { name: failure.name, message: failure.message })}</span>
+                  <button type="button" className={css.retry} onClick={() => { reload() }}>{t('action.reload')}</button>
+                </div>
+              ))}
+            </div>
+            {!fastOnly && <div className={css.sliderGroup}>
+              {showSlider && (
+                <label htmlFor={`${id}-effort`} className={css.visuallyHidden}>{t('effort.adjust')}</label>
+              )}
+              <div className={css.sliderRow}>
+                {(showSlider || modeActive) && (
+                  <div
+                    className={clsx(css.sliderRail, showStars && css.starRail, previewIndex < 0 && css.sliderUnspecified)}
+                    style={sliderStyle}
+                  >
+                    <span className={css.sliderFill} aria-hidden="true" />
+                    {showSlider && (
+                      <>
+                        <span className={css.railDots} aria-hidden="true">
+                          {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
+                          {mode && <span />}
+                        </span>
+                        <span className={clsx(css.railDots, css.railDotsActive)} aria-hidden="true">
+                          {effortStops.map(level => <span key={level.effort ?? 'default'} />)}
+                          {mode && <span />}
+                        </span>
+                        <input
+                          ref={(node) => { effortControlRef.current = node }}
+                          id={`${id}-effort`}
+                          className={css.slider}
+                          type="range"
+                          min={0}
+                          max={sliderMax}
+                          step={1}
+                          value={Math.max(0, previewIndex)}
+                          aria-valuetext={previewLabel}
+                          aria-description={mode?.title}
+                          aria-describedby={activeEffort?.description === undefined ? undefined : `${id}-effort-description`}
+                          title={modeActive || mode?.issue ? mode.title : undefined}
+                          disabled={modeLocked}
+                          onChange={(event) => { setDraftIndex(event.currentTarget.valueAsNumber) }}
+                          onPointerUp={(event) => { void commitEffort(event.currentTarget.valueAsNumber) }}
+                          onPointerCancel={() => { setDraftIndex(null) }}
+                          onKeyUp={(event) => {
+                            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+                              void commitEffort(event.currentTarget.valueAsNumber)
+                            }
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
                 )}
-              </div>}
-              {!modeActive && effortStops.length === 1 && effortStops[0] !== undefined && (
-                <button
-                  ref={(node) => { effortControlRef.current = node }}
-                  type="button"
-                  className={css.singleEffort}
-                  aria-describedby={effortStops[0].description === undefined ? undefined : `${id}-effort-description`}
-                  disabled={busy || effectiveEffort === effortStops[0].effort}
-                  onClick={() => { void chooseEffort(effortStops[0]?.effort) }}
-                >{effortStops[0].label}</button>
+                {renderChildren('conversation.input.model.options', { mode, locked: locked || busy, asStop: showSlider })}
+              </div>
+              {showSlider && activeEffort?.description !== undefined && (
+                <div id={`${id}-effort-description`} className={css.visuallyHidden}>{activeEffort.description}</div>
               )}
-              {!modeActive && effortStops.length === 1 && effortStops[0]?.description !== undefined && (
-                <div id={`${id}-effort-description`} className={css.visuallyHidden}>{effortStops[0].description}</div>
-              )}
-            </>
-          )}
-          {pane === 'models' && (
+            </div>}
+            {!modeActive && effortStops.length === 1 && effortStops[0] !== undefined && (
+              <button
+                ref={(node) => { effortControlRef.current = node }}
+                type="button"
+                className={css.singleEffort}
+                aria-describedby={effortStops[0].description === undefined ? undefined : `${id}-effort-description`}
+                disabled={busy || effectiveEffort === effortStops[0].effort}
+                onClick={() => { void chooseEffort(effortStops[0]?.effort) }}
+              >{effortStops[0].label}</button>
+            )}
+            {!modeActive && effortStops.length === 1 && effortStops[0]?.description !== undefined && (
+              <div id={`${id}-effort-description`} className={css.visuallyHidden}>{effortStops[0].description}</div>
+            )}
+          </div>
+        )}
+      </PopupFade>
+      <PopupFade>
+        {open && pane === 'models' && (
+          <div {...panelProps} className={clsx(css.menu, css.wideMenu)} aria-label={t('models.aria')}>
             <div className={css.browser}>
               <div className={css.providers}>
                 <div className={clsx(css.providerList, 'scrollable')} role="group" aria-label={t('providers.aria')}>
@@ -619,9 +621,9 @@ export function ModelSelect(
                 {filteredModels.length === 0 && <div className={css.empty}>{query ? t('empty.search') : t('empty.models')}</div>}
               </div>
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </PopupFade>
       {toast !== null && (
         <Toast
           key={toast.seq}

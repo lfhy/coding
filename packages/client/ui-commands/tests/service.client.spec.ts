@@ -103,9 +103,10 @@ async function bench(opts: BenchOptions = {}) {
     bind: (ns: string) => (key: string, params?: Record<string, unknown>) =>
       `${ns}:${key}${params === undefined ? '' : JSON.stringify(params)}`,
   })
-  // Real scope tags behind a fake sessions face.
+  // 模拟会话目录，作用域标记沿用真实实现。
   const scopes = new Map<SessionId, { ctx: Context; fiber: { dispose(): Promise<void> } }>()
   ctx.provide('sessions', {
+    list: { getSnapshot: () => ({ current: sid('s1') }) },
     scope: (id: SessionId) => scopes.get(id)?.ctx,
     scopeOf: (c: Context) => scopeOf(c),
     subagentAddress: (id: SessionId) => id === opts.addressed
@@ -132,7 +133,9 @@ async function bench(opts: BenchOptions = {}) {
   })
   /** Notices the fake conversation face collected (runDetached routing). */
   const notices: Array<{ scope: SessionId | undefined; level: 'info' | 'error'; text: string }> = []
+  const focusInput = vi.fn()
   ctx.provide('conversation', {
+    focusInput,
     input: {
       for: (actx: Context) => ({
         notify: (level: 'info' | 'error', text: string) => {
@@ -155,7 +158,7 @@ async function bench(opts: BenchOptions = {}) {
   const warm = async (session: ClientSessionContext) => {
     await source.candidates(session, { query: '', position: 'leading', signal: new AbortController().signal })
   }
-  return { ctx, fiber, command, source, mint, warm, listCalls, executeCalls, executions, registered, notices }
+  return { ctx, fiber, command, source, mint, warm, listCalls, executeCalls, executions, registered, notices, focusInput }
 }
 
 function menuPick(source: InputTriggerSource, name: string, session: ClientSessionContext, end?: number) {
@@ -705,8 +708,8 @@ describe('popupFor', () => {
     expect(() => command.popupFor(ctx)).toThrow('requires a session scope')
   })
 
-  it('a successful select dispatches the scoped consume-token and fires the bound composer focus', async () => {
-    const { command, source, mint } = await bench()
+  it('选择成功后消费对应输入片段，并向当前会话请求回焦', async () => {
+    const { command, source, mint, focusInput } = await bench()
     const onSelect = vi.fn()
     command.register(themeContribution({ ui: themeUi({ onSelect }) }))
     const scope = mint('s1')
@@ -715,16 +718,24 @@ describe('popupFor', () => {
       consumes.push(r)
       return true
     })
-    const focus = vi.fn()
-    command.bindComposerFocus(sid('s1'), focus)
-
     expect(menuPick(source, 'theme', proj('s1'), 6)).toBe('handled')
     const popup = command.popupFor(scope.ctx)
-    await Promise.resolve() // options land
+    await Promise.resolve()
     await popup.select(0)
     expect(onSelect).toHaveBeenCalledExactlyOnceWith({ id: 'dark', label: 'Dark' } satisfies SelectOption, proj('s1'))
     expect(consumes).toEqual([{ guard: { kind: 'span', span: { start: 0, end: 6, draftRev: 3 } } }])
-    expect(focus).toHaveBeenCalledTimes(1)
+    expect(focusInput).toHaveBeenCalledExactlyOnceWith(sid('s1'))
+  })
+
+  it('按 Escape 只将焦点还给仍在前台的原会话，已切走的会话不抢焦点', async () => {
+    const { command, source, mint, focusInput } = await bench()
+    command.register(themeContribution())
+    for (const id of ['s2', 's1']) {
+      const scope = mint(id)
+      menuPick(source, 'theme', proj(id))
+      command.popupFor(scope.ctx).dismiss({ focusComposer: true })
+    }
+    expect(focusInput).toHaveBeenCalledExactlyOnceWith(sid('s1'))
   })
 
   it('the enter path opens with the bare-token guard', async () => {

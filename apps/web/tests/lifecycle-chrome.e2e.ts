@@ -98,6 +98,13 @@ describe('web e2e: lifecycle & chrome (workspace flow / reload / dark mode)', ()
     await compareOrRefreshGolden(FUZZY_COMMAND_MENU_EXPECTED, fuzzySnapshot, MODE)
     await input.fill('')
     await expect.poll(() => menu.count()).toBe(0)
+    await launcher.click()
+    await menu.getByRole('option', { name: /^model\b/ }).click()
+    const filter = page.getByRole('textbox', { name: 'Filter options' })
+    await expect.poll(() => filter.evaluate(node => node === document.activeElement)).toBe(true)
+    await filter.press('Escape')
+    await expect.poll(() => input.evaluate(node => node === document.activeElement)).toBe(true)
+    expect(await filter.count()).toBe(0)
   })
 
   it.skipIf(MODE === 'record')('shows active Plan as the warn-state status action', async () => {

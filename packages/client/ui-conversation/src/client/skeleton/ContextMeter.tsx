@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { UseProjection } from 'coding-client-runtime/client'
 // Type-only: the `contextPressure` / `contextBreakdown` projection key merges.
 import type {} from 'coding-token-meter/client'
-import { Tooltip } from 'coding-client-ui-primitives'
+import { PopupFade, Tooltip } from 'coding-client-ui-primitives'
 import type { ComposerBarProps } from '../contract/slots.ts'
 import { contextOccupancy, formatTokens } from '../statistics.ts'
 import css from './ContextMeter.module.css'
@@ -112,7 +112,7 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
           </svg>
         </button>
       </Tooltip>
-      {open && (
+      <PopupFade>{open && (
         <div className={css.panel} role="dialog" aria-label={t('context.used')}>
           <div className={css.header}>
             {/* Empty sides collapse through `.headline:empty` so the locale that
@@ -147,7 +147,7 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
             </dl>
           )}
         </div>
-      )}
+      )}</PopupFade>
     </span>
   )
 }
