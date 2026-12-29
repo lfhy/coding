@@ -733,6 +733,37 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('连续编辑模型名称时保持焦点和光标，写入与后台刷新不反复禁用同页控件', async () => {
+    const dialog = settings()
+    const field = dialog.getByRole('textbox', { name: '模型名称 1', exact: true })
+    const original = await field.inputValue()
+    const saved = await settingsDocument()
+    // 两次渲染之间可能已经完成一次保存，单看最终状态会漏掉短暂的置灰。
+    const observer = await dialog.evaluateHandle((root) => {
+      const changes: string[] = []
+      const watch = new MutationObserver((records) => {
+        for (const { target } of records) {
+          if (target instanceof HTMLElement) changes.push(target.getAttribute('aria-label') ?? target.tagName)
+        }
+      })
+      watch.observe(root, { attributes: true, subtree: true, attributeFilter: ['disabled'] })
+      return { changes, watch }
+    })
+    try {
+      await field.press('End')
+      await field.pressSequentially('test')
+      await expect.poll(settingsDocument).toContain(`${original}test`)
+      expect(await field.evaluate((element: HTMLInputElement) =>
+        element === document.activeElement && element.selectionStart === element.value.length)).toBe(true)
+      await field.fill(original)
+      await expect.poll(settingsDocument).toBe(saved)
+      expect(await observer.evaluate(({ changes }) => changes)).toEqual([])
+    } finally {
+      await observer.evaluate(({ watch }) => { watch.disconnect() })
+      await observer.dispose()
+    }
+  })
+
   it('keeps a long discovered family list scrollable without collapsing rows', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-picker-geometry'))
     const dialog = settings()

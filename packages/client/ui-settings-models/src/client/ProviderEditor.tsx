@@ -120,7 +120,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const root = useMemo(() => schema.rehydrate(namespace.schema), [namespace.schema, schema])
   const node = useMemo(() => schema.nodeAtPath(root, settingsPath), [root, schema, settingsPath])
   const fallback = schema.getPath(namespace.value, settingsPath)
-  const disabled = props.readOnly || busy
+  // 渠道详情由写入队列串行提交。只有显式提交的引导表单需要锁住全部字段。
+  const disabled = props.readOnly || (busy && props.channelLayout !== true)
   const fields = node?.type === 'object' ? node.dict : undefined
   const modelNode = fields?.['models']?.type === 'array'
     ? fields['models'].inner
@@ -348,21 +349,21 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const commitDetail = async (credential?: string): Promise<string | undefined> => {
     const snapshot = draftRef.current
     const edit = ++latestEdit.current
+    // 密钥写入成功会清空输入框，从排队开始保护本次值，普通编辑不切换控件的禁用状态。
+    if (credential !== undefined) setBusy(true)
     const run = writing.current.then(async () => {
-      setBusy(true)
-      setFailure(undefined)
       try {
         const failure = await applyOnce({
           draft: snapshot, edit, close: false,
           ...credential === undefined ? {} : { credential },
         })
-        if (failure !== undefined) setFailure(failure)
+        setFailure(failure)
         return failure
       } catch (error) {
         setFailure(messageOf(error))
         return messageOf(error)
       } finally {
-        setBusy(false)
+        if (credential !== undefined) setBusy(false)
       }
     })
     // 队列不因单次失败而中断；拒绝也留在详情诊断里。
@@ -483,8 +484,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       models,
       overridden: modelsOverridden,
       t,
-      // 目录是逐键即时写入的：写入期间不能禁用输入框，否则每次提交都把焦点
-      // 从正在输入的那一格赶走。写入状态只用来禁用发起请求的按钮。
+      // 请求依赖密钥，保存密钥期间暂停探测，目录本身仍可连续输入。
       disabled: props.readOnly,
       busy,
       onChange: (nextRows: Record<string, unknown>[]) => {
@@ -624,7 +624,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
             aria-invalid={shownKeyFailure !== undefined}
             required={props.credentialRequired === true}
             autoFocus={props.autoFocusCredential === true}
-            disabled={disabled || keyLocked}
+            disabled={props.readOnly || busy || keyLocked}
             onChange={(event) => { setKeyDraft(event.target.value) }}
             onBlur={() => {
               // 渠道详情没有操作区：离开字段时把键入的密钥写入凭据，空值表示保持已存密钥。

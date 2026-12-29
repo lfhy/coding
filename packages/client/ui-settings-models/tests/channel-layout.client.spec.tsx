@@ -425,6 +425,57 @@ describe('channel settings layout', () => {
     expect(screen.queryByText(en.conflict)).toBeNull()
   })
 
+  it('编辑模型名称时，串行写入和目录刷新都不会禁用相邻字段或渠道操作', async () => {
+    const gate = Promise.withResolvers<undefined>()
+    const { controller, mutate } = await mount({ catalogWriteGate: gate.promise })
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: `${en.modelName} 1` })
+    const url = screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl })
+    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    const fetch = screen.getByRole<HTMLButtonElement>('button', { name: en.fetchModels })
+    const actions = [en.loginChannel, en.add, `${en.remove} Ready`]
+      .map(name => screen.getByRole<HTMLButtonElement>('button', { name }))
+    field.focus()
+    fireEvent.change(field, { target: { value: 'Kimi A' } })
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect([url, key, fetch].map(input => input.disabled)).toEqual([false, false, false])
+    expect(document.activeElement).toBe(field)
+    field.setSelectionRange(2, 3)
+    act(() => { controller.store.update((s) => { s.status = 'loading' }) })
+    expect(actions.map(button => button.disabled)).toEqual([false, false, false])
+    expect(document.activeElement).toBe(field)
+    expect([field.selectionStart, field.selectionEnd]).toEqual([2, 3])
+    url.focus()
+    await act(async () => { gate.resolve(undefined); await controller.load() })
+    expect(document.activeElement).toBe(url)
+    expect(field.value).toBe('Kimi A')
+  })
+
+  it('密钥保存只锁定密钥和模型探测，随后编辑地址不会丢失焦点或草稿', async () => {
+    const { set } = await mount()
+    const gate = Promise.withResolvers<undefined>()
+    set.mockImplementationOnce(async () => {
+      await gate.promise
+      return { result: { ok: true, value: {} } }
+    })
+    const key = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+    const url = screen.getByRole<HTMLInputElement>('textbox', { name: en.baseUrl })
+    const probe = screen.getByRole<HTMLButtonElement>('button', { name: en.fetchModels })
+    fireEvent.change(key, { target: { value: 'local-test-value' } })
+    fireEvent.blur(key)
+    await waitFor(() => { expect(set).toHaveBeenCalledOnce() })
+    expect(key.disabled).toBe(true)
+    expect(probe.disabled).toBe(true)
+    expect(url.disabled).toBe(false)
+    url.focus()
+    fireEvent.change(url, { target: { value: 'https://new.test' } })
+    await act(async () => { gate.resolve(undefined) })
+    expect(key.value).toBe('')
+    expect(key.disabled).toBe(false)
+    expect(probe.disabled).toBe(false)
+    expect(document.activeElement).toBe(url)
+    expect(url.value).toBe('https://new.test')
+  })
+
   it('连续修改模型 ID 串行沿用自己的已提交修订，最终值不会回退', async () => {
     const gate = Promise.withResolvers<undefined>()
     const { controller, mutate } = await mount({ catalogWriteGate: gate.promise })

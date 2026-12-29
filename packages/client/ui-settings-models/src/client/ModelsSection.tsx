@@ -318,6 +318,8 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
     )
   }
 
+  // 后台重读沿用上次成功联接的可写状态，避免每次保存都把整页操作短暂置灰。
+  const readOnly = !state.hasLoaded || !state.writable || state.status === 'error'
   const directory = state.rows.filter(row => row.entry.settingsNs !== '' && state.namespaces.has(row.entry.settingsNs))
   // 主列表只显示已有 profile；未配置目录路由不能在此创建。
   const channels = directory.filter(row => row.configured)
@@ -408,7 +410,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
                 {row.removable ? (
                   <button type="button" className={styles['channelRemove']}
                     aria-label={`${t('remove')} ${row.entry.displayName}`} title={t('remove')}
-                    disabled={!state.writable || state.status !== 'ready'}
+                    disabled={readOnly}
                     onClick={() => { setDeleteTarget(targetOf(row)) }}>
                     <IconTrashOutline16 size={16} />
                   </button>
@@ -430,7 +432,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
           </div>
           <div className={styles['channelAddActions']}>
             <button ref={loginButtonRef} type="button" className={styles['channelAdd']}
-              disabled={!state.writable || state.status !== 'ready'}
+              disabled={readOnly}
               onClick={() => {
                 loginBusy.current = false
                 closingCustom.current = false
@@ -443,7 +445,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
               <IconLinkOutline16 size={16} />{t('acpConnect')}
             </button>
             <button ref={addButtonRef} type="button" className={styles['channelAdd']}
-              disabled={protocols.length === 0 || !state.writable || state.status !== 'ready'}
+              disabled={protocols.length === 0 || readOnly}
               onClick={() => {
                 customBusy.current = false
                 committedRoute.current = undefined
@@ -474,7 +476,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
               <div className={styles['channelFields']}>
                 <ChannelOutboundRow key={current.entry.provider}
                   value={channelOutboundOf(state.namespaces, schema, current.entry.provider)}
-                  disabled={!state.writable || state.status !== 'ready'} t={t}
+                  disabled={readOnly} t={t}
                   onSave={mode => controller.setChannelOutbound(current.entry.provider, mode)} />
                 <BuiltinChannelCard models={state.catalog.get(current.entry.provider) ?? []}
                   {...currentCatalogFailure === undefined ? {} : { failure: currentCatalogFailure }} t={t} />
@@ -484,8 +486,7 @@ function Loaded({ injected, hideHeader }: { injected: ModelsSectionFace; hideHea
             <div className={styles['channelEditor']}>
               <ProviderEditor key={`${currentTarget.provider}:${editorEpoch}`} {...currentTarget} namespace={currentNamespace}
                 schema={schema} api={api} t={t} hideTitle channelLayout
-                // 目录是逐键写入的：重读期间的 loading 不能把表单变成只读，否则输入会中断。
-                readOnly={!state.writable || state.status === 'error'}
+                readOnly={readOnly}
                 presetNamespace={state.namespaces.get('agent-presets')} presets={state.presets}
                 presetsError={state.presetsError}
                 catalogModels={state.catalog.get(currentTarget.provider)}
