@@ -28,7 +28,7 @@
 
 `compactIfNeeded`、`compactNow` 与 `compactContext` 必须传入 `signal`；`compactRegion` 的该参数可选。通过 `ctx.llm.stream()` 摘要的后端**必须** 将它转发到调用的 `GenerateOptions.signal`，因此 abort 或 fiber dispose（资源释放）会停止进行中的摘要。自动和显式范围标记对会从当前打开的轮次恢复其数字形式归属。手动标记对不要求存在打开的轮次，并标记 `turn: null`。
 
-`ManualCompactionError` 是显式压缩请求（`/compact` 命令与模型的 `compactContext`）的预期失败类型；`code` 是封闭集合 `busy | changed | summary | commit | persistence`。`changed` 和 `summary` 表示所选会话表层未被替换，但日志仍会记录失败尝试。`commit` 有意不判断是否发生了部分变更；`persistence` 表示内存中的 bracket 已闭合，但显式 flush 失败。
+`ManualCompactionError` 表示显式压缩请求的预期失败。`code` 的取值为 `busy | cancelled | changed | summary | commit | persistence`。`changed` 和 `summary` 表示所选历史未被替换，日志仍会记录失败尝试。摘要因上下文窗口不足而失败时，`contextWindowExceeded` 为真，调用方可以据此提示调整窗口。`commit` 可能已部分写入，`persistence` 表示内存中的操作已闭合，但显式保存失败。
 
 ## 工具配对边界
 

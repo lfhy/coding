@@ -677,12 +677,27 @@ describe('pressure measurement and retention', () => {
   it('uses one unified measurement for each pressure-and-retention decision', async () => {
     const ctx = createContext()
     const compact = service(compactConfig, ctx)
+    const session = conversation(4)
     const measure = vi.spyOn(ctx.tokenMeter, 'measure')
     const stop = new Error('stop after first decision')
-    vi.spyOn(compact, 'compactRegion').mockRejectedValueOnce(stop)
+    const append = vi.spyOn(session, 'append').mockImplementationOnce(() => { throw stop })
 
-    await expect(compactIfNeeded(compact, conversation(4))).rejects.toBe(stop)
+    await expect(compactIfNeeded(compact, session)).rejects.toBe(stop)
+    expect(append.mock.calls[0]?.[0]).toBe('compaction/start')
     expect(measure).toHaveBeenCalledTimes(1)
+  })
+
+  it('保留尾部本身达到阈值时，仍压缩原文，但不单独重复压缩检查点', async () => {
+    const ctx = createContext(3000)
+    const compact = service({ auto: false, thresholdRatio: 0.3, retainTokens: 720 }, ctx)
+    const session = conversation(1, 'data'.repeat(1000))
+    const result = await compactIfNeeded(compact, session)
+    expect(result?.shadowedSeqs).toHaveLength(1)
+    const measured = ctx.tokenMeter.measure(session)
+    expect(measured.totalTokens).toBeLessThan(3000)
+    expect(measured.totalTokens - measured.nodes[0]!.tokens).toBeGreaterThanOrEqual(900)
+    await expect(compactIfNeeded(compact, session)).resolves.toBeNull()
+    expect(compact.calls).toHaveLength(1)
   })
 
   it('bounds retries when a shrinking checkpoint remains above threshold', async () => {
@@ -1170,6 +1185,94 @@ async function summarizerHarness(
 }
 
 describe('default one-shot summarizer', () => {
+  it.each(['pressure', 'context-overflow'] as const)('%s 按摘要窗口缩短历史时，完整保留跨过预算的工具调用和结果', async (trigger) => {
+    const { ctx, adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }], undefined, MODEL, {
+      auto: false, maxTokens: 700,
+    })
+    vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
+      provider: MODEL, id: MODEL, name: MODEL, context: { contextWindow: 5200 },
+    })
+    const session = toolConversation()
+    const before = ctx.tokenMeter.measure(session)
+    const messages = session.deriveMessages()
+    const result = await compactIfNeeded(compact, session, trigger)
+    const kept = before.nodes.slice(4)
+    expect(result?.shadowedSeqs).toEqual(before.nodes.slice(0, 4).map(node => node.seq))
+    expect(result?.shadowedTokenCount).toBe(before.surfaceTokens - kept.reduce((sum, node) => sum + node.tokens, 0))
+    expect(adapter.lastOptions?.messages.slice(0, -1)).toEqual(messages.slice(0, 4))
+    expect(session.deriveMessages().slice(1)).toEqual(messages.slice(4))
+    expect(session.surface.nodes.slice(1)).toEqual(kept.map(node => node.seq))
+  })
+
+  it('按单独指定的摘要模型计算预算，包含系统、工具、保留重点和实际生成上限', async () => {
+    const { ctx, compact } = await summarizerHarness([], undefined, MODEL, {
+      auto: false, summarizationProvider: 'small', summarizationModel: 'writer',
+    })
+    const writer = new ScriptedAdapter([{ type: 'text', text: 'summary' }])
+    ctx.llm.registerAdapter(['small'], writer)
+    vi.spyOn(writer, 'resolveModel').mockResolvedValue({
+      provider: 'small', id: 'writer', name: 'writer', context: { contextWindow: 4096 },
+    })
+    const session = conversation(4, 'data'.repeat(500))
+    const system = 'body'.repeat(400)
+    const tools = [{ name: 'read', description: 'read'.repeat(400), parameters: { type: 'object' } }]
+    session.append('request/header', { header: { config: { provider: MODEL, model: MODEL }, system, tools }, reason: 'change' })
+    const before = ctx.tokenMeter.measure(session)
+    const focus = 'next'.repeat(440)
+    const result = await compact.compactContext(agent(session, MODEL), { focus }, SIGNAL)
+    const call = writer.lastOptions!
+    expect(call).toMatchObject({ system, tools, provider: 'small', model: 'writer' })
+    expect(result?.shadowedSeqs).toEqual(before.nodes.slice(0, 2).map(node => node.seq))
+    const tokens = call.messages.reduce((sum, message) => sum + ctx.tokenMeter.estimateMessage(message), 0)
+    expect(tokens + before.totalTokens - before.surfaceTokens + call.maxTokens!).toBeLessThanOrEqual(4096)
+    expect(call.maxTokens).toBeGreaterThan(0)
+    expect(session.events.findLast(event => event.type === 'compaction/summary')?.data)
+      .toMatchObject({ maxTokens: call.maxTokens, focus })
+  })
+
+  it('调用方指定的完整范围不会被替换为预算内的较短前缀', async () => {
+    const { adapter, compact } = await summarizerHarness([], {
+      kind: 'error', failure: { code: CONTEXT_WINDOW_EXCEEDED_CODE, message: 'too long' },
+    })
+    vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
+      provider: MODEL, id: MODEL, name: MODEL, context: { contextWindow: 2048 },
+    })
+    const session = conversation(3, 'data'.repeat(800))
+    const nodes = [...session.surface.nodes]
+    await expect(compact.compactRegion(nodes[0]!, nodes[3]!, agent(session, MODEL), SIGNAL))
+      .rejects.toMatchObject({ code: CONTEXT_WINDOW_EXCEEDED_CODE })
+    expect(adapter.lastOptions?.messages.slice(0, -1)).toEqual(session.deriveMessages().slice(0, 4))
+    expect(session.surface.nodes).toEqual(nodes)
+  })
+
+  it('未声明容量的中间件路由继续经 llm/stream 解析，不会被窗口查询拦截', async () => {
+    const { ctx, compact, adapter } = await summarizerHarness([{ type: 'text', text: 'summary' }], undefined, MODEL, {
+      auto: false, summarizationProvider: 'middleware', summarizationModel: MODEL,
+    })
+    ctx.on('llm/stream', (options, next) => {
+      options.provider = MODEL
+      return next()
+    })
+    const session = conversation(3, 'data'.repeat(500))
+    const before = [...session.surface.nodes]
+    const result = await compact.compactContext(agent(session, MODEL), {}, SIGNAL)
+    expect(result?.shadowedSeqs).toEqual(before.slice(0, -1))
+    expect(adapter.lastOptions?.provider).toBe(MODEL)
+  })
+
+  it('摘要模型已声明的容量无效时保留错误并停止，不发送无预算的请求', async () => {
+    const { compact, adapter } = await summarizerHarness([])
+    vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
+      provider: MODEL, id: MODEL, name: MODEL, context: { contextWindow: 0 },
+    })
+    const session = conversation(3)
+    const before = [...session.surface.nodes]
+    await expect(compact.compactContext(agent(session, MODEL), {}, SIGNAL))
+      .rejects.toMatchObject({ code: 'summary', cause: { code: 'INVALID_MODEL_CONTEXT' } })
+    expect(adapter.lastOptions).toBeUndefined()
+    expect(session.surface.nodes).toEqual(before)
+  })
+
   it('requires complete raw output when a subclass marks one local LLM stream call', () => {
     expectTypeOf<{
       summary: ContentBlock[]

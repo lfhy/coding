@@ -6,7 +6,7 @@
 
 | 输入 | 结果 |
 |---|---|
-| `/compact` | 即使未达到自动压力，也摘要一段有效、平衡的较早范围；独立标记对 flush 后，报告被替换的历史项数量与估算 token 数。 |
+| `/compact` | 会话空闲时，即使未达到自动压缩阈值，也可压缩较早的历史。[默认后端](../compaction-basic/README.md)按摘要模型当前的上下文窗口选择范围。保存完成后，命令报告实际替换的历史项数量与估算 token 数。 |
 | `/compact`，但没有可压缩历史 | `No compactable history yet.`：不会写入标记，也不会变更 surface。 |
 | `/compact <anything>` | `Usage: /compact (no arguments)`：该命令不接受参数，也不会调用压缩后端。 |
 
@@ -18,7 +18,8 @@
 |---|---|
 | `busy` | `Compaction is unavailable because this process has an active compaction, or the agent is not idle.` |
 | `changed` | `The history selected for compaction changed before it could be replaced. The conversation is unchanged; the attempt is recorded in the session log.` |
-| `summary` | `Compaction could not produce a useful summary. The conversation is unchanged; the attempt is recorded in the session log.` |
+| `summary` 且 `contextWindowExceeded` | `The summary request exceeds the context window. The conversation is unchanged. If your model supports a larger window, increase it in Settings and retry /compact.` |
+| 其他 `summary` | `Compaction could not produce a useful summary. The conversation is unchanged; the attempt is recorded in the session log.` |
 | `commit` | `Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.` |
 | `persistence` | `Compaction finished, but the session could not be saved.` |
 

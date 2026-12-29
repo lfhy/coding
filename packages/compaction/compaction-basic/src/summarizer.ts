@@ -93,23 +93,17 @@ function compactionInstruction(focus?: string): string {
 const CHECKPOINT_PREAMBLE =
   'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.'
 
-/**
- * The replayed conversation surface the summarizer condenses. Reproducing the
- * last routed request's system prompt, tools, and leading messages verbatim
- * lets the auxiliary call reuse the provider's warm prefix cache; the trailing
- * compaction instruction is then the only novel input.
- */
+/** 回放上次请求的系统提示、工具与早期消息，让摘要请求复用提供方的前缀缓存。 */
 export interface SummarizationInput {
-  /** The conversation's own system prompt, reused for prefix-cache alignment; absent for a system-less request. */
+  /** 原请求没有系统提示时省略。 */
   readonly system?: string
-  /** The conversation's tool schemas, reused for prefix-cache alignment; absent when the request carried none. */
+  /** 原请求未携带工具时省略。 */
   readonly tools?: readonly ToolSchema[]
-  /** The shadowed region, in surface order, that precedes the compaction instruction. */
+  /** 按表层顺序排列的候选消息，不含末尾摘要指令。 */
   readonly messages: readonly Message[]
-  /**
-   * What the work continuing after the checkpoint needs preserved, when the
-   * requester stated it. It weights the same structure instead of replacing it.
-   */
+  /** 给出扣除摘要指令后的窗口和生成上限。调用后只能提交返回的消息对应的历史前缀。 */
+  readonly fitHistory?: (capacity: number, maxTokens: number) => { messages: readonly Message[]; maxTokens: number }
+  /** 调用方指定的保留重点，未指定时使用通用摘要指令。 */
   readonly focus?: string
 }
 
@@ -137,15 +131,13 @@ export type SummaryResult = {
 )
 
 /**
- * Run the default cache-reusing `ctx.llm.stream()` summarization call: replay
- * the conversation prefix, then append the compaction instruction as the final
- * user message so the provider's warm prefix cache is reused.
- * @param ctx - context providing the LLM service.
- * @param config - resolved backend configuration.
- * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
- * @param agent - supplies routed-model history, fallback model, and session id.
- * @param signal - optional cancellation forwarded to the adapter.
- * @returns safe text-only summary blocks and the exact call envelope and output.
+ * 在摘要模型的当前窗口内回放会话前缀，将摘要指令作为最后一条用户消息。
+ * @param ctx - 提供模型和 token 计量服务的上下文。
+ * @param config - 针对会话路由解析的摘要策略。
+ * @param input - 原请求的系统提示、工具和待摘要的消息。
+ * @param agent - 提供最近请求路由、备用模型和会话标识。
+ * @param signal - 转发给容量查询和生成请求的取消信号。
+ * @returns 纯文本摘要、完整输出及实际请求参数。
  */
 export async function summarizeWithLlm(
   ctx: Context,
@@ -171,21 +163,30 @@ export async function summarizeWithLlm(
     )
   }
 
+  const instruction = createUserMessage({
+    content: [{ type: 'text', text: compactionInstruction(input.focus) }],
+    source: { kind: 'plugin', plugin: 'dsh-compaction-basic' },
+  })
+  let history = { messages: input.messages, maxTokens: config.maxTokens }
+  if (input.fitHistory !== undefined) {
+    // 同一路由的窗口可以热更新。只由 llm/stream 中间件处理的路由没有适配器元数据。
+    const info = await ctx.llm.resolveModelInfo(target.provider, target.model, signal).catch((error: unknown) => {
+      if (error instanceof LlmError && error.code === 'NO_ADAPTER') return undefined
+      throw error
+    })
+    signal?.throwIfAborted()
+    if (info?.context !== undefined) {
+      history = input.fitHistory(info.context.contextWindow - ctx.tokenMeter.estimateMessage(instruction), config.maxTokens)
+    }
+  }
   const assembler = new BlockAssembler()
-  const messages: Message[] = [
-    ...input.messages,
-    createUserMessage({
-      content: [{ type: 'text', text: compactionInstruction(input.focus) }],
-      source: { kind: 'plugin', plugin: 'dsh-compaction-basic' },
-    }),
-  ]
   const options: GenerateOptions = {
     provider: target.provider,
     model: target.model,
-    messages,
+    messages: [...history.messages, instruction],
     ...input.system === undefined ? {} : { system: input.system },
     ...input.tools === undefined ? {} : { tools: [...input.tools] },
-    maxTokens: config.maxTokens,
+    maxTokens: history.maxTokens,
     sessionId: agent.session.id,
     purpose: 'compaction',
     ...signal === undefined ? {} : { signal },
@@ -205,7 +206,7 @@ export async function summarizeWithLlm(
     llmStreamCall: true,
     provider: options.provider,
     model: options.model,
-    maxTokens: config.maxTokens,
+    maxTokens: history.maxTokens,
     ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
   }
 }
@@ -223,20 +224,14 @@ export function frameSummary(summary: readonly ContentBlock[]): ContentBlock[] {
   ]
 }
 
-/** Map a terminal summarization finish to its fail-closed error. */
+/** 使用标准模型错误码区分上下文溢出和其他失败，截断的摘要不能写入会话。 */
 function finishError(finish: FinishReason): Error | undefined {
   switch (finish.kind) {
     case 'error':
-    case 'aborted': {
-      const error = new Error(finish.failure.message) as Error & { code?: string }
-      error.code = finish.failure.code
-      return error
-    }
-    case 'max-tokens': {
-      const error = new Error('summarization truncated at the token cap (incomplete checkpoint)') as Error & { code?: string }
-      error.code = 'MAX_TOKENS'
-      return error
-    }
+    case 'aborted':
+      return new LlmError(finish.failure.message, finish.failure.code, finish.failure)
+    case 'max-tokens':
+      return new LlmError('summarization truncated at the token cap (incomplete checkpoint)', 'MAX_TOKENS')
     default:
       return undefined
   }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { Agent } from 'coding-agent'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError } from 'coding-llm'
 import CommandRuntime, { type CommandResult } from 'coding-commands'
 import {
   CompactionId,
@@ -221,6 +222,19 @@ describe('/compact human command', () => {
     const execution = await run(test)
     expect(execution.result).toEqual({ kind: 'error', text })
     expect(execution.commandId).toBe(expectLastLifecycle(test, '', execution.result))
+  })
+
+  it('摘要窗口不足时提示调整窗口，不向命令行透出提供方原始报错', async () => {
+    const test = await harness()
+    test.compact.failure = new ManualCompactionError('summary', 'backend detail', {
+      cause: new LlmError('provider detail', CONTEXT_WINDOW_EXCEEDED_CODE),
+    })
+    const execution = await run(test)
+    expect(execution.result).toEqual({
+      kind: 'error',
+      text: 'The summary request exceeds the context window. The conversation is unchanged. If your model supports a larger window, increase it in Settings and retry /compact.',
+    })
+    expectLastLifecycle(test, '', execution.result)
   })
 
   it('preserves cancellation and unexpected implementation failures', async () => {

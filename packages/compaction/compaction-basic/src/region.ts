@@ -1,6 +1,5 @@
 /**
- * Surface retention selection and the shared log-recorded compaction
- * transaction for automatic open-turn and manual idle-session compaction.
+ * 为轮内和空闲会话压缩选择可安全替换的历史范围，并在会话日志中记录完整事务。
  *
  * @module coding-compaction-basic/region
  */
@@ -16,7 +15,7 @@ import {
 } from 'coding-compaction'
 import type { CompactionResult } from 'coding-compaction'
 import type { CommandId } from 'coding-commands/brand'
-import { createUserMessage, errorChain } from 'coding-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, createUserMessage, errorChain, LlmError } from 'coding-llm'
 import type { Message, UserMessage } from 'coding-llm'
 import type { TokenMeasurement, TokenMeter } from 'coding-token-meter'
 import type { Session, SessionEvent } from 'coding-session'
@@ -51,21 +50,19 @@ type SummarizedCompaction = PreparedCompaction & SummaryResult & {
 }
 
 interface CompactionTransactionOptions {
-  /** `current-turn` derives a numbered owner; `null` writes a standalone bracket. */
+  /** 策略选中的历史前缀可以按摘要窗口缩短，调用方指定的范围必须原样处理。 */
+  readonly range: 'prefix' | 'exact'
+  /** `current-turn` 归属当前轮次，`null` 表示轮次之间的独立事务。 */
   readonly owner: 'current-turn' | null
-  /** Surface relationship that must survive asynchronous summarization. */
+  /** 摘要期间必须保持不变的范围。 */
   readonly stability: 'whole-surface' | 'selected-span'
-  /**
-   * `classified` rechecks cancellation around the transaction and reports every
-   * failure as an expected {@link ManualCompactionError}; `raw` preserves the
-   * original error for automatic policy, which only logs it.
-   */
+  /** 显式请求检查取消并将失败分类为 {@link ManualCompactionError}，自动策略保留原始错误。 */
   readonly failure: 'raw' | 'classified'
-  /** What the remaining work needs the summary to preserve, when the requester stated it. */
+  /** 调用方指定的摘要保留重点。 */
   readonly focus?: string
-  /** Optional durability checkpoint after a successfully closed bracket. */
+  /** 事务闭合后执行的持久化检查点。 */
   readonly flush?: () => Promise<void>
-  /** Explicit request that initiated this transaction, when present. */
+  /** 发起本次压缩的命令标识。 */
   readonly sourceCommandId?: CommandId
 }
 
@@ -96,12 +93,11 @@ interface TransactionFailure {
 }
 
 /**
- * Resolve the next head-anchored range while retaining a priced recent tail
- * and never splitting an assistant tool-call/result pair.
- * @param session - session supplying authoritative current surface positions.
- * @param measurement - unified pressure and surface measurement from the conversation meter.
- * @param retainTokens - minimum recent tail budget retained verbatim.
- * @returns the inclusive positional seq range to compact, or `null`.
+ * 按近期历史保留预算选择前缀，确保切分点不拆开工具调用和结果。
+ * @param session - 提供当前表层顺序的会话。
+ * @param measurement - 本次选择使用的计量快照。
+ * @param retainTokens - 至少逐字保留的尾部 token 数。
+ * @returns 包含两端的候选范围，无安全切分点时返回 `null`。
  */
 export function selectCompactableRange(
   session: Session,
@@ -117,45 +113,35 @@ export function selectCompactableRange(
     throw new Error('compaction: token-meter surface does not match the current session surface')
   }
 
-  let accumulated = 0
-  let keepFromIdx = pricedNodes.length
-  for (let index = pricedNodes.length - 1; index >= 0; index -= 1) {
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    accumulated += pricedNodes[index]!.tokens
-    keepFromIdx = index
-    if (accumulated >= retainTokens) break
-  }
-  if (keepFromIdx === 0) return null
+  const length = prefixLength(session, pricedNodes, retainTokens)
+  const first = pricedNodes[0]
+  const last = pricedNodes[length - 1]
+  return first && last ? { start: first.seq, end: last.seq } : null
+}
 
-  while (keepFromIdx > 0) {
+/** 从尾部至少保留一个节点，满足预算后再向前避开尚未配对的工具调用。 */
+function prefixLength(session: Session, nodes: TokenMeasurement['nodes'], retainTokens: number): number {
+  let retained = 0
+  for (let index = nodes.length - 1; index > 0; index -= 1) {
     // oxlint-disable-next-line typescript/no-non-null-assertion
-    if (toolPairingBalancedBefore(session, surfaceNodes[keepFromIdx]!)) break
-    keepFromIdx -= 1
+    const node = nodes[index]!
+    retained += node.tokens
+    if (retained >= retainTokens && toolPairingBalancedBefore(session, node.seq)) return index
   }
-  if (keepFromIdx === 0) return null
-
-  // oxlint-disable-next-line typescript/no-non-null-assertion
-  const first = surfaceNodes[0]!
-  // oxlint-disable-next-line typescript/no-non-null-assertion
-  const cutoff = surfaceNodes[keepFromIdx - 1]!
-  return { start: first, end: cutoff }
+  return 0
 }
 
 /**
- * Run the single compaction transaction over one selected positional span.
- * Selection and validation are read-only. Idle/log validation and
- * `compaction/start` are synchronously adjacent, so the durable opening marker is
- * the compaction lock before summarization yields. Every later failure makes
- * exactly one `compaction/end` attempt; a failed close deliberately leaves the
- * unmatched start detectable.
- * @param dependencies - conversation meter and dynamically dispatched summarizer hook.
- * @param session - session whose surface is mutated.
- * @param start - inclusive first surface-node seq.
- * @param end - inclusive last surface-node seq.
- * @param agent - agent used by the summarizer.
- * @param options - bracket owner, stability rule, failure reporting, focus, and optional durability checkpoint.
- * @param signal - optional summarization cancellation signal.
- * @returns the successful durable compaction result.
+ * 检查会话后同步追加 `compaction/start`，在异步查询窗口和生成摘要之前取得锁。
+ * 此后只尝试闭合一次，闭合失败会留下可检测的未配对标记。
+ * @param dependencies - 会话计量器和摘要器。
+ * @param session - 持有待替换历史的会话。
+ * @param start - 首个候选节点序号。
+ * @param end - 最后一个候选节点序号。
+ * @param agent - 发起摘要请求的智能体。
+ * @param options - 范围、归属、稳定性、错误分类与持久化策略。
+ * @param signal - 可选的摘要取消信号。
+ * @returns 已提交的摘要及实际替换范围。
  */
 export async function compactSurfaceRegion(
   dependencies: RegionDependencies,
@@ -209,10 +195,11 @@ export async function compactSurfaceRegion(
     const prepared = prepareCompaction(dependencies, session, selection, options.focus)
     const summarized = await summarizeCompaction(
       dependencies,
+      session,
       prepared,
       agent,
       compactionId,
-      options.sourceCommandId,
+      options,
       signal,
     )
     if (options.failure === 'classified') signal?.throwIfAborted()
@@ -365,19 +352,55 @@ function prepareCompaction(
   }
 }
 
-/** Run the summarizer and frame its replacement checkpoint. */
+/** 缩短范围时只取原快照的前缀，避免把窗口查询期间追加的消息纳入摘要。 */
+function fitPrefix(session: Session, prepared: PreparedCompaction, historyBudget: number): PreparedCompaction {
+  const { selectedNodes, shadowedTokenCount } = prepared
+  const excess = shadowedTokenCount - historyBudget
+  if (excess <= 0) return prepared
+  const length = prefixLength(session, selectedNodes, excess)
+  const last = selectedNodes[length - 1]
+  if (!last) {
+    throw new LlmError('no balanced history prefix fits the summarization context window', CONTEXT_WINDOW_EXCEEDED_CODE)
+  }
+  const nodes = selectedNodes.slice(0, length)
+  const shadowedSeqs = prepared.shadowedSeqs.slice(0, length)
+  return {
+    ...prepared,
+    end: last.seq,
+    endIdx: prepared.startIdx + length - 1,
+    shadowedSeqs,
+    selectedNodes: nodes,
+    shadowedTokenCount: nodes.reduce((total, node) => total + node.tokens, 0),
+    input: { ...prepared.input, messages: regionMessages(session, shadowedSeqs) },
+  }
+}
+
+/** 摘要、缩减检查、提交和回放都使用实际送入摘要模型的同一段历史。 */
 async function summarizeCompaction(
   dependencies: RegionDependencies,
-  prepared: PreparedCompaction,
+  session: Session,
+  initial: PreparedCompaction,
   agent: Agent,
   compactionId: CompactionResult['compactionId'],
-  sourceCommandId: CommandId | undefined,
+  options: CompactionTransactionOptions,
   signal?: AbortSignal,
 ): Promise<SummarizedCompaction> {
-  const summaryResult = await dependencies.summarize(prepared.input, agent, signal)
+  let prepared = initial
+  const input = options.range === 'exact' ? initial.input : {
+    ...initial.input,
+    fitHistory: (capacity: number, maxTokens: number) => {
+      // 扣除系统提示、工具和提供方实测用量高于估算的差额。小窗口至少留一半给待压缩的原文。
+      const { totalTokens, surfaceTokens } = initial.measurement
+      const remaining = capacity - (totalTokens - surfaceTokens)
+      const output = Math.min(maxTokens, Math.max(1, Math.floor(remaining / 2)))
+      prepared = fitPrefix(session, initial, remaining - output)
+      return { messages: prepared.input.messages, maxTokens: output }
+    },
+  }
+  const summaryResult = await dependencies.summarize(input, agent, signal)
   const checkpointMessage = createUserMessage({
     content: frameSummary(summaryResult.summary),
-    source: compactCheckpointSource(compactionId, sourceCommandId),
+    source: compactCheckpointSource(compactionId, options.sourceCommandId),
   })
   const framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
   if (framedSummaryTokenCount >= prepared.shadowedTokenCount) {
@@ -496,15 +519,7 @@ function completeCompaction(
 }
 
 /**
- * Reconstruct the last routed request's cacheable prefix for the shadowed
- * region: its system prompt and tool schemas, then the region's own derived
- * messages in surface order. The summarizer appends only the compaction
- * instruction after this, so the call is a genuine prefix of the conversation
- * and reuses the provider's KV cache.
- * @param session - session supplying the request header and per-node projection.
- * @param shadowedSeqs - the surface-node seqs, in order, being compacted.
- * @param focus - what the remaining work needs preserved, when the requester stated it.
- * @returns the replayed conversation prefix to condense.
+ * 以最近请求的系统提示和工具定义重建历史前缀，摘要指令由摘要器单独追加。
  */
 function buildSummarizationInput(
   session: Session,
@@ -512,18 +527,20 @@ function buildSummarizationInput(
   focus?: string,
 ): SummarizationInput {
   const header = session.requestHeader()
-  const events = session.events
-  const regionMessages = shadowedSeqs
-    // shadowedSeqs are current surface seqs, so each is a valid log index.
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    .map(seq => session.deriveEventMessage(events[seq]!))
-    .filter((message): message is Message => message !== null)
   return {
     ...header?.system === undefined ? {} : { system: header.system },
     ...header?.tools === undefined ? {} : { tools: header.tools },
-    messages: regionMessages,
+    messages: regionMessages(session, shadowedSeqs),
     ...focus === undefined ? {} : { focus },
   }
+}
+
+function regionMessages(session: Session, shadowedSeqs: readonly number[]): Message[] {
+  const events = session.events
+  return shadowedSeqs
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- 已校验的表层序号对应不可变日志项。
+    .map(seq => session.deriveEventMessage(events[seq]!))
+    .filter((message): message is Message => message !== null)
 }
 
 /** Inspect open-turn, unmatched-compaction, and latest seed-boundary state independently. */

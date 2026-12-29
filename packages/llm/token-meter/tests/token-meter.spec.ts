@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createUserMessage, CallId, createMessage } from 'coding-llm'
+import { createAssistantMessage, createUserMessage, CallId, createMessage } from 'coding-llm'
 import type { ContentBlock, Message, TokenUsage } from 'coding-llm'
 import SessionStore, { Session, SessionId, canonicalHeader } from 'coding-session'
 import type { EpochHeader, SessionEvent } from 'coding-session'
@@ -243,6 +243,39 @@ describe('replay anchors and surface folds', () => {
     outputTokens: 7,
     reasoningTokens: 6,
   }
+
+  it('本步接纳的消息与重试前的替换已经计入输入用量，只对后续变化计增量', () => {
+    const service = meter()
+    const session = Session.create(SessionId('request-input'))
+    session.append('step/start', { turn: 1, step: 1 })
+    const input = session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'abcd'.repeat(300) }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    appendHeader(session, header('mock'))
+    expect(service.measure(session).surfaceTokens).toBe(308)
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'abcd'.repeat(150) }],
+      source: { kind: 'plugin', plugin: 'test' },
+    }), { surfaceOp: { op: 'replace', start: input.seq, end: input.seq }, sourceEventSeqs: [input.seq] })
+    session.append('assistant/message', {
+      turn: 1, step: 1,
+      message: createAssistantMessage({
+        content: [{ type: 'text', text: 'done' }], source: { provider: 'mock', model: 'mock' },
+      }),
+      usage: { inputTokens: 200, outputTokens: 10 },
+    }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 1, step: 1 })
+    expect(service.measure(session)).toMatchObject({
+      baseline: { kind: 'usage' }, totalTokens: 210, surfaceDeltaTokens: 0,
+    })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'more' }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    expect(service.measure(session)).toMatchObject({ totalTokens: 219, surfaceDeltaTokens: 9 })
+    const replay = Session.create(SessionId('replayed-input'), [...session.events])
+    expect(service.measure(replay)).toMatchObject({ totalTokens: 219, surfaceDeltaTokens: 9 })
+  })
 
   it('uses disjoint provider usage and signed durable-output rewrites', () => {
     const service = meter()

@@ -19,7 +19,7 @@ function assertNever(value: never): never {
 }
 /* v8 ignore stop */
 
-/** Convert expected capability failures into concise human-only outcomes. */
+/** 只显示稳定的命令提示，提供方诊断留在会话日志中。 */
 function expectedFailure(error: ManualCompactionError): CommandResult {
   switch (error.code) {
     case 'busy':
@@ -35,6 +35,12 @@ function expectedFailure(error: ManualCompactionError): CommandResult {
         text: 'The history selected for compaction changed before it could be replaced. The conversation is unchanged; the attempt is recorded in the session log.',
       }
     case 'summary':
+      if (error.contextWindowExceeded) {
+        return {
+          kind: 'error',
+          text: 'The summary request exceeds the context window. The conversation is unchanged. If your model supports a larger window, increase it in Settings and retry /compact.',
+        }
+      }
       return {
         kind: 'error',
         text: 'Compaction could not produce a useful summary. The conversation is unchanged; the attempt is recorded in the session log.',

@@ -6,7 +6,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { CompactionEngine, ManualCompactionError } from 'coding-compaction'
+import { CompactionEngine, isCompactCheckpointSource, ManualCompactionError } from 'coding-compaction'
 import type { CompactionResult, CompactionTrigger, ContextCompactionRequest } from 'coding-compaction'
 import type { TokenMeter } from 'coding-token-meter'
 import type { Session } from 'coding-session'
@@ -224,14 +224,12 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /**
-   * Summarize the replayed conversation region through a direct one-shot
-   * `ctx.llm.stream()` call whose prefix reuses the conversation's own system
-   * prompt, tools, and messages so the provider's KV cache is not invalidated.
-   * Override this sole hook for a template or remote summarizer.
-   * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
-   * @param agent - supplies routed-model history, fallback model, and session id.
-   * @param signal - optional cancellation forwarded to the adapter.
-   * @returns safe text summary blocks and the exact auxiliary call envelope and output.
+   * 默认按摘要模型当前容量回放会话前缀，通过一次 `ctx.llm.stream()` 生成摘要。
+   * 子类可覆盖此方法。若调用 `input.fitHistory` 缩短前缀，必须用返回的消息生成摘要。
+   * @param input - 原请求的系统提示、工具和候选消息。
+   * @param agent - 提供当前路由、备用模型和会话标识。
+   * @param signal - 转发给摘要器的取消信号。
+   * @returns 纯文本摘要及辅助调用的实际参数和输出。
    */
   protected async summarize(
     input: SummarizationInput,
@@ -246,14 +244,12 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /**
-   * Compact for replayed step-boundary pressure or one provider-confirmed context
-   * overflow. Both triggers price the latest durable routed request envelope;
-   * overflow bypasses the normal threshold and retained-tail policy so it can
-   * force one useful balanced reduction.
-   * @param agent - agent whose latest durable routed request is measured.
-   * @param trigger - normal step-boundary pressure or context-overflow recovery.
-   * @param signal - live turn cancellation signal forwarded to summarization.
-   * @returns the latest summary compaction result, or `null` when no summary ran.
+   * 按最近请求的压力或提供方确认的溢出压缩历史。溢出时绕过压力阈值和常规保留预算，
+   * 两条路径都按摘要模型的窗口限制前缀。
+   * @param agent - 提供待计量会话的智能体。
+   * @param trigger - 步骤边界的压力检查或溢出恢复。
+   * @param signal - 转发给摘要器的轮次取消信号。
+   * @returns 最后一次摘要的结果，未生成摘要时返回 `null`。
    */
   override async compactIfNeeded(
     agent: Agent,
@@ -275,9 +271,7 @@ export class BasicCompactionEngine extends CompactionEngine {
         assertNever(trigger, 'compaction trigger')
     }
 
-    // Pruning is optional so compaction-basic remains independently composable.
-    // Overflow always qualifies; pressure first resolves the routed model's
-    // capacity and checks its target-specific threshold.
+    // 溢出时可直接剪枝，常规压力检查须先确认已达到该模型的阈值。
     const prune = this.ctx.get('toolResultPruner')
 
     if (trigger === 'context-overflow') {
@@ -287,7 +281,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       }
       const range = selectCompactableRange(agent.session, measurement, 0)
       if (range === null) return null
-      return this.compactRegion(range.start, range.end, agent, signal)
+      return this.compactTurnRegion(range, 'prefix', agent, signal)
     }
 
     const context = (await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal)).context
@@ -303,8 +297,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     const spec = resolveCompactSpec(policy, context.contextWindow)
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
-    // Once pressure qualifies, land the model-free pass before choosing a
-    // summary range, then remeasure through the singleton replay fold.
+    // 剪枝可能已释放足够空间，选择摘要范围前需重新计量。
     if (prune !== undefined) {
       prune.pruneSession(agent.session)
       measurement = meter.measure(agent.session)
@@ -320,7 +313,14 @@ export class BasicCompactionEngine extends CompactionEngine {
         /* v8 ignore next -- paired with the defensive post-success branch above. */
         break
       }
-      result = await this.compactRegion(range.start, range.end, agent, signal)
+      // 请求仍在窗口内，且即使移除唯一可选的旧检查点也达不到阈值时，等待更多历史可供合并。
+      const first = measurement.nodes[0]
+      if (first && range.start === range.end && measurement.totalTokens < spec.contextWindow
+        && measurement.totalTokens - first.tokens >= spec.thresholdTokens) {
+        const head = agent.session.events[range.start]
+        if (head?.type === 'user/message' && isCompactCheckpointSource(head.data.source)) return result
+      }
+      result = await this.compactTurnRegion(range, 'prefix', agent, signal)
       measurement = meter.measure(agent.session)
       if (measurement.totalTokens < spec.thresholdTokens) return result
     }
@@ -332,17 +332,25 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /**
-   * Compact one inclusive positional range from the agent-owned surface using
-   * the effective token meter for all retention and shrink pricing.
-   * @param start - inclusive first surface-node seq.
-   * @param end - inclusive last surface-node seq.
-   * @param agent - owner of the target session, used by the summarizer.
-   * @param signal - optional summarization cancellation signal.
-   * @returns the successful durable compaction result.
+   * 压缩指定的完整范围，摘要窗口不足时不会自行缩短范围。
+   * @param start - 起始节点的日志序号，包含该节点。
+   * @param end - 末尾节点的日志序号，包含该节点。
+   * @param agent - 拥有目标会话的智能体。
+   * @param signal - 可选的摘要取消信号。
+   * @returns 已提交的压缩结果。
    */
   override async compactRegion(
     start: number,
     end: number,
+    agent: Agent,
+    signal?: AbortSignal,
+  ): Promise<CompactionResult> {
+    return this.compactTurnRegion({ start, end }, 'exact', agent, signal)
+  }
+
+  private compactTurnRegion(
+    { start, end }: { start: number; end: number },
+    range: 'prefix' | 'exact',
     agent: Agent,
     signal?: AbortSignal,
   ): Promise<CompactionResult> {
@@ -352,20 +360,18 @@ export class BasicCompactionEngine extends CompactionEngine {
       start,
       end,
       agent,
-      { owner: 'current-turn', stability: 'whole-surface', failure: 'raw' },
+      { range, owner: 'current-turn', stability: 'whole-surface', failure: 'raw' },
       signal,
     )
   }
 
   /**
-   * Compact the head of an open turn on the model's own request, keeping the
-   * open step and the requester's stated focus. The selected span alone must stay
-   * stable, so tool results that land while the summary runs survive the
-   * replacement.
-   * @param agent - agent whose open-turn session surface is compacted.
-   * @param request - the model's request, including its focus when stated.
-   * @param signal - cancellation of the calling tool execution, forwarded to summarization.
-   * @returns the committed result, or `null` when the surface holds no safe range.
+   * 响应模型的轮内压缩请求，保留正在执行的步骤。只要求实际替换的范围保持稳定，
+   * 摘要期间追加的工具结果仍会保留。
+   * @param agent - 拥有当前轮次的智能体。
+   * @param request - 模型请求及可选的保留重点。
+   * @param signal - 发起调用的工具的取消信号。
+   * @returns 已提交的压缩结果，没有安全范围时返回 `null`。
    */
   override async compactContext(
     agent: Agent,
@@ -386,6 +392,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       range.end,
       agent,
       {
+        range: 'prefix',
         owner: 'current-turn',
         stability: 'selected-span',
         failure: 'classified',
@@ -396,12 +403,11 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /**
-   * Force one useful idle-session compaction below the pressure threshold, and
-   * resolve only after its standalone marker pair is durably checkpointed.
-   * @param agent - idle agent whose next-turn admission this call reserves.
-   * @param signal - cancellation scoped to this compaction request.
-   * @param sourceCommandId - initiating command identity for presentation correlation.
-   * @returns the committed result, or `null` when no safe useful range exists.
+   * 在空闲会话中压缩一次较早历史，不受自动阈值限制。等待独立事务持久化后才释放下一轮。
+   * @param agent - 将下一轮推迟到压缩结束的空闲智能体。
+   * @param signal - 本次压缩的取消信号。
+   * @param sourceCommandId - 用于关联命令与摘要的发起方标识。
+   * @returns 已提交的压缩结果，没有安全范围时返回 `null`。
    */
   override compactNow(
     agent: Agent,
@@ -427,6 +433,7 @@ export class BasicCompactionEngine extends CompactionEngine {
             range.end,
             agent,
             {
+              range: 'prefix',
               owner: null,
               stability: 'selected-span',
               failure: 'classified',

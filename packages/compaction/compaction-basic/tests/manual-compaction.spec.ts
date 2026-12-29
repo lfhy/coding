@@ -19,6 +19,7 @@ import {
 } from 'coding-llm'
 import type {
   ContentBlock,
+  GenerateOptions,
   LlmResolvedModelInfo,
   Message,
   StreamChunk,
@@ -66,21 +67,22 @@ class GatedCompactionEngine extends BasicCompactionEngine {
   }
 }
 
-/** One text answer per request, with a context window large enough to avoid pressure. */
+/** 同一路由的上下文配置可以在两次请求之间更新。 */
 class TextAdapter extends LlmAdapter {
-  readonly requests: Message[][] = []
+  readonly requests: GenerateOptions[] = []
+  contextWindow = 100_000
 
   override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
     return Promise.resolve({
       provider,
       id: model,
       name: model,
-      context: { contextWindow: 100_000 },
+      context: { contextWindow: this.contextWindow },
     })
   }
 
-  override async * stream(options: { messages: readonly Message[] }): AsyncIterable<StreamChunk> {
-    this.requests.push([...options.messages])
+  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    this.requests.push(options)
     yield { type: 'block-start', index: 0, blockType: 'text' }
     yield { type: 'block-end', index: 0, block: { type: 'text', text: 'answer' } }
     yield { type: 'finish', reason: { kind: 'stop' } }
@@ -95,8 +97,7 @@ interface LoopHarness {
   readonly log: string[]
 }
 
-/** Real loop, session store, and invariant companions around manual compaction. */
-async function loopHarness(): Promise<LoopHarness> {
+async function createLoopContext(): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(InvariantRegistry)
@@ -107,6 +108,11 @@ async function loopHarness(): Promise<LoopHarness> {
   await ctx.plugin(CompactionBasicInvariant)
   await ctx.plugin(AgentLoop, { agents: [] })
   await ctx.plugin(TokenMeter)
+  return ctx
+}
+
+async function loopHarness(): Promise<LoopHarness> {
+  const ctx = await createLoopContext()
   const adapter = new TextAdapter()
   ctx.llm.registerAdapter([MODEL], adapter)
   const compact = new GatedCompactionEngine(ctx, { auto: false })
@@ -236,6 +242,49 @@ function compactEvents(session: Session): Array<Session['events'][number]> {
 }
 
 describe('compactNow through the real loop', () => {
+  it('同一路由从 90 万调到 80 万后，按当前窗口压缩，后续请求和回放保留未送摘要的原文', async () => {
+    const ctx = await createLoopContext()
+    await ctx.plugin(BasicCompactionEngine)
+    const adapter = new TextAdapter()
+    adapter.contextWindow = 900_000
+    const requests = adapter.requests
+    ctx.llm.registerAdapter([MODEL], adapter)
+    const agent = ctx.agentLoop.create(SessionId('smaller-window'), { provider: MODEL, model: MODEL })
+    const send = async (text: string): Promise<void> => {
+      agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+      await agent.whenIdle()
+    }
+    try {
+      for (let index = 0; index < 4; index++) await send(`part ${index} ${'data'.repeat(200_000)}`)
+      const { session } = agent
+      const before = ctx.tokenMeter.measure(session)
+      expect(before.totalTokens).toBeGreaterThan(800_000)
+      expect(before.totalTokens).toBeLessThan(900_000)
+      expect(requests).toHaveLength(4)
+      adapter.contextWindow = 800_000
+      const commandId = CommandId('smaller-window-command')
+      const result = await ctx.compaction.compactNow(agent, SIGNAL, commandId)
+      if (result === null) throw new Error('缺少手动压缩检查点')
+      const summary = requests.find(request => request.purpose === 'compaction')!
+      const promptTokens = before.totalTokens - before.surfaceTokens
+        + summary.messages.reduce((sum, message) => sum + ctx.tokenMeter.estimateMessage(message), 0)
+      expect(promptTokens + summary.maxTokens!).toBeLessThanOrEqual(adapter.contextWindow)
+      expect(result.sourceCommandId).toEqual(commandId)
+      expect(result.shadowedSeqs).toEqual(before.nodes.slice(0, 6).map(node => node.seq))
+      expect(session.surface.nodes.slice(1)).toEqual(before.nodes.slice(6).map(node => node.seq))
+      expect(summary.messages).toHaveLength(7)
+      expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(adapter.contextWindow)
+      expect(Session.create(SessionId('replayed-window'), [...session.events]).deriveMessages()).toEqual(session.deriveMessages())
+      await send('continue')
+      const continued = requests.at(-1)!.messages
+      expect(JSON.stringify(continued[0])).toContain('<compacted-summary>')
+      expect(JSON.stringify(continued[1])).toContain('part 3')
+      expect(JSON.stringify(continued)).not.toContain('part 2')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('holds a prompt accepted during summarization until the standalone bracket is flushed', async () => {
     const harness = await loopHarness()
     const { agent, compact, adapter, log } = harness
@@ -271,7 +320,7 @@ describe('compactNow through the real loop', () => {
     expect(end).toBeLessThan(flush)
     expect(flush).toBeLessThan(nextTurn)
     expect(adapter.requests).toHaveLength(2)
-    const second = (adapter.requests[1] ?? []).map(message => message.content
+    const second = (adapter.requests[1]?.messages ?? []).map(message => message.content
       .map(block => block.type === 'text' ? block.text : '')
       .join(''))
     expect(second[0]).toContain('checkpoint')
@@ -379,6 +428,30 @@ describe('compactNow through the real loop', () => {
 })
 
 describe('compactNow transaction and failure classification', () => {
+  it('最早一条消息也放不下时不发送超限请求，保留原文，调大窗口即可重试', async () => {
+    const ctx = await createLoopContext()
+    await ctx.plugin(BasicCompactionEngine, { auto: false })
+    const adapter = new TextAdapter()
+    ctx.llm.registerAdapter([MODEL], adapter)
+    const agent = ctx.agentLoop.create(SessionId('no-prefix-fits'), { provider: MODEL, model: MODEL })
+    try {
+      agent.followup(createUserMessage({ content: [{ type: 'text', text: PROMPT }], source: { kind: 'user' } }))
+      await agent.whenIdle()
+      const before = agent.session.deriveMessages()
+      adapter.contextWindow = 512
+      const failure = await rejection(ctx.compaction.compactNow(agent, SIGNAL))
+      expect(failure).toMatchObject({ code: 'summary', contextWindowExceeded: true })
+      expect(adapter.requests).toHaveLength(1)
+      expect(agent.session.deriveMessages()).toEqual(before)
+      expect(compactEvents(agent.session).map(event => event.type)).toEqual(['compaction/start', 'compaction/end'])
+      adapter.contextWindow = 100_000
+      await expect(ctx.compaction.compactNow(agent, SIGNAL)).resolves.not.toBeNull()
+      expect(adapter.requests).toHaveLength(2)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('returns null without writing a bracket for history that cannot be compacted', async () => {
     const { compact } = detachedService()
     const session = Session.create(SessionId('empty'))

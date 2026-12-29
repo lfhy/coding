@@ -8,6 +8,7 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError } from 'coding-llm'
 import type { Session } from 'coding-session'
 import type { CommandId } from 'coding-commands/brand'
 import type { CompactionResult } from './types.ts'
@@ -46,21 +47,19 @@ export type ManualCompactionErrorCode =
   | 'commit'
   | 'persistence'
 
-/**
- * Expected failure of an explicit compaction request — the human `/compact`
- * command or the model's own {@link CompactionEngine.compactContext} — suitable
- * for a direct human-command result.
- * Shared durable-lock entry assertions may also throw the `busy` subtype from
- * automatic compaction paths.
- */
+/** 用户命令或模型工具发起的压缩失败。自动压缩争用同一会话锁时也可能抛出 `busy`。 */
 export class ManualCompactionError extends Error {
   override readonly name = 'ManualCompactionError'
 
+  /** 区分摘要窗口不足和其他摘要失败，供调用方给出重试建议，无需展示提供方的原始错误。 */
+  get contextWindowExceeded(): boolean {
+    return this.code === 'summary' && this.cause instanceof LlmError && this.cause.code === CONTEXT_WINDOW_EXCEEDED_CODE
+  }
+
   /**
-   * Create one classified compaction failure.
-   * @param code - stable failure class; `busy` may originate from any compaction entry path.
-   * @param message - backend diagnostic retained as the Error message.
-   * @param options - optional original failure.
+   * @param code - 稳定的失败分类。
+   * @param message - 压缩后端的诊断信息。
+   * @param options - 可选的原始错误。
    */
   constructor(
     readonly code: ManualCompactionErrorCode,

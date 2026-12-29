@@ -91,7 +91,8 @@ class OverflowRecoveryAdapter extends LlmAdapter {
       provider,
       id: model,
       name: model,
-      context: { contextWindow: 128 },
+      // 完整历史超过窗口，但仍能放下摘要指令、部分旧历史及生成预算。
+      context: { contextWindow: 2_048 },
     })
   }
 

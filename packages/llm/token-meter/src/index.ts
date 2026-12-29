@@ -36,7 +36,7 @@ interface ReplayState {
   header: EpochHeader | undefined
   surface: TokenSurfaceNode[]
   surfaceTokens: number
-  stepStart: { turn: number; step: number; surfaceTokens: number } | undefined
+  stepStart: { turn: number; step: number } | undefined
   anchor: MeasurementAnchor | undefined
 }
 
@@ -200,7 +200,7 @@ export class TokenMeter extends Service {
             `token meter: step/start at seq ${event.seq} arrived before turn ${state.stepStart.turn}/step ${state.stepStart.step} ended`,
           )
         }
-        nextStepStart = { ...event.data, surfaceTokens: state.surfaceTokens }
+        nextStepStart = event.data
         break
       case 'step/end':
         if (state.stepStart === undefined
@@ -226,7 +226,8 @@ export class TokenMeter extends Service {
         throw new Error(`token meter: assistant/message at seq ${event.seq} has no matching step/start event`)
       }
 
-      // assistant/message is surface-mandatory at every append/seed boundary.
+      // 助手消息必定在表层。步骤开始后才接纳本轮输入，重试还可能替换历史，
+      // 因此已计入用量的请求以助手消息落地前的表层为准。
       // oxlint-disable-next-line typescript/no-non-null-assertion
       const eventTokens = surface!.tokens
       if (event.data.usage !== undefined && nextHeader !== undefined) {
@@ -235,20 +236,19 @@ export class TokenMeter extends Service {
           event,
           eventTokens,
         )
-        const anchorSurfaceTokens = stepStart.surfaceTokens + providerAssistantTokens
+        const anchorSurfaceTokens = state.surfaceTokens + providerAssistantTokens
         const providerTokens = usageTokens(event.data.usage)
         const estimatedAnchorTokens = estimateHeader(nextHeader) + anchorSurfaceTokens
         nextAnchor = {
           header: nextHeader,
           surfaceTokens: anchorSurfaceTokens,
-          // Signed heuristic deltas remain conservative only from an anchor
-          // that is at least as large as the matching full heuristic price.
+          // 只有提供方用量不低于完整估算时，后续按估算值扣减才不会低估压力。
           baseline: providerTokens >= estimatedAnchorTokens
             ? { kind: 'usage', tokens: providerTokens, usage: event.data.usage }
             : { kind: 'estimated', tokens: estimatedAnchorTokens },
         }
       } else {
-        const anchorSurfaceTokens = stepStart.surfaceTokens + eventTokens
+        const anchorSurfaceTokens = state.surfaceTokens + eventTokens
         nextAnchor = {
           header: nextHeader,
           surfaceTokens: anchorSurfaceTokens,
