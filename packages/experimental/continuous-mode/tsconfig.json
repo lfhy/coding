@@ -32,6 +32,12 @@
       "path": "../../util/home-paths"
     },
     {
+      "path": "../../llm/llm"
+    },
+    {
+      "path": "../../subagent/subagent"
+    },
+    {
       "path": "../../core/system-prompt"
     },
     {

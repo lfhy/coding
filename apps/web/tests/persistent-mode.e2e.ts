@@ -1,0 +1,189 @@
+/** 从真实滑轨进入持续模式。仅模型输出由本地脚本提供，目标、调度、子会话和权限均走正式组合。 */
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+import { expect, it } from 'vitest'
+import { CallId, LlmAdapter, ReasoningEffortId, type GenerateOptions, type StreamChunk } from 'coding-llm'
+import { SessionId, type Session } from 'coding-session'
+import type { GoalView } from 'coding-goal'
+import { foldSubagentDescriptor } from 'coding-subagent'
+import { assertFixtureInventory, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
+import { connectFreshWorkspaceZh } from './support.ts'
+
+const snapshots = fileURLToPath(new URL('./snapshots/persistent-mode', import.meta.url))
+const mode = webSnapshotMode()
+const route = { provider: 'persistent-fixture', model: 'review-model' }
+
+function* text(value: string): Generator<StreamChunk> {
+  yield { type: 'block-start', index: 0, blockType: 'text' }
+  yield { type: 'block-end', index: 0, block: { type: 'text', text: value } }
+  yield { type: 'finish', reason: { kind: 'stop' } }
+}
+
+function* call(number: number, name: string, args: object): Generator<StreamChunk> {
+  const id = CallId(`persistent-${number}`)
+  const payload = JSON.stringify(args)
+  yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+  yield { type: 'tool-call-delta', index: 0, name, id, argumentsDelta: payload }
+  yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: payload } }
+  yield { type: 'finish', reason: { kind: 'tool-calls' } }
+}
+
+class PersistentAdapter extends LlmAdapter {
+  readonly main: GenerateOptions[] = []
+  readonly reviews: GenerateOptions[] = []
+  readonly inspections: string[] = []
+  currentGoal: () => GoalView | undefined = () => undefined
+
+  constructor(readonly sample: string) { super() }
+
+  override providerInfo(provider: string) { return { id: provider, name: '本地验收' } }
+  override listModels(provider: string) { return Promise.resolve([{ provider, id: route.model, name: '验收模型' }]) }
+  override resolveModel(provider: string, model: string) {
+    return Promise.resolve({
+      provider, id: model, name: '验收模型',
+      reasoning: {
+        efforts: ['low', 'high', 'ultra'].map(id => ({ id: ReasoningEffortId(id), name: id })),
+        defaultEffort: ReasoningEffortId('low'),
+      },
+    })
+  }
+
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    const review = options.messages.some(message => message.source.kind === 'plugin'
+      && message.source.plugin === 'coding-continuous-mode' && message.source.form === 'notice'
+      && message.source.summary === '独立质量复核')
+    if (review) {
+      const read = options.messages.find(message => message.source.kind === 'tool')
+      if (!read) {
+        this.reviews.push(options)
+        yield* call(this.reviews.length, 'read', { file_path: this.sample })
+        return
+      }
+      this.inspections.push(JSON.stringify(read.content))
+      const revise = this.reviews.length === 1
+      yield* text(JSON.stringify({
+        verdict: revise ? 'revise' : 'pass', summary: '核对测试记录', issues: revise ? ['补查第二行'] : [],
+        evidence: ['已核对样本'], improvements: [], innovations: [],
+      }))
+      return
+    }
+    const step = this.main.push(options)
+    if (step === 1) yield* text('简短回答')
+    else if (step === 2) yield* call(step, 'create_goal', { objective: '核验两行样本，给出完整报告', max_goal_rounds: 4 })
+    else if (step === 3) yield* text('开始核对样本')
+    else if (step === 4 || step === 7) yield* call(step, 'get_goal', {})
+    else if (step === 5 || step === 8) {
+      const goal = this.currentGoal()
+      if (!goal) throw new Error('找不到待完成目标')
+      yield* call(step, 'update_goal', { goal_id: goal.id, revision: goal.revision, action: 'complete' })
+    } else if (step === 6 || step === 9) yield* text(step === 6 ? '初次交付说明' : '整改交付说明')
+    else if (step === 10) yield* text('最终复核已收到')
+    else throw new Error('验收流程发生意外续跑')
+  }
+}
+
+it.skipIf(mode === 'record')('持续模式按任务建目标，独立复核要求整改后再验收并恢复推理档位', async () => {
+  const scaffold = await launchWebScaffold({ defaultModel: route, localePreference: 'zh' })
+  const browser = await chromium.launch()
+  try {
+    const adapter = new PersistentAdapter(join(scaffold.workspaceCwd, 'workspace', 'sample.txt'))
+    const ctx = scaffold.ctx
+    ctx.effect(() => ctx.llm.registerAdapter([route.provider], adapter), '持续模式本地验收')
+    const policies = new Set<string>()
+    ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+      const result = await next()
+      const policy = result.sections.find(section => section.name === 'continuous-mode:policy')?.text
+      if (policy) policies.add(policy)
+      return result
+    })
+    const children: Session[] = []
+    ctx.on('session/event', (session, event) => {
+      if (event.type === 'turn/start' && session.header.origin === 'subagent') children.push(session)
+    })
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' })
+    const consoleLog = watchConsole(page)
+    await page.goto(scaffold.baseUrl)
+    await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
+    await writeFile(adapter.sample, 'sample-A: 136\nsample-B: 208\n')
+    const trigger = page.getByRole('button', { name: /^选择模型，当前 验收模型/ })
+    await trigger.click()
+    const slider = page.getByRole('slider', { name: '调整推理等级' })
+    await expect.poll(() => slider.getAttribute('aria-valuetext')).toBe('low')
+    const toggle = page.waitForResponse(r => r.url().endsWith('/continuous-mode/api-v2/toggle'))
+    await slider.press('End')
+    const state = (await (await toggle).json() as { state: { sessionId: string } }).state
+    expect(state).toMatchObject({ enabled: true, waiting: true, elapsedMs: 0, goal: null })
+    await expect.poll(() => slider.getAttribute('title')).toContain('等待创建目标')
+    const id = SessionId(state.sessionId)
+    const agent = ctx.agents.get(id)
+    if (!agent) throw new Error('当前会话尚未加载')
+    adapter.currentGoal = () => ctx.goals.get(agent)
+    const status = async () => {
+      const response = await page.request.get(`${scaffold.baseUrl}/continuous-mode/api-v2/status?sessionId=${encodeURIComponent(id)}`)
+      return (await response.json() as { state: unknown }).state
+    }
+
+    await page.keyboard.press('Escape')
+    const input = page.locator('textarea:visible:enabled').first()
+    await input.fill('简单问好')
+    await input.press('Enter')
+    await page.getByText('简短回答', { exact: true }).waitFor()
+    await agent.whenIdle()
+    expect(adapter.main[0]?.system).toContain('autonomous objective setup')
+    expect(adapter.main[0]?.tools?.some(tool => tool.name === 'create_goal')).toBe(true)
+    expect(adapter.main[0]?.reasoningEffort).toBe('ultra')
+    expect(await status()).toMatchObject({ enabled: true, waiting: true, goal: null, reasoningBoosted: true })
+
+    await input.fill('检查两行样本，按复核意见整改并重新验收')
+    await input.press('Enter')
+    await page.getByText('最终复核已收到', { exact: true }).waitFor({ timeout: 20_000 })
+    await agent.whenIdle()
+    expect(await status()).toMatchObject({ enabled: false, waiting: false, lastStop: { reason: 'verified-pass' } })
+    const events = agent.session.events
+    expect(events.filter(e => e.type === 'goal/change').map(e => e.data.operation))
+      .toEqual(['create', 'complete', 'create', 'complete'])
+    const rounds = events.flatMap(e => e.type === 'user/message' && e.data.source.kind === 'goal' ? [e.data.source] : [])
+    expect(rounds.map(r => r.round)).toEqual([1, 1])
+    expect(rounds[0]?.goalId).not.toBe(rounds[1]?.goalId)
+    expect(events.filter(e => e.type === 'user/message' && e.data.source.kind === 'user')).toHaveLength(2)
+    expect(events.some(e => e.type === 'user/message' && e.data.source.kind === 'plugin'
+      && e.data.source.plugin === 'coding-continuous-mode' && e.data.source.form === 'notice')).toBe(true)
+    expect(JSON.stringify(adapter.main[6]?.messages)).toContain('补查第二行')
+    expect(adapter.reviews).toHaveLength(2)
+    expect(adapter.inspections).toHaveLength(2)
+    for (const result of adapter.inspections) {
+      expect(result).toContain('sample-A: 136')
+      expect(result).toContain('sample-B: 208')
+    }
+    expect(JSON.stringify(adapter.reviews[0]?.messages)).toContain('初次交付说明')
+    expect(JSON.stringify(adapter.reviews[1]?.messages)).toContain('整改交付说明')
+    expect(children).toHaveLength(2)
+    expect(children[0]?.id).not.toBe(children[1]?.id)
+    for (const child of children) {
+      expect(foldSubagentDescriptor(child.events)).toMatchObject({ mode: 'one-shot', provider: 'continuous-mode' })
+      expect(child.header.parentSession).toBe(id)
+      expect(child.events.some(e => e.type === 'sandbox/mode' && e.data.mode === 'read-only')).toBe(true)
+      expect(child.events.some(e => e.type === 'approval/policy' && e.data.policy === 'never')).toBe(true)
+    }
+    for (const request of adapter.reviews) {
+      expect(request.reasoningEffort).toBe('ultra')
+      expect(request.tools?.map(tool => tool.name).sort()).toEqual(['bash', 'glob', 'grep', 'read', 'read_image'])
+      expect(request.system).not.toContain('Persistent quality mode')
+    }
+    expect(adapter.main.at(-1)?.reasoningEffort).toBe('low')
+    expect(adapter.main.at(-1)?.system).not.toContain('Persistent quality mode')
+    await expect.poll(() => trigger.textContent(), { timeout: 10_000 }).toContain('low')
+    expect(consoleLog.pageErrors).toEqual([])
+    // 只固定实际发给模型的阶段指令，避免录入工作目录、目标标识和其他预设的提示词。
+    expect(policies.size).toBe(3)
+    for (const policy of policies) expect(adapter.main.some(request => request.system?.includes(policy))).toBe(true)
+    if (mode === 'refresh') await mkdir(snapshots, { recursive: true })
+    await compareOrRefreshGolden(join(snapshots, 'system-prompt.expected.md'), [...policies].join('\n\n'), mode)
+    await assertFixtureInventory(snapshots, ['system-prompt.expected.md'])
+  } finally {
+    await browser.close()
+    await scaffold.close()
+  }
+}, 90_000)

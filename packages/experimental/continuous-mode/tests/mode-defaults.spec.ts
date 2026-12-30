@@ -1,6 +1,9 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import { installModelSelection, type ModelSelectionRef } from 'coding-agent'
+import { ReasoningEffortId } from 'coding-llm'
 import { Session, SessionId } from 'coding-session'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ContinuousModeService } from '../src/index.ts'
@@ -9,9 +12,13 @@ async function fixture() {
   const stateDir = await mkdtemp(join(tmpdir(), 'coding-mode-defaults-'))
   const stateFile = join(stateDir, 'state.json')
   const warn = vi.fn()
+  const resolveModelInfo = vi.fn(async () => ({
+    reasoning: { efforts: [{ id: 'low' }, { id: 'high' }, { id: 'ultra' }], defaultEffort: 'low' },
+  }))
   const agents = new Map<string, { id: string; session: Session }>()
   const ctx = {
     agents: { get: (id: string) => agents.get(id), create: vi.fn() },
+    llm: { resolveModelInfo },
     goals: { get: () => undefined },
     systemPrompt: { section: () => () => {} },
     tools: { register: () => () => {} },
@@ -35,10 +42,58 @@ async function fixture() {
     service.trackBlank(agent)
     return agent
   }
-  return { open, start, stateFile, warn }
+  return { open, start, stateFile, warn, resolveModelInfo }
+}
+
+function attachSelection(agent: { id: string }): ModelSelectionRef {
+  const ctx = new Context()
+  const selection: ModelSelectionRef = {
+    current: { provider: 'local', model: 'demo', reasoningEffort: ReasoningEffortId('high') },
+    assembled: undefined,
+  }
+  Object.assign(agent, { ctx })
+  installModelSelection(ctx, selection)
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  return selection
 }
 
 describe('新会话的模式偏好', () => {
+  it('手动退出恢复提档前的明确选择，用户中途调档后不再覆盖', async () => {
+    const { open, start } = await fixture()
+    const service = await start()
+    const agent = open(service, 'effort')
+    const selection = attachSelection(agent)
+    await service.setEnabled(agent.id, true)
+    expect(selection.current?.reasoningEffort).toBe('high')
+    await service.claimModes({ agent, turn: 1, message: { source: { kind: 'user' } } })
+    expect(selection.current?.reasoningEffort).toBe('ultra')
+    await service.setEnabled(agent.id, false)
+    expect(selection.current?.reasoningEffort).toBe('high')
+    await service.setEnabled(agent.id, true)
+    selection.current = { ...selection.current!, reasoningEffort: ReasoningEffortId('low') }
+    await service.enqueueReconcile(agent)
+    await service.setEnabled(agent.id, false)
+    expect(selection.current?.reasoningEffort).toBe('low')
+  })
+
+  it('异步获取推理档位期间切换模型，旧模型的返回值不能覆盖新路由', async () => {
+    const { open, start, resolveModelInfo } = await fixture()
+    const service = await start()
+    const agent = open(service, 'switched')
+    const selection = attachSelection(agent)
+    const reading = Promise.withResolvers<Awaited<ReturnType<typeof resolveModelInfo>>>()
+    resolveModelInfo.mockImplementationOnce(() => reading.promise)
+    await service.setEnabled(agent.id, true)
+    const entering = service.claimModes({ agent, turn: 1, message: { source: { kind: 'user' } } })
+    await vi.waitFor(() => { expect(resolveModelInfo).toHaveBeenCalledOnce() })
+    selection.current = { provider: 'other', model: 'next' }
+    reading.resolve({ reasoning: { efforts: [{ id: 'ultra' }], defaultEffort: 'ultra' } })
+    await entering
+    expect((await service.status(agent.id)).reasoningBoosted).toBe(false)
+    await service.setEnabled(agent.id, false)
+    expect(selection.current).toEqual({ provider: 'other', model: 'next' })
+  })
+
   it('复用空白会话时沿用最近的手动选择，首条输入前不启动任务或固化闪电', async () => {
     const { open, start, stateFile } = await fixture()
     const service = await start()

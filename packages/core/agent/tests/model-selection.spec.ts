@@ -4,6 +4,7 @@ import SystemPrompt from 'coding-system-prompt'
 import {
   agentEvents,
   installModelSelection,
+  modelSelectionFor,
   type Agent,
   type ModelSelectionRef,
 } from '../src/index.ts'
@@ -15,6 +16,7 @@ describe('installModelSelection()', () => {
     await ctx.plugin(SystemPrompt)
     const selection: ModelSelectionRef = { current: undefined, assembled: undefined }
     const dispose = installModelSelection(ctx, selection)
+    expect(modelSelectionFor(ctx)).toBe(selection)
     const agent = {} as Agent
     const seed: LlmCallConfig = { provider: 'seed', model: 'seed', temperature: 0.2 }
     const signal = new AbortController().signal
@@ -52,10 +54,26 @@ describe('installModelSelection()', () => {
     )).resolves.toEqual({ provider: 'beta', model: 'b1', temperature: 0.2 })
 
     dispose()
+    expect(modelSelectionFor(ctx)).toBeUndefined()
     expect((await ctx.systemPrompt.assemble()).variables).toEqual({})
     await expect(agentEvents(ctx, agent).waterfall(
       'agent/request', { turn: 2, step: 0, signal }, () => Promise.resolve(seed),
     )).resolves.toBe(seed)
     await ctx.fiber.dispose()
+  })
+
+  it('会话销毁后不再暴露模型选择，不影响其他会话的选择', async () => {
+    const first = new Context()
+    const second = new Context()
+    const make = (): ModelSelectionRef => ({ current: { provider: 'fixture', model: 'a' }, assembled: undefined })
+    installModelSelection(first, make())
+    installModelSelection(second, make())
+    const ref = modelSelectionFor(first)!
+    ref.current = { ...ref.current!, reasoningEffort: ReasoningEffortId('max') }
+    expect(modelSelectionFor(second)?.current?.reasoningEffort).toBeUndefined()
+    await first.fiber.dispose()
+    expect(modelSelectionFor(first)).toBeUndefined()
+    expect(modelSelectionFor(second)?.current?.model).toBe('a')
+    await second.fiber.dispose()
   })
 })

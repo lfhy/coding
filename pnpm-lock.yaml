@@ -5989,9 +5989,15 @@ importers:
       coding-invariants:
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
+      coding-llm:
+        specifier: workspace:^
+        version: link:../../llm/llm
       coding-session:
         specifier: workspace:^
         version: link:../../core/session
+      coding-subagent:
+        specifier: workspace:^
+        version: link:../../subagent/subagent
       coding-system-prompt:
         specifier: workspace:^
         version: link:../../core/system-prompt

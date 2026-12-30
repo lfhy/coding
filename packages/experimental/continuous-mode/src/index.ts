@@ -5,7 +5,13 @@ import { createHash, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
+import { foldAgentExecutionTarget, installModelSelection, modelSelectionFor } from 'coding-agent'
 import { resolveDshHome } from 'coding-home-paths'
+import { createUserMessage } from 'coding-llm'
+import {
+  appendDelegatedPolicyOverrides, applyChildComposition, childSessionMeta, resolveChildAgentOptions,
+  resolveChildDepth, seedDescriptorTurn, snapshotSubagentDescriptor,
+} from 'coding-subagent'
 import { FAST_MODE_PROMPT, FastMode } from './fast-mode.ts'
 
 export const name = 'coding-continuous-mode'
@@ -66,23 +72,11 @@ const AUDIT_OBJECTIVE_PREFIX = '独立复查与打磨：'
 const REWORK_OBJECTIVE_PREFIX = '复核整改：'
 const REWORK_MARKER = '\n\n【独立复核未通过，整改要求】\n'
 const AUTO_ENABLE_TOOL = 'continuous_mode_enable'
-// Reviewers inherit read tools, with shell execution confined to the pinned
-// read-only sandbox. Every approval is denied deterministically. Direct file
-// editors, desktop control and delegation remain unavailable. Deny names are
-// accepted by tools.restrict() even when a tool is not registered.
 const REVIEWER_LABEL = '独立质量复核'
 const REVIEWER_PROVIDER = 'continuous-mode'
-const REVIEWER_DESCRIPTOR_VERSION = 3
-const REVIEWER_CATALOG_VERSION = 1
-const REVIEWER_DENIED_TOOLS = Object.freeze([
-  'write', 'edit', 'apply_patch', 'delete_file', 'move_file',
-  'cua_run_code',
-  'subagent', 'subagent_fork', 'workflow', 'send_message',
-  'team_task_create', 'team_task_update', 'team_task_delete', 'team_task_reassign',
-  'create_goal', 'update_goal', 'continuous_mode_enable', 'todo_write',
-  'plugin_manager', 'plugin_market', 'skill', 'present',
-  'purge_apply', 'purge_revert', 'schedule_create', 'schedule_edit',
-])
+// 只允许复核者继承当前预设实际提供的检查工具，新增写入、委派和浏览器工具不会自动获得授权。
+const REVIEWER_INSPECTION_TOOLS = ['read', 'read_image', 'glob', 'grep', 'bash']
+
 const NATIVE_REVIEW_LIMITS = Object.freeze({
   maxIterations: 48,
   maxWallMinutes: 1440,
@@ -210,13 +204,12 @@ function latestHumanRequest(session, fallback) {
   return fallback.slice(0, 6000)
 }
 
-function reviewUserMessage(text) {
-  return {
-    id: `msg-${randomUUID().replace(/-/g, '')}`,
-    role: 'user',
+// 复核委托和回执是系统通知，不能冒充真人指令或取得建目标的权限。
+function reviewMessage(text, summary) {
+  return createUserMessage({
     content: [{ type: 'text', text }],
-    source: { kind: 'user' },
-  }
+    source: { kind: 'plugin', plugin: name, form: 'notice', summary },
+  })
 }
 
 function reviewOutcomeNotice(review, reason, detail) {
@@ -372,14 +365,14 @@ const AUTO_ENABLE_POLICY = [
   '- The objective must state the durable outcome, important constraints and what a high-quality finished result means. Do not paste a vague or generic objective.',
 ].join('\n')
 
-const TEAM_COLLAB_POLICY = '- Native Agent Teams collaboration is part of Persistent mode and remains ON for this session. For substantial work, use the shared team task board: record concrete deliverables, ownership, dependencies, write scopes and acceptance criteria; give independent review or verification items to fresh-context subagents, ask them to return evidence-backed findings, then track fixes and re-checks to completion. The root agent remains accountable for the final result. Do not create subagents or tasks merely for ceremony; small work can be done directly.'
+const TEAM_COLLAB_POLICY = '- For substantial work, use a shared team task board if this session provides one. Record concrete deliverables, ownership, dependencies, write scopes and acceptance criteria; give independent review or verification items to fresh-context subagents, ask them to return evidence-backed findings, then track fixes and re-checks to completion. The root agent remains accountable for the final result. Do not create subagents or tasks merely for ceremony; small work can be done directly.'
 
 const SETUP_POLICY = [
   '## Persistent quality mode — autonomous objective setup (ON, no goal yet)',
   '',
   'The user explicitly enabled Persistent quality mode, but there is no managed native goal yet. The plugin intentionally does not turn each user sentence into a goal. You decide whether sustained work is wanted and author the goal yourself.',
   '',
-  '- During this direct human turn, read the recent conversation and the user\'s latest input as a whole. Infer the real durable outcome, constraints, quality bar and what "finished" should mean. When the user is asking for substantive work, use the native create_goal tool before ending this turn to create exactly ONE goal.',
+  '- During this direct human turn, read the recent conversation and the user\'s latest input as a whole. Infer the real durable outcome, constraints, quality bar and what "finished" should mean. For a clear substantive task, call create_goal once before starting the substantive work, using the objective you author. Tool calls alone do not start automatic continuation.',
   '- Write the objective in your own words as a clear, outcome-focused brief that captures the real intent and the quality expected. Do not copy the raw user message, do not turn an aside or clarification into a goal, and do not write a generic meta-goal such as "set a goal" or "do your best".',
   '- If the message is only casual conversation or a quick informational question, do not create a goal; answer it normally and leave Persistent mode ON, waiting. If a work request is too underspecified to define a sensible outcome, ask a focused clarifying question instead of inventing a goal.',
   '- Once you create the goal, the native goal round driver automatically sends another work round whenever the agent becomes idle, provided the goal stays active and armed. Each round is another deep-work cycle.',
@@ -419,7 +412,7 @@ const AUDIT_POLICY = [
   '1. RECONSTRUCT THE ACCEPTANCE CONTRACT. Recover the original request, constraints, explicit preferences and examples, plus any important implied expectations. Write a compact acceptance checklist whose items can each be proved with concrete evidence. Include, where relevant: correctness and edge cases; interaction and visual hierarchy; alignment, spacing, contrast, typography, overflow and motion; accessibility; consistency with the surrounding product; maintainability and documentation.',
   '2. INSPECT REAL OUTPUTS FIRST. Read the actual changed artifacts, then run them and inspect the real result: screenshots or renders for visual work, the real interactive flow for UI (including hover, drag, focus, keyboard, reduced-motion and dark/light themes when relevant), actual output samples for data or document work, and fresh exit codes plus the relevant portions of logs for code. Source code, a successful write, or an earlier narrator summary is not proof that the delivered experience is right.',
   '3. GET AN INDEPENDENT VIEW. When the native `subagent` tool is available, start a genuinely fresh-context reviewer with `subagent` (not `subagent_fork`, which inherits your conclusions). Give it only the original user brief, acceptance criteria, artifact locations and how to run or inspect them; do not tell it what you concluded or where you think it is already good. Ask for a concise list of material defects and polish gaps, each with concrete evidence and a user-impact severity. Verify its findings yourself; discard false positives rather than following them blindly. If no fresh reviewer is available, restart from raw outputs and deliberately argue against your own implementation.',
-  '- USE THE SHARED TEAM BOARD. Persistent mode keeps native Agent Teams ON for this session. Put audit assignments, reviewer findings, fix tasks and re-verification evidence on the shared team task board; use fresh-context subagents for independent checks where available, and make the lead verify each finding before changing code. If a team tool is unavailable, keep the same evidence loop directly.',
+  '- If a shared team task board is available, put audit assignments, reviewer findings, fix tasks and re-verification evidence there. Use fresh-context subagents for independent checks where available, and make the lead verify each finding before changing code. If a team tool is unavailable, keep the same evidence loop directly.',
   '4. MAKE COMPARISONS AND RANK FINDINGS. For aesthetic or interaction work, compare at least two concrete candidates or before/after variants using the actual rendered result against the acceptance checklist rather than imagination. Rank findings: P0 broken/incorrect or misleading; P1 materially affects the core task, comprehension, usability, accessibility or requested fidelity; P2 worthwhile polish that clearly improves the experience; P3 speculation or subjective nitpick. Fix every P0/P1 and worthwhile P2. Explain or drop weak findings instead of churning files.',
   '5. FIX, THEN RE-VERIFY THE SAME EVIDENCE. After each meaningful change, rerun the affected checks and inspect the new screenshot, interaction, output or log. Update the checklist and keep evidence for the final report. A passing unit test does not prove visual or interaction quality; a passing happy path does not prove edge cases. Check regressions in adjacent behavior and keep changes focused.',
   '6. STOP ON EVIDENCE, NOT EXHAUSTION. Use another native goal round whenever a material issue or credible unverified risk remains. Complete this audit goal only when every checklist item is backed by fresh evidence, all material findings are fixed and re-verified, and no substantial improvement remains worth the user\'s time. If the work already meets the bar, prove that with concrete fresh evidence and finish without busywork. Completing the audit ends this persistent-mode session and restores settings automatically.',
@@ -436,21 +429,6 @@ const REVIEW_GATE_POLICY = [
   '- A PASS verdict ends Persistent quality mode. A REVISE verdict creates a new rework goal and returns the concrete findings to you for evidence-backed fixes and re-verification.',
   '- Any new user message is a binding constraint. It marks this review snapshot stale, so even a PASS cannot end the mode until the new request has been incorporated and checked.',
 ].join('\n')
-
-const EFFORT_RANK = new Map([
-  ['off', 0],
-  ['none', 0],
-  ['minimal', 1],
-  ['low', 2],
-  ['medium', 3],
-  ['high', 4],
-  ['xhigh', 5],
-  ['max', 6],
-])
-
-function effortRank(effort) {
-  return effort == null ? -1 : EFFORT_RANK.get(String(effort).toLowerCase()) ?? -1
-}
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -1039,22 +1017,12 @@ export class ContinuousModeService {
       let reviewer = run.reviewer
       if (!reviewer) {
         const sessionId = `quality-review-${randomUUID().replace(/-/g, '').slice(0, 20)}`
-        const model = typeof agent?.model?.current === 'function' ? agent.model.current() : undefined
-        const createdOptions = { ...(agent?.options ?? {}) }
-        delete createdOptions.provider
-        delete createdOptions.model
-        delete createdOptions.reasoningEffort
-        const agentOptions = { ...createdOptions, ...(model ?? {}), subagentDepth: 1 }
-        let composedPreset
-        try {
-          composedPreset = this.ctx?.get?.('agentPresets')?.composedPreset?.(agent.ctx)
-        } catch {}
-        const meta = {
-          ...(typeof composedPreset === 'string' && composedPreset ? { agentPreset: composedPreset } : {}),
-          parentSession: agent.id,
-          origin: 'subagent',
-          delegationDepth: 1,
-        }
+        // 复核沿用当前会话已选择的路由，不沿用创建会话时可能已切换掉的模型。
+        const model = modelSelectionFor(agent.ctx)?.current
+        const depth = resolveChildDepth(agent, 1)
+        const meta = childSessionMeta(agent, depth, 0)
+        const agentOptions = resolveChildAgentOptions(agent, model && { provider: model.provider, model: model.model }, depth)
+        const descriptor = snapshotSubagentDescriptor({ mode: 'one-shot', provider: REVIEWER_PROVIDER, label: REVIEWER_LABEL })
         let verificationWorkspace
         let createdHandle
         let createPromise
@@ -1065,31 +1033,16 @@ export class ContinuousModeService {
             sessionId,
             meta,
             agentOptions,
-            // DSH 0.3 rc4 treats setup(ctx, child) as the unpublished commit:
-            // descriptor and inherited sandbox policy must be durable before
-            // the child can publish or start its first turn.
-            setup: async (childCtx, child) => {
-              const presets = childCtx?.get?.('agentPresets')
-              if (typeof presets?.composeFrom === 'function') {
-                await presets.composeFrom(childCtx, agent.ctx)
-              }
-              const tools = childCtx?.tools ?? childCtx?.get?.('tools')
-              if (typeof tools?.restrict !== 'function') {
-                throw new Error('reviewer tool restriction is unavailable')
-              }
-              tools.restrict({ deny: [...REVIEWER_DENIED_TOOLS] })
-              const reviewerSession = child?.session
-              if (typeof reviewerSession?.append !== 'function') {
-                throw new Error('reviewer descriptor and sandbox policy cannot be recorded')
-              }
-              reviewerSession.append('subagent/descriptor', {
-                version: REVIEWER_DESCRIPTOR_VERSION,
-                mode: 'one-shot',
-                provider: REVIEWER_PROVIDER,
-                label: REVIEWER_LABEL,
-              })
-              reviewerSession.append('sandbox/mode', { mode: 'read-only', source: 'delegation' })
-              reviewerSession.append('approval/policy', { policy: 'never', source: 'delegation' })
+            seed: seedDescriptorTurn(sessionId, undefined, descriptor),
+            setup: (childCtx) => {
+              const child = childCtx.agent
+              appendDelegatedPolicyOverrides(child.session, { sandboxMode: 'read-only', approvalPolicy: 'never' })
+              applyChildComposition(childCtx, agent, {})
+              const tools = childCtx.tools
+              const allow = REVIEWER_INSPECTION_TOOLS.filter(tool => tools.get(tool, child) !== undefined)
+              tools.restrict({ allow })
+              tools.presentAs('native')
+              if (model) installModelSelection(childCtx, { current: { ...model }, assembled: undefined })
             },
           }))
           const timeout = new Promise((_, reject) => {
@@ -1125,26 +1078,10 @@ export class ContinuousModeService {
           }
           const reviewerSession = createdHandle?.agent?.session
           const childId = reviewerSession?.header?.id ?? createdHandle?.agent?.id ?? sessionId
-          const childCreatedAt = reviewerSession?.header?.createdAt
-          if (!Number.isFinite(childCreatedAt)) {
-            await this.cleanupReviewer(createdHandle, childId, verificationWorkspace)
-            throw new Error('reviewer header has no durable creation timestamp')
-          }
+          // 子会话的 parentSession 与受支持的 descriptor 已提供目录关系。
           try {
-            const titleService = this.ctx?.get?.('sessionTitle')
-            if (typeof titleService?.rename === 'function') {
-              await titleService.rename(reviewerSession, REVIEWER_LABEL)
-            }
-            if (typeof agent?.session?.append !== 'function') {
-              throw new Error('parent session cannot register reviewer catalog entry')
-            }
-            agent.session.append('subagent/catalog', {
-              version: REVIEWER_CATALOG_VERSION,
-              childId,
-              childCreatedAt,
-              mode: 'one-shot',
-              label: REVIEWER_LABEL,
-            })
+            const titleService = this.ctx.get('sessionTitle')
+            if (titleService) await titleService.rename(reviewerSession, REVIEWER_LABEL)
           } catch (error) {
             await this.cleanupReviewer(createdHandle, childId, verificationWorkspace)
             throw error
@@ -1184,7 +1121,7 @@ export class ContinuousModeService {
       })
       const idle = Promise.resolve()
         .then(() => {
-          handle.agent.followup(reviewUserMessage(prompt))
+          handle.agent.followup(reviewMessage(prompt, REVIEWER_LABEL))
           submitted = true
         })
         .then(() => handle.agent.whenIdle())
@@ -1246,7 +1183,8 @@ export class ContinuousModeService {
       return
     }
     try {
-      await deliver(reviewUserMessage(reviewOutcomeNotice(rec.lastReview, reason, detail)))
+      await deliver(reviewMessage(reviewOutcomeNotice(rec.lastReview, reason, detail),
+        reason === 'verified-pass' ? '独立复核已通过' : '独立复核已停止'))
       const deliveredStop = this.lastStops.get(agent.id)
       if (deliveredStop) deliveredStop.reviewDelivered = true
     } catch (error) {
@@ -1482,6 +1420,8 @@ export class ContinuousModeService {
       return
     }
     if (rec.reviewing || this.reviewRuns.has(sessionId)) return
+    // 完成工具之后主会话还会生成交付说明，等它进入空闲再将最终报告交给复核者。
+    if (agent.status === 'running') return
 
     const elapsedMs = Date.now() - rec.startedAt
     if (elapsedMs >= this.reviewLimits.maxWallMinutes * 60 * 1000) {
@@ -1500,118 +1440,49 @@ export class ContinuousModeService {
     this.launchBlindReview(agent, rec, goal)
   }
 
-  /**
-   * Persistent mode asks the active model for its deepest supported reasoning
-   * effort while the switch is ON. This only changes per-session selection; it
-   * never edits profile defaults or forces an unsupported effort on a model.
-   */
+  /** 暂时选中模型滑轨的最后一档。只改变当前会话，退出时恢复用户原有选择。 */
   async applyReasoningBoost(agent, rec) {
-    const model = agent?.model
-    if (!rec || !model || typeof model.current !== 'function' || typeof model.select !== 'function') return
-    let current
-    try {
-      current = model.current()
-    } catch {
-      return
-    }
-    if (!current?.provider || !current?.model) return
-
-    if (rec.effortRestore) {
-      const saved = rec.effortRestore
-      if (current.provider !== saved.provider || current.model !== saved.model) return
-      if (current.reasoningEffort === saved.target) return
-      try {
-        model.select({ provider: current.provider, model: current.model, reasoningEffort: saved.target })
-      } catch (error) {
-        this.logger.warn?.(`[continuous-mode] could not reapply reasoning effort: ${errorText(error)}`)
-      }
-      return
-    }
-    if (rec.effortChecked) return
-    rec.effortChecked = true
-    if (typeof this.llm?.resolveModelInfo !== 'function') return
-
+    if (rec.effortChecked || !agent?.ctx) return
+    const selection = modelSelectionFor(agent.ctx)
+    const current = selection?.current
+    if (!current || !this.llm || foldAgentExecutionTarget(agent.session.events).kind !== 'native') return
+    const saved = rec.effortRestore
+    if (saved && (current.provider !== saved.provider || current.model !== saved.model)) return
     let info
     try {
       info = await this.llm.resolveModelInfo(current.provider, current.model)
     } catch (error) {
-      this.logger.warn?.(`[continuous-mode] could not inspect reasoning efforts: ${errorText(error)}`)
+      this.logger.warn?.(`[continuous-mode] 无法读取模型推理档位：${errorText(error)}`)
       return
     }
-    // The user may have switched the session OFF or changed model while the
-    // capability lookup was in flight.
-    if (this.disposed || this.records.get(agent.id) !== rec) return
-    let latest
-    try {
-      latest = model.current()
-    } catch {
-      return
-    }
-    if (!latest || latest.provider !== current.provider || latest.model !== current.model) return
-
-    const effortIds = Array.isArray(info?.reasoning?.efforts)
-      ? info.reasoning.efforts
-        .map((item) => typeof item === 'string' ? item : item?.id)
-        .filter((item) => typeof item === 'string' && item.length > 0)
-      : []
-    let target
-    for (const id of effortIds) {
-      if (!target || effortRank(id) > effortRank(target)) target = id
-    }
-    if (!target) return
-    const effective = latest.reasoningEffort ?? info?.reasoning?.defaultEffort ?? effortIds[0]
-    if (effortRank(target) <= effortRank(effective)) return
-
-    const previousEffort = typeof latest.reasoningEffort === 'string' ? latest.reasoningEffort : null
-    try {
-      model.select({ provider: latest.provider, model: latest.model, reasoningEffort: target })
-    } catch (error) {
-      this.logger.warn?.(`[continuous-mode] could not raise reasoning effort: ${errorText(error)}`)
-      return
-    }
-    if (this.disposed || this.records.get(agent.id) !== rec) {
-      // OFF raced with select(). Put the previous effort back if the session is
-      // still on the same route and our boosted value is present.
-      try {
-        const now = model.current()
-        if (now?.provider === latest.provider && now?.model === latest.model && now.reasoningEffort === target) {
-          const undo = { provider: latest.provider, model: latest.model }
-          if (previousEffort !== null) undo.reasoningEffort = previousEffort
-          model.select(undo)
-        }
-      } catch {}
-      return
-    }
-    rec.effortRestore = {
-      provider: latest.provider,
-      model: latest.model,
-      previousEffort,
-      target,
+    // 查询期间用户可以关闭模式、切换模型或调档，迟到的结果不能覆盖新选择。
+    if (this.disposed || this.records.get(agent.id) !== rec || selection !== modelSelectionFor(agent.ctx)) return
+    const latest = selection.current
+    if (latest?.provider !== current.provider || latest.model !== current.model
+      || latest.reasoningEffort !== current.reasoningEffort) return
+    rec.effortChecked = true
+    const target = info.reasoning?.efforts.at(-1)?.id
+    if (!target || target === 'off' || target === 'none') return
+    if (saved && saved.target !== target) return
+    if ((current.reasoningEffort ?? info.reasoning.defaultEffort) === target) return
+    selection.current = { ...current, reasoningEffort: target }
+    rec.effortRestore ??= {
+      provider: current.provider, model: current.model,
+      previousEffort: current.reasoningEffort ?? null, target,
     }
   }
 
+  /** 仅当前路由和档位都仍归本轮提档所有时，才恢复原选择。 */
   restoreReasoning(agent, rec) {
     const saved = rec?.effortRestore
-    if (!saved) return
-    delete rec.effortRestore
-    delete rec.effortChecked
-    const model = agent?.model
-    if (!model || typeof model.current !== 'function' || typeof model.select !== 'function') return
-    try {
-      const current = model.current()
-      // Respect a model/effort the user chose manually while the switch was ON.
-      if (
-        !current
-        || current.provider !== saved.provider
-        || current.model !== saved.model
-        || current.reasoningEffort !== saved.target
-      ) return
-      const selection = { provider: saved.provider, model: saved.model }
-      if (saved.previousEffort !== null) selection.reasoningEffort = saved.previousEffort
-      const result = model.select(selection)
-      if (result && typeof result.catch === 'function') result.catch(() => {})
-    } catch (error) {
-      this.logger.warn?.(`[continuous-mode] could not restore reasoning effort: ${errorText(error)}`)
+    if (!saved || !agent?.ctx) return
+    const selection = modelSelectionFor(agent.ctx)
+    const current = selection?.current
+    if (current?.provider !== saved.provider || current.model !== saved.model
+      || current.reasoningEffort !== saved.target) return
+    selection.current = {
+      provider: saved.provider, model: saved.model,
+      ...saved.previousEffort === null ? {} : { reasoningEffort: saved.previousEffort },
     }
   }
 
@@ -1755,8 +1626,7 @@ export class ContinuousModeService {
     }
     if (goal.phase === 'complete') {
       if (rec.reviewMode === true || rec.reviewing || this.reviewRuns.has(agent.id)) {
-        // Native completion is only a checkpoint now. The fresh-context
-        // reviewer, not the working agent's own "done" signal, owns the exit.
+        // 完成工作目标只表示等待独立复核，验收通过后才退出持续模式。
         this.enqueueReconcile(agent)
         return
       }
@@ -2629,11 +2499,12 @@ export async function apply(ctx, config: ContinuousModeConfig = {}) {
     for (const agent of service.agents.roots()) service.trackBlank(agent)
     webCtx.on('agent/session-start', ({ agent }) => service.trackBlank(agent))
     webCtx.on('agent/inbox/claimed', payload => { service.claimModes(payload) })
-    webCtx.on('agent/pre-step', async ({ agent }, next) => {
+    // 模型选择在提示词组装入口就已固定，等到 pre-step 才准备会错过第一条请求。
+    webCtx.on('system-prompt/assemble', async (_assembly, { agent }, next) => {
       const pending = service.startingModes.get(agent)
       if (pending) await pending
       return next()
-    })
+    }, { prepend: true })
     webCtx.effect(() => webCtx.webServer.register({
       kind: 'prefix',
       path: API_PREFIX,

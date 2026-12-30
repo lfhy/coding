@@ -786,7 +786,7 @@ export interface ContinuousModeConfig {
 }
 ```
 
-Source: [`packages/experimental/continuous-mode/src/index.ts:14`](../packages/experimental/continuous-mode/src/index.ts)
+Source: [`packages/experimental/continuous-mode/src/index.ts:20`](../packages/experimental/continuous-mode/src/index.ts)
 
 <a id="coding-cordis-host-runner"></a>
 

@@ -188,6 +188,7 @@ describe('模型菜单中的持续模式档位', () => {
       method: 'POST', body: JSON.stringify({ sessionId: 's1', enabled: true }),
     }))
     expect(slider()).toBe(input)
+    expect(input.title).toContain('等待创建目标')
     expect(within(menu).queryByText('Max')).toBeNull()
     expect(screen.getByRole('button', { name: /选择模型，当前 .*推理等级 Persistent/ }).textContent)
       .toBe('DeepSeek-V4-FlashPersistent')

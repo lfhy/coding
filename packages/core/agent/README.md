@@ -12,7 +12,7 @@ Agent 接口、注册表、进程本地发起方作用域，以及 `agent/*` 事
 
 `Agent.ctx` 是以该 Agent 为键的作用域上下文。通过它注册的工具、提示词段、变量和监听器只对该 Agent 生效，释放作用域时一并撤销。`agentEvents(ctx, agent)` 同时绑定路由载体和事件主体。通知会调用每个监听器，分别处理同步抛错和 Promise 拒绝。注册表为同一 Agent 的创建与释放复用一个路由载体。
 
-`assembleContextFor(agent)` 创建包含 `agent` 和 `scope` 的组装上下文。[`installModelSelection(agentCtx, selection)`](src/model-selection.ts) 在提示词组装时记录选中的提供方、模型和推理强度，确保同一步骤的提示词变量与实际请求使用同一目标。未选择推理强度时，清除继承值并采用适配器或提供方的默认值。
+`assembleContextFor(agent)` 创建包含 `agent` 和 `scope` 的组装上下文。[`installModelSelection(agentCtx, selection)`](src/model-selection.ts) 在提示词组装时记录选中的提供方、模型和推理强度，确保同一步骤的提示词变量与实际请求使用同一目标。未选择推理强度时，清除继承值并采用适配器或提供方的默认值。 同一 Agent 的策略插件可通过 `modelSelectionFor(agent.ctx)` 读取或替换下一步的会话选择，已组装的步骤和新会话默认值不受影响。释放安装后无法再查询该引用。
 
 `CreateAgentOptions.setup(agentCtx)` 和 `ResumeAgentOptions.setup(agentCtx)` 在 Agent 发布前组装其作用域。只有创建完成后才能驱动 Agent。
 

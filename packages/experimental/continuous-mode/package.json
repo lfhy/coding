@@ -45,7 +45,9 @@
     "coding-goal": "workspace:^",
     "coding-home-paths": "workspace:^",
     "coding-invariants": "workspace:^",
+    "coding-llm": "workspace:^",
     "coding-session": "workspace:^",
+    "coding-subagent": "workspace:^",
     "coding-system-prompt": "workspace:^",
     "coding-tools": "workspace:^",
     "coding-host-webserver": "workspace:^"
@@ -57,7 +59,9 @@
     "coding-goal": "workspace:^",
     "coding-home-paths": "workspace:^",
     "coding-invariants": "workspace:^",
+    "coding-llm": "workspace:^",
     "coding-session": "workspace:^",
+    "coding-subagent": "workspace:^",
     "coding-system-prompt": "workspace:^",
     "coding-tools": "workspace:^",
     "coding-host-webserver": "workspace:^"

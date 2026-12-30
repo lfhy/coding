@@ -1,42 +1,54 @@
 /**
- * Agent-scoped model selection shared by runtime entry points.
+ * 各运行入口共用的 Agent 级模型选择。
  * @module coding-agent/model-selection
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { LlmCallConfig, ReasoningEffortId } from 'coding-llm'
 
-/** Complete provider, model, and optional reasoning effort selected for one live Agent. */
+/** 活跃 Agent 的模型路由与可选推理档位。 */
 export interface ModelSelection {
-  /** Registered provider route. */
+  /** 已注册的提供方路由。 */
   provider: string
-  /** Provider-owned model id. */
+  /** 提供方识别的模型标识。 */
   model: string
-  /** Adapter-owned reasoning effort, or provider/default behavior when absent. */
+  /** 省略时沿用适配器或提供方的默认值。 */
   reasoningEffort?: ReasoningEffortId
 }
 
-/** Mutable model selection plus the value captured for the current step. */
+/** 入口持有的选择，以及进入当前步骤时固定的快照。 */
 export interface ModelSelectionRef {
-  /** Model selected for the next step that enters prompt assembly. */
+  /** 下一次提示词组装时使用的选择。 */
   current: ModelSelection | undefined
-  /** Selection captured when the current step entered prompt assembly. */
+  /** 本次组装已经固定的选择。 */
   assembled: ModelSelection | undefined
 }
 
+const selections = new WeakMap<Context, ModelSelectionRef>()
+
 /**
- * Couple one mutable selection to Agent-scoped prompt assembly and request routing.
- * Prompt assembly snapshots the selected model before delegating, then applies
- * its provider/model pair and effort to request config so a
- * concurrent switch takes effect on a later step instead of splitting the two
- * surfaces. An absent selected effort clears any inherited effort, restoring
- * the selected model's provider/default behavior.
- *
- * @param agentCtx - The selected Agent's scoped context.
- * @param selection - Mutable selection owned by the calling entry point.
- * @returns Disposer for both scoped waterfall listeners.
+ * 获取入口为该 Agent 安装的会话内选择。写入只影响下一次组装，不写入全局偏好。
+ * @param agentCtx 目标 Agent 自身的上下文。
+ * @returns 可替换的当前选择，未安装或已释放时返回 undefined。
+ */
+export function modelSelectionFor(agentCtx: Context): Pick<ModelSelectionRef, 'current'> | undefined {
+  return selections.get(agentCtx)
+}
+
+/**
+ * 将入口持有的选择同时接入提示词和请求。组装前固定选择，避免中途切换令两者不一致。
+ * 选择中没有推理档位时清除继承值，交还适配器默认行为。
+ * @param agentCtx 目标 Agent 自身的上下文。
+ * @param selection 由入口持有并更新的模型选择。
+ * @returns 释放会话内选择及两条监听器。
  */
 export function installModelSelection(agentCtx: Context, selection: ModelSelectionRef): () => void {
+  const release = agentCtx.effect(() => {
+    selections.set(agentCtx, selection)
+    return () => {
+      if (selections.get(agentCtx) === selection) selections.delete(agentCtx)
+    }
+  }, 'agent: model selection')
   const disposeAssembly = agentCtx.on('system-prompt/assemble', async (_assembly, _context, next) => {
     const selected = selection.current
     const assembled = await next()
@@ -69,6 +81,7 @@ export function installModelSelection(agentCtx: Context, selection: ModelSelecti
     },
   )
   return () => {
+    void release()
     disposeAssembly()
     disposeRequest()
   }
