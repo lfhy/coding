@@ -6,3 +6,7 @@ declare module '@deepseek-ai/dsh-client-store' {
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   export type { HostObservable } from 'coding-client-ui-slots'
 }
+
+declare module '@deepseek-ai/dsh-session/types' {
+  export type { SessionId } from 'coding-session/types'
+}
