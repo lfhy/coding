@@ -1,5 +1,5 @@
 /** 从真实滑轨进入持续模式。仅模型输出由本地脚本提供，目标、调度、子会话和权限均走正式组合。 */
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -84,7 +84,7 @@ class PersistentAdapter extends LlmAdapter {
   }
 }
 
-it.skipIf(mode === 'record')('持续模式按任务建目标，独立复核要求整改后再验收并恢复推理档位', async () => {
+it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，快速模式只保留在主会话', async () => {
   const scaffold = await launchWebScaffold({ defaultModel: route, localePreference: 'zh' })
   const browser = await chromium.launch()
   try {
@@ -136,11 +136,22 @@ it.skipIf(mode === 'record')('持续模式按任务建目标，独立复核要�
     expect(adapter.main[0]?.reasoningEffort).toBe('ultra')
     expect(await status()).toMatchObject({ enabled: true, waiting: true, goal: null, reasoningBoosted: true })
 
+    const fastFixture = new URL('./snapshots/declared-reasoning/fast-mode.expected.md', import.meta.url)
+    const fastPrompt = (await readFile(fastFixture, 'utf8')).trim()
+    expect(adapter.main[0]?.system).not.toContain(fastPrompt)
+    await trigger.click()
+    const fast = page.getByRole('button', { name: '快速模式' })
+    const change = page.waitForResponse(r => r.url().endsWith('/continuous-mode/api-v2/fast-mode'))
+    await fast.click()
+    expect(await (await change).json()).toMatchObject({ ok: true, state: { enabled: true, fastMode: true } })
+    await page.keyboard.press('Escape')
+
     await input.fill('检查两行样本，按复核意见整改并重新验收')
     await input.press('Enter')
     await page.getByText('最终复核已收到', { exact: true }).waitFor({ timeout: 20_000 })
     await agent.whenIdle()
-    expect(await status()).toMatchObject({ enabled: false, waiting: false, lastStop: { reason: 'verified-pass' } })
+    expect(await status()).toMatchObject({ enabled: false, fastMode: true, waiting: false, lastStop: { reason: 'verified-pass' } })
+    for (const request of adapter.main.slice(1)) expect(request.system).toContain(fastPrompt)
     const events = agent.session.events
     expect(events.filter(e => e.type === 'goal/change').map(e => e.data.operation))
       .toEqual(['create', 'complete', 'create', 'complete'])
@@ -171,10 +182,13 @@ it.skipIf(mode === 'record')('持续模式按任务建目标，独立复核要�
       expect(request.reasoningEffort).toBe('ultra')
       expect(request.tools?.map(tool => tool.name).sort()).toEqual(['bash', 'glob', 'grep', 'read', 'read_image'])
       expect(request.system).not.toContain('Persistent quality mode')
+      expect(request.system).not.toContain(fastPrompt)
     }
     expect(adapter.main.at(-1)?.reasoningEffort).toBe('low')
     expect(adapter.main.at(-1)?.system).not.toContain('Persistent quality mode')
     await expect.poll(() => trigger.textContent(), { timeout: 10_000 }).toContain('low')
+    await trigger.click()
+    await expect.poll(() => fast.getAttribute('aria-pressed')).toBe('true')
     expect(consoleLog.pageErrors).toEqual([])
     // 只固定实际发给模型的阶段指令，避免录入工作目录、目标标识和其他预设的提示词。
     expect(policies.size).toBe(3)
