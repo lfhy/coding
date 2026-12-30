@@ -130,12 +130,23 @@ async function spaces(page: Page, baseUrl: string, id: string): Promise<EgoPage[
   return body.spaces
 }
 
-async function clickOnFrame(page: Page, panel: Locator, target: EgoPage, x: number, y: number): Promise<void> {
+// 退出预览时 Host 会清空旧尺寸的帧缓存。等页面目录和已解码画面一致后再点击，不能拿上一帧的坐标。
+async function clickOnFrame(panel: Locator, current: () => Promise<EgoPage | undefined>, x: number, y: number): Promise<void> {
   const image = panel.getByRole('img', { name: 'Current page view' })
-  const box = await image.boundingBox()
-  if (!box || !target.viewportW || !target.viewportH) throw new Error('visible page geometry is missing')
-  await expect.poll(() => panel.getByRole('button', { name: 'Current page view' }).isEnabled()).toBe(true)
-  await page.mouse.click(box.x + x / target.viewportW * box.width, box.y + y / target.viewportH * box.height)
+  let position = { x: 0, y: 0 }
+  await expect.poll(async () => {
+    const target = await current()
+    if (!target?.viewportW || !target.viewportH || !await image.isVisible()) return false
+    const frame = await image.evaluate((node: HTMLImageElement) => {
+      if (!node.complete || !node.naturalWidth || node.closest('button:disabled')) return null
+      const { width, height } = node.getBoundingClientRect()
+      return { width, height }
+    })
+    if (!frame || Math.abs(frame.width - target.viewportW) > 2 || Math.abs(frame.height - target.viewportH) > 2) return false
+    position = { x: x / target.viewportW * frame.width, y: y / target.viewportH * frame.height }
+    return true
+  }, { timeout: 15_000 }).toBe(true)
+  await image.click({ position })
 }
 
 describe('web e2e: Browser over the shipped Loader', () => {
@@ -343,10 +354,12 @@ describe('web e2e: Browser over the shipped Loader', () => {
     // 未装载的会话不可观察；打开后再验收其空页面列表。
     expect((await page.request.get(`${scaffold.baseUrl}/api/ego/spaces?sessionId=${SECOND}`)).status()).toBe(404)
 
+    const currentTarget = async () => (await spaces(page, scaffold.baseUrl, FIRST))
+      .find(target => target.targetId === first.targetId)
     const initialFrame = await frame.getAttribute('src')
-    await clickOnFrame(page, panel, (await spaces(page, scaffold.baseUrl, FIRST))[0]!, 120, 60)
+    await clickOnFrame(panel, currentTarget, 120, 60)
     await expect.poll(() => frame.getAttribute('src'), { timeout: 30_000 }).not.toBe(initialFrame)
-    await clickOnFrame(page, panel, (await spaces(page, scaffold.baseUrl, FIRST))[0]!, 120, 165)
+    await clickOnFrame(panel, currentTarget, 120, 165)
     await expect.poll(async () => panel.getByRole('button', { name: 'Current page view' }).isEnabled()).toBe(true)
     await panel.getByRole('button', { name: 'Current page view' }).pressSequentially('Human typed here', { delay: 80 })
     const firstFrameAfterInput = panel.getByRole('img', { name: 'Current page view' })
