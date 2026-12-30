@@ -1,6 +1,6 @@
 /** 输入框模型入口：从会话目录选择渠道、模型及已公布的推理等级。 */
 import {
-  useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent,
 } from 'react'
 import clsx from 'clsx'
@@ -13,6 +13,7 @@ import {
 import { PopupFade, Toast, Tooltip } from 'coding-client-ui-primitives'
 import type { OwnerOf, PropsLocale, PropsRenderSlots } from 'coding-client-ui-slots'
 import type { ModelSelectInjected } from './slots.ts'
+import type { ModeTimerProps } from './PersistentTimer.tsx'
 import css from './ModelSelect.module.css'
 
 type Pane = 'effort' | 'models'
@@ -53,8 +54,8 @@ function measureMenuPlacement(root: HTMLElement, wide: boolean): MenuPlacement {
  * @returns 触发器及打开时的推理强度或模型选择面板。
  */
 export function ModelSelect(
-  { locked, available, directory, load, reconnect, select, openModelSettings, t, renderSlot }:
-  ModelSelectInjected & { locked: boolean } & PropsLocale<'model'> & Partial<ModelChildSlots>,
+  { locked, available, directory, load, reconnect, select, openModelSettings, t, renderSlot, actions }:
+  ModelSelectInjected & { locked: boolean } & PropsLocale<'model'> & Partial<ModelChildSlots & Pick<ModeTimerProps, 'actions'>>,
 ) {
   const renderChildren = renderSlot ?? (() => null)
   const state = useSyncExternalStore(
@@ -67,6 +68,10 @@ export function ModelSelect(
   const [query, setQuery] = useState('')
   const [draftIndex, setDraftIndex] = useState<number | null>(null)
   const [mode, setMode] = useState<OwnerOf<'conversation.input.model.options'>['mode']>(null)
+  const onModeChange = useCallback((next: typeof mode) => {
+    setMode(next)
+    actions?.setTimer(next?.timer ?? null)
+  }, [actions])
   const modeActive = mode?.enabled === true
   // 选择失败通过 Toast 提示，目录加载失败才在菜单内保留重试入口。
   const lastActionRef = useRef<'load' | 'select'>('load')
@@ -344,7 +349,7 @@ export function ModelSelect(
   const visibleTriggerLabel = open ? t('trigger.strength') : modelLabel
   // 冷恢复时 session.models 会先挂载会话 Agent，完成后模式扩展才能读到它的真实开关。
   const triggerLabelExtension = state.current === null ? null : renderChildren('conversation.input.model.label', {
-    model: { name: modelLabel }, placement: 'trigger', onModeChange: setMode, refreshModel: load,
+    model: { name: modelLabel }, placement: 'trigger', onModeChange, refreshModel: load,
   })
   const triggerAria = currentChoice === undefined
     ? t('trigger.selectAria')

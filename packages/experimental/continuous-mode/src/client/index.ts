@@ -43,7 +43,11 @@ window.__ModuleLoader__.load({
     }
 
     // 模型标签常驻于会话，菜单关闭时也负责接收自动开启和复核完成后的状态变化。
-    function ContinuousModelLabel({ model, sessionId, onModeChange, refreshModel }) {
+    function ContinuousModelLabel({ model, sessionId, useSession, onModeChange, refreshModel }) {
+      const running = useSession(session => session.running)
+      const refresh = React.useRef()
+      // 主会话在独立复核期间会转为空闲。轮次交接即校准，仍由同一条轮询负责后续同步。
+      useLayoutEffect(() => { refresh.current?.() }, [running])
       useLayoutEffect(() => {
         if (!sessionId) return
         let active = true
@@ -52,16 +56,21 @@ window.__ModuleLoader__.load({
         let pending = false
         let status = { enabled: false, fastMode: false, phase: null }
         let presented
+        let startedAt = null
 
         const publish = (state, error = '') => {
           const copy = language()
           const { enabled, fastMode } = state
           const title = error || (!enabled ? copy.offTitle : state.phase === 'audit' ? copy.auditTitle
             : state.waiting ? copy.waitingTitle : copy.onTitle)
+          const clock = status.enabled && !status.paused ? {
+            startedAt, background: status.phase === 'audit' || status.goal?.phase === 'active',
+          } : undefined
           if (presented && presented.enabled === enabled && presented.fastMode === fastMode
+            && presented.timer?.startedAt === clock?.startedAt && presented.timer?.background === clock?.background
             && presented.pending === pending && presented.title === title) return
           presented = {
-            label: 'Persistent', enabled, fastMode, title, pending, issue: Boolean(error),
+            label: 'Persistent', enabled, fastMode, timer: clock, title, pending, issue: Boolean(error),
             toggle: enabled => change('toggle', enabled),
             setFastMode: enabled => change('fast-mode', enabled),
           }
@@ -72,7 +81,8 @@ window.__ModuleLoader__.load({
           const payload = await response.json()
           if (!response.ok || payload?.ok !== true) throw new Error(payload?.error || `HTTP ${response.status}`)
           const next = payload.state
-          if (next?.sessionId !== sessionId || typeof next.enabled !== 'boolean' || typeof next.fastMode !== 'boolean') {
+          if (next?.sessionId !== sessionId || typeof next.enabled !== 'boolean' || typeof next.fastMode !== 'boolean'
+            || !Number.isFinite(next.elapsedMs) || next.elapsedMs < 0 || typeof next.paused !== 'boolean') {
             throw new Error('Invalid persistent mode status')
           }
           return next
@@ -80,6 +90,9 @@ window.__ModuleLoader__.load({
 
         const accept = (next) => {
           const restored = status.enabled && !next.enabled
+          // 用服务端累计时长换算本机时间，避免两端时钟差。亚秒级的网络波动不重置秒表。
+          const estimate = next.enabled && next.elapsedMs > 0 ? Date.now() - next.elapsedMs : null
+          if (startedAt === null || estimate === null || Math.abs(estimate - startedAt) >= 1000) startedAt = estimate
           status = next
           publish(next)
           // 重新打开菜单时目录可能已读到临时提升的档位，退出后重新读取 Host 的恢复结果。
@@ -118,10 +131,12 @@ window.__ModuleLoader__.load({
 
         const poll = async () => {
           if (!active) return
+          clearTimeout(timer)
           if (pending || document.hidden) {
             timer = setTimeout(poll, document.hidden ? HIDDEN_POLL_INTERVAL_MS : POLL_INTERVAL_MS)
             return
           }
+          pollRequest?.abort()
           const controller = new AbortController()
           pollRequest = controller
           try {
@@ -136,14 +151,16 @@ window.__ModuleLoader__.load({
           } catch (error) {
             if (active && !controller.signal.aborted) publish(status, String(error?.message || error))
           } finally {
-            if (active) timer = setTimeout(poll, POLL_INTERVAL_MS)
+            if (active && pollRequest === controller) timer = setTimeout(poll, POLL_INTERVAL_MS)
           }
         }
 
         // 首次应答前没有可操作的开关状态，不能把本地占位值当成用户选择。
+        refresh.current = () => { if (status.enabled && !pending) void poll() }
         void poll()
         return () => {
           active = false
+          refresh.current = undefined
           clearTimeout(timer)
           pollRequest?.abort()
           onModeChange(null)

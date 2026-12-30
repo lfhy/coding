@@ -1,0 +1,59 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  box-sizing: border-box;
+  flex: none;
+  gap: 8px;
+  height: 34px;
+  max-width: 100%;
+  margin-bottom: 2px;
+  padding-inline: 11px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-strong-13);
+  white-space: nowrap;
+}
+
+.duration {
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.symbol {
+  display: grid;
+  color: var(--dsw-specific-reasoning-persistent);
+}
+
+.symbol > svg {
+  grid-area: 1 / 1;
+}
+
+.symbol > :first-child {
+  opacity: 0.4;
+}
+
+/* 两层使用同一枚 ∞ 图标，深色段沿双环流动，底色始终保留完整轮廓。 */
+.highlight {
+  animation: follow-loop calc(8 * var(--ds-transition-duration)) linear infinite;
+}
+
+@keyframes follow-loop {
+  0%, 100% { clip-path: circle(21% at 50% 50%); }
+  12.5% { clip-path: circle(21% at 25% 33%); }
+  25% { clip-path: circle(21% at 8% 50%); }
+  37.5% { clip-path: circle(21% at 25% 67%); }
+  50% { clip-path: circle(21% at 50% 50%); }
+  62.5% { clip-path: circle(21% at 75% 33%); }
+  75% { clip-path: circle(21% at 92% 50%); }
+  87.5% { clip-path: circle(21% at 75% 67%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .highlight {
+    animation: none;
+  }
+}

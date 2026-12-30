@@ -56,6 +56,11 @@
   -webkit-text-fill-color: var(--dsw-alias-label-caption);
 }
 
+/* 输入框已展示累计用时，聊天流只保留具体进度或活动短语。 */
+:global([data-conversation-scroll]:has([data-persistent-timer])) .clock {
+  display: none;
+}
+
 @keyframes dsh-turn-status-shimmer {
   to { background-position: 0 0; }
 }

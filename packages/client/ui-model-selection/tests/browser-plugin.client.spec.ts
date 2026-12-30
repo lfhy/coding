@@ -1,21 +1,13 @@
-/**
- * ui-model-selection browser half on a real cordis Context with fake command/slots/
- * connection faces and real session scopes: the plugin mounts ModelDirectoryResolver
- * as `models`, the /model contribution and the conversation.input.model
- * seat both register, and BOTH entries resolve the SAME per-session
- * directory through the service — a selection submitted through the seat's
- * inject face is the current the popup's next options pass marks active
- * (and the reverse), the one-shared-state contract of the dual entry.
- * Scope disposal drops the directory (HMR safety).
- */
+/** 在真实会话作用域和插槽注册表中验证两个模型入口共用目录，以及计时胶囊的挂载和卸载。 */
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
-import { createScope } from 'coding-client-runtime/client'
+import { createScope, SlotRegistry } from 'coding-client-runtime/client'
 import type { SessionId } from 'coding-client-runtime/client'
 import { LocaleRuntime } from 'coding-client-locale/client'
 import { TestRemote } from 'coding-client-test-runtime'
 import type { ModelSelection } from 'coding-api-remotes/client'
 import type { CommandContribution, SelectOption } from 'coding-client-ui-commands/client'
+import type { PropsRenderSlots } from 'coding-client-ui-slots'
 import type { ModelSelectInjected } from '../src/client/slots.ts'
 import { apply, inject } from '../src/client/index.ts'
 import { zh } from '../src/client/locales.ts'
@@ -53,7 +45,7 @@ const GROUPS = [{
   ],
 }]
 
-/** Boot the plugin over fake faces + a stateful fake host (current moves on selectModel). */
+/** 测试宿主保留最近提交的模型，两个入口均从同一目录读取。 */
 async function bench() {
   const ctx = new Context()
   let current: ModelSelection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }
@@ -98,17 +90,14 @@ async function bench() {
       return () => { contribution = undefined }
     },
   })
-  const seats = new Map<string, {
-    inject: ((sessionId: SessionId) => ModelSelectInjected) | undefined
-    locale: string | undefined
-  }>()
-  ctx.provide('slots', {
-    inject(_name: string, callback: () => () => void) { return callback() },
-    register(options: { name: string; locale?: string; inject?: (sessionId: SessionId) => ModelSelectInjected }) {
-      seats.set(options.name, { inject: options.inject, locale: options.locale })
-      return () => { seats.delete(options.name) }
+  await ctx.plugin(SlotRegistry).await()
+  ctx.slots.register({
+    name: 'root',
+    children: {
+      'conversation.input.model': { kind: 'single', scope: 'session' },
+      'conversation.input.dock': { kind: 'list', scope: 'session' },
     },
-  })
+  }, (_props: PropsRenderSlots<'conversation.input.model' | 'conversation.input.dock'>) => null)
   const localeRuntime = new LocaleRuntime(ctx)
   localeRuntime.setLocale('zh')
   ctx.provide('locale', localeRuntime)
@@ -133,7 +122,13 @@ async function bench() {
     ctx, fiber, mint, calls, transport,
     setLocale: (id: string) => { localeRuntime.setLocale(id) },
     contribution: () => contribution!,
-    seat: () => seats.get('conversation.input.model')!,
+    seat: () => {
+      const entry = ctx.slots.entries('conversation.input.model')[0]!
+      return {
+        inject: entry.inject as ((sessionId: SessionId) => ModelSelectInjected) | undefined,
+        locale: entry.locale,
+      }
+    },
     hostCurrent: () => current,
     setHostCurrent: (selection: ModelSelection) => { current = selection },
     renameChannel: (name: string) => { groups = GROUPS.map(group => ({ ...group, name })) },
@@ -146,13 +141,17 @@ async function bench() {
 const projection = (id: string) => ({ sessionId: sid(id) })
 
 describe('ui-model-selection dual entry', () => {
-  it('registers the /model contribution and the composer model seat', async () => {
+  it('注册模型命令、输入框模型入口和计时胶囊，卸载时一并撤销', async () => {
     const b = await bench()
     expect(b.contribution().name).toBe('model')
     expect(b.contribution().ui.kind).toBe('popupSelect')
     expect(b.seat().inject).toBeTypeOf('function')
-    // Copy rides the standard locale seat.
     expect(b.seat().locale).toBe('model')
+    expect(b.ctx.slots.entries('conversation.input.dock')[0]?.options).toMatchObject({ id: 'persistent-timer', order: 30 })
+    await b.fiber.dispose()
+    expect(b.ctx.slots.entries('conversation.input.dock')).toHaveLength(0)
+    expect(b.ctx.slots.entries('conversation.input.model')).toHaveLength(0)
+    expect(b.contribution()).toBeUndefined()
   })
 
   it('re-registers the /model contribution when the locale changes so its description follows', async () => {

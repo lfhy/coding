@@ -673,6 +673,8 @@ interface ModelEffortMode {
   label: string
   enabled: boolean
   fastMode: boolean
+  /** 持续任务的客户端计时起点。首条消息送达前为空，后台续行或复核不依赖主会话处于运行中。 */
+  timer?: { startedAt: number | null; background: boolean }
   pending: boolean
   title: string
   issue: boolean

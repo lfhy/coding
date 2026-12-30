@@ -1,21 +1,11 @@
 /**
- * Model selection plugin, browser half — TWO entries over ONE per-session
- * directory owned by ModelDirectoryResolver (`ctx.modelDirectories`). The /model popupSelect
- * contribution and the composer's named `conversation.input.model` seat both
- * load the session's provider-grouped advisory directory (`session.models`)
- * and submit through `session.selectModel` via the same directory instance,
- * so the host-reported current selection is the single fact both surfaces echo
- * — a switch made in either entry is what the other shows next. Failures
- * ride each entry's own retry surface (popup shell error/retry; seat menu
- * inline error) without forking the state. Addressed subagent sessions expose
- * neither entry because those Agent-bound RPCs would activate persisted
- * history outside the direct-parent continuation path.
+ * 输入栏和 /model 共用会话的模型目录与选择结果。已寻址子会话不提供这两个入口，
+ * 以免在父会话的续行路径之外激活历史。持续模式的计时胶囊随会话独立挂载。
  */
-// Type-only: the carrier types, the forwarded Host-event face and the ctx.remote merge.
 import type { ConnectionHandle, ModelSelection, SessionModels } from 'coding-api-remotes/client'
 import type { ClientContext } from 'coding-client-runtime/client'
 import type { CommandUiContract, SelectOption } from 'coding-client-ui-commands/client'
-// Type-only: pulls the ui-conversation SlotMap merge (the input.model seat).
+// 引入模型入口和输入框上方扩展位的类型声明。
 import type {} from 'coding-client-ui-conversation/client'
 // Type-only: pulls the settings base plugin's `ctx.settingsPanel` declaration
 // so the menu can open the models section of the settings panel.
@@ -27,6 +17,7 @@ import type { ModelDirectoryState } from './directory.ts'
 import { ModelDirectoryResolver } from './service.ts'
 import type { ModelSelectInjected } from './slots.ts'
 import { ModelSelect } from './ModelSelect.tsx'
+import { createModeTimerStore, PersistentTimerDock } from './PersistentTimer.tsx'
 import { en, zh, type ModelKey } from './locales.ts'
 
 export { ModelDirectory } from './directory.ts'
@@ -103,10 +94,9 @@ const NS = 'model'
 export const inject = ['commandUi', 'connection', 'locale', 'sessions', 'slots', 'remote']
 
 /**
- * Client plugin body: mount ModelDirectoryResolver, register the `model` dictionaries,
- * then register the /model popup contribution and the composer model seat
- * over the service.
- * @param ctx - client root context.
+ * 注册模型目录、词典、模型命令、输入栏入口和持续任务计时。
+ * @param ctx 客户端根上下文。
+ * @returns 无返回值，注册项随插件卸载。
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-model-selection: dictionaries')
@@ -167,15 +157,24 @@ export function apply(ctx: ClientContext): void {
     }, 'ui-model-selection: /model contribution')
   })
 
-  // Entry 2: the composer's named model seat over the SAME directory.
+  // 模型入口和输入框上方的计时共用会话级显示状态，只有模式扩展请求后端状态。
   ctx.inject(['slots', 'modelDirectories'], (scope: ClientContext) => {
     const models = scope.modelDirectories
     const sessions = scope.sessions
+    const timer = createModeTimerStore()
+    scope.slots.inject('conversation.input.dock', () => scope.slots.register({
+      name: 'conversation.input.dock',
+      id: 'persistent-timer',
+      order: 30,
+      store: timer,
+      locale: NS,
+    }, PersistentTimerDock))
     // 设置面板由设置底座的状态源提供；缺省时菜单不显示模型设置入口，
     // 而不是渲染一个点了没有反应的按钮。
     const settingsPanel = scope.get('settingsPanel')
     scope.slots.inject('conversation.input.model', () => scope.slots.register({
       name: 'conversation.input.model',
+      store: timer,
       locale: NS,
       children: {
         'conversation.input.model.options': { kind: 'list', scope: 'session' },

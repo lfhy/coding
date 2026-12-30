@@ -6,11 +6,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { ComponentType } from 'react'
 import type { ModelSelection } from 'coding-api-remotes/client'
 import React from 'react'
-import { createSnapshotStore } from 'coding-client-runtime/client'
+import { createSnapshotStore, type SessionId } from 'coding-client-runtime/client'
+import { bindSnapshotSelector, conversationSnapshot, makeTranslate } from 'coding-client-test-runtime'
 import { Icon } from 'coding-client-ui-icons'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
 import { ModelSelect } from '../src/client/ModelSelect.tsx'
-import { zh } from '../src/client/locales.ts'
+import { createModeTimerStore, PersistentTimerDock } from '../src/client/PersistentTimer.tsx'
+import { en, zh } from '../src/client/locales.ts'
 import { zh as commonZh } from 'coding-client-locale/src/locales/zh.ts'
 
 interface PluginExports {
@@ -67,6 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -119,19 +122,25 @@ function renderMenu(initialEnabled = false, phase = 'work', initial = directoryS
     }
     return okResponse({
       ok: true,
-      state: { sessionId: 's1', enabled, fastMode, waiting: enabled, phase },
+      state: { sessionId: 's1', enabled, fastMode, paused: false, elapsedMs: 0, waiting: enabled, phase },
     })
   })
   vi.stubGlobal('fetch', fetchMock)
   const directory = createSnapshotStore<ModelDirectoryState>(initial)
+  const clock = createModeTimerStore().create()
+  const session = createSnapshotStore(conversationSnapshot('s1' as SessionId))
+  const useSession = bindSnapshotSelector(session)
   const renderSlot: React.ComponentProps<typeof ModelSelect>['renderSlot'] = (name, owner) =>
-    React.createElement(name === 'conversation.input.model.options' ? Chip : Label, { ...owner, sessionId: 's1' })
+    React.createElement(name === 'conversation.input.model.options' ? Chip : Label, {
+      ...owner, sessionId: 's1', useSession,
+    })
   const load = vi.fn()
   const select = vi.fn(async (current: ModelSelection) => {
     directory.update((state) => { state.current = current })
     return true
   })
   const view = render(<ModelSelect
+    actions={clock.actions}
     locked={false}
     available
     directory={directory}
@@ -141,7 +150,7 @@ function renderMenu(initialEnabled = false, phase = 'work', initial = directoryS
     renderSlot={renderSlot}
   />)
   fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
-  return { ...view, menu: screen.getByRole('dialog'), fetchMock, load, select, directory }
+  return { ...view, menu: screen.getByRole('dialog'), fetchMock, load, select, directory, clock, session }
 }
 
 function slider(): HTMLInputElement {
@@ -155,6 +164,65 @@ async function slideTo(index: number) {
 }
 
 describe('模型菜单中的持续模式档位', () => {
+  it('开启偏好不提前计时，主会话空闲时仍跟随复核和整改，自动结束后清除计时', async () => {
+    vi.useFakeTimers()
+    const { fetchMock, clock, session } = renderMenu(true)
+    const useStore = bindSnapshotSelector(clock)
+    const useSession = bindSnapshotSelector(session)
+    function Dock() {
+      return <PersistentTimerDock session={useSession(s => s)} useStore={useStore} t={translator} />
+    }
+    render(<Dock />)
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    await advance(0)
+    expect(screen.queryByRole('timer')).toBeNull()
+    const running = (value: boolean) => { session.update((s) => { s.running = value }) }
+    const next = (elapsedMs: number, phase: string, enabled = true) => {
+      fetchMock.mockResolvedValueOnce(okResponse({ ok: true, state: {
+        sessionId: 's1', enabled, fastMode: false, paused: false, elapsedMs, phase,
+        goal: phase === 'work' ? { phase: 'active' } : null,
+      } }))
+    }
+    next(100, 'work')
+    await act(async () => { running(true) })
+    expect(screen.getByRole('timer', { name: '持续模式计时' }).textContent).toBe('处理中0秒')
+    next(3100, 'work')
+    await advance(4000)
+    expect(screen.getByText('4秒')).toBeTruthy()
+    next(4100, 'audit')
+    await act(async () => { running(false) })
+    await advance(1000)
+    expect(screen.getByText('5秒')).toBeTruthy()
+    next(5100, 'work')
+    await act(async () => { running(true) })
+    await advance(1000)
+    expect(screen.getByText('6秒')).toBeTruthy()
+    next(0, 'work', false)
+    await act(async () => { running(false) })
+    expect(screen.queryByRole('timer')).toBeNull()
+  })
+
+  it('从服务端起点恢复分钟和小时，切换会话不携带旧任务的秒数', () => {
+    vi.useFakeTimers()
+    const first = createModeTimerStore().create()
+    const second = createModeTimerStore().create()
+    first.actions.setTimer({ startedAt: Date.now() - 155_000, background: true })
+    const session = conversationSnapshot('first' as SessionId)
+    const useStore = bindSnapshotSelector(first)
+    const view = render(<PersistentTimerDock session={session} useStore={useStore} t={translator} />)
+    expect(screen.getByText('2分钟 35秒')).toBeTruthy()
+    act(() => { first.actions.setTimer({ startedAt: Date.now() - 3_723_000, background: true }) })
+    expect(screen.getByText('1小时 2分钟 3秒')).toBeTruthy()
+    view.rerender(<PersistentTimerDock session={session} useStore={useStore} t={makeTranslate(en)} />)
+    expect(screen.getByRole('timer', { name: 'Persistent mode timer' }).textContent).toBe('Working1h 2m 3s')
+    view.rerender(<PersistentTimerDock session={{ ...session, removed: true }} useStore={useStore} t={translator} />)
+    expect(screen.queryByRole('timer')).toBeNull()
+    view.rerender(<PersistentTimerDock session={conversationSnapshot('second' as SessionId)}
+      useStore={bindSnapshotSelector(second)} t={translator} />)
+    expect(screen.queryByRole('timer')).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('冷恢复时等待会话目录就绪，首次收到模式应答前不展示关闭的开关', async () => {
     const { directory, fetchMock } = renderMenu(true, 'work', {
       ...directoryState(), current: null, status: 'loading', groups: [],
@@ -238,7 +306,7 @@ describe('模型菜单中的持续模式档位', () => {
     expect(within(menu).getByText('High')).toBeTruthy()
     fireEvent.pointerUp(input)
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
-    request.resolve(okResponse({ ok: true, state: { sessionId: 's1', enabled: false, fastMode: false, phase: 'work' } }))
+    request.resolve(okResponse({ ok: true, state: { sessionId: 's1', enabled: false, fastMode: false, paused: false, elapsedMs: 0, phase: 'work' } }))
     await waitFor(() => { expect(input.disabled).toBe(false) })
     expect(select).toHaveBeenCalledExactlyOnceWith({
       provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'high',

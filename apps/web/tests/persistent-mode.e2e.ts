@@ -34,6 +34,9 @@ class PersistentAdapter extends LlmAdapter {
   readonly main: GenerateOptions[] = []
   readonly reviews: GenerateOptions[] = []
   readonly inspections: string[] = []
+  readonly greeting = Promise.withResolvers<undefined>()
+  readonly review = Promise.withResolvers<undefined>()
+  readonly rework = Promise.withResolvers<undefined>()
   currentGoal: () => GoalView | undefined = () => undefined
 
   constructor(readonly sample: string) { super() }
@@ -58,6 +61,7 @@ class PersistentAdapter extends LlmAdapter {
       const read = options.messages.find(message => message.source.kind === 'tool')
       if (!read) {
         this.reviews.push(options)
+        if (this.reviews.length === 1) await this.review.promise
         yield* call(this.reviews.length, 'read', { file_path: this.sample })
         return
       }
@@ -70,6 +74,8 @@ class PersistentAdapter extends LlmAdapter {
       return
     }
     const step = this.main.push(options)
+    if (step === 1) await this.greeting.promise
+    if (step === 7) await this.rework.promise
     if (step === 1) yield* text('简短回答')
     else if (step === 2) yield* call(step, 'create_goal', { objective: '核验两行样本，给出完整报告', max_goal_rounds: 4 })
     else if (step === 3) yield* text('开始核对样本')
@@ -87,8 +93,8 @@ class PersistentAdapter extends LlmAdapter {
 it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，快速模式只保留在主会话', async () => {
   const scaffold = await launchWebScaffold({ defaultModel: route, localePreference: 'zh' })
   const browser = await chromium.launch()
+  const adapter = new PersistentAdapter(join(scaffold.workspaceCwd, 'workspace', 'sample.txt'))
   try {
-    const adapter = new PersistentAdapter(join(scaffold.workspaceCwd, 'workspace', 'sample.txt'))
     const ctx = scaffold.ctx
     ctx.effect(() => ctx.llm.registerAdapter([route.provider], adapter), '持续模式本地验收')
     const policies = new Set<string>()
@@ -126,11 +132,30 @@ it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，�
     }
 
     await page.keyboard.press('Escape')
+    const timer = page.getByRole('timer', { name: '持续模式计时' })
+    expect(await timer.count()).toBe(0)
     const input = page.locator('textarea:visible:enabled').first()
     await input.fill('简单问好')
     await input.press('Enter')
+    await timer.getByText('处理中', { exact: true }).waitFor()
+    const seconds = async () => Number((await timer.innerText()).match(/(\d+)秒/u)?.[1])
+    await expect.poll(seconds).toBeGreaterThanOrEqual(1)
+    const pill = await timer.boundingBox()
+    const card = await page.locator('[data-composer-card]:visible').boundingBox()
+    expect(pill!.height).toBe(34)
+    expect(card!.y - pill!.y - pill!.height).toBeCloseTo(8)
+    expect(pill!.x + pill!.width / 2).toBeCloseTo(card!.x + card!.width / 2)
+    const highlight = timer.locator('svg').last()
+    const clip = () => highlight.evaluate(icon => getComputedStyle(icon).clipPath)
+    const initial = await clip()
+    await expect.poll(clip).not.toBe(initial)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect.poll(() => highlight.evaluate(icon => getComputedStyle(icon).animationName)).toBe('none')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    adapter.greeting.resolve(undefined)
     await page.getByText('简短回答', { exact: true }).waitFor()
     await agent.whenIdle()
+    await timer.waitFor({ state: 'hidden' })
     expect(adapter.main[0]?.system).toContain('autonomous objective setup')
     expect(adapter.main[0]?.tools?.some(tool => tool.name === 'create_goal')).toBe(true)
     expect(adapter.main[0]?.reasoningEffort).toBe('ultra')
@@ -148,9 +173,21 @@ it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，�
 
     await input.fill('检查两行样本，按复核意见整改并重新验收')
     await input.press('Enter')
+    // 主会话暂时空闲时，复核仍在运行。整改目标发起新轮次，沿用同一累计时间。
+    await expect.poll(() => adapter.reviews.length, { timeout: 15_000 }).toBe(1)
+    expect(await status()).toMatchObject({ enabled: true, reviewing: true })
+    await timer.waitFor()
+    const reviewStart = await seconds()
+    expect(reviewStart).toBeGreaterThanOrEqual(1)
+    await expect.poll(seconds).toBeGreaterThan(reviewStart)
+    adapter.review.resolve(undefined)
+    await expect.poll(() => adapter.main.length, { timeout: 15_000 }).toBe(7)
+    expect(await seconds()).toBeGreaterThan(reviewStart)
+    adapter.rework.resolve(undefined)
     await page.getByText('最终复核已收到', { exact: true }).waitFor({ timeout: 20_000 })
     await agent.whenIdle()
     expect(await status()).toMatchObject({ enabled: false, fastMode: true, waiting: false, lastStop: { reason: 'verified-pass' } })
+    await timer.waitFor({ state: 'hidden' })
     for (const request of adapter.main.slice(1)) expect(request.system).toContain(fastPrompt)
     const events = agent.session.events
     expect(events.filter(e => e.type === 'goal/change').map(e => e.data.operation))
@@ -197,6 +234,9 @@ it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，�
     await compareOrRefreshGolden(join(snapshots, 'system-prompt.expected.md'), [...policies].join('\n\n'), mode)
     await assertFixtureInventory(snapshots, ['system-prompt.expected.md'])
   } finally {
+    adapter.greeting.resolve(undefined)
+    adapter.review.resolve(undefined)
+    adapter.rework.resolve(undefined)
     await browser.close()
     await scaffold.close()
   }
