@@ -185,28 +185,41 @@ describe('web e2e: Browser over the shipped Loader', () => {
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
   }, 120_000)
 
+  async function stopSessionBrowser(): Promise<void> {
+    if (!browserStateDir) return
+    try {
+      await execFileAsync(process.execPath, [EGO_CLI, '--stop'], { timeout: 10_000 })
+    } finally {
+      if (previousEgoEnv.state === undefined) delete process.env.EGO_LINUX_STATE_DIR
+      else process.env.EGO_LINUX_STATE_DIR = previousEgoEnv.state
+      if (previousEgoEnv.profile === undefined) delete process.env.EGO_LINUX_PROFILE
+      else process.env.EGO_LINUX_PROFILE = previousEgoEnv.profile
+      if (previousEgoEnv.headless === undefined) delete process.env.EGO_LINUX_HEADLESS
+      else process.env.EGO_LINUX_HEADLESS = previousEgoEnv.headless
+      await rm(browserStateDir, { recursive: true, force: true })
+    }
+  }
+
   afterAll(async () => {
-    await browser?.close()
-    disposeApproval?.()
-    await scaffold?.close()
-    if (target) await new Promise<void>((resolve, reject) => target.close((error) => {
-      if (error) reject(error)
-      else resolve()
-    }))
-    if (browserStateDir !== undefined) {
+    try {
+      await browser?.close()
+      disposeApproval?.()
+      await scaffold?.close()
+    } finally {
+      // 先停止持有连接的隔离浏览器，再关闭测试网页。回放校验失败也须回收进程。
       try {
-        await execFileAsync(process.execPath, [EGO_CLI, '--stop'], { timeout: 10_000 })
+        await stopSessionBrowser()
       } finally {
-        await rm(browserStateDir, { recursive: true, force: true })
-        if (previousEgoEnv.state === undefined) delete process.env.EGO_LINUX_STATE_DIR
-        else process.env.EGO_LINUX_STATE_DIR = previousEgoEnv.state
-        if (previousEgoEnv.profile === undefined) delete process.env.EGO_LINUX_PROFILE
-        else process.env.EGO_LINUX_PROFILE = previousEgoEnv.profile
-        if (previousEgoEnv.headless === undefined) delete process.env.EGO_LINUX_HEADLESS
-        else process.env.EGO_LINUX_HEADLESS = previousEgoEnv.headless
+        if (target) await new Promise<void>((resolve, reject) => {
+          target.close((error) => {
+            if (error) reject(error)
+            else resolve()
+          })
+          target.closeAllConnections()
+        })
+        if (replayDir !== undefined) await rm(replayDir, { recursive: true, force: true })
       }
     }
-    if (replayDir !== undefined) await rm(replayDir, { recursive: true, force: true })
   })
 
   it.skipIf(MODE === 'record')('reveals an isolated real page and accepts only current-session page input', async () => {

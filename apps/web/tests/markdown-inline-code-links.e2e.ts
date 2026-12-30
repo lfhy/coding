@@ -172,6 +172,7 @@ describe('web e2e: Markdown inline-code links', () => {
       if (new URL(request.url()).pathname === '/api/browser.control') legacyControls.push(request)
     })
     await openSession(page, 'Inline code links')
+    await expect.poll(() => scaffold.ctx.sessions.get(SessionId(SEED_ID)) !== undefined, { timeout: 15_000 }).toBe(true)
     const inlineCodeLink = page.locator('[class*="markdown"] code a')
     await expect.poll(() => inlineCodeLink.count()).toBe(1)
     expect(await inlineCodeLink.getAttribute('href')).toBe(linkUrl)
@@ -228,6 +229,8 @@ describe('web e2e: Markdown inline-code links', () => {
     expect(requests()).toBeGreaterThanOrEqual(2)
 
     await openSession(page, 'Reference preview links')
+    // 两份历史共用结束标记，正文可能先于 Host 会话恢复。模拟建页失败时没有真实建页请求替测试等待。
+    await expect.poll(() => scaffold.ctx.sessions.get(SessionId(REFERENCE_ID)) !== undefined, { timeout: 15_000 }).toBe(true)
     const reference = page.getByRole('link', { name: 'Open reference' })
     expect(await reference.getAttribute('href')).toBe(linkUrl)
     expect(await page.getByRole('link', { name: 'Unsafe preview' }).count()).toBe(0)
