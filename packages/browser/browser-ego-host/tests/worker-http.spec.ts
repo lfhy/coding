@@ -54,6 +54,9 @@ it('封闭 worker 在真实 HTTP/CDP 连接上采帧并导航，拒绝失效目�
   let windowHeight = 444
   let emulated: { width: number; height: number; deviceScaleFactor?: number } | null = null
   let failedMetrics = false
+  let holdResize = false
+  const resizeSent = Promise.withResolvers<undefined>()
+  const releaseResize = Promise.withResolvers<undefined>()
   const currentViewport = () => emulated ?? { width: Math.max(0, windowWidth - 8), height: Math.max(0, windowHeight - 84) }
   server = createServer()
   server.on('upgrade', (req, socket) => {
@@ -112,7 +115,11 @@ it('封闭 worker 在真实 HTTP/CDP 连接上采帧并导航，拒绝失效目�
           case 'Page.getNavigationHistory': result = { currentIndex, entries: [{ id: 1 }, { id: 2 }, { id: 3 }] }; break
           case 'Page.navigate': result = request.params.url === 'https://fail.example/' ? { errorText: 'blocked' } : { frameId: 'frame' }; break
         }
-        socket.write(frame({ id: request.id, result }))
+        if (holdResize && request.method === 'Emulation.setDeviceMetricsOverride') {
+          holdResize = false
+          resizeSent.resolve(undefined)
+          void releaseResize.promise.then(() => { socket.write(frame({ id: request.id, result })) })
+        } else socket.write(frame({ id: request.id, result }))
       }
     })
   })
@@ -206,6 +213,17 @@ it('封闭 worker 在真实 HTTP/CDP 连接上采帧并导航，拒绝失效目�
   expect(await restored.json()).toMatchObject({ ok: true, viewport: { width: 530, height: 325 } })
   expect(calls.filter(call => call.method === 'Emulation.clearDeviceMetricsOverride')).toHaveLength(1)
   expect(await (await fetch(`${api}/api/frame?targetId=owned`)).json()).toMatchObject({ vw: 530, vh: 325 })
+  // 视口已经更新但浏览器回执在途，此时恰好取帧，不能读出旧偏好把新视口改回去。
+  holdResize = true
+  const resizing = postSize(660, 413)
+  await resizeSent.promise
+  const reading = fetch(`${api}/api/frame?targetId=owned`)
+  try {
+    await Promise.race([reading, new Promise(resolve => setTimeout(resolve, 100))])
+  } finally { releaseResize.resolve(undefined) }
+  expect(await resizing).toMatchObject({ status: 200, body: { viewport: { width: 660, height: 413 } } })
+  expect(await (await reading).json()).toMatchObject({ vw: 660, vh: 413 })
+  expect(currentViewport()).toMatchObject({ width: 660, height: 413 })
   // 设备像素过宽时按比例收缩，单帧体积不会随显示器像素比无限增长。
   expect(await postSize(1600, 900, 2)).toMatchObject({ status: 200 })
   expect(await (await fetch(`${api}/api/frame?targetId=owned`)).json()).toMatchObject({ vw: 1600, vh: 900 })

@@ -35,6 +35,49 @@ function fixture(fetcher: Fetcher = vi.fn(async (url: string) => overview(url)
 }
 
 describe('会话画面与人工输入', () => {
+  it('空面板选预设只创建一次，目录确认后只调整新页面', async () => {
+    let created = false
+    const post: string[] = []
+    const { controller } = fixture(async (url, init) => {
+      if (init?.method === 'POST') post.push(url)
+      if (url === '/api/ego/pages') {
+        created = true
+        return Response.json({ ok: true, targetId: 'first' })
+      }
+      if (url === '/api/ego/viewport') {
+        if (typeof init?.body !== 'string') throw new Error('尺寸请求缺少 JSON 正文')
+        expect(JSON.parse(init.body)).toMatchObject({ targetId: 'first', width: 390, height: 844 })
+        return Response.json({ ok: true, viewport: { width: 390, height: 844, devicePixelRatio: 1 } })
+      }
+      return overview(url) ?? Response.json({ ok: true, spaces: created ? [first] : [] })
+    })
+    controller.show(true)
+    await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
+    expect(post).toEqual([])
+    expect(await controller.previewViewport(null, 20, 844)).toBeNull()
+    const opening = controller.previewViewport(null, 390, 844)
+    expect(await controller.previewViewport(null, 390, 844)).toBeNull()
+    expect(await opening).toEqual({ width: 390, height: 844, devicePixelRatio: 1 })
+    expect(post).toEqual(['/api/ego/pages', '/api/ego/viewport'])
+    expect(controller.view.getSnapshot().pending).toBe(false)
+    controller.dispose()
+  })
+
+  it('创建预览期间切走，迟到的页面不能调整其它标签', async () => {
+    const pending = Promise.withResolvers<Response>()
+    const fetcher = vi.fn(async (url: string) => url === '/api/ego/pages'
+      ? pending.promise : overview(url) ?? Response.json({ ok: true, spaces: [] }))
+    const { controller } = fixture(fetcher)
+    controller.show(true)
+    await vi.waitFor(() => { expect(controller.view.getSnapshot().phase).toBe('ready') })
+    const opening = controller.previewViewport(null, 390, 844)
+    controller.show(false)
+    pending.resolve(Response.json({ ok: true, targetId: 'first' }))
+    expect(await opening).toBeNull()
+    expect(fetcher.mock.calls.some(([url]) => url === '/api/ego/viewport')).toBe(false)
+    controller.dispose()
+  })
+
   it('只在可见期间连接同一会话的目录和 SSE，隐藏后丢弃旧事件', async () => {
     const { controller, fetcher, streams } = fixture(vi.fn(async (url: string) => url.startsWith('/api/ego/frame?')
       ? new Response(null, { status: 404 }) : Response.json({ ok: true, spaces: [first, second] })))

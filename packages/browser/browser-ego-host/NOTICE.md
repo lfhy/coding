@@ -7,7 +7,7 @@ Coding 浏览器保留改动（本轮）：`runtime/ego-linux/src/task-spaces.mj
 
 `runtime/ego-linux/src/task-spaces.mjs` 进入桌面虚拟端点的任务空间时按其页面目录顺序激活本空间页面，其他会话的页面仍不参与选择。
 
-`third-party/host/worker/ego-cast-worker.ts` 的人工视口预览支持 200px 宽度，复位时使用客户端最新测量的面板尺寸。对应的 `bin/ego-cast-worker.mjs` 由源码构建。
+`third-party/host/worker/ego-cast-worker.ts` 的人工视口预览支持 200px 宽度，复位时使用客户端最新测量的面板尺寸。每个目标页的预览变更和采帧复核按顺序执行，避免拖动中途恢复旧尺寸。对应的 `bin/ego-cast-worker.mjs` 由源码构建。
 
 `runtime/ego-linux/src/cursor.mjs` 保留原有工具接线、任务标注和可见性开关。Coding 调整了箭头与动作气泡，在页面内管理空闲淡出、边缘避让、减少动态效果及事件清理。`cursor.d.mts` 为本项目的运行时测试提供类型声明。
 

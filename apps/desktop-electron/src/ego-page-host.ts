@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { copyFile } from 'node:fs/promises'
 import { existsSync, mkdirSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { app, session, WebContentsView, type BrowserWindow, type DownloadItem, type Session } from 'electron'
+import { app, session, View, WebContentsView, type BrowserWindow, type DownloadItem, type Session } from 'electron'
 import { createBackgroundStage } from './browser-guest-stage.ts'
 import type { EgoHostedPage, EgoPageHost } from './ego-cdp-broker.ts'
 import { captureEgoViewport } from './ego-screenshot.ts'
@@ -30,6 +30,8 @@ export interface EgoPresentation {
   visible: boolean
   /** 仅第二个停靠分栏带此标记，旧请求默认属于第一栏。 */
   secondary?: true
+  /** 预览完整显示尺寸及滚动偏移，单位为设备无关像素；外层 bounds 始终是可见裁剪范围。 */
+  crop?: { x: number; y: number; width: number; height: number }
 }
 
 /** 下载决定：ego 用 `Browser.setDownloadBehavior` 表达；缺省由应用临时目录接住。 */
@@ -87,6 +89,8 @@ interface Entry {
   readonly targetId: string
   readonly contextId: string
   readonly view: WebContentsView
+  /** 手动缩放超出预览窗口时，父视图限制网页的可见和输入区域。 */
+  clip?: View
   readonly listeners: Set<(method: string, params: Record<string, unknown>) => void>
   debuggerWired: boolean
   /** 只有由宿主控制可见尺寸的人工预览才随工作台缩放。 */
@@ -95,8 +99,15 @@ interface Entry {
   sizing: Promise<void>
 }
 
-/** 保留页面的 CSS 宽高，只在可用空间不足时等比缩小显示画面。 */
-function fitPreview(bounds: EgoPresentation['bounds'], preview: { width: number; height: number }) {
+/** CSS 宽高始终由页面度量决定，预览滚动只移动裁剪窗口内的子视图。 */
+function fitPreview({ bounds, crop }: EgoPresentation, preview: { width: number; height: number }) {
+  if (crop) {
+    const scale = Math.min(crop.width / preview.width, crop.height / preview.height)
+    const clipped = crop.width > bounds.width || crop.height > bounds.height
+    return { scale, bounds: clipped
+      ? { x: -crop.x, y: -crop.y, width: crop.width, height: crop.height }
+      : bounds }
+  }
   const scale = Math.min(1, bounds.width / preview.width, bounds.height / preview.height)
   // Chromium 按浮点比例合成，容器向上取整保住最后一行像素，外缘仍须留在工作台内。
   const width = Math.min(bounds.width, Math.ceil(preview.width * scale))
@@ -253,9 +264,18 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
     return current === undefined || current.isDestroyed() ? undefined : current
   }
 
+  function detachFromOwner(entry: Entry): void {
+    const root = ownerWindow()?.contentView
+    const child = entry.clip ?? entry.view
+    if (root?.children.includes(child)) root.removeChildView(child)
+    if (entry.clip) {
+      entry.clip.removeChildView(entry.view)
+      delete entry.clip
+    }
+  }
+
   function park(entry: Entry): void {
-    const owner = ownerWindow()
-    if (owner && owner.contentView.children.includes(entry.view)) owner.contentView.removeChildView(entry.view)
+    detachFromOwner(entry)
     stage.attach(entry.view, BACKGROUND_VIEWPORT)
   }
 
@@ -263,8 +283,7 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
     pages.delete(entry.targetId)
     entry.listeners.clear()
     presented.delete(entry.targetId)
-    const owner = ownerWindow()
-    if (owner && owner.contentView.children.includes(entry.view)) owner.contentView.removeChildView(entry.view)
+    detachFromOwner(entry)
     stage.detach(entry.view)
     try { if (entry.view.webContents.debugger.isAttached()) entry.view.webContents.debugger.detach() } catch { /* 已销毁。 */ }
     if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close()
@@ -283,20 +302,34 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
 
   /** 同步移动原生视图，异步按最新内容区更新模拟比例。隐藏或关闭后的命令不再重挂页面。 */
   function place(entry: Entry): void {
-    const bounds = presented.get(entry.targetId)?.bounds
-    if (!bounds) return
+    const presentation = presented.get(entry.targetId)
+    const root = ownerWindow()?.contentView
+    if (!presentation || !root) return
+    const { bounds, crop } = presentation
     const preview = entry.preview
+    if (preview && crop && (crop.width > bounds.width || crop.height > bounds.height)) {
+      if (!entry.clip) {
+        detachFromOwner(entry)
+        entry.clip = new View()
+        entry.clip.addChildView(entry.view)
+        root.addChildView(entry.clip)
+      }
+      entry.clip.setBounds(bounds)
+    } else {
+      if (entry.clip) detachFromOwner(entry)
+      if (!root.children.includes(entry.view)) root.addChildView(entry.view)
+    }
     if (!preview) {
       entry.view.setBounds(bounds)
       return
     }
-    const fit = fitPreview(bounds, preview)
+    const fit = fitPreview(presentation, preview)
     entry.view.setBounds(fit.bounds)
     // 只在队列内比较比例。拖回原尺寸时，上一次缩放可能还没收到确认。
     void scheduleSize(entry, async () => {
       const current = presented.get(entry.targetId)
       if (entry.preview !== preview || !current) return
-      const { scale } = fitPreview(current.bounds, preview)
+      const { scale } = fitPreview(current, preview)
       if (preview.scale === scale) return
       await entry.view.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { ...preview.params, scale })
       preview.scale = scale
@@ -309,7 +342,7 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
       && params.scale === undefined && typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0
       ? { width, height, params, scale: 1 } : undefined
     const current = presented.get(entry.targetId)
-    if (preview && current) preview.scale = fitPreview(current.bounds, preview).scale
+    if (preview && current) preview.scale = fitPreview(current, preview).scale
     const result: unknown = await entry.view.webContents.debugger.sendCommand(method,
       preview ? { ...params, scale: preview.scale } : params)
     if (preview) entry.preview = preview
@@ -470,7 +503,6 @@ export function createEgoPageHost(options: { window: () => BrowserWindow | undef
         if (previous) park(previous)
       }
       stage.detach(entry.view)
-      if (!owner.contentView.children.includes(entry.view)) owner.contentView.addChildView(entry.view)
       presented.set(entry.targetId, { ...presentation, bounds: { x, y, width, height } })
       place(entry)
     },

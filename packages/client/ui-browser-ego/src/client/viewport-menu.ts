@@ -3,7 +3,7 @@ import { desktopOverlayToken, type DesktopOverlayContent } from 'coding-client-u
 
 export const VIEWPORT_OVERLAY_ID = 'browser-viewport-menu'
 /** 菜单卡片与阴影留白；桌面浮层视图按这个矩形定位。 */
-export const VIEWPORT_MENU_CARD = { width: 164, height: 110, padding: 12 } as const
+export const VIEWPORT_MENU_CARD = { width: 164, height: 136, padding: 12 } as const
 
 /** 窄栏把可用的浏览器操作并入尺寸菜单，原生浮层只收到标识与文案。 */
 export interface BrowserMenuAction {
@@ -21,7 +21,7 @@ export function viewportMenuHeight(count: number): number {
 }
 
 export interface ViewportMenuItem {
-  readonly command: 'original' | 'mobile' | 'tablet' | 'custom'
+  readonly command: 'original' | 'responsive' | 'mobile' | 'tablet' | 'custom'
   readonly label: string
   readonly disabled: boolean
   readonly selected: boolean

@@ -1853,6 +1853,20 @@ const probeCache = /* @__PURE__ */ new Map();
 const frameCache = /* @__PURE__ */ new Map();
 /** 导航结束后页面可能恢复原生尺寸；下一帧采集前复核目标页面仍使用面板尺寸。 */
 const panelViewports = /* @__PURE__ */ new Map();
+const viewportTasks = /* @__PURE__ */ new Map();
+/** 同一页的尺寸变更和采帧前的尺寸复核必须串行，否则旧帧会把正在拖动的视口改回去。 */
+async function withViewport(targetId, run) {
+	const previous = viewportTasks.get(targetId);
+	const next = Promise.withResolvers();
+	viewportTasks.set(targetId, next.promise);
+	try {
+		await previous;
+		return await run();
+	} finally {
+		next.resolve();
+		if (viewportTasks.get(targetId) === next.promise) viewportTasks.delete(targetId);
+	}
+}
 let active = null;
 let currentStatus = {
 	backend: "cdp",
@@ -2268,20 +2282,22 @@ async function main() {
 					error: "target is no longer available"
 				});
 				try {
-					const requested = panelViewports.get(targetId);
-					if (requested) {
-						if (!await matchPanelViewport(browser.sessions, targetId, requested, () => measureViewport(browser, targetId))) return sendJson(res, 503, {
-							ok: false,
-							error: "viewport did not match the panel"
+					return await withViewport(targetId, async () => {
+						const requested = panelViewports.get(targetId);
+						if (requested) {
+							if (!await matchPanelViewport(browser.sessions, targetId, requested, () => measureViewport(browser, targetId))) return sendJson(res, 503, {
+								ok: false,
+								error: "viewport did not match the panel"
+							});
+						}
+						const captured = await captureFrame(browser.sessions, targetId, {
+							quality,
+							maxWidth,
+							format
 						});
-					}
-					const captured = await captureFrame(browser.sessions, targetId, {
-						quality,
-						maxWidth,
-						format
+						rememberFrame(captured);
+						return sendJson(res, 200, captured);
 					});
-					rememberFrame(captured);
-					return sendJson(res, 200, captured);
 				} catch {
 					return sendJson(res, 503, {
 						ok: false,
@@ -2361,48 +2377,34 @@ async function main() {
 					error: "no active target"
 				});
 				try {
-					if (body.reset === true && typeof body.targetId === "string") {
-						if (!hasWidth || !hasHeight) return sendJson(res, 400, {
-							ok: false,
-							error: "panel viewport required"
-						});
-						const panel = {
-							...clampViewportSize(requestedWidth, requestedHeight),
-							pixelRatio
-						};
-						const viewport = await restorePanelViewport(browser.sessions, targetId, panel, () => measureViewport(browser, targetId));
-						if (!viewport) return sendJson(res, 503, {
-							ok: false,
-							error: "viewport did not match the panel"
-						});
-						panelViewports.set(targetId, viewport);
-						frameCache.delete(targetId);
-						await browser.sessions.updateViewport(targetId);
-						return sendJson(res, 200, {
-							ok: true,
-							viewport
-						});
-					}
+					if (body.reset === true && typeof body.targetId === "string" && (!hasWidth || !hasHeight)) return sendJson(res, 400, {
+						ok: false,
+						error: "panel viewport required"
+					});
 					if (hasWidth && hasHeight && typeof body.targetId === "string") {
+						const reset = body.reset === true;
 						const requested = {
 							...clampViewportSize(requestedWidth, requestedHeight),
 							pixelRatio,
-							mobile: body.mobile === true
+							mobile: !reset && body.mobile === true
 						};
-						if (typeof body.mobile === "boolean" && requestedWidth < requested.width) requested.width = Math.round(requestedWidth);
-						const viewport = await matchPanelViewport(browser.sessions, targetId, requested, () => measureViewport(browser, targetId));
-						if (!viewport) return sendJson(res, 503, {
-							ok: false,
-							error: "viewport did not match the panel"
-						});
-						panelViewports.set(targetId, {
-							...viewport,
-							mobile: requested.mobile
-						});
-						frameCache.delete(targetId);
-						return sendJson(res, 200, {
-							ok: true,
-							viewport
+						if (!reset && typeof body.mobile === "boolean" && requestedWidth < requested.width) requested.width = Math.round(requestedWidth);
+						return await withViewport(targetId, async () => {
+							const viewport = await (reset ? restorePanelViewport : matchPanelViewport)(browser.sessions, targetId, requested, () => measureViewport(browser, targetId));
+							if (!viewport) return sendJson(res, 503, {
+								ok: false,
+								error: "viewport did not match the panel"
+							});
+							panelViewports.set(targetId, {
+								...viewport,
+								mobile: requested.mobile
+							});
+							frameCache.delete(targetId);
+							if (reset) await browser.sessions.updateViewport(targetId);
+							return sendJson(res, 200, {
+								ok: true,
+								viewport
+							});
 						});
 					}
 					const now = Date.now();

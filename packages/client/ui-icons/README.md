@@ -10,7 +10,7 @@
 
 工作台文件树和预览标签共用 dsh 0.4.0-rc.1 的 [`FileTypeIcon`](src/file-type.ts)。传入 `kind="folder"` 显示文件夹，传入 `path` 则按文件名识别类型。`<Icon name="info" />` 用于搜索没有匹配项时的说明按钮。
 
-[浏览器工具栏](../ui-browser-ego/README.md#浏览器工具栏)通过[包入口](src/index.ts)使用 dsh 的 Regular 线性图标。导航使用 `browser-back`、`browser-forward`、`browser-reload`、`browser-go` 和 `browser-external`。页面指针可见时使用 `browser-pointer`，隐藏时使用 `browser-pointer-hidden`，按钮名称提示点击后的操作。下载、页面尺寸和窄栏更多操作分别使用 `browser-download`、`browser-viewport` 和 `browser-more`。
+[浏览器工具栏](../ui-browser-ego/README.md#浏览器工具栏)通过[包入口](src/index.ts)使用 dsh 的 Regular 线性图标。导航使用 `browser-back`、`browser-forward`、`browser-reload`、`browser-go` 和 `browser-external`。页面指针可见时使用 `browser-pointer`，隐藏时使用 `browser-pointer-hidden`，按钮名称提示点击后的操作。下载、页面尺寸和窄栏更多操作分别使用 `browser-download`、`browser-viewport` 和 `browser-more`。响应式预览中交换宽高使用 `browser-rotate`。
 
 `model-fast` 和 `model-fast-active` 分别使用 Semi 的 `IconLightningStroked` 和 `IconBolt`，以描边和实心闪电表示快速模式关闭和开启。`model-infinity` 用无穷符号标示推理滑轨最右端的持续模式档位，颜色继承自所在控件。
 `model-reset` 将现有的 `IconRefreshOutline16` 水平镜像，用逆时针箭头表示「重置为默认」。

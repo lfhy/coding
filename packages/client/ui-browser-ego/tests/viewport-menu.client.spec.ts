@@ -17,15 +17,16 @@ describe('页面尺寸原生菜单内容', () => {
     expect(document.querySelector('.ovp-label')?.textContent).toBe('页面 & 尺寸')
   })
 
-  it('把四个动作写成可回传命令，并保留选中与禁用状态', () => {
+  it('把五个动作写成可回传命令，并保留选中与禁用状态', () => {
     const { html, css } = viewportMenuContent([
       { command: 'original', label: '恢复原始尺寸', disabled: true, selected: false },
+      { command: 'responsive', label: '响应式', disabled: false, selected: false },
       { command: 'mobile', label: '手机 390 × 844', disabled: false, selected: true },
       { command: 'tablet', label: '平板 768 × 1024', disabled: false, selected: false },
       { command: 'custom', label: '自定义尺寸…', disabled: false, selected: false },
     ])
     expect([...html.matchAll(/data-overlay-command="([a-z]+)"/gu)].map(match => match[1]))
-      .toEqual(['original', 'mobile', 'tablet', 'custom'])
+      .toEqual(['original', 'responsive', 'mobile', 'tablet', 'custom'])
     expect(html).toContain('disabled')
     expect(html).toContain('data-overlay-focus')
     expect(html).toContain('data-overlay-dismiss')

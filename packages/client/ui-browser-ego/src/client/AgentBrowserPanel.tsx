@@ -9,7 +9,9 @@ import {
 import { Button, Input, Toast, Tooltip, type DesktopOverlayBridge } from 'coding-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, HostObservable } from 'coding-client-ui-slots'
 import type {} from 'coding-client-ui-open-in-app/client'
-import { BrowserViewportControls, type BrowserViewportChoice, type BrowserToolbarAction } from './BrowserViewportControls.tsx'
+import { BrowserViewportControls, type BrowserToolbarAction } from './BrowserViewportControls.tsx'
+import { ResponsiveViewport } from './ResponsiveViewport.tsx'
+import type { BrowserViewportChoice } from './viewport-layout.ts'
 import type { BrowserEgoController, BrowserEgoView, NavigateOutcome } from './controller.ts'
 import { pointOnFrame } from './geometry.ts'
 import { mergeDownload, type EgoDownloadItem, type EgoDownloadsBridge } from './downloads.ts'
@@ -211,8 +213,15 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
     return () => { document.removeEventListener('keydown', onKeyDown) }
   }, [downloadsOpen])
 
-  useEffect(() => { show(shown, viewId) }, [shown, viewId, show])
-  useEffect(() => () => { show(false, viewId) }, [show, viewId])
+  // 空白入口获得真实目标时先交接订阅，再释放占位标识。中间若变为无人查看，会取消在途的首次预览。
+  const subscribedId = useRef(viewId)
+  useEffect(() => {
+    const previous = subscribedId.current
+    subscribedId.current = viewId
+    show(shown, viewId)
+    if (previous !== viewId) show(false, previous)
+  }, [shown, viewId, show])
+  useEffect(() => () => { show(false, subscribedId.current) }, [show])
   // 面板自己画画面时才取帧：没有原生入口、或浮窗压在工作台上让原生视图让位时。
   useEffect(() => { drawFrames(!presenting) }, [drawFrames, presenting])
   /**
@@ -255,7 +264,10 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
   }, [shown, selectedTarget, pageUrl, view.pending])
 
   // 预览期间仍记录当前可用空间，控制器只在退出预览后用它调整页面布局。
-  const previewActive = selectedTarget !== null && previewing(selectedTarget)
+  // 收起工作台会暂时清空目录，但标签仍持有原目标。保持预览挂载，返回时沿用该页的显示比例。
+  const previewTarget = selectedTarget ?? targetId
+  const previewActive = previewTarget !== null && previewing(previewTarget)
+  const preview = previewActive ? previewSize(previewTarget) : null
   useEffect(() => {
     const node = stage.current
     const page = selected?.targetId
@@ -319,12 +331,12 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
     let timer: ReturnType<typeof setTimeout> | null = null
     let last = ''
     let revision = 0
-    const send = (visible: boolean, bounds: EgoSurfaceBounds): void => {
-      const key = `${targetId}|${visible}|${bounds.x},${bounds.y},${bounds.width},${bounds.height}`
+    const send = (visible: boolean, bounds: EgoSurfaceBounds, crop?: EgoSurfaceBounds): void => {
+      const key = JSON.stringify([targetId, visible, bounds, crop])
       if (key === last) return
       last = key
       const sent = ++revision
-      void surface.present({ targetId, visible, bounds, ...secondary ? { secondary: true } : {} }).catch(() => {
+      void surface.present({ targetId, visible, bounds, ...secondary ? { secondary: true } : {}, ...crop && { crop } }).catch(() => {
         // 窗口正在缩小时主进程可能已拒绝旧尺寸。不要让旧网页挡住新内容。
         if (sent !== revision) return
         last = ''
@@ -344,32 +356,47 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
     const workbench = node.closest('#dsh-layout-workbench')
     const frame = workbench?.closest<HTMLElement>('[data-window-frame]') ?? null
     const bottom = frame?.querySelector('#dsh-layout-workbench-bottom') ?? null
+    const port = node.querySelector<HTMLElement>('[data-viewport-window]')
+    const page = node.querySelector<HTMLElement>('[data-viewport-page]')
     const report = (): void => {
       if (retreated()) {
         send(false, EMPTY_BOUNDS)
         return
       }
-      const rect = node.getBoundingClientRect()
+      // 预览时只允许网页覆盖手柄以内的窗口，滚动条和分隔条仍归外层操作。
+      const preview = port?.closest('[data-responsive-preview]') && port.clientWidth > 0 ? port : null
+      const rect = (preview ?? node).getBoundingClientRect()
       const clip = panel?.getBoundingClientRect() ?? rect
       const column = workbench?.getBoundingClientRect() ?? clip
       // 各边向内取整，不能分别四舍五入起点和高度，否则下沿会越过底栏。
       const pane = node.closest<HTMLElement>('[data-dockkit-pane]')
-      const divided = !!pane?.closest('[data-dockkit-split]')
+      const divided = !preview && !!pane?.closest('[data-dockkit-split]')
       const x = Math.ceil(Math.max(0, rect.left, clip.left, column.left) + (divided && secondary ? 4 : 0))
       const y = Math.ceil(Math.max(0, rect.top, clip.top, column.top))
       const bounds = {
         x, y,
-        width: Math.floor(Math.min(rect.left + rect.width, clip.left + clip.width,
+        width: Math.floor(Math.min(rect.left + (preview?.clientWidth ?? rect.width), clip.left + clip.width,
           column.left + column.width, document.documentElement.clientWidth || Infinity)) - x - (divided && !secondary ? 4 : 0),
-        height: Math.floor(Math.min(rect.top + rect.height, clip.top + clip.height, column.top + column.height,
+        height: Math.floor(Math.min(rect.top + (preview?.clientHeight ?? rect.height), clip.top + clip.height,
+          column.top + column.height,
           terminalCeiling(frame, bottom), document.documentElement.clientHeight || Infinity)) - y,
       }
       // 两栏共用中间的拖动热区，窄栏也必须能继续看网页。
-      if (bounds.width < (divided ? 160 : 320) || bounds.height < 200) {
+      if (bounds.width < (preview ? 1 : divided ? 160 : 320) || bounds.height < (preview ? 1 : 200)) {
         send(false, EMPTY_BOUNDS)
         return
       }
-      send(true, bounds)
+      if (preview && page) {
+        const full = page.getBoundingClientRect()
+        const width = page.clientWidth
+        const height = page.clientHeight
+        if (width < bounds.width || height < bounds.height) { send(false, EMPTY_BOUNDS); return }
+        send(true, bounds, {
+          x: Math.min(width - bounds.width, Math.max(0, Math.round(x - full.left))),
+          y: Math.min(height - bounds.height, Math.max(0, Math.round(y - full.top))),
+          width, height,
+        })
+      } else send(true, bounds)
     }
     const schedule = (): void => {
       if (timer !== null) clearTimeout(timer)
@@ -382,6 +409,8 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
     workbench?.addEventListener('animationcancel', settleDrawer)
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(report)
     observer?.observe(node)
+    if (port) observer?.observe(port)
+    if (page) observer?.observe(page)
     if (panel) observer?.observe(panel)
     if (workbench) observer?.observe(workbench)
     if (bottom) observer?.observe(bottom)
@@ -405,6 +434,7 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
       attributes: true, attributeFilter: ['role', 'aria-modal', 'aria-hidden', 'hidden', 'inert'] })
     globalThis.addEventListener('resize', report)
     panel?.addEventListener('scroll', report)
+    port?.addEventListener('scroll', report)
     return () => {
       if (timer !== null) clearTimeout(timer)
       ++revision
@@ -415,6 +445,7 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
       workbench?.removeEventListener('animationcancel', settleDrawer)
       globalThis.removeEventListener('resize', report)
       panel?.removeEventListener('scroll', report)
+      port?.removeEventListener('scroll', report)
       concealEgoSurface(surface, targetId, secondary)
     }
   }, [surface, shown, selected?.targetId, downloadsOpen, floating, secondary])
@@ -574,13 +605,13 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
     announceNavigate(await navigate(selectedTarget, action))
   }
   async function chooseViewport(choice: BrowserViewportChoice): Promise<void> {
-    if (selectedTarget === null || viewportBusyRef.current) return
+    if (viewportBusyRef.current) return
     viewportBusyRef.current = true
     setViewportBusy(true)
     try {
       const measured = await previewViewport(selectedTarget, choice.width, choice.height)
       // 控制器返回失败但实际预览状态已落到目标尺寸时不再误报；只有最终状态仍不符才提示。
-      const applied = previewSize(selectedTarget)
+      const applied = selectedTarget === null ? null : previewSize(selectedTarget)
       if (measured === null
         && !(applied?.width === choice.width && applied.height === choice.height)) notify('viewportFailed')
     } finally {
@@ -658,97 +689,102 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
         </Tooltip>)}
       <BrowserViewportControls sessionId={sessionId} targetId={selectedTarget} t={t}
         previewing={previewActive} visible={shown} tools={compact ? tools : []} activeDownloads={activeDownloads}
-        currentWidth={(selectedTarget === null ? null : previewSize(selectedTarget)?.width) ?? selected?.viewportW ?? null}
-        currentHeight={(selectedTarget === null ? null : previewSize(selectedTarget)?.height) ?? selected?.viewportH ?? null}
-        disabled={selected === undefined || view.pending || view.phase !== 'ready' || viewportBusy}
+        currentWidth={preview?.width ?? selected?.viewportW ?? null}
+        currentHeight={preview?.height ?? selected?.viewportH ?? null}
+        disabled={view.pending || view.phase !== 'ready' || viewportBusy}
         overlay={overlay} onPreview={chooseViewport} onExit={exitViewport} />
     </div>
     {addressError && <p className={css.addressError} role="alert">{t('invalidAddress')}</p>}
     <div className={css.stage} ref={stage}>
-      {downloadsOpen
-        ? <section className={css.downloadsView} role="group" aria-label={t('downloads')}>
-          {/* 原生页面是窗口里的独立视图，盖不住也点不到；这里改由面板自己占满内容区，
+      <ResponsiveViewport key={previewTarget} t={t} size={downloadsOpen ? null : preview} shown={shown}
+        busy={viewportBusy || view.pending} onSize={chooseViewport} onExit={() => { void exitViewport() }}>
+        {downloadsOpen
+          ? <section className={css.downloadsView} role="group" aria-label={t('downloads')}>
+            {/* 原生页面是窗口里的独立视图，盖不住也点不到；这里改由面板自己占满内容区，
               页面让位后空出来的地方就是这份不透明列表，而不是一片白底。 */}
-          <header className={css.downloadsHeader}>
-            <h2 className={css.downloadsTitle}>{t('downloads')}</h2>
-            <Tooltip label={t('closeDownloads')} side="bottom"><button type="button"
-              className={css.iconButton} aria-label={t('closeDownloads')}
-              onClick={() => { setDownloadsOpen(false) }}>
-              <Icon name="workbench-close" size={14} /></button></Tooltip>
-          </header>
-          {downloadItems.length === 0
-            ? <p className={css.downloadsEmpty}>{t('downloadsEmpty')}</p>
-            : <ul className={css.downloadList}>{downloadItems.map((item) => {
-              const ratio = item.totalBytes > 0
-                ? Math.min(100, Math.round(item.receivedBytes / item.totalBytes * 100)) : 0
-              return <li key={item.id} className={css.downloadRow}
-                data-progressing={item.state === 'progressing'}>
-                <span className={css.downloadName} title={item.filename}>{item.filename}</span>
-                <span className={css.downloadState}>
-                  {item.state === 'completed' ? t('downloadCompleted')
-                    : item.state === 'canceled' ? t('downloadCanceled') : t('downloadProgress')}
-                </span>
-                {item.state === 'progressing' && <span className={css.downloadBar} role="progressbar"
-                  aria-valuenow={ratio} aria-valuemin={0} aria-valuemax={100}>
-                  <span style={{ width: `${ratio}%` }} /></span>}
-                <span className={css.downloadActions}>
-                  {item.state === 'progressing'
-                    ? <Tooltip label={t('downloadCancel')} side="bottom"><button type="button"
-                      aria-label={t('downloadCancel')} disabled={downloadBusy === item.id}
-                      onClick={() => { void downloadAction('cancel', item.id) }}>
-                      <Icon name="workbench-close" size={14} /></button></Tooltip>
-                    : <Tooltip label={t('downloadReveal')} side="bottom"><button type="button"
-                      aria-label={t('downloadReveal')} disabled={downloadBusy === item.id}
-                      onClick={() => { void downloadAction('reveal', item.id) }}>
-                      <IconFolderOpenOutline16 size={14} /></button></Tooltip>}
-                  {item.state !== 'progressing' && <Tooltip label={t('downloadSave')} side="bottom">
-                    <button type="button" aria-label={t('downloadSave')} disabled={downloadBusy === item.id}
-                      onClick={() => { void downloadAction('save', item.id) }}>
-                      <Icon name="browser-download" size={14} /></button></Tooltip>}
-                </span>
-              </li>
-            })}</ul>}
-        </section>
-        : <>
-          {!presenting && shown && hovered?.href
+            <header className={css.downloadsHeader}>
+              <h2 className={css.downloadsTitle}>{t('downloads')}</h2>
+              <Tooltip label={t('closeDownloads')} side="bottom"><button type="button"
+                className={css.iconButton} aria-label={t('closeDownloads')}
+                onClick={() => { setDownloadsOpen(false) }}>
+                <Icon name="workbench-close" size={14} /></button></Tooltip>
+            </header>
+            {downloadItems.length === 0
+              ? <p className={css.downloadsEmpty}>{t('downloadsEmpty')}</p>
+              : <ul className={css.downloadList}>{downloadItems.map((item) => {
+                const ratio = item.totalBytes > 0
+                  ? Math.min(100, Math.round(item.receivedBytes / item.totalBytes * 100)) : 0
+                return <li key={item.id} className={css.downloadRow}
+                  data-progressing={item.state === 'progressing'}>
+                  <span className={css.downloadName} title={item.filename}>{item.filename}</span>
+                  <span className={css.downloadState}>
+                    {item.state === 'completed' ? t('downloadCompleted')
+                      : item.state === 'canceled' ? t('downloadCanceled') : t('downloadProgress')}
+                  </span>
+                  {item.state === 'progressing' && <span className={css.downloadBar} role="progressbar"
+                    aria-valuenow={ratio} aria-valuemin={0} aria-valuemax={100}>
+                    <span style={{ width: `${ratio}%` }} /></span>}
+                  <span className={css.downloadActions}>
+                    {item.state === 'progressing'
+                      ? <Tooltip label={t('downloadCancel')} side="bottom"><button type="button"
+                        aria-label={t('downloadCancel')} disabled={downloadBusy === item.id}
+                        onClick={() => { void downloadAction('cancel', item.id) }}>
+                        <Icon name="workbench-close" size={14} /></button></Tooltip>
+                      : <Tooltip label={t('downloadReveal')} side="bottom"><button type="button"
+                        aria-label={t('downloadReveal')} disabled={downloadBusy === item.id}
+                        onClick={() => { void downloadAction('reveal', item.id) }}>
+                        <IconFolderOpenOutline16 size={14} /></button></Tooltip>}
+                    {item.state !== 'progressing' && <Tooltip label={t('downloadSave')} side="bottom">
+                      <button type="button" aria-label={t('downloadSave')} disabled={downloadBusy === item.id}
+                        onClick={() => { void downloadAction('save', item.id) }}>
+                        <Icon name="browser-download" size={14} /></button></Tooltip>}
+                  </span>
+                </li>
+              })}</ul>}
+          </section>
+          : <>
+            {!presenting && shown && hovered?.href
             && <p className={css.hoverAddress} role="status">{hovered.href}</p>}
-          {!presenting && shown && hovered?.title
+            {!presenting && shown && hovered?.title
             && <p className={css.hoverTitle} role="status">{hovered.title}</p>}
-          {view.phase === 'loading' && <p role="status" className={css.center}>{t('loading')}</p>}
-          {view.phase === 'error' && <div className={css.center} role="alert">
-            <span>{t('unavailable')}</span>
-            <Button size="sm" variant="outline" onClick={() => { void refresh() }}>{t('refresh')}</Button>
-          </div>}
-          {view.phase === 'ready' && view.pages.length === 0 && <p className={css.center}>{t('empty')}</p>}
-          {view.phase === 'ready' && selected?.humanCheck === true && <p className={css.notice} role="status">
-            <IconWarningOutline16 size={14} /><span>{t('humanCheck')}</span>
-          </p>}
-          {view.phase === 'ready' && view.pages.length > 0 && selected === undefined
+            {view.phase === 'loading' && <p role="status" className={css.center}>{t('loading')}</p>}
+            {view.phase === 'error' && <div className={css.center} role="alert">
+              <span>{t('unavailable')}</span>
+              <Button size="sm" variant="outline" onClick={() => { void refresh() }}>{t('refresh')}</Button>
+            </div>}
+            {view.phase === 'ready' && view.pages.length === 0 && <p className={css.center} role="status">
+              {t(viewportBusy ? 'viewportBusy' : 'empty')}
+            </p>}
+            {view.phase === 'ready' && selected?.humanCheck === true && <p className={css.notice} role="status">
+              <IconWarningOutline16 size={14} /><span>{t('humanCheck')}</span>
+            </p>}
+            {view.phase === 'ready' && view.pages.length > 0 && selected === undefined
             && <p className={css.center}>{t('pageUnavailable')}</p>}
-          {!presenting && view.phase === 'ready' && selected !== undefined && (view.relayOff
-            ? <p className={css.center}>{t('relayOff')}</p>
-            : videoMode
-              ? <button type="button" className={css.frameAction} disabled={view.pending}
-                aria-label={t('videoPreview')} style={{ cursor: hovered?.cursor ?? 'default' }}
-                onMouseMove={movePointer} onMouseLeave={() => { hoverVersion.current++; hoverQueue.current = null; setHovered(null) }}
-                onClick={(event) => { void click(event) }} onWheel={(event) => { void wheel(event) }}
-                onKeyDown={(event) => { void key(event) }} onPaste={paste} onCompositionEnd={composed}>
-                <video ref={video} className={css.video} muted autoPlay playsInline
-                  aria-label={t('videoPreview')} />
-              </button>
-              : frame === null ? <p className={css.center}>{t('noFrame')}</p>
-                : <button type="button" className={css.frameAction} disabled={view.pending}
-                  aria-label={t('preview')} style={{ cursor: hovered?.cursor ?? 'default' }}
+            {!presenting && view.phase === 'ready' && selected !== undefined && (view.relayOff
+              ? <p className={css.center}>{t('relayOff')}</p>
+              : videoMode
+                ? <button type="button" className={css.frameAction} disabled={view.pending}
+                  aria-label={t('videoPreview')} style={{ cursor: hovered?.cursor ?? 'default' }}
                   onMouseMove={movePointer} onMouseLeave={() => { hoverVersion.current++; hoverQueue.current = null; setHovered(null) }}
                   onClick={(event) => { void click(event) }} onWheel={(event) => { void wheel(event) }}
                   onKeyDown={(event) => { void key(event) }} onPaste={paste} onCompositionEnd={composed}>
-                  <img ref={image} className={css.frame} src={frame.src} alt={t('preview')} draggable={false}
-                    onLoad={() => { setLoadedSrc(frame.src) }} onError={() => { setLoadedSrc(null) }} />
-                </button>)}
-          {videoFailed && videoOffered && <p className={css.videoNotice} role="status">
-            {t('videoFallback')}
-          </p>}
-        </>}
+                  <video ref={video} className={css.video} muted autoPlay playsInline
+                    aria-label={t('videoPreview')} />
+                </button>
+                : frame === null ? <p className={css.center}>{t('noFrame')}</p>
+                  : <button type="button" className={css.frameAction} disabled={view.pending}
+                    aria-label={t('preview')} style={{ cursor: hovered?.cursor ?? 'default' }}
+                    onMouseMove={movePointer} onMouseLeave={() => { hoverVersion.current++; hoverQueue.current = null; setHovered(null) }}
+                    onClick={(event) => { void click(event) }} onWheel={(event) => { void wheel(event) }}
+                    onKeyDown={(event) => { void key(event) }} onPaste={paste} onCompositionEnd={composed}>
+                    <img ref={image} className={css.frame} src={frame.src} alt={t('preview')} draggable={false}
+                      onLoad={() => { setLoadedSrc(frame.src) }} onError={() => { setLoadedSrc(null) }} />
+                  </button>)}
+            {videoFailed && videoOffered && <p className={css.videoNotice} role="status">
+              {t('videoFallback')}
+            </p>}
+          </>}
+      </ResponsiveViewport>
     </div>
     {notice !== null && <Toast key={notice.id} text={t(notice.key)} overlay={overlay}
       onDone={() => { setNotice(null) }} />}

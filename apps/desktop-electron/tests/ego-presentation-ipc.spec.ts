@@ -50,6 +50,26 @@ describe('桌面 Agent 页面呈现 IPC', () => {
     dispose()
   })
 
+  it('预览裁剪和滚动偏移跟随窗口缩放，拒绝越界或不完整的显示矩形', () => {
+    const { handler, event, contents, present, dispose } = fixture()
+    contents.getZoomFactor.mockReturnValue(0.8)
+    const crop = { x: 110, y: 50, width: 1280, height: 800 }
+    handler(event, { ...input, crop, secondary: true })
+    expect(present).toHaveBeenCalledExactlyOnceWith({
+      targetId: input.targetId, visible: true, secondary: true,
+      bounds: { x: 32, y: 40, width: 400, height: 320 },
+      crop: { x: 88, y: 40, width: 1024, height: 640 },
+    })
+    for (const invalid of [null, [], {}, { ...crop, width: 3850 }, { ...crop, height: 2161 },
+      { ...crop, x: -1 }, { ...crop, x: 781 }, { ...crop, y: 401 }, { ...crop, x: 2.5 },
+      { ...crop, width: 80 }, { ...crop, width: Infinity }, { ...crop, top: 5 }]) {
+      expect(() => { handler(event, { ...input, crop: invalid }) }).toThrow('Invalid Agent browser presentation')
+    }
+    expect(() => { handler(event, { ...input, visible: false, crop }) }).toThrow('Invalid Agent browser presentation')
+    expect(present).toHaveBeenCalledOnce()
+    dispose()
+  })
+
   it('把校验过的矩形交给页面宿主，撤回时报告不可见', () => {
     const { handler, event, present, raiseOverlay, dispose } = fixture()
     handler(event, input)

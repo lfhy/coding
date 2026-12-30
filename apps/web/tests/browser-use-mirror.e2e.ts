@@ -21,6 +21,7 @@ import { newEnglishPage, saveFailureShot } from './support.ts'
 
 const FIRST = 'ego-browser-first'
 const SECOND = 'ego-browser-second'
+const EMPTY = 'ego-browser-empty'
 const SPACE_ID = CallId('web-ego-space')
 const NAVIGATE_ID = CallId('web-ego-navigate')
 const SNAPSHOT_ID = CallId('web-ego-snapshot')
@@ -175,6 +176,7 @@ describe('web e2e: Browser over the shipped Loader', () => {
     })
     await seedSession(scaffold, fixture(FIRST), FIRST)
     await seedSession(scaffold, fixture(SECOND), SECOND)
+    await seedSession(scaffold, fixture(EMPTY), EMPTY)
     await writeFile(join(scaffold.workspaceCwd, 'sidebar-preview.txt'), 'File preview remains available.\n')
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
@@ -253,6 +255,64 @@ describe('web e2e: Browser over the shipped Loader', () => {
     expect(afterPolling?.viewportH).toBe((await panelSize()).height)
     expect(await panel.getByRole('textbox', { name: 'Web address' }).count()).toBe(1)
     expect(await panel.locator('iframe, webview').count()).toBe(0)
+
+    // 改变的是网页 CSS 视口。缩放和工作台最大化只影响显示矩形，不能改写选定的宽高。
+    const bar = panel.getByRole('group', { name: 'Responsive preview' })
+    const widthInput = bar.getByRole('textbox', { name: /^Width /u })
+    const heightInput = bar.getByRole('textbox', { name: /^Height /u })
+    const zoom = bar.getByRole('combobox', { name: 'Preview zoom' })
+    const verifySize = async (width: number, height: number) => {
+      await expect.poll(async () => {
+        const current = (await spaces(page, scaffold.baseUrl, FIRST))[0]
+        return [current?.targetId, current?.viewportW, current?.viewportH, await bar.getAttribute('aria-busy')]
+      }, { timeout: 12_000 }).toEqual([first.targetId, width, height, 'false'])
+      expect(await widthInput.inputValue()).toBe(String(width))
+      expect(await heightInput.inputValue()).toBe(String(height))
+    }
+    await panel.getByRole('button', { name: 'Page size' }).click()
+    await page.getByRole('menuitem', { name: 'Responsive', exact: true }).click()
+    await verifySize(1280, 800)
+    await zoom.selectOption('0.5')
+    await expect.poll(async () => (await frame.boundingBox())?.width).toBe(640)
+    await verifySize(1280, 800)
+    await zoom.selectOption('fit')
+    await page.getByRole('button', { name: 'Maximize workbench' }).click()
+    for (const edge of ['left', 'right', 'bottom', 'bottom-left', 'bottom-right']) {
+      await expect.poll(() => panel.locator('[data-viewport-grip="' + edge + '"]').evaluate((node) => {
+        const rect = node.getBoundingClientRect()
+        return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === node
+      })).toBe(true)
+    }
+    await page.getByRole('button', { name: 'Exit full screen' }).click()
+    await bar.getByRole('combobox', { name: 'Size preset' }).selectOption('mobile')
+    await verifySize(390, 844)
+    await bar.getByRole('button', { name: 'Swap width and height' }).click()
+    await verifySize(844, 390)
+    await widthInput.fill('430')
+    await heightInput.fill('932')
+    await heightInput.press('Enter')
+    await verifySize(430, 932)
+    await zoom.selectOption('0.5')
+    const grip = panel.locator('[data-viewport-grip="bottom-right"]')
+    const box = (await grip.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 12, y - 25, { steps: 5 })
+    await page.mouse.up()
+    await verifySize(478, 882)
+    await panel.getByRole('separator', { name: 'Resize preview height' }).press('Shift+ArrowDown')
+    await verifySize(478, 892)
+    await bar.getByRole('button', { name: /Exit size preview/u }).click()
+    await bar.waitFor({ state: 'hidden' })
+    await expect.poll(() => panel.getByRole('button', { name: 'Page size' })
+      .evaluate(node => document.activeElement === node)).toBe(true)
+    await expect.poll(async () => {
+      const measured = await panelSize()
+      const [current] = await spaces(page, scaffold.baseUrl, FIRST)
+      return current?.viewportW === measured.width && current.viewportH === measured.height
+    }, { timeout: 12_000 }).toBe(true)
 
     const foreignFrame = await page.request.get(`${scaffold.baseUrl}/api/ego/frame?sessionId=${SECOND}&targetId=${first.targetId}`)
     expect(foreignFrame.status()).toBe(404)
@@ -360,6 +420,42 @@ describe('web e2e: Browser over the shipped Loader', () => {
     expect(tripwire.warnings).toEqual([])
   }, 120_000)
 
+  it.skipIf(MODE === 'record')('空白浏览器先选预览尺寸，再导航到同一个页面', async () => {
+    const emptyPage = await newEnglishPage(browser)
+    const health = watchConsole(emptyPage)
+    try {
+      await emptyPage.goto(scaffold.baseUrl, { waitUntil: 'load' })
+      await openSession(emptyPage, EMPTY)
+      await emptyPage.getByRole('button', { name: 'Open right sidebar' }).click()
+      await emptyPage.getByRole('navigation', { name: 'Workbench features' }).getByRole('button', { name: 'Browser' }).click()
+      const panel = emptyPage.getByRole('region', { name: 'Browser' })
+      await panel.getByText('No pages are open yet').waitFor()
+      expect(await spaces(emptyPage, scaffold.baseUrl, EMPTY)).toEqual([])
+      await panel.getByRole('button', { name: 'Page size' }).click()
+      await emptyPage.getByRole('menuitem', { name: 'Phone 390 × 844' }).click()
+      const preview = panel.getByRole('group', { name: 'Responsive preview' })
+      await preview.waitFor({ timeout: 45_000 })
+      const [blank] = await spaces(emptyPage, scaffold.baseUrl, EMPTY)
+      expect(blank).toBeDefined()
+      const address = panel.getByRole('textbox', { name: 'Web address' })
+      await address.fill(`${origin}/second`)
+      await address.press('Enter')
+      await expect.poll(async () => {
+        const all = await spaces(emptyPage, scaffold.baseUrl, EMPTY)
+        return all.map(target => [target.targetId, target.title, target.viewportW, target.viewportH])
+      }, { timeout: 15_000 }).toEqual([[blank!.targetId, 'Second fixture page', 390, 844]])
+      expect(await preview.isVisible()).toBe(true)
+      const zoom = preview.getByRole('combobox', { name: 'Preview zoom' })
+      await zoom.selectOption('0.5')
+      await emptyPage.getByRole('button', { name: 'Close workbench' }).click()
+      await emptyPage.getByRole('button', { name: 'Open right sidebar' }).click()
+      await expect.poll(() => zoom.inputValue()).toBe('0.5')
+      expect(await preview.getByRole('textbox', { name: /^Width /u }).inputValue()).toBe('390')
+      expect(health.pageErrors).toEqual([])
+    } finally {
+      await emptyPage.close()
+    }
+  }, 90_000)
 
   it.skipIf(MODE === 'record')('keeps the file manager reachable at desktop and narrow widths', async () => {
     const filesPage = await newEnglishPage(browser)

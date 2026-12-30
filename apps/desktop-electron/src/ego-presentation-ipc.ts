@@ -14,16 +14,37 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 除可选的第二栏标志外，请求只接受目标、显隐与边界；拒绝任意槽位号。 */
+/** 全图的显示尺寸和滚动偏移只在裁剪窗口内有意义，不能将原生页面移出已授权的矩形。 */
+function previewCrop(value: unknown, bounds: unknown, area: EgoPresentation['bounds'], zoom: number) {
+  if (!record(value) || !record(bounds) || Object.keys(value).sort().join() !== 'height,width,x,y') return undefined
+  const { x, y, width, height } = value
+  const valid = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+  if (!valid(x) || !valid(y) || !valid(width) || !valid(height) || !valid(bounds.width) || !valid(bounds.height)
+    || width > 3840 || height > 2160 || x + bounds.width > width || y + bounds.height > height) return undefined
+  const w = Math.max(area.width, Math.round(width * zoom))
+  const h = Math.max(area.height, Math.round(height * zoom))
+  if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h)) return undefined
+  return {
+    x: Math.min(w - area.width, Math.round(x * zoom)),
+    y: Math.min(h - area.height, Math.round(y * zoom)),
+    width: w, height: h,
+  }
+}
+
+/** 预览只多接收画面尺寸与裁剪偏移，仍然只允许两个已知的停靠位置。 */
 function presentation(value: unknown, window: BrowserWindow): EgoPresentation | undefined {
   if (!record(value)) return undefined
-  const keys = Object.keys(value).sort().join()
-  if (keys !== 'bounds,targetId,visible' && (keys !== 'bounds,secondary,targetId,visible' || value.secondary !== true)) return undefined
+  if (Object.keys(value).some(key => !['bounds', 'targetId', 'visible', 'secondary', 'crop'].includes(key))
+    || ('secondary' in value && value.secondary !== true)) return undefined
   const { targetId, visible, bounds } = value
   if (typeof targetId !== 'string' || !ID.test(targetId) || typeof visible !== 'boolean') return undefined
   const area = rendererBounds(bounds, window, !visible)
   if (area === undefined) return undefined
-  return { targetId, visible, bounds: area, ...value.secondary === true ? { secondary: true } : {} }
+  const result: EgoPresentation = { targetId, visible, bounds: area, ...value.secondary === true ? { secondary: true } : {} }
+  if (!('crop' in value)) return result
+  if (!visible) return undefined
+  const crop = previewCrop(value.crop, bounds, area, window.webContents.getZoomFactor())
+  return crop ? { ...result, crop } : undefined
 }
 
 function hostURL(value: string, origin: string): boolean {

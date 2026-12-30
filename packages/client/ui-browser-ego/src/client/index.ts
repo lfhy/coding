@@ -12,9 +12,9 @@ import type {} from 'coding-client-locale/client'
 import type {} from 'coding-client-ui-settings/client'
 import { GuideArtworkBrowser, IconGlobeOutlineRegular } from 'coding-client-ui-icons'
 import { nativeDesktopOverlay } from 'coding-client-ui-primitives'
-import { BrowserEgoController } from './controller.ts'
+import { BrowserEgoController, createBrowserPage } from './controller.ts'
 import { watchActivity, WATCH_ID, WATCH_KIND } from './activity.ts'
-import { validId, type EgoPage } from './wire.ts'
+import type { EgoPage } from './wire.ts'
 import { AgentBrowserPanel, type AgentBrowserActions, type AgentBrowserInjected } from './AgentBrowserPanel.tsx'
 import { downloadsForSurface } from './downloads.ts'
 import { nativeEgoSurface } from './native.ts'
@@ -103,13 +103,7 @@ export function apply(ctx: ClientContext): void {
       const session = ctx.sessions.list.getSnapshot().byId[sessionId]
       if (session === undefined) throw new Error(t('linkSessionUnavailable'))
       try {
-        const response = await fetch('/api/ego/pages', { method: 'POST',
-          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId }) })
-        if (!response.ok) throw new Error(t('linkFailed'))
-        const payload: unknown = await response.json()
-        if (!payload || typeof payload !== 'object' || !('ok' in payload) || payload.ok !== true
-          || !('targetId' in payload) || !validId(payload.targetId)) throw new Error(t('linkFailed'))
-        const targetId = payload.targetId
+        const targetId = await createBrowserPage(sessionId)
         if (ctx.sessions.list.getSnapshot().byId[sessionId] === undefined) throw new Error(t('linkSessionUnavailable'))
         // 先把目标页对应的标签选中，再让该标签里的页面导航；这样用户看到的是
         // “新标签出现 → 页面跳转”，而不是链接先在其他位置打开后才冒出标签。
@@ -178,17 +172,11 @@ export function apply(ctx: ClientContext): void {
     title: () => t('title'),
     guide: [{ id: 'browser-ego-watch', order: 90, title: () => t('title'), icon: GuideArtworkBrowser,
       create: async (sessionId) => {
-        const response = await fetch('/api/ego/pages', { method: 'POST',
-          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId }) })
-        if (!response.ok) throw new Error('page creation failed')
-        const payload: unknown = await response.json()
-        if (!payload || typeof payload !== 'object' || !('ok' in payload) || payload.ok !== true
-          || !('targetId' in payload) || typeof payload.targetId !== 'string'
-          || !/^[a-zA-Z0-9._~-]{1,128}$/u.test(payload.targetId)) throw new Error('invalid page')
+        const targetId = await createBrowserPage(sessionId)
         // 并排时主栏可能还在展示前一个目录。先让该订阅接收已确认的目标，再替换发起新建的菜单。
         const controller = controllers.get(sessionId)
         if (controller?.view.getSnapshot().phase === 'ready') await controller.refresh()
-        return { address: addressFor(payload.targetId), params: { targetId: payload.targetId } }
+        return { address: addressFor(targetId), params: { targetId } }
       } }],
   }), 'ui-browser-ego: tab definition')
   ctx.slots.inject('sidebar.right.pane.tab', () => {

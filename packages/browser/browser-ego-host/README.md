@@ -16,7 +16,7 @@
 
 除上游工具外，宿主另有 `emulateViewport`：为当前会话的活动页设置或清除 CDP 设备度量（宽 200–3840、高 200–2160、像素比 0.5–3），并读回页面自己的 `innerWidth`／`innerHeight`／`devicePixelRatio`；参数越界、`reset` 与尺寸同时出现、空间里没有页面都给出可操作说明，不启动浏览器进程。消费方据此注册 `browser_viewport`，让模型在一个普通调用里改尺寸再看布局。
 
-人工面板的 `POST /api/ego/viewport` 只调整已核验归属的目标页。手动预览请求带 `mobile`，桌面端由 Host 设置目标 CSS 视口并传入 `dontSetVisibleSize: true`，可见尺寸交给[桌面页面宿主](../../../apps/desktop-electron/src/ego-page-host.ts)控制。Web/CLI 的自动适配、手动预览和复位都由同一条持久采集连接调整视口，避免取帧时恢复上一次的面板尺寸。预览和复位响应包含页面实测的宽高与设备像素比。退出预览时 `reset: true` 清除设备模拟，桌面端随原生视图布局，Web/CLI 按最新面板宽高和像素比恢复采集。
+人工面板的 `POST /api/ego/viewport` 只调整已核验归属的目标页。手动预览请求带 `mobile`，桌面端由 Host 设置目标 CSS 视口并传入 `dontSetVisibleSize: true`，可见尺寸交给[桌面页面宿主](../../../apps/desktop-electron/src/ego-page-host.ts)控制。Web/CLI 的自动适配、手动预览、复位和采帧前的尺寸复核在同一个目标页内串行执行，使用同一条持久采集连接调整视口，避免取帧时恢复上一次的面板尺寸。预览和复位响应包含页面实测的宽高与设备像素比。退出预览时 `reset: true` 清除设备模拟，桌面端随原生视图布局，Web/CLI 按最新面板宽高和像素比恢复采集。
 
 设置页的「登录渠道」使用一个专用浏览器身份 `SETTINGS_BROWSER_SESSION`（`settings-channel-login`）：它不是会话，不进 `ctx.sessions`，因此不会出现在会话列表里，Agent 的会话浏览器也看不到它的页面。Host 路由对这个身份放行入口准入，页面归属仍由任务空间登记复核，所以它只能看到自己空间的页面。
 

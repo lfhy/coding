@@ -21,6 +21,8 @@ export interface EgoSurfaceRequest {
   /** 仅第二个停靠分栏带此标记，旧请求默认属于第一栏。 */
   secondary?: true
   bounds: EgoSurfaceBounds
+  /** 仅手动预览可传入完整画面大小及其可见左上角相对画面的偏移。 */
+  crop?: EgoSurfaceBounds
 }
 
 export interface EgoNativeSurface {

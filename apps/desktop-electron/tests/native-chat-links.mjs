@@ -353,6 +353,95 @@ async function verifyTerminalClearance(app, page, hostURL, id) {
   } finally { await setHostZoom(app, hostURL, 1) }
 }
 
+/** 使用正式菜单调整网页实际视口。检查显示比例与裁剪，不能让手柄或工具条被原生视图盖住。 */
+async function verifyResponsivePreview(app, page, hostURL, id) {
+  const panel = page.getByRole('region', { name: /^(浏览器|Browser)$/u })
+  const size = panel.getByRole('button', { name: /^(页面尺寸|Page size|更多浏览器操作|More browser actions)$/u })
+  await size.click()
+  await until(async () => await size.getAttribute('aria-expanded') === 'true', 'desktop size menu opened', 6000)
+  await until(() => app.evaluate(async ({ BrowserWindow }, url) => {
+    const owner = BrowserWindow.getAllWindows().find(win => win.webContents.getURL() === url)
+    const menu = owner.contentView.children.find(view => view.webContents?.getURL().startsWith('data:text/html'))
+    return menu?.webContents.executeJavaScript(`(() => {
+      const choice = document.querySelector('[data-overlay-command="responsive"]')
+      if (!choice || choice.disabled) return false
+      choice.click()
+      return true
+    })()`)
+  }, hostURL), 'responsive option', 8000)
+  const bar = panel.getByRole('group', { name: /响应式预览|Responsive preview/u })
+  const port = panel.locator('[data-viewport-window]')
+  const width = bar.getByRole('textbox', { name: /宽度|Width/u })
+  const height = bar.getByRole('textbox', { name: /高度|Height/u })
+  const zoom = bar.getByRole('combobox', { name: /预览缩放|Preview zoom/u })
+  const checkSize = async (w, h) => {
+    await until(async () => {
+      const actual = await webPageScript(app, id, '[innerWidth,innerHeight]')
+      return actual[0] === w && actual[1] === h && await bar.getAttribute('aria-busy') === 'false'
+    }, 'native page viewport ' + w + ' × ' + h, 12_000)
+  }
+  const position = () => app.evaluate(({ BrowserWindow }, { url, id }) => {
+    const owner = BrowserWindow.getAllWindows().find(win => win.webContents.getURL() === url)
+    for (const slot of owner.contentView.children) {
+      const view = slot.webContents?.id === id ? slot : slot.children.find(child => child.webContents?.id === id)
+      if (view) return { visible: slot.getBounds(), full: view.getBounds(), cropped: view !== slot }
+    }
+  }, { url: hostURL, id })
+  const aligned = async () => {
+    const box = await port.evaluate(node => {
+      const { x, y } = node.getBoundingClientRect()
+      return { x, y, width: node.clientWidth, height: node.clientHeight }
+    })
+    const pos = await position()
+    if (!box || !pos) return false
+    return ['x', 'y', 'width', 'height'].every(k => Math.abs(pos.visible[k] - box[k]) <= 1)
+  }
+  await bar.waitFor({ timeout: 12_000 })
+  await checkSize(1280, 800)
+  await until(aligned, 'native page within resize handles', 5000)
+  const grip = panel.locator('[data-viewport-grip="right"]')
+  const box = await grip.boundingBox()
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 32, y, { steps: 5 })
+  await page.mouse.up()
+  await until(async () => Number(await width.inputValue()) < 1280, 'native preview resized from the side', 4000)
+  const dragWidth = Number(await width.inputValue())
+  await checkSize(dragWidth, 800)
+  await bar.getByRole('button', { name: /交换宽高|Swap width and height/u }).click()
+  await checkSize(800, dragWidth)
+  await width.fill('2160')
+  await height.fill('1440')
+  await height.press('Enter')
+  await checkSize(2160, 1440)
+  await zoom.selectOption('1')
+  try {
+    await until(async () => (await position())?.cropped && await aligned(), 'native preview clipped at 100%', 5000)
+  } catch (error) {
+    const expected = await port.evaluate(node => ({ rect: node.getBoundingClientRect().toJSON(),
+      client: [node.clientWidth, node.clientHeight], full: [node.scrollWidth, node.scrollHeight] }))
+    throw new Error(error.message + JSON.stringify({ expected, measured: await position() }))
+  }
+  // 网页本身保留滚动输入。把指针移到边框上，再用滚轮平移预览窗口。
+  await grip.hover()
+  await page.mouse.wheel(86, 47)
+  await until(() => port.evaluate(node => node.scrollLeft > 0 || node.scrollTop > 0), 'pan from the resize handle', 5000)
+  const scroll = await port.evaluate(node => [node.scrollLeft, node.scrollTop])
+  assert.ok(scroll.some(v => v > 0))
+  await until(async () => {
+    const pos = await position()
+    return pos?.full.width === 2160 && pos.full.height === 1440 && pos.full.x === -scroll[0] && pos.full.y === -scroll[1]
+  }, 'scroll moves the native surface inside the clipping view', 5000)
+  await checkSize(2160, 1440)
+  await zoom.selectOption('fit')
+  await until(async () => (await position())?.cropped === false && await aligned(), 'native surface fits again', 5000)
+  await bar.getByRole('button', { name: /退出尺寸预览|Exit size preview/u }).click()
+  await bar.waitFor({ state: 'hidden', timeout: 8000 })
+  await until(aligned, 'native page refills the browser panel', 5000)
+}
+
 /** 两个独立目标同时显示时，页面边界分别受中间分隔条和终端顶边约束。 */
 async function verifySplitPages(app, page, hostURL, first, firstId) {
   const workbench = page.locator('#dsh-layout-workbench')
@@ -566,6 +655,7 @@ async function main() {
     assert.ok(id, 'screenshot must be taken on the foreground native page')
     await verifyScreenshots(app, screenshot, id, cwd)
     await verifyAgentPointer(app, screenshot, id)
+    await verifyResponsivePreview(app, page, `${origin}/`, id)
     await verifyTerminalClearance(app, page, `${origin}/`, id)
 
     // 切换会话需要可交互的左栏。让小窗口恢复并排，同时保留正在显示的原生网页。
@@ -590,7 +680,7 @@ async function main() {
     assert.equal(popup.length, 0, 'link must not open an independent Electron window')
     assert.equal(page.url(), `${origin}/`, 'desktop Host renderer must remain open')
     passed = true
-    console.log('PASS: native Assistant link, actual Agent hover and idle fade, viewport and element screenshots, terminal clearance at 80%, 100%, 115%, two simultaneous native pages, and Session-specific right sidebar')
+    console.log('PASS: native Assistant link, actual Agent hover and idle fade, viewport and element screenshots, responsive viewport resizing and clipping, terminal clearance at 80%, 100%, 115%, two simultaneous native pages, and Session-specific right sidebar')
   } finally {
     const browserPid = await statePid(join(browserState, 'browser.json')).catch(() => -1)
     const workerPid = await statePid(join(browserState, 'ego-cast.json')).catch(() => -1)

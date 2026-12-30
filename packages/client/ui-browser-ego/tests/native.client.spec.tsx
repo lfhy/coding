@@ -137,7 +137,7 @@ describe('桌面端原生呈现', () => {
       show, hide,
       subscribe: (next) => { listener = next; return () => { listener = undefined } },
     }
-    const buttonRect = { left: 940, right: 1020, top: 60, bottom: 88, width: 80, height: 28, x: 940, y: 60 }
+    const buttonRect = { left: 939.5, right: 1019.5, top: 59.75, bottom: 87.75, width: 80, height: 28, x: 940, y: 60 }
     const stageRect = { left: 40, top: 50, width: 500, height: 400, right: 540, bottom: 450, x: 40, y: 50 }
     const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: Element) {
@@ -148,7 +148,9 @@ describe('桌面端原生呈现', () => {
     const request = show.mock.calls[0]?.[0]
     expect(request?.id).toMatch(/^browser-viewport-menu-[\w-]+$/u)
     if (!request) throw new Error('缺少页面尺寸菜单')
-    expect(request?.content.html).toContain('Phone 390 × 844')
+    expect(Object.values(request.bounds).every(Number.isInteger)).toBe(true)
+    expect(request.content.html).toContain('Responsive')
+    expect(request.content.html).toContain('Phone 390 × 844')
     // 浮层盖在原生页面上；网页视图不需要撤回，也不会切回帧流。
     expect(present).not.toHaveBeenCalledWith(expect.objectContaining({ visible: false }))
     expect(view.drawFrames).toHaveBeenLastCalledWith(false)

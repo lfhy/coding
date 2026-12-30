@@ -62,6 +62,13 @@ export const workbenchIcons = {
       <path vectorEffect="non-scaling-stroke" d="M3.5 4.5H6.5" stroke="currentColor" />
     </svg>
   ),
+  'browser-rotate': ({ size = 16, className }: IconProps) => (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth="1"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+      <path stroke="currentColor" vectorEffect="non-scaling-stroke" d="M6.25 14H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 2h5.25a1.5 1.5 0 0 1 1.5 1.5V6M6 4h1.25" />
+      <path stroke="currentColor" vectorEffect="non-scaling-stroke" d="M9.5 8.5h2a2.75 2.75 0 1 1 0 5.5H10M9.5 6.5l-2 2 2 2" />
+    </svg>
+  ),
   'browser-more': ({ size = 16, className }: IconProps) => (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth="1" aria-hidden="true" className={className}>
       <path d="M3 9C3.55228 9 4 8.55228 4 8C4 7.44772 3.55228 7 3 7C2.44772 7 2 7.44772 2 8C2 8.55228 2.44772 9 3 9Z" fill="currentColor" />

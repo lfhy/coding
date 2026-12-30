@@ -137,7 +137,7 @@ describe('语义图标适配', () => {
 
   it.each([
     'browser-back', 'browser-forward', 'browser-reload', 'browser-go', 'browser-external',
-    'browser-pointer', 'browser-pointer-hidden', 'browser-download', 'browser-viewport', 'browser-more',
+    'browser-pointer', 'browser-pointer-hidden', 'browser-download', 'browser-viewport', 'browser-rotate', 'browser-more',
     'browser-tab', 'workbench-chevron', 'workbench-close', 'terminal-tab', 'terminal-new',
     'workbench-tab-close', 'workbench-split', 'workbench-dock',
   ] as const)('工作台 %s 保持官方线宽与主题颜色，尺寸由按钮指定', (name) => {

@@ -100,6 +100,22 @@ const probeCache = new Map<string, { at: number; human: unknown }>()
 const frameCache = new Map<string, CachedFrame>()
 /** 导航结束后页面可能恢复原生尺寸；下一帧采集前复核目标页面仍使用面板尺寸。 */
 const panelViewports = new Map<string, PanelViewport>()
+const viewportTasks = new Map<string, Promise<void>>()
+
+/** 同一页的尺寸变更和采帧前的尺寸复核必须串行，否则旧帧会把正在拖动的视口改回去。 */
+async function withViewport<T>(targetId: string, run: () => Promise<T>): Promise<T> {
+  const previous = viewportTasks.get(targetId)
+  const next = Promise.withResolvers<void>()
+  viewportTasks.set(targetId, next.promise)
+  try {
+    await previous
+    return await run()
+  } finally {
+    next.resolve()
+    if (viewportTasks.get(targetId) === next.promise) viewportTasks.delete(targetId)
+  }
+}
+
 let active: ActiveBrowser | null = null
 let currentStatus: Record<string, unknown> = { backend: 'cdp', state: 'idle', targetId: null, generation: 0, watchers: 0 }
 let videoInit: { generation: number; mime: string; buffer: Buffer } | null = null
@@ -427,15 +443,17 @@ async function main(): Promise<void> {
           return sendJson(res, 409, { ok: false, error: 'target is no longer available' })
         }
         try {
-          const requested = panelViewports.get(targetId)
-          if (requested) {
-            const applied = await matchPanelViewport(browser.sessions, targetId, requested,
-              () => measureViewport(browser, targetId))
-            if (!applied) return sendJson(res, 503, { ok: false, error: 'viewport did not match the panel' })
-          }
-          const captured = await captureFrame(browser.sessions, targetId, { quality, maxWidth, format })
-          rememberFrame(captured)
-          return sendJson(res, 200, captured)
+          return await withViewport(targetId, async () => {
+            const requested = panelViewports.get(targetId)
+            if (requested) {
+              const applied = await matchPanelViewport(browser.sessions, targetId, requested,
+                () => measureViewport(browser, targetId))
+              if (!applied) return sendJson(res, 503, { ok: false, error: 'viewport did not match the panel' })
+            }
+            const captured = await captureFrame(browser.sessions, targetId, { quality, maxWidth, format })
+            rememberFrame(captured)
+            return sendJson(res, 200, captured)
+          })
         }
         catch { return sendJson(res, 503, { ok: false, error: 'frame unavailable' }) }
       }
@@ -496,28 +514,25 @@ async function main(): Promise<void> {
         if (!targetId) return sendJson(res, 409, { ok: false, error: 'no active target' })
         try {
           // 当前面板尺寸由客户端测量，不能从预览页面或首次采集时的旧窗口尺寸推断。
-          if (body.reset === true && typeof body.targetId === 'string') {
-            if (!hasWidth || !hasHeight) return sendJson(res, 400, { ok: false, error: 'panel viewport required' })
-            const panel = { ...clampViewportSize(requestedWidth, requestedHeight), pixelRatio }
-            const viewport = await restorePanelViewport(browser.sessions, targetId, panel,
-              () => measureViewport(browser, targetId))
-            if (!viewport) return sendJson(res, 503, { ok: false, error: 'viewport did not match the panel' })
-            panelViewports.set(targetId, viewport)
-            frameCache.delete(targetId)
-            await browser.sessions.updateViewport(targetId)
-            return sendJson(res, 200, { ok: true, viewport })
+          if (body.reset === true && typeof body.targetId === 'string' && (!hasWidth || !hasHeight)) {
+            return sendJson(res, 400, { ok: false, error: 'panel viewport required' })
           }
-          // 面板要求精确的页面尺寸；Chrome 的窗口最小宽度和系统屏幕限制会钳住真实窗口。
           if (hasWidth && hasHeight && typeof body.targetId === 'string') {
-            const requested = { ...clampViewportSize(requestedWidth, requestedHeight), pixelRatio, mobile: body.mobile === true }
+            const reset = body.reset === true
+            const requested = { ...clampViewportSize(requestedWidth, requestedHeight), pixelRatio, mobile: !reset && body.mobile === true }
             // 人工预览走 CDP 模拟，允许比物理窗口最小宽度更窄的设备。
-            if (typeof body.mobile === 'boolean' && requestedWidth < requested.width) requested.width = Math.round(requestedWidth)
-            const viewport = await matchPanelViewport(browser.sessions, targetId, requested,
-              () => measureViewport(browser, targetId))
-            if (!viewport) return sendJson(res, 503, { ok: false, error: 'viewport did not match the panel' })
-            panelViewports.set(targetId, { ...viewport, mobile: requested.mobile })
-            frameCache.delete(targetId)
-            return sendJson(res, 200, { ok: true, viewport })
+            if (!reset && typeof body.mobile === 'boolean' && requestedWidth < requested.width) {
+              requested.width = Math.round(requestedWidth)
+            }
+            return await withViewport(targetId, async () => {
+              const apply = reset ? restorePanelViewport : matchPanelViewport
+              const viewport = await apply(browser.sessions, targetId, requested, () => measureViewport(browser, targetId))
+              if (!viewport) return sendJson(res, 503, { ok: false, error: 'viewport did not match the panel' })
+              panelViewports.set(targetId, { ...viewport, mobile: requested.mobile })
+              frameCache.delete(targetId)
+              if (reset) await browser.sessions.updateViewport(targetId)
+              return sendJson(res, 200, { ok: true, viewport })
+            })
           }
           const now = Date.now()
           let cache = windowSizeCache.get(targetId)

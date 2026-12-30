@@ -31,6 +31,23 @@ export interface ViewportMeasurement {
 }
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
+
+/**
+ * 向 Host 请求一个属于当前会话的空白页。链接、新标签页与空白面板预览共用同一份响应校验。
+ * @param sessionId 目标会话。
+ * @param fetcher 同源请求载体。
+ * @returns 已经登记在会话目录中的页面标识，创建失败或响应无效时抛出错误。
+ */
+export async function createBrowserPage(sessionId: string, fetcher: Fetcher = fetch): Promise<string> {
+  const response = await fetcher('/api/ego/pages', { method: 'POST',
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId }) })
+  if (!response.ok) throw new Error('page creation failed')
+  const value: unknown = await response.json()
+  if (!value || typeof value !== 'object' || !('ok' in value) || value.ok !== true
+    || !('targetId' in value) || !validId(value.targetId)) throw new Error('invalid page')
+  return value.targetId
+}
+
 type StreamFactory = (url: string) => EventSource
 
 interface StreamLease {
@@ -581,17 +598,33 @@ export class BrowserEgoController {
 
   /**
    * 手动选择预览尺寸；实测成功后才标记预览，随后按实测尺寸刷新画面。
-   * @param targetId - 已列入当前会话目录的页面身份。
+   * @param targetId 已列入当前会话目录的页面，空面板显式选择尺寸时传 null 以创建空白页。
    * @param width - CSS 视口宽度（200–3840）。
    * @param height - CSS 视口高度（200–2160）。
    * @returns 页面实测尺寸；被拒绝或实测不符时为 null。
    */
-  async previewViewport(targetId: string, width: number, height: number): Promise<ViewportMeasurement | null> {
-    if (!this.shown || !validId(targetId) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+  async previewViewport(targetId: string | null, width: number, height: number): Promise<ViewportMeasurement | null> {
+    if (!this.shown || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
       || width < 200 || width > 3840 || height < 200 || height > 2160) return null
     const view = this.view.getSnapshot()
-    if (view.phase !== 'ready' || view.selectedId !== targetId || view.pending
-      || !view.pages.some(page => page.targetId === targetId)) return null
+    if (view.phase !== 'ready' || view.selectedId !== targetId || view.pending) return null
+    if (targetId === null) {
+      if (view.pages.length !== 0) return null
+      const epoch = this.epoch
+      this.view.set({ ...view, pending: true })
+      let created: string
+      try {
+        created = await createBrowserPage(this.sessionId, this.fetcher)
+        if (epoch !== this.epoch) return null
+        await this.refresh()
+      } catch { return null }
+      finally {
+        if (epoch === this.epoch) this.view.set({ ...this.view.getSnapshot(), pending: false })
+      }
+      // 只对请求返回的这个页面操作。创建期间切换页面或会话后，不改动新目标。
+      return this.previewViewport(created, width, height)
+    }
+    if (!validId(targetId) || !view.pages.some(page => page.targetId === targetId)) return null
     const epoch = this.epoch
     return this.setViewport(targetId, async () => {
       if (epoch !== this.epoch || this.view.getSnapshot().selectedId !== targetId) return null

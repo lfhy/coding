@@ -73,6 +73,13 @@ const electron = vi.hoisted(() => {
     views, partitions, windows, FakeWebContents, createFromBuffer,
     electron: {
       WebContentsView,
+      View: class {
+        children: unknown[] = []
+        bounds: unknown
+        setBounds(value: unknown) { this.bounds = value }
+        addChildView(view: unknown) { this.children.push(view) }
+        removeChildView(view: unknown) { this.children = this.children.filter(child => child !== view) }
+      },
       BaseWindow,
       nativeImage: { createFromBuffer },
       app: { getPath: vi.fn((name: string) => `/tmp/coding-ego-host-test/${name}`) },
@@ -283,6 +290,40 @@ describe('桌面 Agent 页面宿主', () => {
     show(500)
     expect(view.bounds).toEqual({ x: 100, y: 62, width: 560, height: 500 })
     expect(wc.debugger.sendCommand).toHaveBeenCalledTimes(3)
+    host.dispose()
+  })
+
+  it('固定缩放下只移动裁剪层中的网页，恢复适应面板与隐藏时回收裁剪层', async () => {
+    const window = appWindow()
+    const host = createEgoPageHost({ window: () => window })
+    const page = await host.createPage(host.defaultContext(), 'about:blank')
+    const view = electron.views[0]?.view as { bounds: unknown }
+    const wc = contentsOf(view)
+    const bounds = { x: 84, y: 140, width: 560, height: 350 }
+    const crop = { x: 0, y: 0, width: 1280, height: 800 }
+    const input = { targetId: page.targetId, visible: true, bounds }
+    host.present(input)
+    await page.send('Emulation.setDeviceMetricsOverride',
+      { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false, dontSetVisibleSize: true })
+    host.present({ ...input, crop })
+    const [wrapper] = window.contentView.children
+    expect(wrapper).toMatchObject({ bounds, children: [view] })
+    await vi.waitFor(() => {
+      expect(wc.debugger.sendCommand).toHaveBeenLastCalledWith('Emulation.setDeviceMetricsOverride',
+        expect.objectContaining({ scale: 1 }))
+    })
+    const calls = wc.debugger.sendCommand.mock.calls.length
+    host.present({ ...input, crop: { ...crop, x: 117, y: 36 } })
+    expect(view.bounds).toEqual({ x: -117, y: -36, width: 1280, height: 800 })
+    expect(window.contentView.children).toEqual([wrapper])
+    expect(wc.debugger.sendCommand).toHaveBeenCalledTimes(calls)
+    host.present(input)
+    expect(window.contentView.children).toEqual([view])
+    expect(view.bounds).toEqual(bounds)
+    host.present({ ...input, crop })
+    host.present({ ...input, visible: false })
+    expect(window.contentView.children).toHaveLength(0)
+    expect(wc.isDestroyed()).toBe(false)
     host.dispose()
   })
 

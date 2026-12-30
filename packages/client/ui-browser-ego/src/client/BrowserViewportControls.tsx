@@ -1,5 +1,5 @@
 /** 页面尺寸预览：预设与自定义尺寸共用顶栏，退出交还所属面板恢复原尺寸。 */
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Icon, type IconName } from 'coding-client-ui-icons'
 import {
   Button, Input, Menu, Modal, Tooltip, type DesktopOverlayBridge, type DesktopOverlayEvent,
@@ -11,11 +11,7 @@ import {
 } from './viewport-menu.ts'
 import panelCss from './AgentBrowserPanel.module.css'
 import css from './BrowserViewportControls.module.css'
-
-export interface BrowserViewportChoice {
-  readonly width: number
-  readonly height: number
-}
+import { VIEWPORT_PRESETS, viewportDimension, type BrowserViewportChoice } from './viewport-layout.ts'
 
 /** 用同一组回调在宽栏直接执行操作，或由窄栏菜单转交。 */
 export interface BrowserToolbarAction extends BrowserMenuAction {
@@ -40,12 +36,6 @@ interface Props extends InjectFace<{
   disabled: boolean
 }
 
-function integer(value: string, min: number, max: number): number | null {
-  if (!/^\d+$/u.test(value)) return null
-  const result = Number(value)
-  return Number.isSafeInteger(result) && result >= min && result <= max ? result : null
-}
-
 /** 页面尺寸与窄栏操作共用右对齐菜单，桌面端由透明原生浮层承载。 */
 export function BrowserViewportControls({
   sessionId, targetId, previewing, currentWidth, currentHeight, overlay, visible, disabled, tools, activeDownloads, onPreview, onExit, t,
@@ -54,10 +44,21 @@ export function BrowserViewportControls({
   const menuDisabled = disabled && !compact
   const [open, setOpen] = useState(false)
   const [custom, setCustom] = useState(false)
-  const [width, setWidth] = useState('1280')
-  const [height, setHeight] = useState('800')
+  const [width, setWidth] = useState(String(VIEWPORT_PRESETS.responsive.width))
+  const [height, setHeight] = useState(String(VIEWPORT_PRESETS.responsive.height))
   const [invalid, setInvalid] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
+  const restoreTarget = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (previewing || !visible) {
+      restoreTarget.current = visible ? targetId : null
+    } else if (restoreTarget.current !== null && !disabled) {
+      if (restoreTarget.current === targetId && document.activeElement === document.body) {
+        trigger.current?.focus({ preventScroll: true })
+      }
+      restoreTarget.current = null
+    }
+  }, [disabled, previewing, targetId, visible])
   // 每个保活标签独占菜单和表单 id，后台标签的清理不能撤下另一栏的菜单。
   const instanceId = useId().replace(/[^a-zA-Z0-9_-]/gu, '')
   const overlayId = `${VIEWPORT_OVERLAY_ID}-${instanceId}`
@@ -84,12 +85,15 @@ export function BrowserViewportControls({
   const triggerLabel = compact ? text('browserMore') : text('viewport')
   const description = previewing && currentWidth !== null && currentHeight !== null
     ? text('viewportPreview', { width: currentWidth, height: currentHeight }) : text('viewportFit')
+  const matches = (choice: BrowserViewportChoice) =>
+    currentWidth === choice.width && currentHeight === choice.height
+  const phone = matches(VIEWPORT_PRESETS.mobile)
+  const tablet = matches(VIEWPORT_PRESETS.tablet)
   const items: readonly ViewportMenuItem[] = [
     { command: 'original', label: text('viewportOriginal'), disabled: disabled || !previewing, selected: !previewing },
-    { command: 'mobile', label: text('viewportMobile'), disabled,
-      selected: previewing && currentWidth === 390 && currentHeight === 844 },
-    { command: 'tablet', label: text('viewportTablet'), disabled,
-      selected: previewing && currentWidth === 768 && currentHeight === 1024 },
+    { command: 'responsive', label: text('viewportResponsive'), disabled, selected: previewing && !phone && !tablet },
+    { command: 'mobile', label: text('viewportMobile'), disabled, selected: previewing && phone },
+    { command: 'tablet', label: text('viewportTablet'), disabled, selected: previewing && tablet },
     { command: 'custom', label: text('viewportCustom'), disabled, selected: false },
   ]
   const selected = items.find(item => item.selected)?.command ?? 'original'
@@ -101,10 +105,19 @@ export function BrowserViewportControls({
     const action = tools.find(tool => tool.command === command)
     if (action) { action.run(); return }
     if (disabled) return
-    if (command === 'custom') { setInvalid(false); setCustom(true); return }
+    if (command === 'custom') {
+      if (previewing && currentWidth !== null && currentHeight !== null) {
+        setWidth(String(currentWidth))
+        setHeight(String(currentHeight))
+      }
+      setInvalid(false)
+      setCustom(true)
+      return
+    }
     if (command === 'original') { void onExit(); return }
-    if (command === 'mobile') { void onPreview({ width: 390, height: 844 }); return }
-    if (command === 'tablet') { void onPreview({ width: 768, height: 1024 }) }
+    if (command === 'responsive' || command === 'mobile' || command === 'tablet') {
+      void onPreview(VIEWPORT_PRESETS[command])
+    }
   }
   /** 打开桌面浮层并按按钮位置把菜单放进窗口；放不下时改到按钮上方。 */
   async function openDesktopMenu(): Promise<void> {
@@ -122,13 +135,14 @@ export function BrowserViewportControls({
     const above = rect.top - 4 - cardHeight
     const cardY = below + cardHeight + padding <= window.innerHeight ? below
       : Math.max(0, above)
+    // 半像素分隔线会让按钮边界带小数，桌面桥只接受整数 CSS 坐标。
     const request = ++serial.current
     owner.current = request
     const shown = await overlay.show({
       id: overlayId,
       bounds: {
-        x: Math.min(Math.max(0, cardX - padding), maxX),
-        y: Math.min(Math.max(0, cardY - padding), maxY),
+        x: Math.round(Math.min(Math.max(0, cardX - padding), maxX)),
+        y: Math.round(Math.min(Math.max(0, cardY - padding), maxY)),
         width: viewWidth,
         height: viewHeight,
       },
@@ -156,8 +170,8 @@ export function BrowserViewportControls({
   }, [overlay])
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    const nextWidth = integer(width, 200, 3840)
-    const nextHeight = integer(height, 200, 2160)
+    const nextWidth = viewportDimension(width, 'width')
+    const nextHeight = viewportDimension(height, 'height')
     if (nextWidth === null || nextHeight === null) { setInvalid(true); return }
     setInvalid(false)
     setCustom(false)
@@ -189,10 +203,6 @@ export function BrowserViewportControls({
         setOpen(false)
         choose(id)
       }} />
-    {previewing && <Tooltip label={text('viewportExit')} side="top"><button type="button" className={css.exit}
-      aria-label={text('viewportExit')} disabled={disabled} onClick={() => { void onExit() }}>
-      <Icon name="workbench-close" size={14} />
-    </button></Tooltip>}
     <Modal open={custom} onClose={() => { setCustom(false) }} title={text('viewportCustom')}
       closeLabel={text('closeCustomViewport')} trapFocus className={css.dialog ?? ''}
       footer={<div className={css.actions}>
