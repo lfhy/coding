@@ -234,7 +234,7 @@ describe('统一工作台标签', () => {
     instance.actions.openFile({ name: 'notes.txt', segments: ['notes.txt'] })
     instance.actions.openTerminal()
     instance.actions.openExternalTab({ definitionId: 'agent-browser', kind: 'ego-browser:watch',
-      name: 'Agent 浏览器', address: 'sidebar://ego-browser%3Awatch' })
+      name: '浏览器', address: 'sidebar://ego-browser%3Awatch' })
     instance.actions.openTerminal()
     expect(instance.getSnapshot().tabs.map(tab => [tab.type, tab.id])).toEqual([
       ['file', fileId], ['terminal', 'terminal:1'], ['external', 'external:["ego-browser:watch"]'], ['terminal', 'terminal:2'],
@@ -426,7 +426,7 @@ describe('根级保留工作台状态', () => {
     instance.actions.setFilesLevel(firstId, [], 'loading')
     instance.actions.setFilesListing(firstId, [], { path: '/first', entries: [], truncated: false })
     instance.actions.openExternalTab(secondId, { definitionId: 'agent-browser', kind: 'ego-browser:watch',
-      name: 'Agent 浏览器', address: 'sidebar://ego-browser%3Awatch' })
+      name: '浏览器', address: 'sidebar://ego-browser%3Awatch' })
     expect(instance.getSnapshot().sessions[firstId]).toMatchObject({
       view: 'files', filesQuery: 'first', filesExpanded: ['root'],
       filesLevels: { '[]': { phase: 'ready', listing: { path: '/first' } } },

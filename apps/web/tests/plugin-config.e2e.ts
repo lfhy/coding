@@ -72,7 +72,7 @@ describe('web e2e: plugin configuration section', () => {
     await dialog.getByRole('button', { name: '展开设置: 终端' }).waitFor({ timeout: 10_000 })
     await expect.poll(() => cards.count(), { timeout: 10_000 }).toBe(3)
     expect(await dialog.getByRole('button', { name: '展开设置: Agent 循环' }).count()).toBe(1)
-    expect(await dialog.getByRole('button', { name: '展开设置: Agent 浏览器' }).count()).toBe(1)
+    expect(await dialog.getByRole('button', { name: '展开设置: 浏览器' }).count()).toBe(1)
     expect(await dialog.getByRole('button', { name: '展开设置: 网页搜索' }).count()).toBe(0)
     expect(await dialog.getByRole('radio', { name: /DuckDuckGo|DeepSeek 官方/ }).count()).toBe(0)
     // 卡片收起时，其字段不应出现。

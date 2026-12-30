@@ -594,7 +594,7 @@ export class PptPanelController {
   }
 
   /**
-   * 把页面渲染成 PNG；页面同时会出现在右侧 Agent 浏览器标签里。
+   * 把页面渲染成 PNG；页面同时会出现在右侧「浏览器」标签里。
    * @param pages - 页下标；缺省全部。
    */
   async preview(pages?: readonly number[]): Promise<void> {
@@ -605,7 +605,7 @@ export class PptPanelController {
       this.patch((draft) => {
         draft.notice = count === 0
           ? { tone: 'error', reason: '没有渲染出任何页面' }
-          : { tone: 'exported', path: `${count} 页已在 Agent 浏览器中打开` }
+          : { tone: 'exported', path: `${count} 页已在浏览器中打开` }
       })
     })
   }

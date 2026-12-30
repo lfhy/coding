@@ -52,8 +52,8 @@
   - tabpanel "插件配置":
     - list:
       - listitem:
-        - 'button "展开设置: Agent 浏览器"':
-          - text: Agent 浏览器 画面采集方式、视频后端和本机浏览器选项。
+        - 'button "展开设置: 浏览器"':
+          - text: 浏览器 画面采集方式、视频后端和本机浏览器选项。
           - img
       - listitem:
         - 'button "展开设置: 终端"':

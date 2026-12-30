@@ -16,7 +16,7 @@ const page = { targetId: 'first', title: 'Example', url: 'https://example.com/',
 const frame = { targetId: 'first', src: 'data:image/jpeg;base64,YWJj', width: 400, height: 300, ts: 1 }
 // 面板只读标签 id 与其 targetId 参数，其余字段按工作台标签的完整形状补全。
 const TAB: WorkbenchExternalTab = { type: 'external', id: 'browser-first', definitionId: 'agent-browser',
-  kind: 'browser', name: 'Agent 浏览器', address: 'sidebar://browser', revision: 1, params: { targetId: 'first' } }
+  kind: 'browser', name: '浏览器', address: 'sidebar://browser', revision: 1, params: { targetId: 'first' } }
 const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.targetId,
   frame, relayOff: false, pending: false, closing: null,
   status: { running: true, browserConnected: true, pointerVisible: true }, video: { available: false, mime: null }, actions: [] }

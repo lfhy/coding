@@ -72,7 +72,7 @@ function submitAddress(value: string): void {
   fireEvent.submit(input.closest('form') as HTMLFormElement)
 }
 
-describe('Agent 浏览器工作台页面', () => {
+describe('浏览器工作台页面', () => {
   it('原生视图上报呈现矩形，并记录退出尺寸预览所需的原始尺寸', () => {
     const panel = mount(ready, { shown: false })
     const stage = panel.container.querySelector('[class*="stage"]') as HTMLDivElement
@@ -175,7 +175,7 @@ describe('Agent 浏览器工作台页面', () => {
     const view = { ...ready, pages: [page, secondPage], selectedId: 'first', frame: secondFrame,
       actions: [{ kind: 'navigate' as const, at: 1 }] }
     const panel = mount(view, { targetId: 'second' })
-    expect(screen.getByRole('region', { name: 'Agent Browser' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Browser' })).toBeTruthy()
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Web address' }).value)
       .toBe('https://second.example/')
     expect(screen.getByAltText<HTMLImageElement>('Current page view').src).toContain('ZGVm')
@@ -295,7 +295,7 @@ describe('Agent 浏览器工作台页面', () => {
     fireEvent.change(input, { target: { value: 'example.org' } })
     await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
     expect(panel.navigate).toHaveBeenCalledWith(undefined, 'navigate', 'example.org')
-    expect(screen.getByRole('region', { name: 'Agent Browser' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Browser' })).toBeTruthy()
     panel.unmount()
   })
 

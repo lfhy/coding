@@ -306,11 +306,11 @@ describe('右侧和底栏终端', () => {
     act(() => {
       b.instance.actions.openFile(SESSION, { name: 'a.txt', segments: ['a.txt'] })
       b.instance.actions.openExternalTab(SESSION, { definitionId: 'agent-browser', kind: 'ego-browser:watch',
-        name: 'Agent 浏览器', address: 'sidebar://ego-browser%3Awatch' })
+        name: '浏览器', address: 'sidebar://ego-browser%3Awatch' })
     })
     expect(screen.getByRole('tab', { name: 'a.txt' })).toBeDefined()
     expect(screen.getByRole('tab', { name: 'coding 1' })).toBeDefined()
-    fireEvent.click(screen.getByRole('tab', { name: 'Agent 浏览器' }))
+    fireEvent.click(screen.getByRole('tab', { name: '浏览器' }))
     expect(b.instance.getSnapshot().sessions[SESSION]).toMatchObject({ view: 'external' })
     fireEvent.click(screen.getByRole('tab', { name: 'coding 1' }), { detail: 1 })
     expect(firstTerminal?.writes).toEqual(['first scrollback'])

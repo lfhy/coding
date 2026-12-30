@@ -165,8 +165,8 @@ describe('webclone skills ship with the preset', () => {
     // 授权与边界：只复刻自有或已获授权的页面，不用于冒充，凭据不落盘。
     expect(text).toContain('授权')
     expect(text).toContain('凭据')
-    // 登录续期：登录必须在右侧 Agent 浏览器面板由用户本人完成，之后复核页面再继续。
-    expect(text).toContain('Agent 浏览器')
+    // 登录续期：登录必须在右侧「浏览器」面板由用户本人完成，之后复核页面再继续。
+    expect(text).toContain('右侧「浏览器」面板')
     expect(text).toContain('browser_wait_for_human')
     // 面板只转发点击、滚动、普通文字与受限按键；扫码与人机验证要抬出独立窗口。
     expect(text).toContain('在浏览器窗口中打开')

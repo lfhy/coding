@@ -1,8 +1,8 @@
-/** Agent 浏览器面板与设置卡的用户文案；动作只以类别出现，从不包含工具名。 */
+/** 浏览器面板与设置卡的用户文案；动作只以类别出现，从不包含工具名。 */
 export const NS = 'browser-ego'
 
 export const zh = {
-  title: 'Agent 浏览器',
+  title: '浏览器',
   loading: '正在读取页面…',
   empty: '还没有打开的页面',
   unavailable: '暂时无法显示页面，请重试',
@@ -19,7 +19,7 @@ export const zh = {
   navigateFailed: '无法打开这个网页，请检查地址后重试',
   navigateGone: '这个页面已经关闭，请刷新浏览器页面后再试',
   navigateUnavailable: '浏览器暂时不可用，请稍后重试',
-  linkFailed: '无法在 Agent 浏览器打开链接，请稍后重试',
+  linkFailed: '无法在浏览器中打开链接，请稍后重试',
   linkInvalid: '链接地址无效，请检查后重试',
   linkSessionUnavailable: '会话已不可用，请切回会话后重试',
   back: '后退',
@@ -188,7 +188,7 @@ export const zh = {
 export type BrowserEgoKey = keyof typeof zh
 
 export const en: Record<BrowserEgoKey, string> = {
-  title: 'Agent Browser',
+  title: 'Browser',
   loading: 'Loading pages…',
   empty: 'No pages are open yet',
   unavailable: 'Pages are unavailable. Please try again.',
@@ -205,7 +205,7 @@ export const en: Record<BrowserEgoKey, string> = {
   navigateFailed: 'Could not open this page. Check the address and try again.',
   navigateGone: 'This page has closed. Refresh the browser page and try again.',
   navigateUnavailable: 'The browser is unavailable right now. Try again shortly.',
-  linkFailed: 'Could not open this link in Agent Browser. Try again shortly.',
+  linkFailed: 'Could not open this link in the browser. Try again shortly.',
   linkInvalid: 'This link is invalid. Check the address and try again.',
   linkSessionUnavailable: 'This conversation is no longer available. Return to it and try again.',
   back: 'Back',

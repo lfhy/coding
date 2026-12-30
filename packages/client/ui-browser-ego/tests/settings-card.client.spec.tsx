@@ -81,7 +81,7 @@ function mountCard(state: EgoBrowserCardState) {
   return { ...render(<EgoBrowserCard {...props} />), edit, resetField, save, discard }
 }
 
-describe('Agent 浏览器设置卡', () => {
+describe('浏览器设置卡', () => {
   it('按 ego-browser 命名空间注册为设置页的一项，并注入一张卡快照', async () => {
     const { entry, face } = await bench()
     expect(entry.options.key).toBe(EGO_SETTINGS_NS)
@@ -158,7 +158,7 @@ describe('Agent 浏览器设置卡', () => {
     const state = face.hooks.egoBrowserCard.getSnapshot()
     expect(state.writable).toBe(false)
     const card = mountCard(state)
-    fireEvent.click(screen.getByRole('button', { name: 'Show settings: Agent Browser' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show settings: Browser' }))
     expect(screen.getByText('This deployment stores settings as read-only.')).toBeTruthy()
     expect(screen.getByLabelText('Capture method')).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
@@ -175,7 +175,7 @@ describe('Agent 浏览器设置卡', () => {
       })
     })
     const card = mountCard(face.hooks.egoBrowserCard.getSnapshot())
-    fireEvent.click(screen.getByRole('button', { name: 'Show settings: Agent Browser' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show settings: Browser' }))
     expect(screen.getByLabelText('Capture method')).toHaveProperty('value', 'ffmpeg')
     expect(screen.getByRole('note').textContent).toContain('needs ffmpeg')
     expect(screen.getByLabelText('Browser executable path')).toBeTruthy()

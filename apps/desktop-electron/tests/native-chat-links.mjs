@@ -353,7 +353,7 @@ async function verifySplitPages(app, page, hostURL, first, firstId) {
   const split = workbench.getByRole('button', { name: /^(向右分栏|Split right)$/u })
   await split.click({ timeout: 7000 })
   const right = workbench.locator('[data-dockkit-column="1"]')
-  await right.getByRole('button', { name: /^(Agent 浏览器|Agent Browser)$/u }).click()
+  await right.getByRole('button', { name: /^(浏览器|Browser)$/u }).click()
   const input = right.getByRole('textbox', { name: /网页地址|Web address/u })
   const second = first + '?pane=2'
   await input.fill(second, { timeout: 12_000 })
@@ -501,7 +501,7 @@ async function main() {
       }
     })
     await assistantLink.click()
-    const addressField = page.getByRole('region', { name: /Agent 浏览器|Agent Browser/u })
+    const addressField = page.getByRole('region', { name: /^(浏览器|Browser)$/u })
       .getByRole('textbox', { name: /网页地址|Web address/u })
     try {
       await until(async () => {

@@ -19,7 +19,7 @@ const ready: BrowserEgoView = { phase: 'ready', pages: [page], selectedId: page.
 
 /** 面板只读取标签 id 与 targetId；其余字段按工作台第三方标签的完整形状补全。 */
 const TAB: WorkbenchExternalTab = { type: 'external', id: 'browser-first', definitionId: 'agent-browser',
-  kind: 'browser', name: 'Agent 浏览器', address: 'sidebar://browser', revision: 1, params: { targetId: 'first' } }
+  kind: 'browser', name: '浏览器', address: 'sidebar://browser', revision: 1, params: { targetId: 'first' } }
 
 /** 同一份视图只换指针可见性：按钮该显示“隐藏”还是“显示”由 Host 状态决定。 */
 function viewWith(pointerVisible: boolean): BrowserEgoView {

@@ -1,4 +1,4 @@
-/** 对话 HTTP 链接经真实 Web 组合在会话 Agent 浏览器中建页，不跳出应用。 */
+/** 对话 HTTP 链接经真实 Web 组合在会话浏览器中建页，不跳出应用。 */
 import { execFile } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -197,13 +197,13 @@ describe('web e2e: Markdown inline-code links', () => {
 
     await inlineCodeLink.focus()
     expect(await inlineCodeLink.evaluate(node => document.activeElement === node)).toBe(true)
-    expect(await page.getByRole('region', { name: 'Agent Browser' }).count()).toBe(0)
+    expect(await page.getByRole('region', { name: 'Browser' }).count()).toBe(0)
     await inlineCodeLink.press('Enter')
     const error = page.getByRole('dialog', { name: 'Couldn’t open link' })
     await expect.poll(async () => (await currentPages(SEED_ID)).filter(item => item.url === linkUrl).length,
       { timeout: 30_000 }).toBe(1)
     const workbench = page.getByRole('region', { name: 'Workbench' })
-    const panel = page.getByRole('region', { name: 'Agent Browser' })
+    const panel = page.getByRole('region', { name: 'Browser' })
     await expect.poll(() => panel.isVisible(), { timeout: 30_000 }).toBe(true)
     const firstId = (await currentPages(SEED_ID)).find(item => item.url === linkUrl)?.targetId
     expect(firstId).toBeTruthy()
@@ -236,7 +236,7 @@ describe('web e2e: Markdown inline-code links', () => {
     await page.route(denyPageCreation, async route => route.fulfill({ status: 503, body: '{"ok":false}' }))
     await reference.click()
     await expect.poll(() => error.isVisible()).toBe(true)
-    expect(await error.textContent()).toContain('Could not open this link in Agent Browser')
+    expect(await error.textContent()).toContain('Could not open this link in the browser')
     expect((await currentPages(REFERENCE_ID)).filter(item => item.url === linkUrl)).toHaveLength(0)
     await page.unroute(denyPageCreation)
     await error.getByRole('button', { name: 'Retry' }).click()

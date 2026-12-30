@@ -374,21 +374,21 @@ describe('WorkspaceWorkbench shell', () => {
     expect(within(topbar).getByRole('button', { name: zh['dock.split'] })).toBeDefined()
   })
 
-  it('opens Agent Browser through the external guide and retains file tabs on selection', () => {
+  it('opens Browser through the external guide and retains file tabs on selection', () => {
     const b = bench({ externalDefinitions: [{ id: 'ego-browser', kind: 'ego-browser:watch',
-      title: () => 'Agent 浏览器', guide: [{ id: 'watch', order: 10, title: () => 'Agent 浏览器', icon: IconBrowseOutline16 }] }] })
+      title: () => '浏览器', guide: [{ id: 'watch', order: 10, title: () => '浏览器', icon: IconBrowseOutline16 }] }] })
     b.renderSlot.mockImplementation((name, owner?: unknown) => name === 'sidebar.right.pane.tab.title'
       ? <span>{tabNameFromOwner(owner)}</span> : <div data-testid={name} />)
     b.instance.actions.openFile({ name: 'kept.txt', segments: ['kept.txt'] })
     render(<WorkspaceWorkbench {...b.props} />)
     fireEvent.click(screen.getByRole('button', { name: zh['workbench.menu.back'] }))
-    expect(screen.queryByRole('button', { name: '浏览器' })).toBeNull()
-    const guide = screen.getByRole('button', { name: 'Agent 浏览器' })
+    expect(screen.queryByRole('button', { name: 'Agent 浏览器' })).toBeNull()
+    const guide = screen.getByRole('button', { name: '浏览器' })
     expect(guide.querySelector('svg path')).not.toBeNull()
     fireEvent.click(guide)
     expect(b.openSidebarTab).toHaveBeenCalledExactlyOnceWith(SESSION, 'ego-browser:watch')
     expect(b.instance.getSnapshot()).toMatchObject({ view: 'external', tabs: [{ type: 'file' }, { type: 'external' }] })
-    expect(screen.getByRole('tabpanel', { name: 'Agent 浏览器' }).contains(
+    expect(screen.getByRole('tabpanel', { name: '浏览器' }).contains(
       screen.getByTestId('sidebar.right.pane.tab'))).toBe(true)
     fireEvent.click(screen.getByRole('tab', { name: 'kept.txt' }))
     expect(b.instance.getSnapshot()).toMatchObject({ view: 'files', tabs: [{ type: 'file' }, { type: 'external' }] })
@@ -398,15 +398,15 @@ describe('WorkspaceWorkbench shell', () => {
     const create = vi.fn(async () => ({ address: 'sidebar://ego-browser%3Awatch/new-target',
       ...(params === undefined ? {} : { params }) }))
     const b = bench({ externalDefinitions: [{ id: 'ego-browser', kind: 'ego-browser:watch', multiple: true,
-      title: () => 'Agent 浏览器', guide: [{ id: 'watch', order: 10, title: () => 'Agent 浏览器', create }] }] })
+      title: () => '浏览器', guide: [{ id: 'watch', order: 10, title: () => '浏览器', create }] }] })
     render(<WorkspaceWorkbench {...b.props} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Agent 浏览器' }))
+    fireEvent.click(screen.getByRole('button', { name: '浏览器' }))
     expect(create).not.toHaveBeenCalled()
     expect(b.openSidebarTab).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole('button', { name: '添加工作台标签' }))
     const launcher = b.instance.getSnapshot().activeId ?? ''
     expect(create).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Agent 浏览器' }))
+    fireEvent.click(screen.getByRole('button', { name: '浏览器' }))
     await waitFor(() => { expect(b.openCreatedSidebarTab).toHaveBeenCalledWith(SESSION,
       'ego-browser:watch', 'sidebar://ego-browser%3Awatch/new-target', launcher, params) })
     expect(b.instance.getSnapshot().activeId).not.toBe(launcher)
@@ -618,14 +618,14 @@ describe('WorkspaceWorkbench shell', () => {
   it('空闲新标签页只查看现有入口，共享 + 的新标签页才允许替用户新建', async () => {
     const create = vi.fn(async () => ({ address: 'sidebar://ego-browser%3Awatch/new-target' }))
     const b = bench({ externalDefinitions: [{ id: 'ego-browser', kind: 'ego-browser:watch', multiple: true,
-      title: () => 'Agent 浏览器', guide: [{ id: 'watch', order: 10, title: () => 'Agent 浏览器', create }] }] })
+      title: () => '浏览器', guide: [{ id: 'watch', order: 10, title: () => '浏览器', create }] }] })
     render(<WorkspaceWorkbench {...b.props} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Agent 浏览器' }))
+    fireEvent.click(screen.getByRole('button', { name: '浏览器' }))
     expect(create).not.toHaveBeenCalled()
     expect(b.openSidebarTab).toHaveBeenCalledExactlyOnceWith(SESSION, 'ego-browser:watch')
     fireEvent.click(screen.getByRole('button', { name: zh['tabs.add'] }))
     const launcher = b.instance.getSnapshot().activeId ?? ''
-    fireEvent.click(screen.getByRole('button', { name: 'Agent 浏览器' }))
+    fireEvent.click(screen.getByRole('button', { name: '浏览器' }))
     await waitFor(() => { expect(create).toHaveBeenCalledOnce() })
     expect(b.openCreatedSidebarTab).toHaveBeenCalledWith(SESSION,
       'ego-browser:watch', 'sidebar://ego-browser%3Awatch/new-target', launcher, undefined)
@@ -706,15 +706,15 @@ describe('WorkspaceWorkbench shell', () => {
 
   it('收起被目录同步移除的最后一个外部标签，而不是只处理用户关闭', () => {
     const definition: SidebarRightTabDefinition = { id: 'ego-browser', kind: 'ego-browser:watch',
-      title: () => 'Agent 浏览器', multiple: true, reuseAddress: true }
+      title: () => '浏览器', multiple: true, reuseAddress: true }
     const fallback = 'sidebar://ego-browser%3Awatch'
     const b = bench({ externalDefinitions: [definition] })
     b.instance.actions.openExternalTab({ definitionId: definition.id, kind: definition.kind,
-      name: 'Agent 浏览器', address: `${fallback}/target`, multiple: true, reuseAddress: true })
+      name: '浏览器', address: `${fallback}/target`, multiple: true, reuseAddress: true })
     render(<WorkspaceWorkbench {...b.props} />)
     act(() => {
       b.instance.actions.syncExternalTabs({ kind: definition.kind, definitionId: definition.id,
-        fallback: { address: fallback, name: 'Agent 浏览器' }, pages: [] })
+        fallback: { address: fallback, name: '浏览器' }, pages: [] })
     })
     expect(b.instance.getSnapshot()).toMatchObject({ view: 'menu', tabs: [] })
     expect(b.closeWorkbench).toHaveBeenCalledExactlyOnceWith(SESSION)

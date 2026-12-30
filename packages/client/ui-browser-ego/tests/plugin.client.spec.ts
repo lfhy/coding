@@ -42,7 +42,7 @@ async function linkProvider(fetcher: (url: string, init?: RequestInit) => Promis
   return { ctx, fiber, sessions, openResourceForSession, links: ctx.get('chatBrowserLinks')! }
 }
 
-describe('Agent 浏览器插件注册与生命周期', () => {
+describe('浏览器插件注册与生命周期', () => {
   it('等待工作台声明后注册 keyed 内容，按会话展开并在卸载后清理', async () => {
     const ctx = new Context()
     await ctx.plugin(SlotRegistry).await()
@@ -50,7 +50,7 @@ describe('Agent 浏览器插件注册与生命周期', () => {
     // 设置卡与面板共用同一个设置命名空间；服务在部署中由设置插件提供。
     const settings = stubSettingsScope<EgoBrowserSettings>()
     ctx.provide('settingsScope', { bind: () => settings.scope } as never)
-    const tab = { id: WATCH_ID, kind: WATCH_KIND, title: () => 'Agent 浏览器' }
+    const tab = { id: WATCH_ID, kind: WATCH_KIND, title: () => '浏览器' }
     const register = vi.fn((_definition: { id: string; kind: string; keepMounted?: boolean; multiple?: boolean }) => vi.fn())
     ctx.provide('sidebarRightTabs', { register })
     const openResourceForSession = vi.fn()
@@ -124,7 +124,7 @@ describe('Agent 浏览器插件注册与生命周期', () => {
   })
 })
 
-describe('对话链接在 Agent 浏览器打开', () => {
+describe('对话链接在浏览器中打开', () => {
   const first = 'session-one' as SessionId
   const second = 'session-two' as SessionId
 
@@ -195,14 +195,14 @@ describe('对话链接在 Agent 浏览器打开', () => {
     await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('会话已不可用')
     expect(fetcher).not.toHaveBeenCalled()
     provider.sessions[first] = {}
-    await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在 Agent 浏览器打开链接')
+    await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在浏览器中打开链接')
     expect(provider.openResourceForSession).toHaveBeenCalledOnce()
     fetcher.mockResolvedValueOnce(Response.json({ ok: true, targetId: 'invalid id' }))
-    await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在 Agent 浏览器打开链接')
+    await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在浏览器中打开链接')
     fetcher.mockRejectedValueOnce(new TypeError('network unavailable'))
-    await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在 Agent 浏览器打开链接')
+    await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在浏览器中打开链接')
     fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }))
-    await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在 Agent 浏览器打开链接')
+    await expect(provider.links.open(first, 'https://example.org/')).rejects.toThrow('无法在浏览器中打开链接')
     expect(provider.openResourceForSession).toHaveBeenCalledOnce()
     await provider.fiber.dispose()
   })

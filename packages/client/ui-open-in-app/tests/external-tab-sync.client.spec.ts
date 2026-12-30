@@ -7,7 +7,7 @@ const FIRST = 'first-session' as SessionId
 const SECOND = 'second-session' as SessionId
 const KIND = 'ego-browser:watch'
 const DEFINITION = 'agent-browser'
-const fallback = { address: 'sidebar://ego-browser%3Awatch', name: 'Agent 浏览器' }
+const fallback = { address: 'sidebar://ego-browser%3Awatch', name: '浏览器' }
 
 function page(targetId: string, name: string) {
   return {

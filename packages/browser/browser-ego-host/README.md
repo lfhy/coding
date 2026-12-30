@@ -44,7 +44,7 @@
 
 ## Host 生命周期与页面保留
 
-Coding 组装在挂载时把 `keepBrowserRunning` 置为 `true`：Host 运行期间不注册上游的空闲停止定时器，并给每个浏览器子进程注入 `EGO_LINUX_SPACE_IDLE_MIN=0` 与 `EGO_KEEP_SESSION_PAGES=1`。因此「放一会儿页面自己消失」不再发生——页面的存活只取决于用户关闭、会话结束或 Host 退出，不取决于最近一次浏览器工具调用距今多久。上游设置项 `idleTimeoutMin` 仍被接受与解析，但在此组装下不生效，Agent 浏览器设置卡也不再展示它。
+Coding 组装在挂载时把 `keepBrowserRunning` 置为 `true`：Host 运行期间不注册上游的空闲停止定时器，并给每个浏览器子进程注入 `EGO_LINUX_SPACE_IDLE_MIN=0` 与 `EGO_KEEP_SESSION_PAGES=1`。因此「放一会儿页面自己消失」不再发生——页面的存活只取决于用户关闭、会话结束或 Host 退出，不取决于最近一次浏览器工具调用距今多久。上游设置项 `idleTimeoutMin` 仍被接受与解析，但在此组装下不生效，「浏览器」设置卡也不再展示它。
 
 浏览器进程仍会在 Host 卸载时正常停止。之后再次启动时，运行时会发现该会话旧的 target 全部失效，把当时的网址（仅 `http`／`https`／`file`，去掉带凭据的地址，每会话最多 30 条）记入该空间的 `pendingRestore`；面板请求本会话目录时，Host 通过 `ego.restoreTaskSpace` 在会话自己的任务空间与隔离 context 中重建这些页面，然后照常返回目录。触发范围受限：只处理 `coding-ego-<hash>` 具名会话，`user` 持有的空间一律跳过，其它会话的页面不会被这一路径打开，同一会话最多每 30 秒尝试一次。页面内容、表单、登录态与滚动位置都不保存，恢复的是地址。
 

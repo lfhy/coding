@@ -137,7 +137,7 @@ async function clickOnFrame(page: Page, panel: Locator, target: EgoPage, x: numb
   await page.mouse.click(box.x + x / target.viewportW * box.width, box.y + y / target.viewportH * box.height)
 }
 
-describe('web e2e: Agent Browser over the shipped Loader', () => {
+describe('web e2e: Browser over the shipped Loader', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -210,7 +210,7 @@ describe('web e2e: Agent Browser over the shipped Loader', () => {
   it.skipIf(MODE === 'record')('reveals an isolated real page and accepts only current-session page input', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-browser'))
     await openSession(page, FIRST)
-    const panel = page.getByRole('region', { name: 'Agent Browser' })
+    const panel = page.getByRole('region', { name: 'Browser' })
     expect(await panel.isVisible()).toBe(false)
     const composer = page.locator('textarea:enabled').first()
     await composer.fill('Open the fixture in the browser.')
@@ -289,7 +289,7 @@ describe('web e2e: Agent Browser over the shipped Loader', () => {
     const openSidebar = page.getByRole('button', { name: 'Open right sidebar' })
     if (await openSidebar.count() > 0) await openSidebar.click()
     await page.getByRole('navigation', { name: 'Workbench features' })
-      .getByRole('button', { name: 'Agent Browser' }).click()
+      .getByRole('button', { name: 'Browser' }).click()
     await expect.poll(() => panel.isVisible()).toBe(true)
     await panel.getByText('No pages are open yet').waitFor()
     expect(await panel.getByRole('img', { name: 'Current page view' }).count()).toBe(0)
@@ -324,7 +324,7 @@ describe('web e2e: Agent Browser over the shipped Loader', () => {
     expect((await spaces(page, scaffold.baseUrl, SECOND))[0]?.targetId).toBe(second.targetId)
     await workbench.getByRole('button', { name: 'Add workbench tab' }).click()
     await workbench.getByRole('navigation', { name: 'Workbench features' })
-      .getByRole('button', { name: 'Agent Browser' }).click()
+      .getByRole('button', { name: 'Browser' }).click()
     await expect.poll(async () => (await spaces(page, scaffold.baseUrl, SECOND)).length,
       { timeout: 30_000 }).toBe(2)
     const created = (await spaces(page, scaffold.baseUrl, SECOND)).find(item => item.targetId !== second.targetId)

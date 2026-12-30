@@ -87,7 +87,7 @@ describe('web e2e: no-session Hero panel actions', () => {
     await expect.poll(() => newTab.getAttribute('aria-selected')).toBe('true')
     await expect.poll(async () => (await workbench.boundingBox())?.width ?? 0).toBeGreaterThan(300)
     expect(await menu.getByRole('button').count()).toBe(4)
-    for (const name of ['Change history', 'Terminal', 'Agent Browser', 'Files']) {
+    for (const name of ['Change history', 'Terminal', 'Browser', 'Files']) {
       expect(await menu.getByRole('button', { name: new RegExp(name) }).count()).toBe(1)
     }
     expect(await menu.getByRole('button', { name: /Change history/ }).isEnabled()).toBe(true)

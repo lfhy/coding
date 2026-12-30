@@ -38,7 +38,7 @@ PPT 创作模式的十九个模型工具覆盖工程创建、打开、读写、�
 | `ppt_edit` | 应用 ops（页与元素的增删改、页面属性、文稿属性） | `ops` · `base_revision` · `dir` |
 | `ppt_attach_gallery_image` | 从本次会话图库复制图片到工程媒体，返回 `source`；不插入页面 | `imageId` · `dir` |
 | `ppt_undo` / `ppt_redo` | 版本前后移动 | `steps` · `dir` |
-| `ppt_render` | 渲染页面图：在会话的 Agent 浏览器里打开并落 PNG | `dir` · `pages` |
+| `ppt_render` | 渲染页面图：在会话的浏览器里打开并落 PNG | `dir` · `pages` |
 | `ppt_check` | 规则质检（出界、零尺寸、溢出、对比度、空页、文字密度）；`ai: true` 追加模型审阅 | `dir` · `ai` |
 | `ppt_import` | 保留可解析源正文，把本机 `.pptx` 转为工作区工程并返回逐页报告与源文件哈希 | `source` · `dir` · `title` |
 | `ppt_export` | 导出 .pptx 或 PDF 到 `export/`（PDF 先渲染每页） | `dir` · `target` · `skip_check` |
@@ -63,7 +63,7 @@ PPT 创作模式的十九个模型工具覆盖工程创建、打开、读写、�
 
 ## 已知限制与暂缓工作
 
-- `ppt_render` 可指定单页或多页，依赖会话的 Agent 浏览器打开页面并保存 PNG；没有浏览器提供方时无法渲染，PDF 导出也会失败。
+- `ppt_render` 可指定单页或多页，依赖会话的浏览器打开页面并保存 PNG；没有浏览器提供方时无法渲染，PDF 导出也会失败。
 - AI 审阅附带最多 4 页实际渲染图（首页、第二、第三与最后一页），经附件通道准入后交给会话模型；模型不支持看图时退回纯大纲审阅。
 - AI 审阅只出建议、不改工程也不阻断导出；没有可用模型路由时如实返回 `performed: false` 与原因。
 - 字体只嵌入 glyf 轮廓的 TrueType（`.ttf`、`.ttc` 首 face）；CFF/OTF 跳过。子集化失败时回退整字体。
