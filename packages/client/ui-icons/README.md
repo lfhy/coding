@@ -4,7 +4,9 @@
 
 原有具名的 `ic_ds_*` 图形完整迁入本包并保持各自默认尺寸；`ui-primitives` 继续转发这些导出，使旧组件无需一次性迁移。新图标先扩展 `IconName` 的语义映射，再让调用方使用统一的 `<Icon name="…" />`。`terminal-menu` 映射到本包导出的 `IconTerminalOutline16`，用于旧的工作台入口；模型能力开关分别使用 `model-vision` 的图片图形与 `model-reasoning` 的推理图形，图标本身不承载按钮名称；底栏开关的 `bottom-panel` 仍使用原有语义图形。`open-window` 用于把内容交给独立窗口的操作。
 
-[工作台图标](src/workbench.tsx)复用 dsh 0.4.0-rc.1 的图形。右栏使用 `workbench-compass`、`workbench-split`、`workbench-dock` 和 `workbench-fullscreen`。引导页的文件、终端和浏览器入口使用 `GuideArtworkFiles`、`PluginArtworkTerminal` 和 `GuideArtworkBrowser`。插件也可通过共享组件包读取工作台所用的具名 Regular 图标。
+[工作台图标](src/workbench.tsx)复用 dsh 0.4.0-rc.1 的图形。右栏的新标签页使用 `workbench-compass`，关闭单个标签使用 `workbench-tab-close`。分栏使用 `workbench-split`，收起右栏和将浮窗停靠回右栏共用 `workbench-dock`。最大化和还原分别使用 `workbench-fullscreen` 和 `workbench-exit-fullscreen`。
+
+引导页的文件、终端和浏览器入口使用 `GuideArtworkFiles`、`PluginArtworkTerminal` 和 `GuideArtworkBrowser`。插件也可通过共享组件包读取工作台所用的具名 Regular 图标。
 
 [Agent 浏览器工具栏](../ui-browser-ego/README.md#浏览器工具栏)通过[包入口](src/index.ts)使用 dsh 的 Regular 线性图标。导航使用 `browser-back`、`browser-forward`、`browser-reload`、`browser-go` 和 `browser-external`。页面指针可见时使用 `browser-pointer`，隐藏时使用 `browser-pointer-hidden`，按钮名称提示点击后的操作。下载、页面尺寸和窄栏更多操作分别使用 `browser-download`、`browser-viewport` 和 `browser-more`。
 

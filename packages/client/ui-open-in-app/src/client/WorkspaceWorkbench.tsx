@@ -1073,7 +1073,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
     if (item !== undefined && item !== null && typeof item.scrollIntoView === 'function') {
       item.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
     }
-  }, [activeId, view, shown])
+  }, [activeId, view, shown, props.pane.tabs, props.fullscreen, props.narrow])
   useLayoutEffect(() => {
     if (!focusAfterClose.current) return
     focusAfterClose.current = false
@@ -1265,7 +1265,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
           actions.arrange({ type: 'place', tabId: props.dragged, paneId: props.pane.id, index: tabs.length })
           props.dragTab(undefined)
         }}>
-        <div ref={tablist} className={css.tabs} role="tablist" aria-label={t('tabs.label')}
+        <div ref={tablist} className={css.tabs} data-dockkit-strip-tabs={props.pane.id} role="tablist" aria-label={t('tabs.label')}
           tabIndex={view === 'menu' && active?.type !== 'launcher' && tabs.length > 0 ? 0 : undefined}
           onKeyDown={(event) => {
             const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)'))
@@ -1280,90 +1280,64 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
             buttons[next]?.focus()
           }}>
           {tabs.map((tab, index) => {
-            if (tab.type === 'launcher') {
-              const selected = view === 'menu' && activeId === tab.id
-              const name = t('tabs.new')
-              return <div className={clsx(css.tab, selected && css.tabActive)} role="presentation" key={tab.id} {...tabTrigger(tab.id, index)}>
-                <button type="button" className={css.tabSelect} role="tab" aria-selected={selected}
-                  tabIndex={selected || (view === 'menu' && active?.type !== 'launcher' && index === 0) ? 0 : -1}
-                  aria-controls={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
-                  id={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')} title={name}
-                  onClick={(event) => { selectTab(tab.id, event.detail !== 0) }}>
-                  <span className={css.tabGlyph} aria-hidden="true"><Icon name="workbench-compass" size={16} /></span>
-                  <span className={css.tabName}>{name}</span>
-                </button>
-                <button type="button" className={css.tabClose} aria-label={t('tabs.close', { name })}
-                  title={t('tabs.close', { name })} onClick={() => {
-                    focusAfterClose.current = true
-                    closeTab(tab.id, actions.closeTab)
-                  }}><Icon name="workbench-close" size={14} /></button>
-              </div>
-            }
+            const selected = tab.id === activeId && view === viewForTab(tab)
+            const name = tab.type === 'launcher' ? t('tabs.new')
+              : tab.type === 'terminal' ? t('terminal.tab', { number: String(tab.number) })
+                : tab.type === 'file-manager' ? t('files.tab')
+                  : tab.type === 'history' ? t('workbench.menu.review') : tab.name
+            const close = tab.type === 'external' ? actions.closeExternalTab : actions.closeTab
+            const title = (icon: ReactNode) => <>
+              <span className={css.tabGlyph} aria-hidden="true">{icon}</span>
+              <span>{name}</span>
+            </>
+            let content: ReactNode
             if (tab.type === 'external') {
-              const selected = view === 'external' && activeId === tab.id
-              const definitionId = tabDefinitions.find(candidate => candidate.kind === tab.kind)?.id ?? tab.definitionId
+              const definition = tabDefinitions.find(candidate => candidate.kind === tab.kind)
+                ?? tabDefinitions.find(candidate => candidate.id === tab.definitionId)
               const owner = externalTabOwner(tab, shown && selected, panelPrefix, props.sessionId,
-                () => { selectTab(tab.id, true) }, () => { closeTab(tab.id, actions.closeExternalTab) })
-              return <div className={clsx(css.tab, selected && css.tabActive)} role="presentation" key={tab.id} {...tabTrigger(tab.id, index)}>
-                <button type="button" className={css.tabSelect} role="tab" aria-selected={selected}
-                  tabIndex={selected || (view === 'menu' && active?.type !== 'launcher' && index === 0) ? 0 : -1}
-                  aria-controls={owner.panelDomId} id={owner.tabDomId} title={tab.name}
-                  onClick={(event) => { selectTab(tab.id, event.detail !== 0) }}>
-                  <span className={css.externalTitle}>
-                    {renderSlot('sidebar.right.pane.tab.title', owner, {
-                      entryKey: definitionId, hookContext: owner,
-                      fallback: <><span className={css.tabGlyph} aria-hidden="true">
-                        <GuideGlyph definition={tabDefinitions.find(candidate => candidate.id === definitionId)} />
-                      </span><span className={css.tabName}>{tab.name}</span></>,
-                    })}
-                  </span>
-                </button>
-                <button type="button" className={css.tabClose}
-                  aria-label={t('tabs.close', { name: tab.name })}
-                  title={t('tabs.close', { name: tab.name })} onClick={() => {
-                    focusAfterClose.current = true
-                    closeTab(tab.id, actions.closeExternalTab)
-                  }}>
-                  <Icon name="workbench-close" size={14} />
-                </button>
-              </div>
+                () => { selectTab(tab.id, true) }, () => { closeTab(tab.id, close) })
+              content = renderSlot('sidebar.right.pane.tab.title', owner, {
+                entryKey: definition?.id ?? tab.definitionId, hookContext: owner,
+                fallback: title(<GuideGlyph definition={definition} />),
+              })
+            } else {
+              content = title(tab.type === 'launcher' ? <Icon name="workbench-compass" size={16} className={css.compass} />
+                : tab.type === 'terminal' ? <Icon name="terminal-tab" size={16} />
+                  : tab.type === 'history' ? <IconBranchOutline16 size={14} />
+                    : tab.type === 'file-manager' ? <IconFolderOpen16 className={css.folderGlyph} />
+                      : <Icon name="file" size={14} />)
             }
-            const name = tab.type === 'terminal' ? t('terminal.tab', { number: String(tab.number) })
-              : tab.type === 'file-manager' ? t('files.tab')
-                : tab.type === 'history' ? t('workbench.menu.review') : tab.name
-            const selected = tab.id === activeId && view === (tab.type === 'file' || tab.type === 'file-manager'
-              ? 'files' : tab.type === 'history' ? 'history' : 'terminal')
-            return <div className={clsx(css.tab, selected && css.tabActive)} role="presentation" key={tab.id} {...tabTrigger(tab.id, index)}>
+            const quiet = !props.split && tabs.length === 1 && tab.type === 'launcher'
+            return <div className={clsx(css.tab, selected && css.tabActive, quiet && css.tabQuiet)}
+              role="presentation" key={tab.id} {...tabTrigger(tab.id, index)}>
               <button type="button" className={css.tabSelect} role="tab" aria-selected={selected}
                 tabIndex={selected || (view === 'menu' && active?.type !== 'launcher' && index === 0) ? 0 : -1}
                 aria-controls={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
                 id={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')} title={name}
                 onClick={(event) => { selectTab(tab.id, event.detail !== 0) }}>
-                <span className={css.tabGlyph} aria-hidden="true">
-                  {tab.type === 'terminal' ? <Icon name="terminal-tab" size={16} />
-                    : tab.type === 'history' ? <IconBranchOutline16 size={14} />
-                      : tab.type === 'file-manager' ? <IconFolderOpenOutline16 size={14} /> : <FileGlyph />}
-                </span>
-                <span className={css.tabName}>{name}</span>
+                <span className={css.tabTitle} data-dockkit-tab-title="">{content}</span>
               </button>
-              <button type="button" className={css.tabClose} aria-label={t('tabs.close', { name })}
+              {!floating && <button type="button" className={css.tabClose} aria-label={t('tabs.close', { name })}
                 title={t('tabs.close', { name })} onClick={() => {
                   focusAfterClose.current = true
-                  closeTab(tab.id, actions.closeTab)
+                  closeTab(tab.id, close)
                 }}>
-                <Icon name="workbench-close" size={14} />
-              </button>
+                <Icon name="workbench-tab-close" size={14} />
+              </button>}
             </div>
           })}
         </div>
-        {!floating && <ToolbarButton label={t('tabs.add')} onClick={showLauncher} icon={<Icon name="terminal-new" size={16} />} />}
+        {!floating && <ToolbarButton label={t('tabs.add')} onClick={showLauncher} icon={<Icon name="terminal-new" size={14} />} />}
         <div className={css.viewControls}>
           {props.canSplit && !floating && <ToolbarButton label={t('dock.split')}
             onClick={() => { actions.arrange({ type: 'split', paneId: props.pane.id }) }}
-            icon={<Icon name="workbench-split" size={16} />} />}
+            icon={<Icon name="workbench-split" size={15} />} />}
           {floating && <ToolbarButton label={t('dock.restore')}
             onClick={() => { actions.arrange({ type: 'dock', paneId: props.pane.id }) }}
-            icon={<Icon name="workbench-dock" size={16} />} />}
+            icon={<Icon name="workbench-dock" size={15} />} />}
+          {floating && active && <ToolbarButton label={t('dock.close')}
+            onClick={() => { closeTab(active.id, active.type === 'external' ? actions.closeExternalTab : actions.closeTab) }}
+            icon={<Icon name="workbench-tab-close" size={15} />} />}
           {!floating && view !== 'menu' && (
             <ToolbarButton
               label={t('workbench.menu.back')}
@@ -1377,7 +1351,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
               label={bottomOpen ? t('workbench.bottom.hide') : t('workbench.bottom.show')}
               pressed={bottomOpen}
               onClick={toggleBottom}
-              icon={<Icon name="bottom-panel" size={18} />}
+              icon={<Icon name="bottom-panel" size={15} />}
             />
           )}
           {props.right && <>
@@ -1385,12 +1359,12 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
               label={fullscreen ? t('workbench.fullscreen.exit') : t('workbench.fullscreen.enter')}
               pressed={fullscreen}
               onClick={toggleWorkbenchFullscreen}
-              icon={<Icon name="workbench-fullscreen" size={16} />}
+              icon={<Icon name={fullscreen ? 'workbench-exit-fullscreen' : 'workbench-fullscreen'} size={15} />}
             />
             <ToolbarButton
               label={t('workbench.close')}
               onClick={closeWorkbench}
-              icon={<Icon name="workbench-close" size={14} />}
+              icon={<Icon name="workbench-dock" size={15} />}
             />
           </>}
         </div>

@@ -34,17 +34,20 @@ describe('workbench desktop titlebar', () => {
 
   it('shares one tab width, height, spacing and selection treatment across tab types', () => {
     expect(css).toMatch(/\.topbar\s*\{[^}]*--workbench-tab-width:\s*170px/)
+    expect(css).toMatch(/\.tabs\s*\{[^}]*gap:\s*10px;[^}]*overflow-x:\s*auto/)
+    expect(css).toMatch(/\.tabTitle\s*\{[^}]*mask-image:\s*linear-gradient/)
+    expect(css).toMatch(/\.tab:not\(\.tabActive\) \+ \.tab:not\(\.tabActive\)::before\s*\{[^}]*height:\s*14px/)
     expect(css).not.toContain('.browserTabs')
     expect(css).toMatch(/\.tab\s*\{[^}]*flex:\s*0 1 auto/)
     expect(css).toMatch(/\.tab\s*\{[^}]*max-width:\s*calc\(var\(--workbench-tab-width\) \+ 20px\)/)
     expect(css).toMatch(/\.viewControls\s*\{[^}]*margin-inline-start:\s*auto/)
     expect(css).toMatch(/\.tab\s*\{[^}]*height:\s*var\(--workbench-tab-height\)/)
-    expect(css).toMatch(/\.tab:not\(\.tabActive\):hover:has\(> button:enabled\)/)
+    expect(css).toMatch(/\.tab:not\(\.tabActive\):hover/)
     expect(css).toMatch(/\.tab:not\(\.tabActive\):focus-within/)
     expect(css).toMatch(/\.tabSelect\s*\{[^}]*height:\s*100%/)
     expect(css).toMatch(/\.tabGlyph\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px/)
     expect(css).toMatch(/\.tabClose\s*\{[^}]*width:\s*20px;[^}]*height:\s*20px;[^}]*padding:\s*0;/)
-    expect(css).toMatch(/\.tabClose\s*\{[^}]*border-radius:\s*var\(--dsw-radius-sm, 7px\)/)
+    expect(css).toMatch(/\.tabClose\s*\{[^}]*border-radius:\s*var\(--workbench-tab-radius\)/)
   })
 })
 

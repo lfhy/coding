@@ -126,6 +126,7 @@ describe('语义图标适配', () => {
     'browser-back', 'browser-forward', 'browser-reload', 'browser-go', 'browser-external',
     'browser-pointer', 'browser-pointer-hidden', 'browser-download', 'browser-viewport', 'browser-more',
     'browser-tab', 'workbench-chevron', 'workbench-close', 'terminal-tab', 'terminal-new',
+    'workbench-tab-close', 'workbench-split', 'workbench-dock',
   ] as const)('工作台 %s 保持官方线宽与主题颜色，尺寸由按钮指定', (name) => {
     const view = render(<Icon name={name} size={15} className="toolbar-glyph" />)
     const svg = view.container.querySelector('svg.toolbar-glyph')
@@ -133,6 +134,15 @@ describe('语义图标适配', () => {
     expect(svg?.getAttribute('width')).toBe('15')
     expect(svg?.getAttribute('stroke-width')).toBe('1')
     expect(svg?.querySelector('[stroke="currentColor"], [fill="currentColor"]')).not.toBeNull()
+  })
+
+  it('最大化与还原工作台使用不同方向的图形', () => {
+    const view = render(<Icon name="workbench-fullscreen" size={15} />)
+    const full = view.container.querySelector('path')?.getAttribute('d')
+    expect(full).toBeTruthy()
+    view.rerender(<Icon name="workbench-exit-fullscreen" size={15} />)
+    expect(view.container.querySelector('path')?.getAttribute('d')).not.toBe(full)
+    expect(view.container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
   })
 
   it('工作台终端菜单使用透明内部的线性图标', () => {
