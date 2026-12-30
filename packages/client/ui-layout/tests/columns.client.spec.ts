@@ -105,11 +105,8 @@ describe('computeWorkbenchColumns', () => {
       conversation: 547,
       workbench: 1093,
     })
-    // 默认 1280px 桌面窗口：1000px 主内容按 1:2 分为 333px 与 667px。
-    expect(computeWorkbenchColumns(1280, SIDEBAR_DEFAULT, WORKBENCH_DEFAULT, false)).toEqual({
-      sidebar: 280,
-      conversation: 333,
-      workbench: 667,
+    expect(computeWorkbenchColumns(1320, SIDEBAR_DEFAULT, WORKBENCH_DEFAULT, false)).toEqual({
+      sidebar: 280, conversation: 400, workbench: 640,
     })
   })
 
@@ -127,23 +124,27 @@ describe('computeWorkbenchColumns', () => {
     expect(computeWorkbenchColumns(4000, SIDEBAR_DEFAULT, 9999, false).workbench).toBe(WORKBENCH_MAX)
   })
 
-  it('narrow viewports press the conversation to its floor, then keep the workbench minimum', () => {
-    // 1110 视口：主内容 830px，默认分配想给工作台 553px，但对话先压到 320px。
-    expect(computeWorkbenchColumns(1110, SIDEBAR_DEFAULT, WORKBENCH_DEFAULT, false)).toEqual({
-      sidebar: 280,
-      conversation: 320,
-      workbench: 510,
+  it('空间不足时抽屉保留对话原宽，收起左栏后重新计算可用空间', () => {
+    expect(computeWorkbenchColumns(1319, SIDEBAR_DEFAULT, WORKBENCH_DEFAULT, false)).toEqual({
+      sidebar: 280, conversation: 1039, workbench: 0, drawerWidth: 693,
     })
-    // 900 视口：工作台保住 300px 最小宽度，对话承担剩余缺口。
-    expect(computeWorkbenchColumns(900, SIDEBAR_DEFAULT, WORKBENCH_DEFAULT, false)).toEqual({
-      sidebar: 280,
-      conversation: 320,
-      workbench: WORKBENCH_MIN,
+    expect(computeWorkbenchColumns(1319, 0, WORKBENCH_DEFAULT, false)).toEqual({
+      sidebar: SIDEBAR_COLLAPSED, conversation: 421, workbench: 842,
     })
-    expect(computeWorkbenchColumns(200, SIDEBAR_DEFAULT, WORKBENCH_DEFAULT, false)).toEqual({
-      sidebar: 280,
-      conversation: 0,
-      workbench: 0,
+    expect(computeWorkbenchColumns(1280, SIDEBAR_DEFAULT, 600, false)).toEqual({
+      sidebar: 280, conversation: 400, workbench: 600,
+    })
+    expect(computeWorkbenchColumns(1280, SIDEBAR_DEFAULT, 601, false)).toEqual({
+      sidebar: 280, conversation: 1000, workbench: 0, drawerWidth: 601,
+    })
+    expect(computeWorkbenchColumns(768, 0, WORKBENCH_DEFAULT, false)).toEqual({
+      sidebar: 56, conversation: 712, workbench: 0, drawerWidth: 475,
+    })
+    expect(computeWorkbenchColumns(375, SIDEBAR_DEFAULT, 900, false)).toEqual({
+      sidebar: 280, conversation: 95, workbench: 0, drawerWidth: 300,
+    })
+    expect(computeWorkbenchColumns(200, 0, WORKBENCH_DEFAULT, false)).toEqual({
+      sidebar: 56, conversation: 144, workbench: 0, drawerWidth: 144,
     })
   })
 

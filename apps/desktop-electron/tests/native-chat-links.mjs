@@ -264,6 +264,13 @@ async function hostStopped(hostHome, expected) {
   catch { return false }
 }
 
+function setHostZoom(app, hostURL, factor) {
+  return app.evaluate(({ BrowserWindow }, { url, factor }) => {
+    const window = BrowserWindow.getAllWindows().find(item => item.webContents.getURL() === url)
+    window.webContents.setZoomFactor(factor)
+  }, { url: hostURL, factor })
+}
+
 /** 对照 Electron 子视图和底栏的真实位置，确认缩放、拖动和收起后仍是同一张网页。 */
 async function verifyTerminalClearance(app, page, hostURL, id) {
   const bottom = page.locator('#dsh-layout-workbench-bottom')
@@ -271,10 +278,6 @@ async function verifyTerminalClearance(app, page, hostURL, id) {
   const toggle = open => page.getByRole('button', {
     name: open ? /显示终端底栏|Show terminal panel/u : /隐藏终端底栏|Hide terminal panel/u,
   }).filter({ visible: true }).first()
-  const zoom = factor => app.evaluate(({ BrowserWindow }, { url, factor }) => {
-    const window = BrowserWindow.getAllWindows().find(item => item.webContents.getURL() === url)
-    window.webContents.setZoomFactor(factor)
-  }, { url: hostURL, factor })
   const position = async () => app.evaluate(async ({ BrowserWindow }, { url, id }) => {
     const window = BrowserWindow.getAllWindows().find(item => item.webContents.getURL() === url)
     const view = window.contentView.children.find(child => child.webContents?.id === id)
@@ -287,7 +290,7 @@ async function verifyTerminalClearance(app, page, hostURL, id) {
     const bounds = view.getBounds()
     return { gap: edge * scale - bounds.y - bounds.height, height: bounds.height }
   }, { url: hostURL, id })
-  // 缩放可能把视图从停靠切换为全屏，必须等旧布局的按钮和动画退出再点击。
+  // 缩放可能把视图从停靠切换为抽屉，必须等旧布局的按钮和动画退出再点击。
   const settled = async () => {
     await page.locator('[data-window-frame]').evaluate(async (frame) => {
       const tick = () => new Promise(resolve => requestAnimationFrame(resolve))
@@ -306,9 +309,14 @@ async function verifyTerminalClearance(app, page, hostURL, id) {
   }
   try {
     for (const level of [1, 0.8, 1.15]) {
-      await zoom(level)
+      await setHostZoom(app, hostURL, level)
       await settled()
       const before = await aligned()
+      if (await page.locator('[data-workbench-drawer]').count()) {
+        assert.ok(await page.locator('[data-workbench-mask]').evaluate(mask =>
+          [32, 110].every(x => document.elementFromPoint(x, 100) === mask)),
+        'drawer backdrop must cover both navigation and session list')
+      }
       await toggle(true).click()
       await divider.waitFor({ state: 'visible' })
       const visible = await aligned()
@@ -342,7 +350,7 @@ async function verifyTerminalClearance(app, page, hostURL, id) {
       await settled()
       assert.ok(await aligned() > visible, 'the original page must refill the workbench')
     }
-  } finally { await zoom(1) }
+  } finally { await setHostZoom(app, hostURL, 1) }
 }
 
 /** 两个独立目标同时显示时，页面边界分别受中间分隔条和终端顶边约束。 */
@@ -560,6 +568,10 @@ async function main() {
     await verifyAgentPointer(app, screenshot, id)
     await verifyTerminalClearance(app, page, `${origin}/`, id)
 
+    // 切换会话需要可交互的左栏。让小窗口恢复并排，同时保留正在显示的原生网页。
+    const width = await page.evaluate(() => innerWidth)
+    if (width < 1500) await setHostZoom(app, `${origin}/`, width / 1500)
+    await page.locator('[data-workbench-mask]').waitFor({ state: 'detached' })
     await selectSession(page, otherTitle)
     await page.getByText(otherMessage, { exact: true }).waitFor({ state: 'visible' })
     const workbench = page.locator('#dsh-layout-workbench')
@@ -573,6 +585,7 @@ async function main() {
     assert.ok(streams.every(frames => frames === 'off'), 'the native workbench must not request a frame stream')
     assert.deepEqual(responses.filter(item => item.pathname === '/api/ego/pages').map(item => item.status), [200])
     assert.deepEqual(responses.filter(item => item.pathname === '/api/ego/navigation').map(item => item.status), [200])
+    if (width < 1500) await setHostZoom(app, `${origin}/`, 1)
     await verifySplitPages(app, page, `${origin}/`, link, id)
     assert.equal(popup.length, 0, 'link must not open an independent Electron window')
     assert.equal(page.url(), `${origin}/`, 'desktop Host renderer must remain open')

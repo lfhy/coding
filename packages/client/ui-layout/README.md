@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包拥有浏览器根布局、瞬时面板几何和 `ctx.layout`。唯一 `root` entry 为 `WindowShell`：它固定渲染 `AppFrame`，并在外层窄导航中部承载 `shell.navigation.entry`、底部承载侧栏开关、主题外观入口与 `shell.settings`。`AppFrame` 承载导航栏、对话区、详情栏及 root scope 的 `workbench` 与 `workbench.bottom` slot。工作台占用者通过 `useSessions` 读取当前 Session，底栏占用者接收 owner 的当前 Session id；两者按 Session 保留内容。宽屏工作台遵循导航栏自己的展开偏好，主内容上方形成左侧对话与右侧固定工作台；工作台占用者再把自己的区域拆成中间预览和右侧文件树。包内主题呈现器把 `ctx.theme` 的已解析快照投影到 document；功能插件只负责填充 slot，不直接操作根网格。
+本包拥有浏览器根布局、瞬时面板几何和 `ctx.layout`。唯一 `root` entry 为 `WindowShell`：它固定渲染 `AppFrame`，并在外层窄导航中部承载 `shell.navigation.entry`、底部承载侧栏开关、主题外观入口与 `shell.settings`。`AppFrame` 承载导航栏、对话区、详情栏及 root scope 的 `workbench` 与 `workbench.bottom` slot。工作台占用者通过 `useSessions` 读取当前 Session，底栏占用者接收 owner 的当前 Session id；工作台按会话保留标签，终端底栏按工作区共享。工作台根据可用空间与对话并排显示或从右侧以抽屉展开，用户也可手动最大化。包内主题呈现器把 `ctx.theme` 的已解析快照投影到 document；功能插件只负责填充 slot，不直接操作根网格。
 
 <a id="use-this-package"></a>
 ## 使用本包
@@ -19,18 +19,18 @@ kind: "package-reference"
 | `sidebar` | `root` | `collapsed`、实际 `width`、欢迎页操作行是否可见 |
 | `conversation` | `session-maybe` | `sidebarCollapsed`；在页面助手中附加 `inPageAssistant` |
 | `details` | `session` | 空 owner share |
-| `workbench` | `root` | `shown`、`fullscreen`、`bottomOpen`；当前会话由占用者通过 `useSessions` 读取 |
+| `workbench` | `root` | `shown`、`fullscreen`、`drawer?`、`bottomOpen`。`fullscreen` 表示手动最大化，抽屉模式另传 `drawer: true`。占用者通过 `useSessions` 读取当前会话 |
 | `workbench.bottom` | `root` | 当前 Session id 与底栏可见性；占用者按工作区保留终端标签 |
 | `shell.navigation.entry` | `root` | 空 owner share 的有序 list，排在主页图标之后、底部主题外观入口和设置之前；注册者自带 36×36 图标按钮，[ui-image-gen](../ui-image-gen/README.md) 用它承载画图入口 |
 | `shell.settings` | `root` | `wide: boolean`，外层固定传 `false`；[ui-settings-general](../ui-settings-general/README.md) 提供设置图标入口与设置页 |
 | `shell.overlay` | `root` | 无 owner 数据的有序 list |
 | `shell.page` | `session` | 按 `entryKey` 选择主内容页；owner 提供关闭动作、实际侧栏状态，以及助手的 `assistantOpen`、`assistantPanelId` 和 `toggleAssistant()` |
 
-`ctx.layout` 提供全局的 `toggleSidebar()`、`openDetails()`、`closeDetails()`。`openWorkbench()`、`closeWorkbench()`、`toggleWorkbench()`、`toggleWorkbenchFullscreen()` 和 `workbench()` 接收会话 id；`workbench(sessionId)` 返回供页头、欢迎页和工作台占用者订阅的显隐投影，仅发布当前会话的可见状态：除了工作台开合、最大化与底栏，还带 `floating`，即该会话的对话是否正以小浮窗压在工作台内容之上。桌面端原生页面据此先让出窗口，DOM 层才谈得上层级。在已最大化的工作台里打开资源或插件时，工作台会保持最大化。从悬浮对话打开链接时仍回到并排模式。终端底栏动作接收工作区键；欢迎页的 `toggleHeroPanel(workspaceKey, panel, sessionId)` 同时定位两者。`beginNewConversation()` 重置可复用空白会话的右栏并更新新对话意图版本；等待创建会话的欢迎页操作须核对该版本，不能抢占后续选择。
+`ctx.layout` 提供全局的 `toggleSidebar()`、`openDetails()`、`closeDetails()`。`openWorkbench()`、`closeWorkbench()`、`toggleWorkbench()`、`toggleWorkbenchFullscreen()` 和 `workbench()` 接收会话 id；`workbench(sessionId)` 返回供页头、欢迎页和工作台占用者订阅的显隐投影，仅发布当前会话的可见状态：除了工作台开合、最大化与底栏，还带 `floating`，即该会话的对话是否正以小浮窗压在工作台内容之上。桌面端原生页面据此先让出窗口，DOM 层才谈得上层级。在已最大化的工作台里打开资源或插件时，工作台会保持最大化。从悬浮对话打开链接时退出最大化，按可用宽度恢复并排或抽屉。终端底栏动作接收工作区键；欢迎页的 `toggleHeroPanel(workspaceKey, panel, sessionId)` 同时定位两者。`beginNewConversation()` 重置可复用空白会话的右栏并更新新对话意图版本；等待创建会话的欢迎页操作须核对该版本，不能抢占后续选择。
 
 `openPage(kind, sessionId, returnSessionId?)` 和 `togglePage(kind, sessionId, returnSessionId?)` 在主内容区打开会话所属页面。页面间切换须沿用已有 `returnSessionId`；未提供时返回当前页会话。若用户已切换会话或原对话已不存在，过期页面不会抢回选择。
 
-`setPageAssistant('auto')` 为当前页面启用 AI 助手，空间充足时自动并排；显式设为 `true` 时，空间不足便以右侧抽屉显示。`false` 收起助手并保留草稿。`AppFrame` 在所有呈现中复用常驻 `conversation` 组件；关闭或替换页面清除助手偏好。调用方只提供关联同一对话容器的开关，无须再次渲染对话。并排呈现时助手左边界是一条可拖拽分隔条，宽度偏好保存在布局 store 的 `pageAssistantWidth`（默认 400px，范围 400–760px，`setPageAssistantWidth()` 写入）；求解时优先保证独立页正文 648px，剩余空间不足 400px 就改用抽屉，偏好本身不被改写。
+`setPageAssistant('auto')` 为当前页面启用 AI 助手，空间充足时自动并排；显式设为 `true` 时，空间不足便以右侧抽屉显示。`false` 收起助手并保留草稿。`AppFrame` 在所有呈现中复用常驻 `conversation` 组件；关闭或替换页面清除助手偏好。调用方只提供关联同一对话容器的开关，无须再次渲染对话。并排呈现时助手左边界是一条可拖拽分隔条，宽度偏好保存在布局 store 的 `pageAssistantWidth`（默认 400px，范围 400–760px，`setPageAssistantWidth()` 写入）；求解时优先保证独立页正文 640px，剩余空间不足 400px 就改用抽屉，偏好本身不被改写。
 
 `attachPageConversation(start)` 由页面插件登记助手头部的「新对话」入口：登记后助手页头才渲染该按钮，返回的注销函数收回入口；同一时刻只有一个登记方生效，旧实例的注销不会撤销后来的登记。`startPageConversation()` 转交一次点击，未登记或上一次尚未完成时忽略重复点击，失败不改变当前页面与会话，用户可再次点击重试。
 
@@ -40,11 +40,11 @@ kind: "package-reference"
 
 右栏默认收起；仅当该会话打开工作台或资源时展开。切换会话恢复各自的开合和最大化，空白会话发送首条消息时保留自己的右栏。工作台与底栏尺寸、底栏显隐仍按 `workspaceKeyOf(sessionId)` 所指的工作区共享；没有工作区服务时使用会话 id。
 
-布局把欢迎页操作行是否可见交给侧边栏：无会话或空白会话且对话区未被全屏工作台遮住时可见，全屏工作台接管对话区时不可见。会话页头和欢迎页的面板开关分别由 `conversation.session.header.utilities` 与 `conversation.hero.actions` 的占用者提供；全屏工作台使对话区进入 `inert` 时仍可从工作台顶栏切换终端底栏。
+欢迎页操作行仅在无会话或会话为空白，且工作台未以抽屉或最大化方式覆盖对话时可见。会话页头和欢迎页的面板开关分别由 `conversation.session.header.utilities` 与 `conversation.hero.actions` 的占用者提供。对话被覆盖时，可从工作台顶栏切换终端底栏。
 
 `shell.page` 打开时覆盖整行：对话侧栏保留原网格列宽和挂载位置，但退出交互与可访问树；独立页通过 owner share 接收与对话侧栏相同的折叠状态、实际宽度及切换动作，并使用 `ui-primitives` 的 `SidebarRoot` 呈现自己的分类或最近内容。宽屏展开宽度跟随根布局的当前宽度，窄屏默认 56px；页面切换不重置状态，手动重新展开恢复上次拖拽宽度（初始为 280px）。原对话、详情和工作台子树继续挂载但不接收指针；关闭页面后侧栏按当前状态直接恢复，不会因切页播放从零宽展开的动画，拖拽手柄在页面打开期间隐藏。页面只保存临时会话 id、类型及可选的原对话 id，不把业务数据放进布局 store；关闭后先前面板、运行状态和草稿保持原状。
 
-`ctx.layout.showConversation(sessionId)` 仅对当前会话生效：关闭该会话的独立主内容页；全屏工作台存在时展开同会话的对话浮窗并保留最大化与底栏状态，普通布局则显示对话。它不切换会话、不修改草稿，也不改变工作台尺寸偏好。
+`ctx.layout.showConversation(sessionId)` 只响应当前会话的请求，并关闭该会话打开的独立主内容页。工作台并排时保留原布局，抽屉模式下收起右栏，手动最大化时保留最大化并展开同会话的对话浮窗。调用不切换会话，不改动草稿、底栏状态或工作台宽度偏好。
 
 ## 布局行为
 
@@ -52,7 +52,13 @@ kind: "package-reference"
 
 左侧窄导航是一张带 1px 外框、16px 圆角的独立卡片，四边留出 8px 窗口底色后从顶部通到底部，与右侧圆角工作区之间隔 8px 窗口底色；宽度取 `--app-rail-inline-size`（Web 缺省 52px，窄屏 44px，macOS 桌面按交通灯占位注入 76px：灯组左右各留 12px，灯顶高于 16px 圆角，三颗按钮落在卡片直边之内而不压着圆角）。列内自上而下是主页图标「回到对话」、`shell.navigation.entry` 的中部图标入口和底部的侧栏开关、[主题外观入口](#主题外观入口)与 `shell.settings` 设置入口。中部与底部入口都以 36×36 图标盒排在列内，未注册时不占空间。侧栏的展开与收起在所有端都由这一枚底部开关完成，折叠与展开分别使用朝左与朝右的图标；宽度拖拽仍由内层控件提供。右侧圆角容器包含完整 `AppFrame`，与导航卡一样距窗口四边各 8px。整窗宽度不超过 620px 时，外层窄导航为 44px，顶部、右侧与底部间距各 4px。图标按入口着色：主页是业务蓝，`shell.navigation.entry` 的中部入口用图标强调绿（画图），底部设置入口保持中性灰，当前页只加重底色。
 
-`AppFrame` 的 `ResizeObserver` 测量圆角容器内实际可用宽高，响应式断点、面板求解和底栏高度均以该尺寸为准，不使用整窗尺寸。宽屏内层由用户选择宽度的导航栏、左侧对话和右侧工作台组成。尚未手动调整过宽度时，内层导航栏之外的主内容按对话 1 份、右侧工作台 2 份分配，并随可用宽度重新求解。工作台宽度可在 300--2400px 间拖拽，一旦手动拖拽就改用该像素偏好；对话区不低于 320px，空间不足时先把工作台收缩到 300px，再由对话承担剩余让步。内层宽度低于 1024px 时导航自动收成 56px rail，工作台采用全屏呈现：对话继续保持挂载且默认进入 `inert`，工作台占据内层 rail 之外的全部主内容；显式最大化使用同一路径。实际全屏且有当前会话、未打开 `shell.page` 时，底部「继续对话」胶囊可将原对话展开为同会话的悬浮小窗，不重挂对话或输入框；小窗的收起按钮或未被内部控件消费的 Escape 可返回胶囊，退出全屏、关闭工作台、切换会话或打开独立页面也会收起，普通布局恢复原对话与草稿。
+`AppFrame` 用 `ResizeObserver` 测量内层圆角工作区，按实际宽高计算面板尺寸。内层宽度低于 1024px 时，左侧栏默认收为 56px 图标轨。[`computeWorkbenchColumns`](src/client/columns.ts) 从内层宽度中扣除左侧栏实际宽度，根据剩余空间判断工作台能否与对话并排显示。
+
+默认并排需要为对话保留 400px，为工作台保留 640px。工作台目标宽度是剩余空间的三分之二，最多 2400px，并优先保证对话的最小宽度。手动调整后，只有能同时容纳 400px 对话和工作台偏好宽度时才并排。工作台分隔条的调节范围为 300–2400px，上限还受对话最小宽度约束。
+
+空间不足时，工作台从右侧以抽屉覆盖原布局，对话列保持原宽。同一层遮罩覆盖窗口主导航、会话列表和对话区，阻止点击和键盘焦点进入。点击左侧只会收起抽屉，终端底栏仍可操作。点击遮罩、使用顶栏收起按钮或在抽屉内按 `Esc` 可返回对话。内部弹层和预览文件树优先处理 `Esc`，终端接收的按键不会关闭抽屉。空间恢复后自动并排，切换过程中保留工作台宽度偏好和挂载位置。
+
+手动最大化后，工作台占满左侧栏以外的主内容区。此时若有当前会话且未打开 `shell.page`，点击底部「继续对话」可将原对话展开为悬浮小窗，复用同一输入框与草稿。点击小窗的收起按钮或按未被内部控件消费的 `Esc` 可返回胶囊。退出最大化、关闭工作台、切换会话或打开独立页面都会收起小窗。
 
 小窗顶部手柄可拖动悬浮聊天并吸附到左下角、底部居中或右下角，收起胶囊沿用同一停靠位置；聚焦手柄后，左右方向键依次切换位置，Home／End 直接移到左／右。拖动取消或窗口失焦会恢复上次位置，视口、侧栏或底栏变化时保持不越界并避让底部终端；位置仅属于当前页面与当前会话，不写入文件，也不改变消息或草稿，小窗不提供自由缩放。小窗的显隐同时经 `ctx.layout` 投影为 `floating`，压在工作台上的内容（例如桌面端的原生浏览器页面）据此先让出窗口，浮窗才不会被原生层盖住。
 
@@ -62,7 +68,7 @@ kind: "package-reference"
 
 桌面壳注入窗口拖拽样式时，尺寸分隔条仍保持 `no-drag`，指针拖拽只调整面板尺寸；浏览器未注入时没有窗口拖拽区域。
 
-详情栏先缩到下限，再在对话区空间不足时自动隐藏。切换到另一个非空会话会关闭详情栏。布局只负责 1024px 的主内容接管；工作台占用者在 768px 参考宽度收窄文件树，容器宽度不超过 640px 时让文件预览独占内容区。
+详情栏先缩到下限，再在对话区空间不足时自动隐藏。切换到另一个非空会话会关闭详情栏。文件管理器的整页目录树和预览标签内可切换的文件树由[工作台插件](../ui-open-in-app/README.md#行为)管理。
 
 ## 主题外观入口
 

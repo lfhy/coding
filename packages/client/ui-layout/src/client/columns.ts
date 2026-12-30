@@ -1,21 +1,20 @@
 /**
- * AppFrame 的纯几何求解器。详情栏沿用既有让步顺序；工作台使用独立
- * 求解规则，在宽屏保护对话区，在窄屏或全屏模式下占据全部主内容。
+ * AppFrame 的纯几何求解器。抽屉覆盖原列，不占网格宽度，也不改写用户偏好。
  */
 
 /** 详情模式下的三列实际宽度。 */
 export interface Columns { sidebar: number; center: number; details: number }
 
-/** 工作台模式下的三列实际宽度。 */
-export interface WorkbenchColumns { sidebar: number; conversation: number; workbench: number }
+/** 三列实际宽度。抽屉宽度独立于网格，只有抽屉模式提供。 */
+export interface WorkbenchColumns { sidebar: number; conversation: number; workbench: number; drawerWidth?: number }
 
 /** 独立页助手的实际宽度与呈现方式；`docked: false` 时改用右侧抽屉。 */
 export interface PageAssistant { width: number; docked: boolean }
 
 /** 详情模式中优先保护的对话区宽度。 */
 export const CENTER_MIN = 640
-/** 工作台并排模式中优先保护的对话区宽度；默认 1:2 分配在窄窗口先压到这里。 */
-export const WORKBENCH_CONVERSATION_MIN = 320
+/** 右栏并排时对话区至少留出一列完整的助手与输入工具栏。 */
+export const WORKBENCH_CONVERSATION_MIN = 400
 /** 导航栏拖拽下限。 */
 export const SIDEBAR_MIN = 264
 /** 导航栏拖拽上限。 */
@@ -32,8 +31,10 @@ export const DETAILS_MIN = 300
 export const DETAILS_MAX = 520
 /** 详情栏初始宽度。 */
 export const DETAILS_DEFAULT = 360
-/** 工作台右栏拖拽下限；与 320px 对话区共同覆盖 1110px 桌面视口。 */
+/** 工作台右栏拖拽下限。 */
 export const WORKBENCH_MIN = 300
+/** 自动并排时给工作台保留两栏各 320px 的空间。 */
+const WORKBENCH_AUTO_MIN = 640
 /** 工作台右栏拖拽上限，覆盖超宽桌面上的预览与文件树。 */
 export const WORKBENCH_MAX = 2_400
 /** 工作台右栏未手动调整时的宽度偏好；0 表示按默认比例自动分配。 */
@@ -41,7 +42,7 @@ export const WORKBENCH_DEFAULT = 0
 /** 工作台默认占据导航栏之外主内容的比例：对话 1 份、右侧 2 份。 */
 const WORKBENCH_DEFAULT_SHARE = 2 / 3
 /** 独立页助手的拖拽下限；实测 359px 卡片仍能把模型与发送键排在一行。 */
-export const PAGE_ASSISTANT_MIN = 400
+export const PAGE_ASSISTANT_MIN = WORKBENCH_CONVERSATION_MIN
 /** 独立页助手的拖拽上限。 */
 export const PAGE_ASSISTANT_MAX = 760
 /** 独立页助手的初始宽度；默认使用可拖拽下限。 */
@@ -107,14 +108,13 @@ function resolveWorkbench(available: number, workbench: number): number {
 }
 
 /**
- * 求解导航栏、对话和工作台宽度。普通模式下工作台默认占主内容的三分之二，
- * 空间不足时先收缩到 300px，再让对话区承担更窄视口的剩余缺口；全屏模式让
- * 工作台占据导航栏外的全部宽度。
+ * 手动最大化优先。普通布局优先保留对话的可用宽度，放不下首选工作台就改为抽屉。
+ * 极窄时抽屉可覆盖内层导航的一部分，始终留出至少一条图标轨宽度的关闭区域。
  * @param viewport - AppFrame 可用宽度。
  * @param sidebar - 导航栏宽度偏好，0 表示收起。
  * @param workbench - 工作台宽度偏好，0 表示按默认比例分配。
  * @param fullscreen - 是否使用工作台全屏呈现。
- * @returns 三列实际宽度。
+ * @returns 网格轨道及可选的抽屉宽度。
  */
 export function computeWorkbenchColumns(
   viewport: number,
@@ -128,9 +128,15 @@ export function computeWorkbenchColumns(
 
   const preferred = resolveWorkbench(available, workbench)
   const protectedMaximum = available - WORKBENCH_CONVERSATION_MIN
-  const resolved = protectedMaximum >= WORKBENCH_MIN
-    ? Math.min(preferred, protectedMaximum)
-    : Math.min(WORKBENCH_MIN, available)
+  const minimum = workbench === WORKBENCH_DEFAULT ? WORKBENCH_AUTO_MIN : preferred
+  if (protectedMaximum < minimum) {
+    const drawerWidth = Math.min(
+      Math.max(0, viewport - SIDEBAR_COLLAPSED),
+      Math.max(WORKBENCH_MIN, Math.min(preferred, available - SIDEBAR_COLLAPSED)),
+    )
+    return { sidebar: s, conversation: available, workbench: 0, drawerWidth }
+  }
+  const resolved = Math.min(preferred, protectedMaximum)
   return {
     sidebar: s,
     conversation: Math.max(0, available - resolved),

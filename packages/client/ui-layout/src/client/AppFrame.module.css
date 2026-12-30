@@ -225,6 +225,40 @@
   background: var(--dsw-alias-bg-base);
 }
 
+/* 抽屉覆盖原有网格，第一行下沿仍由终端底栏决定。两条分隔线都不参与抽屉宽度。 */
+.frame[data-workbench-drawer] .workbenchCol {
+  grid-column: 1 / -1;
+  justify-self: end;
+  z-index: 6;
+  box-sizing: border-box;
+  width: var(--layout-workbench-drawer-width);
+  border-radius: 16px 0 0 16px;
+  box-shadow: var(--dsw-shadow-lv3);
+  animation: assistant-enter var(--ds-transition-duration) var(--ds-ease-out);
+}
+
+.frame[data-workbench-drawer] .bottomCol {
+  z-index: 6;
+}
+
+.frame[data-workbench-drawer] .handle[data-side='bottom'] {
+  z-index: 7;
+}
+
+/* 遮罩延伸到网格外的窗口主导航及卡片间隙，抽屉和独立终端底栏在它上方。 */
+.workbenchMask {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
+  background: var(--dsw-alias-bg-mask-1);
+  -webkit-app-region: no-drag;
+  animation: mask-enter var(--ds-transition-duration) var(--ds-ease-out);
+}
+
+@keyframes mask-enter {
+  from { opacity: 0; }
+}
+
 /* 独立页面覆盖整行：保留对话侧栏原列宽与挂载位置，切回时不播放零宽展开。 */
 .pageCol {
   display: flex;
@@ -315,6 +349,7 @@
 
 .assistantClose:focus-visible,
 .assistantNew:focus-visible,
+.workbenchCol[role='dialog']:focus-visible,
 .centerCol[data-page-assistant-track='drawer']:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: -2px;
@@ -342,12 +377,13 @@
   border-top: 1px solid var(--dsw-alias-border-l2);
 }
 
-/* 视觉关闭不卸载子树，但必须退出命中测试和可访问树。 */
+/* 关闭后保留子树，移除零宽或零高轨道上的边框，防止聚焦标签时整张网格滚动 1px。 */
 .centerCol[data-hidden],
 .sidebarCol[data-hidden],
 .detailsCol[data-hidden],
 .workbenchCol[data-hidden],
 .bottomCol[data-hidden] {
+  border-width: 0;
   visibility: hidden;
   pointer-events: none;
 }
@@ -448,7 +484,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .centerCol[data-page-assistant-track='drawer'] { animation: none; }
+  .centerCol[data-page-assistant-track='drawer'],
+  .frame[data-workbench-drawer] .workbenchCol,
+  .workbenchMask { animation: none; }
 
   .frame,
   .handle,

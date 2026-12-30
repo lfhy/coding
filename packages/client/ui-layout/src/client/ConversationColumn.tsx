@@ -21,8 +21,13 @@ function isPopupVisible(element: Element): boolean {
   return true
 }
 
-/** 内层弹层可能只在 document 的原生键盘监听器里关闭，不一定取消 Escape 默认行为。 */
-function hasInnerPopup(root: HTMLElement, target: EventTarget | null): boolean {
+/**
+ * 内层弹层可能在 document 的原生键盘监听器里关闭，外层抽屉不重复处理该次 Escape。
+ * @param root 当前浮窗或抽屉。
+ * @param target 键盘事件来源。
+ * @returns 是否有更内层的浮层优先处理按键。
+ */
+export function hasInnerPopup(root: HTMLElement, target: EventTarget | null): boolean {
   if (target instanceof Element) {
     const targetPopup = target.closest(INNER_POPUP_SELECTOR)
     if (targetPopup !== null && targetPopup !== root && isPopupVisible(targetPopup)) return true
@@ -47,6 +52,7 @@ function hasInnerPopup(root: HTMLElement, target: EventTarget | null): boolean {
 interface ConversationColumnProps {
   children?: ReactNode
   hidden: boolean
+  covered?: boolean
   floating: boolean
   dock: FloatingDock
   bounds: FloatingBounds
@@ -84,10 +90,10 @@ interface FloatingDrag {
  * @returns 固定挂载的对话容器。
  */
 export function ConversationColumn({
-  children, hidden, floating, dock, bounds, title, dialogLabel, minimizeLabel, dragLabel, dragHint, onMinimize, onDock,
+  children, hidden, covered, floating, dock, bounds, title, dialogLabel, minimizeLabel, dragLabel, dragHint, onMinimize, onDock,
   assistant, assistantLabel, assistantCloseLabel, assistantNewLabel, onNewAssistantConversation, onCloseAssistant,
 }: ConversationColumnProps) {
-  const hiddenAttributes = hidden ? { 'aria-hidden': true, inert: '' } as const : {}
+  const hiddenAttributes = hidden || covered ? { 'aria-hidden': true, inert: '' } as const : {}
   const columnRef = useRef<HTMLDivElement | null>(null)
   const minimizeButtonRef = useRef<HTMLButtonElement | null>(null)
   const activeDrag = useRef<FloatingDrag | null>(null)

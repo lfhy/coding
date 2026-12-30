@@ -376,6 +376,10 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
       timer = setTimeout(() => { timer = null; report() }, 120)
     }
     report()
+    // 抽屉入场只改变位移，ResizeObserver 看不到最终坐标，原生视图需在动画结束时重新对齐。
+    const settleDrawer = (event: Event) => { if (event.target === workbench) report() }
+    workbench?.addEventListener('animationend', settleDrawer)
+    workbench?.addEventListener('animationcancel', settleDrawer)
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(report)
     observer?.observe(node)
     if (panel) observer?.observe(panel)
@@ -407,6 +411,8 @@ export function AgentBrowserPanel(props: AgentBrowserProps) {
       observer?.disconnect()
       layout.disconnect()
       overlays.disconnect()
+      workbench?.removeEventListener('animationend', settleDrawer)
+      workbench?.removeEventListener('animationcancel', settleDrawer)
       globalThis.removeEventListener('resize', report)
       panel?.removeEventListener('scroll', report)
       concealEgoSurface(surface, targetId, secondary)

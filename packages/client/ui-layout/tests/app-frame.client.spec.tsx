@@ -24,7 +24,7 @@ import {
   SIDEBAR_MIN,
   WORKBENCH_BOTTOM_MAX,
   WORKBENCH_BOTTOM_MIN,
-  WORKBENCH_MAX,
+  WORKBENCH_CONVERSATION_MIN,
   WORKBENCH_MIN,
 } from 'coding-client-ui-layout/src/client/columns.ts'
 import { createLayoutStore } from 'coding-client-ui-layout/src/client/stores.ts'
@@ -43,6 +43,7 @@ const selectedSession = { current: FIRST_SESSION as SessionId | undefined }
 const selectedSessionBlank = { current: false }
 const baselinesReady = { current: true }
 const layoutLabels: Record<string, string> = {
+  'workbench.drawer': '右侧工作台',
   'assistant.title': 'AI 助手',
   'assistant.close': '收起 AI 助手',
   'assistant.new': '新对话',
@@ -629,7 +630,7 @@ describe('AppFrame', () => {
     fireEvent.change(draft, { target: { value: '保留草稿' } })
     act(() => {
       b.instance.actions.openWorkbench(FIRST_SESSION, true)
-      if (width > 1024) b.instance.actions.toggleWorkbenchFullscreen(FIRST_SESSION)
+      b.instance.actions.toggleWorkbenchFullscreen(FIRST_SESSION)
     })
     const before = [b.frame.style.gridTemplateColumns, b.frame.style.gridTemplateRows]
     act(() => { b.layout.showConversation('s-test' as SessionId) })
@@ -639,7 +640,7 @@ describe('AppFrame', () => {
     expect(b.frame.querySelectorAll('[data-testid="center-content"]')).toHaveLength(1)
     expect(b.frame.getAttribute('data-floating-dock')).toBe('center')
     expect([b.frame.style.gridTemplateColumns, b.frame.style.gridTemplateRows]).toEqual(before)
-    expect(b.instance.store.getSnapshot().rightWorkbench[FIRST_SESSION]).toEqual({ fullscreen: width > 1024 })
+    expect(b.instance.store.getSnapshot().rightWorkbench[FIRST_SESSION]).toEqual({ fullscreen: true })
     expect(b.instance.store.getSnapshot().conversationRequest).toBeNull()
 
     fireEvent.keyDown(floatingHandle(b.frame), { key: 'Home' })
@@ -1140,19 +1141,66 @@ describe('AppFrame — fixed workbench', () => {
     expect(second.getSnapshot()).toMatchObject({ open: true, fullscreen: false })
   })
 
-  it('splits the default workbench beside the conversation at 1:2', () => {
+  it('在默认分栏放不下时抽屉不挤压对话，收起导航后工作台恢复并排', () => {
     frameWidth = 1280
-    const { frame, instance } = mountFrame()
-    act(() => { instance.actions.openWorkbench(FIRST_SESSION, true) })
-    // 导航栏之外 1000px：对话 333px、工作台 667px。
-    expect(tracks(frame)).toEqual([280, 667])
+    const b = mountFrame()
+    const draft = b.getByRole('textbox', { name: '测试会话草稿' }) as HTMLTextAreaElement
+    fireEvent.change(draft, { target: { value: '未发出的消息' } })
+    const workbench = b.getByTestId('workbench-content')
+    act(() => { b.instance.actions.openWorkbench(FIRST_SESSION, true) })
+    const drawer = b.getByRole('dialog', { name: '右侧工作台' })
+    expect(drawer.contains(workbench)).toBe(true)
+    expect(document.activeElement).toBe(drawer)
+    expect(tracks(b.frame)).toEqual([280, 0])
+    expect(b.frame.style.getPropertyValue('--layout-workbench-drawer-width')).toBe('667px')
+    const sidebar = b.getByTestId('sidebar-content')
+    expect(sidebar.closest('[inert]')).not.toBeNull()
+    expect(sidebar.closest('[data-hidden]')).toBeNull()
+    expect(draft.closest('[inert]')).not.toBeNull()
+    expect(draft.closest('[data-hidden]')).toBeNull()
+    expect(b.frame.querySelector('[data-side="workbench"]')).toBeNull()
+    expect(launcherVisible(b.frame)).toBe(false)
+    act(() => { b.instance.actions.toggleSidebar() })
+    expect(b.frame.hasAttribute('data-workbench-drawer')).toBe(false)
+    expect(tracks(b.frame)).toEqual([SIDEBAR_COLLAPSED, 816])
+    expect(sidebar.closest('[inert]')).toBeNull()
+    expect(b.getByTestId('workbench-content')).toBe(workbench)
+    expect(b.getByRole('textbox', { name: '测试会话草稿' })).toBe(draft)
+    expect(draft.value).toBe('未发出的消息')
+    expect(draft.closest('[inert]')).toBeNull()
+    act(() => { b.instance.actions.toggleSidebar() })
+    fireEvent.click(b.frame.querySelector('[data-workbench-mask]')!)
+    expect(b.frame.hasAttribute('data-workbench-shown')).toBe(false)
+    expect(draft.value).toBe('未发出的消息')
   })
 
-  it('keeps the workbench usable at a 1110px viewport while the sidebar stays expanded', () => {
+  it('抽屉让内层菜单和终端优先消费 Escape，收起时保留底栏和工作台宽度偏好', () => {
     frameWidth = 1110
-    const { frame, instance } = mountFrame()
-    act(() => { instance.actions.openWorkbench(FIRST_SESSION, true) })
-    expect(tracks(frame)).toEqual([280, 510])
+    const b = mountFrame()
+    act(() => {
+      b.instance.actions.setWorkbench('s-test', 580)
+      b.instance.actions.openWorkbench(FIRST_SESSION, true)
+      b.instance.actions.toggleWorkbenchBottom('s-test')
+    })
+    const dialog = b.getByRole('dialog', { name: '右侧工作台' })
+    const popup = document.createElement('div')
+    popup.setAttribute('role', 'menu')
+    dialog.append(popup)
+    fireEvent.keyDown(popup, { key: 'Escape' })
+    expect(b.frame.hasAttribute('data-workbench-drawer')).toBe(true)
+    popup.removeAttribute('role')
+    popup.setAttribute('data-terminal-screen', '')
+    fireEvent.keyDown(popup, { key: 'Escape' })
+    expect(b.frame.hasAttribute('data-workbench-drawer')).toBe(true)
+    popup.remove()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(b.frame.hasAttribute('data-workbench-shown')).toBe(false)
+    expect(rows(b.frame)).toBe(260)
+    expect(b.instance.getSnapshot().workbench['s-test']?.width).toBe(580)
+    act(() => { b.layout.openWorkbench(FIRST_SESSION) })
+    act(() => { b.layout.showConversation(FIRST_SESSION) })
+    expect(b.frame.hasAttribute('data-workbench-shown')).toBe(false)
+    expect(launcherVisible(b.frame)).toBe(false)
   })
 
   it('responds to the external workbench controls for the session and its shared bottom', () => {
@@ -1269,7 +1317,8 @@ describe('AppFrame — fixed workbench', () => {
     expect(ownerFor('workbench.bottom')).toEqual({ sessionId: 's-test', shown: true })
     act(() => { instance.actions.toggleHeroPanel('s-test', 'files', 's-test' as SessionId) })
     expect(rows(frame)).toBe(0)
-    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 768 - SIDEBAR_COLLAPSED])
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0])
+    expect(frame.hasAttribute('data-workbench-drawer')).toBe(true)
     expect(ownerFor('workbench.bottom')).toEqual({ sessionId: 's-test', shown: false })
   })
 
@@ -1289,15 +1338,16 @@ describe('AppFrame — fixed workbench', () => {
     })
   })
 
-  it('narrow view collapses navigation and gives the main content to workbench', () => {
+  it('窄屏保留折叠导航与对话宽度，抽屉实际覆盖对话区域', () => {
     frameWidth = 980
     const { frame, instance, ownerFor, getByTestId } = mountFrame()
     act(() => { instance.actions.openWorkbench(FIRST_SESSION, true) })
-    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 980 - SIDEBAR_COLLAPSED])
+    expect(tracks(frame)).toEqual([SIDEBAR_COLLAPSED, 0])
+    expect(frame.hasAttribute('data-workbench-drawer')).toBe(true)
     expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
-    expect(frame.hasAttribute('data-workbench-fullscreen')).toBe(true)
+    expect(frame.hasAttribute('data-workbench-fullscreen')).toBe(false)
     expect(conversationColumn(getByTestId('center-content'))?.hasAttribute('inert')).toBe(true)
-    expect(ownerFor('workbench')).toMatchObject({ shown: true, fullscreen: true })
+    expect(ownerFor('workbench')).toMatchObject({ shown: true, fullscreen: false, drawer: true })
     expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
     expect(frame.querySelector('[data-side="workbench"]')).toBeNull()
   })
@@ -1315,16 +1365,23 @@ describe('AppFrame — fixed workbench', () => {
     expect(rows(frame)).toBe(320)
   })
 
-  it('uses a concession-shrunk workbench width as the drag base', () => {
+  it('并排拖宽工作台时始终给对话留足 400px，缩放窗口不会改写手调宽度', () => {
     frameWidth = 1050
     const { frame, instance } = mountFrame()
     act(() => {
-      instance.actions.setWorkbench('s-test', 500)
+      instance.actions.setWorkbench('s-test', 350)
       instance.actions.openWorkbench(FIRST_SESSION, true)
     })
-    expect(tracks(frame)).toEqual([280, 450])
-    drag(handleFor(frame, 'workbench'), 610, 620)
-    expect(instance.getSnapshot().workbench['s-test' as SessionId]?.width).toBe(440)
+    expect(tracks(frame)).toEqual([280, 350])
+    drag(handleFor(frame, 'workbench'), 700, 600)
+    expect(tracks(frame)).toEqual([280, 370])
+    frameWidth = 1040
+    act(() => { fireResize?.(); vi.advanceTimersByTime(20) })
+    expect(frame.hasAttribute('data-workbench-drawer')).toBe(true)
+    expect(instance.getSnapshot().workbench['s-test']?.width).toBe(370)
+    frameWidth = 1200
+    act(() => { fireResize?.(); vi.advanceTimersByTime(20) })
+    expect(tracks(frame)).toEqual([280, 370])
   })
 
   it('bottom yields to short heights and restores its preference after resize', () => {
@@ -1674,13 +1731,17 @@ describe('AppFrame — maximized workbench conversation', () => {
     expect(floatingLauncher(b.frame)?.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('uses the same capsule on narrow screens and leaves the terminal bottom row untouched', () => {
+  it('窄屏抽屉只在手动最大化后显示悬浮对话入口，底栏始终保持原位', () => {
     frameWidth = 768
     const b = mountFrame()
     act(() => {
       b.instance.actions.openWorkbench(FIRST_SESSION, true)
       b.instance.actions.toggleWorkbenchBottom('s-test')
     })
+    expect(b.frame.hasAttribute('data-workbench-drawer')).toBe(true)
+    expect(launcherVisible(b.frame)).toBe(false)
+    act(() => { b.instance.actions.toggleWorkbenchFullscreen(FIRST_SESSION) })
+    expect(b.frame.hasAttribute('data-workbench-drawer')).toBe(false)
     expect(b.frame.hasAttribute('data-workbench-fullscreen')).toBe(true)
     expect(launcherVisible(b.frame)).toBe(true)
     const before = [b.frame.style.gridTemplateColumns, b.frame.style.gridTemplateRows]
@@ -1806,7 +1867,7 @@ describe('AppFrame — narrow-viewport auto-collapse', () => {
     expect(ownerFor('sidebar')).toMatchObject({ welcomeActionsVisible: true })
 
     act(() => { instance.actions.openWorkbench(FIRST_SESSION, true) })
-    expect(frame.hasAttribute('data-workbench-fullscreen')).toBe(true)
+    expect(frame.hasAttribute('data-workbench-drawer')).toBe(true)
     expect(ownerFor('sidebar')).toMatchObject({ welcomeActionsVisible: false })
 
     act(() => { instance.actions.closeWorkbench(FIRST_SESSION) })
@@ -1887,7 +1948,7 @@ describe('AppFrame — guard branches', () => {
     act(() => { workbench.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })) })
     expect(instance.getSnapshot().workbench['s-test' as SessionId]?.width).toBe(WORKBENCH_MIN)
     act(() => { workbench.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })) })
-    expect(instance.getSnapshot().workbench['s-test' as SessionId]?.width).toBe(WORKBENCH_MAX)
+    expect(instance.getSnapshot().workbench['s-test' as SessionId]?.width).toBe(frameWidth - SIDEBAR_MAX - WORKBENCH_CONVERSATION_MIN)
 
     const bottom = handleFor(frame, 'bottom')
     expect(bottom.getAttribute('aria-orientation')).toBe('horizontal')

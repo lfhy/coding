@@ -36,6 +36,7 @@ export function WindowShell(props: WindowShellProps) {
   const sidebarCollapsed = props.useStore(state => state.narrow ? !state.narrowExpanded : state.sidebar === 0)
   const preference = props.useTheme(state => state.preference)
   const themeScheme = props.useTheme(state => state.active.colorScheme)
+  const [navigationCovered, setNavigationCovered] = useState(false)
   // 只记本轮第二个手动档位；系统配色中途改变也不会跳过它。
   const [followSystemAfter, setFollowSystemAfter] = useState<'light' | 'dark'>()
   if (followSystemAfter !== undefined && followSystemAfter !== preference) setFollowSystemAfter(undefined)
@@ -48,7 +49,8 @@ export function WindowShell(props: WindowShellProps) {
   return (
     <div className={css.shell} data-window-shell>
       <div className={css.titleDragInset} data-window-drag-region aria-hidden="true" />
-      <nav className={css.navigation} aria-label={props.t('shell.navigation')}>
+      <nav className={css.navigation} aria-label={props.t('shell.navigation')}
+        {...(navigationCovered ? { 'aria-hidden': true, inert: '' } as const : {})}>
         <Tooltip label={props.t('shell.conversation')} delayMs={500}>
           <span className={css.navAnchor}>
             <Button
@@ -114,7 +116,7 @@ export function WindowShell(props: WindowShellProps) {
         </div>
       </nav>
       <div className={css.surface} data-window-content>
-        <AppFrame {...props} />
+        <AppFrame {...props} onDrawerChange={setNavigationCovered} />
       </div>
     </div>
   )

@@ -82,6 +82,7 @@ export function HeroPanelToggle({ useSessions, workbenchSource, panel, togglePan
           title={label}
           aria-label={label}
           aria-pressed={pressed}
+          aria-controls={panel === 'files' ? 'dsh-layout-workbench' : 'dsh-layout-workbench-bottom'}
           disabled={opening}
           onClick={() => {
             setOpening(true)
@@ -102,8 +103,9 @@ export function HeroPanelToggle({ useSessions, workbenchSource, panel, togglePan
 }
 
 /** 单个面板开关按钮；按下态表达面板当前实际可见。 */
-function PanelButton({ label, pressed, onClick, icon }: {
+function PanelButton({ label, controls, pressed, onClick, icon }: {
   label: string
+  controls: string
   pressed: boolean
   onClick: () => void
   icon: React.JSX.Element
@@ -116,6 +118,7 @@ function PanelButton({ label, pressed, onClick, icon }: {
         title={label}
         aria-label={label}
         aria-pressed={pressed}
+        aria-controls={controls}
         onClick={onClick}
       >
         {icon}
@@ -137,12 +140,14 @@ export function WorkbenchPanelToggles(props: WorkbenchPanelTogglesProps): React.
     <div className={css.root}>
       <PanelButton
         label={bottomOn ? t('workbench.bottom.hide') : t('workbench.bottom.show')}
+        controls="dsh-layout-workbench-bottom"
         pressed={bottomOn}
         onClick={toggleBottom}
         icon={<Icon name="bottom-panel" size={18} />}
       />
       <PanelButton
         label={workbench.open ? t('workbench.right.close') : t('workbench.right.open')}
+        controls="dsh-layout-workbench"
         pressed={workbench.open}
         onClick={toggleWorkbench}
         icon={<Icon name="files-panel" size={18} />}

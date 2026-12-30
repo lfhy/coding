@@ -26,6 +26,7 @@ import {
   WORKBENCH_BOTTOM_DEFAULT,
   WORKBENCH_BOTTOM_MAX,
   WORKBENCH_BOTTOM_MIN,
+  WORKBENCH_CONVERSATION_MIN,
   WORKBENCH_DEFAULT,
   WORKBENCH_MAX,
   WORKBENCH_MIN,
@@ -34,7 +35,7 @@ import {
 import type { createLayoutStore } from './stores.ts'
 import type { PageRoute } from './stores.ts'
 import type { FloatingDock } from './floating-dock.ts'
-import { CONVERSATION_COLUMN_ID, ConversationColumn } from './ConversationColumn.tsx'
+import { CONVERSATION_COLUMN_ID, ConversationColumn, hasInnerPopup } from './ConversationColumn.tsx'
 import { DragHandle } from './DragHandle.tsx'
 import css from './AppFrame.module.css'
 
@@ -84,8 +85,8 @@ interface SurfaceProps {
 }
 
 /** 内层侧栏列；独立主内容页打开时随页面隐藏，页面关闭后按用户的栏宽偏好恢复。 */
-function SidebarColumn({ children, hidden }: SurfaceProps) {
-  const hiddenAttributes = hidden ? { 'aria-hidden': true, inert: '' } as const : {}
+function SidebarColumn({ children, hidden, covered }: SurfaceProps & { covered: boolean }) {
+  const hiddenAttributes = hidden || covered ? { 'aria-hidden': true, inert: '' } as const : {}
   return (
     <div
       id={SIDEBAR_ID}
@@ -113,13 +114,40 @@ function DetailsColumn({ children, hidden }: SurfaceProps) {
   )
 }
 
-/** 工作台右列；关闭时保持挂载。 */
-function WorkbenchColumn({ children, hidden }: SurfaceProps) {
+/** 工作台在网格和抽屉间切换时复用同一列，避免终端和原生浏览器重挂载。 */
+function WorkbenchColumn({ children, hidden, drawer, label, onDismiss }: SurfaceProps & {
+  drawer: boolean
+  label: string
+  onDismiss: () => void
+}) {
   const hiddenAttributes = hidden ? { 'aria-hidden': true, inert: '' } as const : {}
+  const column = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = column.current
+    if (!drawer || !node) return
+    if (!node.contains(document.activeElement)) node.focus({ preventScroll: true })
+    // 内层文件树在 document 消费 Escape。等它、菜单和对话框先处理完，终端保留自己的按键。
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const target = event.target
+      if (target instanceof Element && target !== document.body && !node.contains(target)) return
+      if (target instanceof Element && target.closest('[data-terminal-screen]')) return
+      if (hasInnerPopup(node, target)) return
+      event.preventDefault()
+      onDismiss()
+    }
+    window.addEventListener('keydown', dismiss)
+    return () => { window.removeEventListener('keydown', dismiss) }
+  }, [drawer, onDismiss])
   return (
     <div
+      ref={column}
       id={WORKBENCH_ID}
       className={css.workbenchCol}
+      role={drawer ? 'dialog' : undefined}
+      aria-label={drawer ? label : undefined}
+      tabIndex={drawer ? -1 : undefined}
       data-hidden={hidden || undefined}
       {...hiddenAttributes}
     >
@@ -150,7 +178,11 @@ const WORKBENCH_FALLBACK = {
   bottomHeight: WORKBENCH_BOTTOM_DEFAULT,
 }
 
-/** 固定工作台布局壳。 */
+/**
+ * 固定工作台布局壳。
+ * @param props 根布局的渲染能力和状态，抽屉显隐通过 onDrawerChange 同步给窗口导航。
+ * @returns 保持各个面板挂载的布局网格。
+ */
 export function AppFrame({
   useStore,
   useSessions,
@@ -163,8 +195,9 @@ export function AppFrame({
   workspaceKeyOf,
   startPageConversation,
   usePageConversation,
+  onDrawerChange,
   t,
-}: AppFrameProps) {
+}: AppFrameProps & { onDrawerChange?: (visible: boolean) => void }) {
   const rootPanels = useStore(state => state)
   const activeSession = useSessions((state) => {
     const current = state.current
@@ -250,8 +283,6 @@ export function AppFrame({
 
   const workbenchShown = right !== undefined && rootPanels.details === 0
   const workbenchMaximized = workbenchShown && right.fullscreen
-  const workbenchFullscreen = workbenchShown && (workbenchMaximized || narrow)
-  const welcomeActionsVisible = welcomeSession && !workbenchFullscreen
   // 导航栏只服从自身开关和响应式断点；工作台不隐式抢占会话导航。
   const sidebarCollapsed = narrow ? !rootPanels.narrowExpanded : rootPanels.sidebar === 0
   const sidebarPreference = sidebarCollapsed
@@ -267,8 +298,24 @@ export function AppFrame({
     viewport.width,
     sidebarPreference,
     panels.width,
-    workbenchFullscreen,
+    workbenchMaximized,
   )
+  const { drawerWidth } = workbenchColumns
+  const drawer = workbenchShown && drawerWidth !== undefined
+  const drawerVisible = drawer && !pageVisible
+  // 主导航在网格外，需与会话列表同时退出焦点顺序。
+  useLayoutEffect(() => { onDrawerChange?.(drawerVisible) }, [drawerVisible, onDrawerChange])
+  const welcomeActionsVisible = welcomeSession && !workbenchMaximized && !drawer
+  const dismissDrawer = useCallback(() => {
+    if (activeSession !== undefined) actions.closeWorkbench(activeSession)
+  }, [actions, activeSession])
+  const drawerSession = useRef<SessionId>()
+  useLayoutEffect(() => {
+    const previous = drawerSession.current
+    drawerSession.current = drawerVisible ? activeSession : undefined
+    if (previous === undefined || previous !== activeSession || pageVisible || workbenchShown) return
+    frameRef.current?.querySelector<HTMLElement>(`button[aria-controls="${WORKBENCH_ID}"]:enabled`)?.focus({ preventScroll: true })
+  }, [drawerVisible, activeSession, pageVisible, workbenchShown])
   const sidebarWidth = workbenchShown ? workbenchColumns.sidebar : detailsColumns.sidebar
   // 助手宽度先按用户偏好求解：正文下限不够时改抽屉，够用时按剩余空间收窄。
   const assistant = computePageAssistant(viewport.width - sidebarWidth, rootPanels.pageAssistantWidth)
@@ -300,7 +347,7 @@ export function AppFrame({
     bottomRequested,
   )
   const bottomShown = bottomRequested && bottomHeight > 0
-  const floatingEligible = workbenchFullscreen && !pageVisible
+  const floatingEligible = workbenchMaximized && !pageVisible
   const [floatingSession, setFloatingSession] = useState<SessionId | undefined>()
   const [floatingDock, setFloatingDock] = useState<FloatingDock>('center')
   const dockSession = useRef(activeSession)
@@ -338,8 +385,9 @@ export function AppFrame({
     actions.acknowledgeConversationRequest(conversationRequest.seq)
     if (conversationRequest.sessionId !== activeSession || !liveSessionIds.includes(conversationRequest.sessionId)) return
     if (pageVisible) actions.closePage()
-    if (workbenchFullscreen) setFloatingSession(activeSession)
-  }, [actions, activeSession, conversationRequest, liveSessionIds, pageVisible, workbenchFullscreen])
+    if (workbenchMaximized) setFloatingSession(activeSession)
+    else if (drawer) actions.closeWorkbench(activeSession)
+  }, [actions, activeSession, conversationRequest, liveSessionIds, pageVisible, workbenchMaximized, drawer])
 
   useLayoutEffect(() => {
     publishWorkbench(activeSession, {
@@ -370,9 +418,12 @@ export function AppFrame({
   const onAssistantDrag = useCallback((delta: number) => {
     actions.setPageAssistantWidth(assistantBase.current - delta)
   }, [actions])
-  const onWorkbenchDrag = useCallback((delta: number) => {
-    if (activeKey !== undefined) actions.setWorkbench(activeKey, workbenchBase.current - delta)
-  }, [actions, activeKey])
+  // 拖拽过程中不跨进抽屉模式，否则会卸载正在捕获指针的分隔条。
+  const workbenchMax = Math.min(WORKBENCH_MAX, Math.floor(viewport.width - sidebarWidth - WORKBENCH_CONVERSATION_MIN))
+  const setWorkbench = useCallback((value: number) => {
+    if (activeKey !== undefined) actions.setWorkbench(activeKey, Math.min(value, workbenchMax))
+  }, [actions, activeKey, workbenchMax])
+  const onWorkbenchDrag = useCallback((delta: number) => { setWorkbench(workbenchBase.current - delta) }, [setWorkbench])
   const onBottomDrag = useCallback((delta: number) => {
     if (activeKey !== undefined) actions.setWorkbenchBottom(activeKey, bottomBase.current - delta)
   }, [actions, activeKey])
@@ -383,13 +434,10 @@ export function AppFrame({
   }, [actions])
   const setAssistantWidth = useCallback((value: number) => { actions.setPageAssistantWidth(value) }, [actions])
   const nudgeWorkbench = useCallback((delta: number) => {
-    if (activeKey !== undefined) actions.setWorkbench(activeKey, geometry.current.workbenchWidth + delta)
-  }, [actions, activeKey])
+    setWorkbench(geometry.current.workbenchWidth + delta)
+  }, [setWorkbench])
   const nudgeBottom = useCallback((delta: number) => {
     if (activeKey !== undefined) actions.setWorkbenchBottom(activeKey, geometry.current.bottomHeight - delta)
-  }, [actions, activeKey])
-  const setWorkbench = useCallback((value: number) => {
-    if (activeKey !== undefined) actions.setWorkbench(activeKey, value)
   }, [actions, activeKey])
   const setWorkbenchBottom = useCallback((value: number) => {
     if (activeKey !== undefined) actions.setWorkbenchBottom(activeKey, value)
@@ -407,17 +455,19 @@ export function AppFrame({
         '--layout-bottom-height': `${bottomHeight}px`,
         '--layout-floating-edge': `${FLOATING_GAP}px`,
         '--layout-page-assistant-width': `${assistantWidth}px`,
+        '--layout-workbench-drawer-width': drawerVisible ? `${drawerWidth}px` : undefined,
       } as CSSProperties}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-details-collapsed={detailsWidth === 0 || undefined}
       data-workbench-shown={workbenchShown || undefined}
-      data-workbench-fullscreen={workbenchFullscreen || undefined}
+      data-workbench-fullscreen={workbenchMaximized || undefined}
+      data-workbench-drawer={drawerVisible || undefined}
       data-floating-dock={floatingDock}
       data-bottom-open={bottomShown || undefined}
       data-dragging={dragging || undefined}
       data-page-open={pageVisible || undefined}
     >
-      <SidebarColumn hidden={pageVisible}>
+      <SidebarColumn hidden={pageVisible} covered={drawerVisible}>
         {renderSlot('sidebar', { collapsed: sidebarCollapsed, width: sidebarWidth, welcomeActionsVisible })}
       </SidebarColumn>
       {pageVisible && (
@@ -435,7 +485,8 @@ export function AppFrame({
       )}
       {assistantMode === 'drawer' && <div className={css.assistantMask} aria-hidden="true" onClick={closeAssistant} />}
       <ConversationColumn
-        hidden={(workbenchFullscreen || pageVisible) && !floatingOpen && !assistantOpen}
+        hidden={(workbenchMaximized || pageVisible) && !floatingOpen && !assistantOpen}
+        covered={drawerVisible}
         floating={floatingOpen}
         dock={floatingDock}
         bounds={{
@@ -479,10 +530,14 @@ export function AppFrame({
       <DetailsColumn hidden={detailsWidth === 0 || pageVisible}>
         {renderSlot('details', {})}
       </DetailsColumn>
-      <WorkbenchColumn hidden={!workbenchShown || pageVisible}>
+      {drawerVisible && <div className={css.workbenchMask} data-workbench-mask=""
+        aria-hidden="true" onClick={dismissDrawer} />}
+      <WorkbenchColumn hidden={!workbenchShown || pageVisible} drawer={drawerVisible} label={t('workbench.drawer')}
+        onDismiss={dismissDrawer}>
         {renderSlot('workbench', {
           shown: workbenchShown,
-          fullscreen: workbenchFullscreen,
+          fullscreen: workbenchMaximized,
+          ...drawer ? { drawer: true } : {},
           bottomOpen: bottomShown,
         })}
       </WorkbenchColumn>
@@ -492,7 +547,7 @@ export function AppFrame({
       <div className={css.overlayLayer} data-shell-overlay>
         {renderSlot('shell.overlay', {})}
       </div>
-      {!sidebarCollapsed && (
+      {!sidebarCollapsed && !drawerVisible && (
         <DragHandle
           side="sidebar"
           orientation="vertical"
@@ -524,7 +579,7 @@ export function AppFrame({
           onEnd={onDragEnd}
         />
       )}
-      {workbenchShown && !workbenchFullscreen && (
+      {workbenchShown && !workbenchMaximized && !drawer && (
         <DragHandle
           side="workbench"
           orientation="vertical"
@@ -532,7 +587,7 @@ export function AppFrame({
           endInset={bottomHeight}
           value={workbenchWidth}
           min={WORKBENCH_MIN}
-          max={WORKBENCH_MAX}
+          max={workbenchMax}
           controls={WORKBENCH_ID}
           onStart={onWorkbenchStart}
           onDrag={onWorkbenchDrag}

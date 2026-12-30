@@ -201,6 +201,33 @@ describe('桌面端原生呈现', () => {
     area.mockRestore()
   })
 
+  it('右侧抽屉只做位移时在动画结束或被中断后校准原生网页位置', () => {
+    const present = vi.fn(async (_request: EgoSurfaceRequest) => undefined)
+    const column = document.createElement('div')
+    column.id = 'dsh-layout-workbench'
+    const panel = document.createElement('div')
+    panel.setAttribute('role', 'tabpanel')
+    column.append(panel)
+    document.body.append(column)
+    let x = 480
+    const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(x, 80, 480, 400))
+    try {
+      mount(ready, { surface: { present }, container: panel })
+      expect(present.mock.lastCall?.[0].bounds.x).toBe(480)
+      x = 464
+      fireEvent.animationEnd(panel)
+      expect(present.mock.lastCall?.[0].bounds.x).toBe(480)
+      fireEvent.animationEnd(column)
+      expect(present.mock.lastCall?.[0].bounds.x).toBe(464)
+      x = 430
+      fireEvent(column, new Event('animationcancel'))
+      expect(present.mock.lastCall?.[0].bounds.x).toBe(430)
+    } finally {
+      measure.mockRestore()
+      column.remove()
+    }
+  })
+
   it('底栏开始展开时先预留最终高度和分隔条，面板还在旧尺寸也不压住终端', async () => {
     const present = vi.fn(async (_request: EgoSurfaceRequest) => undefined)
     const frame = document.createElement('div')

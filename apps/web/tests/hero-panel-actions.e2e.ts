@@ -110,4 +110,80 @@ describe('web e2e: no-session Hero panel actions', () => {
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   }, 60_000)
+
+  it('窄屏右栏覆盖原对话，放宽后原地停靠，收起后恢复草稿与焦点', async () => {
+    const testPage = await newEnglishPage(browser)
+    const health = watchConsole(testPage)
+    try {
+      await testPage.setViewportSize({ width: 1280, height: 800 })
+      await testPage.goto(scaffold.baseUrl)
+      const open = testPage.getByRole('button', { name: 'Open right sidebar' })
+      const frame = testPage.locator('[data-window-frame]')
+      const navigation = testPage.locator('[data-window-shell] > nav')
+      const sidebar = testPage.locator(SIDEBAR)
+      const mask = frame.locator('[data-workbench-mask]')
+      const center = testPage.locator('#dsh-layout-floating-conversation')
+      const right = testPage.locator(WORKBENCH)
+      const drawer = testPage.getByRole('dialog', { name: 'Right workbench' })
+      await open.click()
+      await drawer.waitFor()
+      await testPage.keyboard.press('Escape')
+      await expect.poll(() => open.evaluate(node => node === document.activeElement)).toBe(true)
+      const draft = center.locator('textarea:enabled').last()
+      await draft.fill('Keep this draft')
+      const originalWidth = (await center.boundingBox())!.width
+      // 直接点击遮罩下的导航按钮和会话操作所在位置，不能误开设置或切换对话。
+      for (const target of [navigation.locator('button:visible').last(), sidebar.locator('button:visible').first()]) {
+        await open.click()
+        await drawer.waitFor()
+        expect(await mask.boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 800 })
+        expect(await navigation.getAttribute('inert')).toBe('')
+        expect(await sidebar.getAttribute('inert')).toBe('')
+        const box = (await target.boundingBox())!
+        const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+        expect(await mask.evaluate((node, p) => document.elementFromPoint(p.x, p.y) === node, point)).toBe(true)
+        await testPage.mouse.click(point.x, point.y)
+        await mask.waitFor({ state: 'detached' })
+        expect(await navigation.getAttribute('inert')).toBeNull()
+        expect(await sidebar.getAttribute('inert')).toBeNull()
+        expect(await draft.inputValue()).toBe('Keep this draft')
+        expect(await frame.getAttribute('data-page-open')).toBeNull()
+      }
+      await open.click()
+      await drawer.waitFor()
+      expect((await center.boundingBox())?.width).toBe(originalWidth)
+      expect(await center.getAttribute('inert')).toBe('')
+      expect(await center.isVisible()).toBe(true)
+      await drawer.getByRole('button', { name: 'Files', exact: true }).click()
+      const manager = right.getByRole('tab', { name: 'File manager' })
+      const managerId = await manager.getAttribute('id')
+      await testPage.setViewportSize({ width: 1680, height: 900 })
+      await expect.poll(() => frame.getAttribute('data-workbench-drawer')).toBeNull()
+      await expect.poll(async () => (await center.boundingBox())!.width).toBeLessThan(originalWidth)
+      expect((await center.boundingBox())!.width).toBeGreaterThanOrEqual(400)
+      expect(await center.getAttribute('inert')).toBeNull()
+      expect(await navigation.getAttribute('inert')).toBeNull()
+      expect(await sidebar.getAttribute('inert')).toBeNull()
+      expect(await manager.getAttribute('id')).toBe(managerId)
+      for (const width of [1024, 768, 375]) {
+        await testPage.setViewportSize({ width, height: 812 })
+        await drawer.waitFor()
+        await expect.poll(async () => {
+          const [bounds, sheet] = await Promise.all([frame.boundingBox(), drawer.boundingBox()])
+          return bounds && sheet && sheet.x > bounds.x && Math.abs(sheet.x + sheet.width - bounds.x - bounds.width) < 1
+        }).toBe(true)
+        expect(await manager.getAttribute('aria-selected')).toBe('true')
+        expect(await testPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+        await expect.poll(() => frame.evaluate(node =>
+          node.scrollWidth === node.clientWidth && node.scrollHeight === node.clientHeight)).toBe(true)
+      }
+      await mask.click({ position: { x: 18, y: 80 } })
+      await expect.poll(() => drawer.count()).toBe(0)
+      expect(await draft.inputValue()).toBe('Keep this draft')
+      expect(await center.getAttribute('inert')).toBeNull()
+      expect(health.pageErrors).toEqual([])
+    } finally {
+      await testPage.close()
+    }
+  }, 60_000)
 })

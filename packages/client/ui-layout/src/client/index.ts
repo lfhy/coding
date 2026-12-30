@@ -87,8 +87,10 @@ export interface DetailsOwnerProps {}
 export interface WorkbenchOwnerProps {
   /** 当前会话的工作台是否可见。 */
   shown: boolean
-  /** 是否实际占据全部主内容；窄屏会自动进入该呈现。 */
+  /** 是否由用户显式最大化。 */
   fullscreen: boolean
+  /** 对话和工作台无法并排时，右栏覆盖对话。 */
+  drawer?: boolean
   /** 底栏是否实际可见。 */
   bottomOpen: boolean
 }

@@ -100,7 +100,7 @@ export type WorkspaceWorkbenchProps =
 /** 工作台视图可调用的标签动作；直接切视图而不经过标签由 store 内部持有。 */
 type WorkbenchActions = Omit<BoundActions<ReturnType<typeof createWorkbenchStore>>,
   'activateFile' | 'closeFile' | 'setView'>
-type WorkbenchViewProps = Pick<WorkspaceWorkbenchProps, 'shown' | 'fullscreen' | 'bottomOpen' | 't' | 'renderSlot' | 'renderSlotChain'> & {
+type WorkbenchViewProps = Pick<WorkspaceWorkbenchProps, 'shown' | 'fullscreen' | 'drawer' | 'bottomOpen' | 't' | 'renderSlot' | 'renderSlotChain'> & {
   sessionId: SessionId
   pane: PaneNode
   split: boolean
@@ -946,7 +946,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
               icon={<IconChevronLeftOutline14 size={14} />}
             />
           )}
-          {props.right && fullscreen && (
+          {props.right && (fullscreen || props.drawer) && (
             <ToolbarButton
               label={bottomOpen ? t('workbench.bottom.hide') : t('workbench.bottom.show')}
               pressed={bottomOpen}
