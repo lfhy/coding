@@ -7,7 +7,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包决定人类如何打开和浏览一个工作区。普通本地工作区可以在已验证的编辑器、Git GUI、终端或文件管理器中启动。Remote-SSH marker、损坏的 marker 或经 SSH 启动的 Host 都会 fail-closed 到固定工作台，绝不交给本地应用。文件列表和预览绑定 live Session，并经 `ctx.fs` 进入其文件执行世界；用户终端绑定同一 Session 的 live Agent，从 `agent.ctx` 取得 `subprocess` provider，因此本地 POSIX、本地 Windows 与 Remote-SSH 都在 Agent execution world 内运行。
+本包决定人类如何打开和浏览一个工作区。普通本地工作区可以在已验证的编辑器、Git GUI、终端或文件管理器中启动。Remote-SSH marker、损坏的 marker 或经 SSH 启动的 Host 都会 fail-closed 到固定工作台，绝不交给本地应用。文件列表、搜索与预览按会话确定工作区，并经 `ctx.fs` 访问对应的文件系统。用户终端绑定同一 Session 的 live Agent，从 `agent.ctx` 取得 `subprocess` provider，因此本地 POSIX、本地 Windows 与 Remote-SSH 都在 Agent execution world 内运行。
 
 ## 目录
 
@@ -42,6 +42,9 @@ kind: "package-reference"
 | `launchWatchMs` | 早期失败窗口；关闭时仍存活的启动器视为已启动，且不会被终止。 |
 | `previewMaxBytes` | 单个预览与编辑保存允许的完整文件字节数；默认 2 MiB，最大 32 MiB。 |
 | `mediaMaxBytes` | 单个视频文件允许读入浏览器播放的完整字节数；默认 512 MiB。 |
+| `searchMaxEntries` | 每次搜索最多检查的目录项数，默认 100,000，范围 1 至 1,000,000。 |
+| `searchMaxResults` | 每次搜索最多返回的匹配项数，默认 512，范围 1 至 2,000。 |
+| `searchTimeoutMs` | 单次搜索的超时时间，默认 30,000 毫秒，范围 1 至 600,000。 |
 | `terminalReconnectMs` | 本地工作台终端的断线保留期，默认 60,000 毫秒，范围 0 至 300,000。设为 0 时断线即回收。 |
 | `terminalMaxDetached` | Host 可同时保留的断线终端上限，默认 12，范围 1 至 64。超限优先回收最早断开的进程。 |
 | `terminalScrollback` | 断线恢复的历史行数，默认 1,000，范围 0 至 5,000，另保留可见屏幕。 |
@@ -64,6 +67,7 @@ kind: "package-reference"
 | `GET /open-in-app/icon/<id>` | 返回缓存的 PNG/SVG 应用图标，或 404。 |
 | `POST /open-in-app/open` | 启动已验证的本地应用；目标已变成远端时返回 `action: files`。 |
 | `POST /open-in-app/files` | 用 `{ sessionId, segments }` 在 Session 工作区内列出一层目录。 |
+| `POST /open-in-app/search` | 用 `{ sessionId, query, includeHidden, respectGitignore, excludedPaths }` 搜索工作区，返回 `{ matches, truncated, incomplete }`。 |
 | `POST /open-in-app/locate` | 用 `{ sessionId, path }` 在 Session 的执行世界里把一条原始路径定位成工作区内的 `{ segments }`。 |
 | `POST /open-in-app/read` | 用 `{ sessionId, segments }` 返回有界文本、图片、视频声明或 unsupported 预览，并附带不透明 `version`。 |
 | `POST /open-in-app/media` | 用 `{ sessionId, segments }` 返回视频文件原始字节，响应体的 `content-type` 是视频 MIME。 |
@@ -91,9 +95,13 @@ target 与 open 路由会在读取应用可用性前检查 Remote-SSH marker。�
 <a id="workspace-files"></a>
 ## 工作区文件
 
-文件路由先用 `sessionId` 查找 live Session，没有时回落到持久化 header 的 `cwd`（Host 重启后尚未恢复的会话照样能列目录、读文件与保存），并从该 `cwd` 解析根；列目录与读取预览的客户端除了 Session id 只能提交 provider 返回的 `segments`，不能提供根目录或展示路径。每个路径段只能精确匹配 `ctx.fs.listDir` 返回的子项，并在进入下一层或读取文件前用 `ctx.fs.contains` 复核 containment；浏览器字符串从不拼成 OS 路径。因此同一协议覆盖本地、SSH Host、Remote-SSH marker、Windows 盘符与 UNC 展示路径。
+文件路由先用 `sessionId` 查找 live Session，没有时回落到持久化 header 的 `cwd`（Host 重启后尚未恢复的会话也能列目录、搜索、读文件与保存），并从该 `cwd` 解析根；列目录与读取预览的客户端除了 Session id 只能提交 provider 返回的 `segments`，不能提供根目录或展示路径。每个路径段只能精确匹配 `ctx.fs.listDir` 返回的子项，并在进入下一层或读取文件前用 `ctx.fs.contains` 复核 containment；浏览器字符串从不拼成 OS 路径。因此同一协议覆盖本地、SSH Host、Remote-SSH marker、Windows 盘符与 UNC 展示路径。
 
 `locate` 是这条路径链唯一的入口翻译：模型给出的工具路径可能是工作区相对路径、本地占位目录下的绝对路径，也可能是 Remote-SSH 执行世界里的远端绝对路径，浏览器无法自己换算。它用 `ctx.fs.resolve(path, { cwd })` 在 Session 自己的执行世界解析一次，要求结果仍被 `ctx.fs.contains` 判定在工作区根内，再逐层用 `ctx.fs.listDir` 子项名称拼出段链；末段必须是普通文件，越级、工作区外、无法解析和目录一律 404，不返回 provider 诊断或解析后路径。调用方拿到的段可以继续交给 `files`／`read`，因此远端文件与本地文件走同一份预览。
+
+`search` 从会话工作区根递归查找文件和目录。`query` 去掉首尾空白后必须非空，按子串匹配名称，含 `/` 时匹配相对路径，均忽略大小写。`includeHidden` 控制是否包含以点开头的条目，`respectGitignore` 控制是否应用沿途的 `.gitignore`。`excludedPaths` 只接受名称或工作区相对路径，名称适用于任意层级，排除目录会跳过其后代。搜索跳过版本控制元数据目录，不跟随符号链接。
+
+每个匹配项带有 provider 返回的原始 `segments`。匹配数超过返回上限时，`truncated` 为 `true`。达到遍历上限、路径超限或部分子目录、忽略文件读取失败时，`incomplete` 为 `true`。断开连接会取消搜索，超时返回 504 `search-timeout`。
 
 只有目录 target 可以推进名称链，预览的最后一段必须仍是普通文件。列表响应包含 `displayPath`、普通 entry 元数据和 `truncated`，单层最多 2,000 项。预览在 `previewMaxBytes` 内完整读取：Markdown、HTML、SVG、代码和其他严格 UTF-8 文本返回 `kind: text` 与对应 format；支持的图片返回 `kind: image`、MIME 与 base64；视频按扩展名返回 `kind: video` 与 MIME，不内联内容，字节由 `media` 路由在 `mediaMaxBytes` 内发送；含 NUL、无效 UTF-8 或超限文件返回 `kind: unsupported`，不返回原始内容。超限响应以 `truncated: true` 明确区分。所有预览响应都带读取时 `ctx.fs.stat` 得到的不透明 `version`。
 

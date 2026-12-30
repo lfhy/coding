@@ -6,11 +6,13 @@ import type { FsDirEntry, FsInfo, FsTarget } from 'coding-fs'
 import {
   listWorkspaceFiles,
   parseFilesRequest,
+  parseSearchRequest,
   parseReadRequest,
   parseSaveRequest,
   readWorkspaceFile,
   readWorkspaceMedia,
   saveWorkspaceFile,
+  searchWorkspaceFiles,
   WorkspaceProtocolError,
 } from '../src/workspace.ts'
 
@@ -89,6 +91,57 @@ function file(name: string, key = name, size?: number): FsDirEntry {
     ...size === undefined ? {} : { size },
   }
 }
+
+describe('工作区文件名搜索', () => {
+  const request = { sessionId: 'session', query: 'FILE', includeHidden: false, respectGitignore: true, excludedPaths: ['dist'] }
+  const limits = { searchMaxEntries: 100, searchMaxResults: 10 }
+  const signal = new AbortController().signal
+
+  it('只接受会话与明确的筛选条件，禁止客户端覆盖搜索根或传入表达式', () => {
+    expect(parseSearchRequest({ ...request, query: '  FILE  ' })).toEqual(request)
+    for (const extra of [
+      { sessionId: '' }, { query: ' ' }, { query: 1 }, { query: 'a\0b' }, { includeHidden: 1 },
+      { respectGitignore: null }, { excludedPaths: [1] }, { excludedPaths: ['a/../b'] },
+      { excludedPaths: ['/root'] }, { excludedPaths: ['**'] }, { segments: [] }, { path: '/tmp' },
+    ]) expect(parseSearchRequest({ ...request, ...extra })).toBeUndefined()
+    expect(parseSearchRequest(null)).toBeUndefined()
+  })
+
+  it('按 provider 段链搜索未展开目录，尊重嵌套忽略规则、隐藏项和用户排除项', async () => {
+    const state = harness('C:\\project')
+    const dir = (name: string, key = name): FsDirEntry => ({ name, type: 'directory', target: target(key) })
+    state.entries.set('root', [file('file.txt'), dir('src'), dir('.git'), dir('dist'), dir('outside', 'outside-root'),
+      file('.gitignore'), file('file-hidden.txt'), file('.file.txt'), file('file-ignore.txt')])
+    state.entries.set('src', [file('file-ok.ts', 'actual-target', 12), file('file-ignore.ts'), file('.gitignore', 'nested')])
+    state.entries.set('dist', [file('file-dist.txt')])
+    state.entries.set('.git', [file('file-meta.txt')])
+    state.entries.set('outside-root', [file('file-outside.txt')])
+    state.contents.set('.gitignore', Buffer.from('file-ignore.*\nfile-hidden.txt\n'))
+    state.contents.set('nested', Buffer.from('!file-ignore.ts\n'))
+    const found = await searchWorkspaceFiles(state.ctx, request, limits, signal)
+    expect(found).toMatchObject({ truncated: false, incomplete: false })
+    expect(found.matches.map(entry => entry.segments)).toEqual([['file.txt'], ['src', 'file-ignore.ts'], ['src', 'file-ok.ts']])
+    expect(found.matches.at(-1)).toMatchObject({ name: 'file-ok.ts', size: 12, type: 'file' })
+    const all = await searchWorkspaceFiles(state.ctx, {
+      ...request, includeHidden: true, respectGitignore: false, excludedPaths: ['src/file-ok.ts'],
+    }, limits, signal)
+    expect(all.matches.map(entry => entry.name).sort()).toEqual([
+      '.file.txt', 'file-dist.txt', 'file-hidden.txt', 'file-ignore.ts', 'file-ignore.txt', 'file.txt',
+    ])
+    const path = await searchWorkspaceFiles(state.ctx, { ...request, query: 'src/File-ok' }, limits, signal)
+    expect(path.matches.map(entry => entry.segments)).toEqual([['src', 'file-ok.ts']])
+  })
+
+  it('分别报告命中上限和扫描上限，取消后停止读取目录', async () => {
+    const state = harness('/project')
+    state.entries.set('root', [file('file1'), file('file2')])
+    await expect(searchWorkspaceFiles(state.ctx, request, { ...limits, searchMaxResults: 1 }, signal))
+      .resolves.toMatchObject({ matches: [{ name: 'file1' }], truncated: true, incomplete: false })
+    await expect(searchWorkspaceFiles(state.ctx, request, { ...limits, searchMaxEntries: 1 }, signal))
+      .resolves.toMatchObject({ matches: [{ name: 'file1' }], truncated: false, incomplete: true })
+    await expect(searchWorkspaceFiles(state.ctx, request, limits, AbortSignal.abort())).rejects.toThrow()
+  })
+})
 
 describe('workspace request parsers', () => {
   it('accepts only a bounded Session identity and provider-name segments', () => {

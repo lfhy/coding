@@ -18,6 +18,8 @@ import {
 } from './WorkbenchPanelToggles.tsx'
 import { RetainedTerminalPanel } from './RetainedTerminalPanel.tsx'
 import { createRetainedWorkbenchStore } from './store.ts'
+import { registerWorkspaceFiles } from './sidebar-files.ts'
+import type { WorkspaceFilesOwner } from './WorkspaceFiles.tsx'
 import type { SidebarRightTabDefinition } from './sidebar-tab-registry.ts'
 import { SidebarRightTabRegistry } from './sidebar-tab-registry.ts'
 import { SidebarRightController } from './sidebar-tab-service.ts'
@@ -89,6 +91,8 @@ declare module '@deepseek-ai/cordis' {
 
 declare module 'coding-client-ui-slots' {
   interface SlotMap {
+    /** 官方文件插件按会话共享目录状态，为文件页和预览提供导航器与开关。 */
+    'workbench.files': { kind: 'single'; scope: 'session'; owner: WorkspaceFilesOwner }
     /** 按优先级注册 select，首个命中项接管新标签页，通过 useTabInfo() 操作当前引导标签。全部返回 null 时显示 Coding 功能菜单。 */
     'sidebar.right.tab.guide': {
       kind: 'chain'
@@ -246,6 +250,7 @@ export function apply(ctx: ClientContext): void {
     }),
   }, OpenInAppAction))
 
+  registerWorkspaceFiles(ctx, controller, sidebarRight)
   ctx.slots.inject('workbench', () => {
     // 根级实例归本次注册持有。服务和 React 看到同一次同步提交，不通过渲染 effect 转抄标签。
     const handle = createRetainedWorkbenchStore()
@@ -254,6 +259,7 @@ export function apply(ctx: ClientContext): void {
     const disposeWorkbench = ctx.slots.register({
       name: 'workbench',
       children: {
+        'workbench.files': { kind: 'single', scope: 'session' },
         'sidebar.right.tab.guide': { kind: 'chain', scope: 'session', inject: sidebarRight.slotInject(false) },
         'sidebar.right.tab.guide.entry': { kind: 'keyed', scope: 'session', inject: sidebarRight.slotInject(false) },
         'sidebar.right.tab.guide.actions': { kind: 'list', scope: 'root' },
@@ -273,7 +279,6 @@ export function apply(ctx: ClientContext): void {
               subscribe: listener => ctx.slots.subscribe('sidebar.right.tab.guide.actions', listener),
             },
           },
-          listFiles: (sessionId, segments, signal) => controller.listFiles(sessionId, segments, signal),
           readFile: (sessionId, segments, signal) => controller.readFile(sessionId, segments, signal),
           readMedia: (sessionId, segments, signal) => controller.readMedia(sessionId, segments, signal),
           entryAction: (sessionId, segments, action, signal) =>

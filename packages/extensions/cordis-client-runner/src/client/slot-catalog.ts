@@ -2285,7 +2285,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.right.pane.tab\', () => ctx.slots.register(\n      { name: \'sidebar.right.pane.tab\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-open-in-app/src/client/index.ts:112',
+    source: 'packages/client/ui-open-in-app/src/client/index.ts:116',
   },
   {
     key: 'sidebar.right.pane.tab.title',
@@ -2323,7 +2323,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.right.pane.tab.title\', () => ctx.slots.register(\n      { name: \'sidebar.right.pane.tab.title\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-open-in-app/src/client/index.ts:120',
+    source: 'packages/client/ui-open-in-app/src/client/index.ts:124',
   },
   {
     key: 'sidebar.right.tab.guide',
@@ -2357,7 +2357,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.right.tab.guide\', () => ctx.slots.register(\n      { name: \'sidebar.right.tab.guide\', select: owner => null },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-open-in-app/src/client/index.ts:93',
+    source: 'packages/client/ui-open-in-app/src/client/index.ts:97',
   },
   {
     key: 'sidebar.right.tab.guide.actions',
@@ -2402,7 +2402,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.right.tab.guide.actions\', () => ctx.slots.register(\n      { name: \'sidebar.right.tab.guide.actions\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-open-in-app/src/client/index.ts:108',
+    source: 'packages/client/ui-open-in-app/src/client/index.ts:112',
   },
   {
     key: 'sidebar.right.tab.guide.entry',
@@ -2438,7 +2438,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.right.tab.guide.entry\', () => ctx.slots.register(\n      { name: \'sidebar.right.tab.guide.entry\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-open-in-app/src/client/index.ts:100',
+    source: 'packages/client/ui-open-in-app/src/client/index.ts:104',
   },
   {
     key: 'sidebar.right.tab.menu.item',
@@ -2486,7 +2486,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.right.tab.menu.item\', () => ctx.slots.register(\n      { name: \'sidebar.right.tab.menu.item\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-open-in-app/src/client/index.ts:110',
+    source: 'packages/client/ui-open-in-app/src/client/index.ts:114',
   },
   {
     key: 'sidebar.top.entry',
@@ -2798,6 +2798,43 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workbench.browser.tabs\', () => ctx.slots.register(\n      { name: \'workbench.browser.tabs\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
     source: 'packages/client/ui-browser/src/client/index.ts:38',
+  },
+  {
+    key: 'workbench.files',
+    kind: 'single',
+    scope: 'session',
+    summary: '官方文件插件按会话共享目录状态，为文件页和预览提供导航器与开关。',
+    doc: '官方文件插件按会话共享目录状态，为文件页和预览提供导航器与开关。',
+    registerOptions: [],
+    ownerProps: [
+      '/** 目录树和预览工具栏由同一分栏控制。 */\nexport interface WorkspaceFilesOwner {\n  mode: \'page\' | \'navigator\' | \'toggle\'\n  paneId: PaneId\n  tabId: string\n  segments: readonly string[]\n  onOpen: (entry: WorkspaceFileEntry) => void\n  entryAction: (segments: readonly string[], action: WorkspaceEntryAction, signal?: AbortSignal) => Promise<WorkspaceEntryActionResult>\n  renameEntry: (segments: readonly string[], name: string, signal?: AbortSignal) => Promise<WorkspaceEntryMutationResult>\n  removeEntry: (segments: readonly string[], recursive: boolean, signal?: AbortSignal) => Promise<WorkspaceEntryRemovalResult>\n}',
+    ],
+    ownerPropsReferences: [
+      'WorkspaceEntryAction',
+      'WorkspaceEntryActionResult',
+      'WorkspaceEntryMutationResult',
+      'WorkspaceEntryRemovalResult',
+      'WorkspaceFileEntry',
+    ],
+    standardProps: [
+      'useSessions: SnapshotSelectorHook<SessionListState>',
+      'useWorkspaces: SnapshotSelectorHook<WorkspaceListState>',
+      'useSession: SnapshotSelectorHook<ConversationSnapshot>',
+      'sessionId: SessionId',
+      'useProjection: UseProjection',
+      'useInput: SnapshotSelectorHook<InputState>',
+      'inputActions: InputActions',
+    ],
+    keyDomain: '',
+    hookContext: '',
+    slotInject: '',
+    declaredBy: 'an entry in \'workbench\' (client-ui-open-in-app), so it exists while that entry is mounted',
+    occupants: [
+      'client-ui-open-in-app WorkspaceFiles',
+    ],
+    replaceRisk: 'shadows-shipped-ui',
+    example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workbench.files\', () => ctx.slots.register(\n      { name: \'workbench.files\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
+    source: 'packages/client/ui-open-in-app/src/client/index.ts:95',
   },
 ]
 /* jscpd:ignore-end */

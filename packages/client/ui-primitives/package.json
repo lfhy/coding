@@ -27,6 +27,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-rc.1",
     "@deepseek-ai/dsh-client-ui-sidebar-terminal": "0.4.0-rc.1",
     "coding-client-ui-icons": "workspace:^",
     "@shikijs/langs": "^4.3.1",

@@ -86,6 +86,16 @@ describe('client bundle purity gate', () => {
     expect(() => workbench(`${id}/src/client/components/DockSurface.tsx`)).toThrow(/purity/u)
   })
 
+  it('文件插件的源码适配入口只供工作台使用，保留原插件入口的隔离', () => {
+    const workbench = purityResolveId('coding-client-ui-open-in-app')
+    const id = '@deepseek-ai/dsh-client-ui-sidebar-files'
+    expect(workbench(`${id}/coding`)).toBeNull()
+    expect(workbench('@deepseek-ai/dsh-util-workspace-path')).toBeNull()
+    expect(() => resolveId(`${id}/coding`)).toThrow(/purity/u)
+    expect(() => workbench(`${id}/client`)).toThrow(/purity/u)
+    expect(() => workbench(`${id}/src/client/FileTree.tsx`)).toThrow(/purity/u)
+  })
+
   it('allows vendored libraries but not unrequested subpaths of shared modules', () => {
     expect(resolveId('@deepseek-ai/cosmokit')).toBeNull()
     expect(resolveId('@deepseek-ai/schemastery/core')).toBeNull()

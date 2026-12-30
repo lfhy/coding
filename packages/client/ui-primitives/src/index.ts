@@ -3,6 +3,7 @@
  */
 
 export { StateDot } from './StateDot.tsx'
+export { PathLabel } from './path-label.ts'
 export type { StateDotState } from './StateDot.tsx'
 export { DisclosureRow } from './DisclosureRow.tsx'
 export type { DisclosureRowProps } from './DisclosureRow.tsx'

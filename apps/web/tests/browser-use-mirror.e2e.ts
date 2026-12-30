@@ -377,6 +377,7 @@ describe('web e2e: Browser over the shipped Loader', () => {
       await tree.getByRole('button', { name: /sidebar-preview\.txt/ }).click()
       const file = workbench.getByRole('tab', { name: 'sidebar-preview.txt' })
       await expect.poll(() => file.getAttribute('aria-selected')).toBe('true')
+      const strip = workbench.getByRole('tablist', { name: 'Workbench tabs' })
       await workbench.getByRole('button', { name: 'Maximize workbench' }).click()
       for (const width of [1680, 375]) {
         await filesPage.setViewportSize({ width, height: width === 375 ? 812 : 1000 })
@@ -385,6 +386,10 @@ describe('web e2e: Browser over the shipped Loader', () => {
         await expect.poll(() => preview.isVisible()).toBe(true)
         expect(await preview.textContent()).toContain('File preview remains available.')
         expect(await filesPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
+        await expect.poll(async () => {
+          const [box, selected] = await Promise.all([strip.boundingBox(), file.boundingBox()])
+          return box && selected && selected.x >= box.x - 1 && selected.x + selected.width <= box.x + box.width + 1
+        }).toBe(true)
         if (width === 1680) {
           const add = workbench.getByRole('button', { name: 'Add workbench tab' })
           const positions = () => Promise.all([manager, file, add].map(item => item.boundingBox()))
@@ -397,7 +402,12 @@ describe('web e2e: Browser over the shipped Loader', () => {
           expect(await positions()).toEqual(initial)
           await manager.click()
           expect(await positions()).toEqual(initial)
-        } else await manager.click()
+        } else {
+          await workbench.getByRole('button', { name: 'Show file tree' }).click()
+          await tree.getByRole('button', { name: /sidebar-preview\.txt/ }).click()
+          await expect.poll(() => tree.isVisible()).toBe(false)
+          await manager.click()
+        }
         await expect.poll(() => tree.isVisible()).toBe(true)
         await expect.poll(() => manager.getAttribute('aria-selected')).toBe('true')
         await file.click()

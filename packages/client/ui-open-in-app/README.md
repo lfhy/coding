@@ -7,13 +7,15 @@ kind: "package-reference"
 
 ## 概述
 
-Coding 的右侧工作台按会话管理标签、分栏、浮窗和焦点。[布局适配层](src/client/dock.ts)复用 dsh 0.4.0-rc.1 的 DockKit 纯布局引擎。[面板宿主](src/client/WorkbenchDock.tsx)、文件树、文件预览、Git 历史和终端由 Coding 提供。[EGO 插件](../ui-browser-ego/README.md)把会话中的浏览器页面映射为工作台标签，关闭标签只移除视图，Host 页面仍可供浏览器工具使用。
+Coding 的右侧工作台按会话管理标签、分栏、浮窗和焦点。[布局适配层](src/client/dock.ts)复用 dsh 0.4.0-rc.1 的 DockKit 纯布局引擎。[面板宿主](src/client/WorkbenchDock.tsx)、文件操作、文件预览、Git 历史和终端由 Coding 提供。[EGO 插件](../ui-browser-ego/README.md)把会话中的浏览器页面映射为工作台标签，关闭标签只移除视图，Host 页面仍可供浏览器工具使用。
 
-本包还提供工作区打开入口和独立的底栏终端。会话页头紧邻 Session log 提供本地工作区分体按钮，主按钮打开内置工作台，菜单可选择本地应用；Remote-SSH 工作区或经 SSH 启动的 Host 只显示固定工作台按钮。终端底栏与右侧边栏开关位于会话页头右侧；全屏或窄屏接管主内容时，工作台顶栏另提供终端底栏开关。
+文件页、目录树、预览导航器、搜索和分栏状态直接使用 `@deepseek-ai/dsh-client-ui-sidebar-files` 0.4.0-rc.1 的源码。[pnpm 补丁](../../../patches/@deepseek-ai__dsh-client-ui-sidebar-files@0.4.0-rc.1.patch)适配 Coding 的共享组件和插槽，[文件适配层](src/client/sidebar-files.ts)把目录树节点与 Host 提供的路径段关联起来。
+
+本包还提供工作区打开入口和独立的底栏终端。会话页头紧邻 Session log 提供本地工作区分体按钮，主按钮打开内置工作台，菜单可选择本地应用；Remote-SSH 工作区或经 SSH 启动的 Host 只显示固定工作台按钮。终端底栏与右侧边栏开关位于会话页头右侧。
 
 ## 使用本包
 
-把本 Client 插件与 [`dsh-host-open-in-app`](../../host/open-in-app/README.md) 及提供 `workspace.gitHistory` 的 [`dsh-host-apiproxy`](../../host/apiproxy/README.md) 并排挂载。布局 owner 必须声明 root scope 的 `workbench` 与 `workbench.bottom` slot；工作台通过 `useSessions` 读取当前 Session，底栏接收 owner 的当前 Session id。[`ctx.layout`](../ui-layout/README.md#use-this-package) 按会话提供右栏动作与状态源、按工作区提供底栏动作；会话壳须声明 `conversation.session.header.utilities` 与欢迎页的 `conversation.hero.actions`。Host shared 必须提供本地应用目标／启动路由、`sessionId + segments` 文件列表、读取与版本化保存路由、`sessionId + path` 路径定位路由，以及 Session 终端 WebSocket 路由和封闭帧类型。
+把本 Client 插件与 [`coding-host-open-in-app`](../../host/open-in-app/README.md) 及提供 `workspace.gitHistory` 的 [`coding-host-apiproxy`](../../host/apiproxy/README.md) 并排挂载。布局 owner 必须声明 root scope 的 `workbench` 与 `workbench.bottom` slot；工作台通过 `useSessions` 读取当前 Session，底栏接收 owner 的当前 Session id。[`ctx.layout`](../ui-layout/README.md#use-this-package) 按会话提供右栏动作与状态源、按工作区提供底栏动作；会话壳须声明 `conversation.session.header.utilities` 与欢迎页的 `conversation.hero.actions`。Host shared 必须提供本地应用目标／启动路由、会话工作区搜索路由、`sessionId + segments` 文件列表、读取与版本化保存路由、`sessionId + path` 路径定位路由，以及 Session 终端 WebSocket 路由和封闭帧类型。
 
 本包通过 `ctx.workspaceFiles` 向其他 Client 插件提供同一组 Session 绑定文件操作：`list`、`read`、`save`、`rename`、`move`、`remove` 与 `locate`。`read` 返回不透明的 `version`，`save` 必须原样回传该版本；`rename`／`move` 返回新的 provider 段链，调用方据此改写已打开标签；`remove` 对目录要求显式递归。HTTP 拒绝以 `{ ok: false, error: { status, code } }` 返回，传输或协议错误仍抛出。右侧工作台的文件树右键菜单也使用 `rename` 与 `remove`：改名成功后重写已打开标签的段链与名称并重读父目录，删除目录会关闭其后代标签；其余编辑消费方（如 IDE）直接使用这四个变更动作，不自行访问 Host 路由。
 
@@ -23,7 +25,7 @@ Coding 的右侧工作台按会话管理标签、分栏、浮窗和焦点。[布
 
 Remote-SSH、SSH Host 及本包的标签和文件预览入口均用 `ctx.layout.openWorkbench(sessionId)` 展开目标会话的工作台。后台完成的资源打开仅在目标会话记录标签与展开状态，不改变当前会话的工作台。本包不注册 `conversation.view`，也不增加文件 conversation tab；入口始终进入固定工作台。
 
-每个 Session 首次打开工作台时显示三项内置功能菜单：变更记录、终端、文件；外部插件可按需贡献 Agent 浏览器等入口。选择变更记录会创建或激活唯一的 Git 历史标签，用提交父边和分支引用展示类似 GitLens 的只读提交树。选择终端每次新建右侧终端标签，选择文件则创建或激活当前 Session 唯一的文件管理器标签。文件管理器和文件预览是不同标签，目录树中点击文件仍会打开独立预览标签。文件树行支持右键菜单：**打开**（目录展开／收起、文件进入预览）、**用系统应用打开**、**在系统文件管理器中显示**、**重命名**和**删除**；系统动作由 Host 的条目动作路由执行，远端工作区以 `workspace-unavailable` 拒绝并提示条目不在本机。重命名与删除都在模态框内完成校验，成功后用 Toast 报告结果，失败提示留在框内。
+每个 Session 首次打开工作台时显示三项内置功能菜单：变更记录、终端、文件；外部插件可按需提供“浏览器”等入口。选择变更记录会创建或激活唯一的 Git 历史标签，用提交父边和分支引用展示类似 GitLens 的只读提交树。选择终端每次新建右侧终端标签，选择文件则创建或激活当前分栏的文件管理器标签。
 
 工作台宽度达到 640px 时可用“向右分栏”并排显示两栏。每栏有独立的标签行和选中项。拖动标签可以排序或移到另一栏，拖动分隔条可调整宽度，双击恢复等宽。通过标签右键菜单可将内容移到浮窗。浮窗位于当前应用窗口内，每个浮窗容纳一个标签，可移动、调整大小或停靠回右侧栏。移动标签保留所属会话和实例 id。
 
@@ -35,7 +37,7 @@ Remote-SSH、SSH Host 及本包的标签和文件预览入口均用 `ctx.layout.
 
 Git 历史标签仅在可见时向 `workspace.gitHistory` 请求当前 Session 工作目录的提交记录；默认读取 60 条，用户点击“查看更多提交”时按 60 条递增，最多在单次视图显示 300 条。顶部输入框在已加载条目中按主题、作者、哈希与 refs 本地筛选，不会据此查询整个仓库；刷新会重新读取。取消、隐藏或切换 Session 时终止过期读取，不会覆盖后来选择的会话；非仓库、空仓库、加载失败分别显示明确状态，失败可以重试。紧凑的提交树显示短哈希、主题、作者时间、refs 与父提交连线；点击主题展开完整哈希并可复制。该视图不会执行 checkout、提交或 fetch，远程工作区依 Host 权限拒绝并显示错误。
 
-Agent 浏览器以 `ego-browser:watch` 外部类型和 keyed 内容加入工作台。浏览器插件按会话页面目录同步多个实例，同一 `targetId` 只保留一个视图，页面被 Host 移除时清理相应标签，清空后的右侧边栏随之收起。用户关闭视图后，目录轮询不会立即将同一页面重新打开；关闭视图不关闭 Host target，浏览器工具仍可操作它。工作台不提供额外的浏览器内层标签、底部输入栏或独立网页导航逻辑，当前页面的地址栏、后退／前进、网页刷新与画面输入均由[浏览器面板](../ui-browser-ego/README.md)实现。定义未装配时不显示浏览器入口；文件管理器、文件预览标签、筛选与展开状态继续按 Session 保留。
+“浏览器”以 `ego-browser:watch` 外部类型和 keyed 内容加入工作台。浏览器插件按会话页面目录同步多个实例，同一 `targetId` 只保留一个视图，页面被 Host 移除时清理相应标签，清空后的右侧边栏随之收起。用户关闭视图后，目录轮询不会立即将同一页面重新打开；关闭视图不关闭 Host target，浏览器工具仍可操作它。工作台不提供额外的浏览器内层标签、底部输入栏或独立网页导航逻辑，当前页面的地址栏、后退／前进、网页刷新与画面输入均由[浏览器面板](../ui-browser-ego/README.md)实现。定义未装配时不显示浏览器入口。
 
 欢迎页右上角按从左到右的顺序注册终端底栏与右侧边栏入口到 `conversation.hero.actions`。点击入口只显示对应面板，再次点击关闭对应面板，不折叠导航栏。底栏终端按工作区共享：同一工作区的不同会话看到同一组标签与显隐状态，切换会话不会重建或释放终端；PTY 仍属于首次打开它的会话，因此跨会话不重放历史输出。已有会话时直接切换对应面板；尚无会话时先连接最近工作区，若没有工作区则在 Host 用户 HOME 创建未分组会话。连接尚未完成时两个入口在同一新对话意图和同一工作区内复用创建，最后一次点击决定打开的面板。创建失败时按钮旁显示错误并允许重试；异步创建期间用户若已切换会话或点击新对话，旧入口不会抢占选择，也不会复用旧请求的连接。欢迎页打开的右栏在该会话发送首条消息后继续显示。
 
@@ -45,7 +47,15 @@ Agent 浏览器以 `ego-browser:watch` 外部类型和 keyed 内容加入工作�
 
 桌面壳在工作台顶栏空白区域提供窗口拖拽，标签和工具按钮保持可点击。外部面板不参与顶栏拖拽。
 
-文件树只把当前 Session id 与 Host 返回的 provider segment 数组回传给 list/read 路由，不提交工作区根，也不拼接 Windows、POSIX 或 UNC 路径。来自聊天产物或正文文件引用的工作区内路径先由 Client 按当前 Session cwd 安全转换为 provider segments，再写入同一 Session 的 retained workbench store、展示右侧工作台并创建或激活预览标签。本地工作区里无法安全映射、工作台未挂载或路径位于工作区外时由对话层回退到 Host 的系统打开器；Remote-SSH 工作区的 cwd 只是本地占位目录，远端执行世界里的工具路径由 Client 调用 `locate` 路由交给 Host 定位成段链后再进同一预览，定位失败或工作台未挂载时以明确错误结束，绝不把只存在于远端主机上的路径交给本机打开器。工作台视觉关闭时不请求目录；首次显示后才读取根目录，避免隐藏 entry 在 Session 尚未就绪时留下错误状态。目录按文件夹优先排序，展开时才读取下一层；筛选只作用于已加载层，点击文件会打开或激活中间标签。Markdown 使用共享 `MarkdownText`；Host 分类为代码的文件以文件扩展名选择共享 `CodeBlock` 的语法，按主题高亮并保留原始换行与横向滚动，尚未加载或不支持的语法显示原文。普通文本也保留换行，图片使用 Host 校验后的 MIME 与 base64 内容，其它类型显示明确的 unsupported 状态。
+文件管理器标签始终以整页显示目录树。点击文件会打开或激活独立预览标签。预览标题行的文件夹按钮可切换文件树，宽度不足时文件树覆盖在预览上方。按 `Esc` 可收起预览旁的文件树。左右两栏可各自打开文件页。同一栏内的文件页和预览共享目录展开状态与搜索，导航器宽度和开合状态也按栏保存。
+
+右键点击目录树中的条目可选择**打开**、**用系统应用打开**、**在系统文件管理器中显示**、**重命名**或**删除**。打开目录会切换展开状态，打开文件会进入预览。系统动作由 Host 执行，远端工作区返回 `workspace-unavailable` 并提示条目不在本机。重命名与删除需在对话框中确认，操作结果通过 Toast 提示。失败时对话框保留，可直接重试。
+
+文件页的放大镜可打开工作区搜索。显示与搜索偏好按工作区保存。默认隐藏以点开头的条目，搜索默认遵循 `.gitignore`。“显示隐藏项”同时作用于目录树和搜索结果，排除列表与 `.gitignore` 规则只影响搜索。查询由 [Host](../../host/open-in-app/README.md#workspace-files) 在整个会话工作区执行，匹配项保留原始路径段。
+
+文件树和搜索结果打开条目时只回传当前会话 id 和 Host 提供的路径段，不提交根目录或拼接系统路径。来自聊天产物或正文文件引用的工作区内路径先由 Client 按当前 Session cwd 安全转换为 provider segments，再写入同一 Session 的 retained workbench store、展示右侧工作台并创建或激活预览标签。本地工作区里无法安全映射、工作台未挂载或路径位于工作区外时由对话层回退到 Host 的系统打开器；Remote-SSH 工作区的 cwd 只是本地占位目录，远端执行世界里的工具路径由 Client 调用 `locate` 路由交给 Host 定位成段链后再进同一预览，定位失败或工作台未挂载时以明确错误结束，绝不把只存在于远端主机上的路径交给本机打开器。
+
+Markdown 使用共享 `MarkdownText`；Host 分类为代码的文件以文件扩展名选择共享 `CodeBlock` 的语法，按主题高亮并保留原始换行与横向滚动，尚未加载或不支持的语法显示原文。普通文本也保留换行，图片使用 Host 校验后的 MIME 与 base64 内容，其它类型显示明确的 unsupported 状态。
 
 右侧与底栏均使用 `@xterm/xterm` 与 `@xterm/addon-fit`。右侧菜单每次选择终端都会新建一个终端标签；底栏首次显示时才建立首个终端，底栏自己的 `+` 可继续新建。两处标签及选中状态独立，每个终端标签独占 WebSocket、PTY、xterm 和滚屏；右侧菜单不会打开底栏，页头、欢迎页与工作台顶栏的底栏入口继续显示底栏终端。根 scope 的两个占用者按 Session 保留已激活的终端树；切换标签、切换 Session 或隐藏所属面板只改变可见性，切回时沿用原连接与进程。关闭对应标签释放其连接并结束进程。会话从列表移除、插件卸载或页面关闭时释放对应终端树。
 
@@ -123,9 +133,9 @@ function Address({ useTabInfo }: PropsRuntime<'sidebar.right.pane.tab'>) {
 
 ## 实现
 
-工作台 entry 的 root scope store 按会话保存标签、DockKit 布局、筛选、展开目录和已加载目录。页头与欢迎页用同一会话 id 订阅布局投影；底栏终端用 `workspaceKeyOf(sessionId)` 归组。
+根作用域的 `workbench` 按会话保存标签与 DockKit 布局。会话作用域的 `workbench.files` 子插槽通过 [`WorkspaceFiles`](src/client/WorkspaceFiles.tsx) 渲染文件页（`page`）、预览导航器（`navigator`）或标题行开关（`toggle`）。三者共用 `createFilesStore` 按栏管理的目录与搜索状态。页头与欢迎页用同一会话 id 订阅布局投影，底栏终端用 `workspaceKeyOf(sessionId)` 归组。
 
-所有可见文案在 `open-in-app` namespace 中维护中文与英文词典。组件样式使用 CSS Modules 和共享 `--dsw-*` token。768px 规则固定平板文件树宽度，375px 手机视口默认显示一栏。
+工作台使用 `open-in-app` 中英文词典，文件组件复用官方插件的中英文词典。组件样式使用 CSS Modules 和共享 `--dsw-*` token。
 
 ## 模型体验
 
@@ -140,7 +150,7 @@ function Address({ useTabInfo }: PropsRuntime<'sidebar.right.pane.tab'>) {
 - 工作台文件树支持通过右键菜单重命名和删除文件，暂不支持保存文本和拖动文件改变目录。`save`／`move` 仍供 IDE 等编辑消费方使用。
 - 视频预览把整段素材读入内存后交给 `<video>`，`mediaMaxBytes` 之外的文件按不支持处理，不提供 Range 分段或转码。
 - 文件内容由 Host 完整返回；大文件截断、大小上限和二进制分类由 Host 契约负责。
-- 文件树不监听实时文件系统变更，用户可显式刷新根目录或文件预览。
+- 文件页和预览导航器只在可见时按需读取目录，展开的目录通过可取消的定时请求刷新。页面在后台时暂停自动刷新。目录和文件预览均可手动重新读取。
 - 文件预览支持 Markdown、代码、普通文本、HTML、SVG、常见图片（PNG、JPEG、GIF、WebP 等）与常见视频（MP4、WebM、MOV、M4V、OGV、MKV、MPEG）。文本文件可在“预览”和“原文”之间切换；HTML 预览使用无权限沙箱 iframe，SVG 通过图片资源展示，不把工作区内容直接插入应用 DOM。视频由独立媒体路由读取字节并转成对象 URL 播放，关闭预览或重新读取时释放。PDF、Office 尚未接入。
 - 刷新网页仅支持恢复同一会话的首个底栏终端。禁用站点存储时，仍可在未卸载的终端标签中重连。
 

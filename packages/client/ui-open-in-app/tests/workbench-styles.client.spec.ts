@@ -51,23 +51,11 @@ describe('workbench desktop titlebar', () => {
   })
 })
 
-describe('workbench narrow files layout', () => {
-  it('gives the file manager a full-width tree without a preview overlay', () => {
-    expect(css).toMatch(
-      /\.root\[data-narrow='true'\] \.body\[data-file-manager='true'\]\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/,
-    )
-    expect(css).toMatch(
-      /\.root\[data-narrow='true'\] \.body\[data-file-manager='true'\] \.previewStack\s*\{[^}]*display:\s*none/,
-    )
-    expect(css).not.toMatch(/\.root\[data-narrow='true'\] \.treeView[^{}]*\{[^}]*position:\s*absolute/)
-  })
-})
-
-describe('workbench file tree scrolling', () => {
-  it('constrains the tree panel and lets the tree own vertical overflow', () => {
-    expect(css).toMatch(/\.treeView\s*\{[^}]*display:\s*grid[^}]*min-height:\s*0[^}]*overflow:\s*hidden/)
-    expect(css).toMatch(/\.filesPanel\s*\{[^}]*height:\s*100%/)
-    expect(css).toMatch(/\.tree\s*\{[^}]*min-height:\s*0[^}]*overflow:\s*auto/)
+describe('工作台文件预览', () => {
+  it('文件页占满分栏，窄屏打开目录树时预览内容退出焦点顺序', () => {
+    expect(css).toContain(".previewRow:has([data-files-navigator-mode='fill']) .previewBody")
+    expect(css).toMatch(/@media \(width < 768px\)[^@]*\.previewBody\s*\{[^}]*visibility:\s*hidden/)
+    expect(css).toMatch(/\.previewBody\s*\{[^}]*overflow:\s*auto/)
   })
 })
 

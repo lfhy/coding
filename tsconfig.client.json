@@ -17,6 +17,7 @@
     // Source-subpath test imports can arrive through workspace links whose
     // realpath semantics vary by host. Load package CSS declarations directly.
     "packages/client/*/src/css-modules.d.ts",
+    "packages/client/ui-open-in-app/src/dsh-files.d.ts",
     "packages/genui/genui/src/css-modules.d.ts",
     "packages/genui/genui/tests/**/*.ts",
     "packages/genui/genui/tests/**/*.tsx",

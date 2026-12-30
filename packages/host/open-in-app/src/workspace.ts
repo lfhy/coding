@@ -1,6 +1,7 @@
 /** Session 绑定的工作区路径解析、目录列表与有界文件预览。 */
 
 import type { Context } from '@deepseek-ai/cordis'
+import ignore, { type Ignore } from 'ignore'
 import { FsVersion } from 'coding-fs'
 import type { FsDirEntry, FsTarget } from 'coding-fs'
 import { SessionId } from 'coding-session'
@@ -23,6 +24,8 @@ import type {
   OpenInAppRenameRequest,
   OpenInAppSavePayload,
   OpenInAppSaveRequest,
+  WorkspaceSearchOptions,
+  WorkspaceSearchPayload,
 } from './shared.ts'
 
 const MAX_FILE_SEGMENTS = 64
@@ -125,6 +128,25 @@ function parseRequest(
  */
 export function parseFilesRequest(value: unknown): OpenInAppFilesRequest | undefined {
   return parseRequest(value, false)
+}
+
+/** 搜索只接受会话和筛选条件。目录根由 Host 从会话取得。
+ * @param value 请求体。
+ * @returns 可直接用于名称匹配的条件，无效时返回 undefined。
+ */
+export function parseSearchRequest(value: unknown): (WorkspaceSearchOptions & { sessionId: string }) | undefined {
+  const body = recordOf(value)
+  if (!body || 'segments' in body) return undefined
+  const request = parseRequest({ ...body, segments: [] }, false, ['query', 'excludedPaths', 'includeHidden', 'respectGitignore'])
+  const { query, excludedPaths, includeHidden, respectGitignore } = body
+  if (!request || typeof query !== 'string' || !query.trim() || query.includes(NUL)
+    || Buffer.byteLength(query) > MAX_FILE_PATH_BYTES
+    || typeof includeHidden !== 'boolean' || typeof respectGitignore !== 'boolean'
+    || !Array.isArray(excludedPaths)
+    || !excludedPaths.every((path): path is string => typeof path === 'string' && path.length > 0 && !path.includes(NUL)
+      && !/^(?:\/|~|[a-z]:)/iu.test(path) && !/[\\*?[\]{}!]/u.test(path)
+      && path.split('/').every(part => part !== '' && part !== '.' && part !== '..'))) return undefined
+  return { sessionId: request.sessionId, query: query.trim(), includeHidden, respectGitignore, excludedPaths }
 }
 
 /**
@@ -425,6 +447,83 @@ export async function listWorkspaceFiles(
     entries,
     truncated: listed.length > entries.length,
   }
+}
+
+const VCS_NAMES = new Set(['.git', '.hg', '.svn', '.bzr', '.jj', '.sl'])
+
+/** 搜索按深度和名称排序。只遍历 provider 已列出且仍在会话根内的目录，不跟随符号链接。
+ * @param ctx 当前执行世界的文件系统。
+ * @param request 已校验的会话和搜索条件。
+ * @param limits 单次搜索的遍历与结果上限。
+ * @param signal 请求断开或超时后立即停止后续读取。
+ * @returns 保留原始名称段的命中项，并区分结果截断和遍历未完成。
+ */
+export async function searchWorkspaceFiles(
+  ctx: Context,
+  request: WorkspaceSearchOptions & { sessionId: string },
+  limits: { searchMaxEntries: number; searchMaxResults: number },
+  signal: AbortSignal,
+): Promise<WorkspaceSearchPayload> {
+  const root = await rootFor(ctx, request.sessionId)
+  const excluded = new Set(request.excludedPaths)
+  const query = request.query.toLowerCase()
+  const pathQuery = query.includes('/')
+  const matches: WorkspaceSearchPayload['matches'][number][] = []
+  let remaining = limits.searchMaxEntries
+  let incomplete = false
+  type Rules = { depth: number; filter: Ignore }
+  type Folder = { target: FsTarget; segments: string[]; rules: Rules[] }
+  const queue: Folder[] = [{ target: root, segments: [], rules: [] }]
+  for (const folder of queue) {
+    signal.throwIfAborted()
+    let children: FsDirEntry[]
+    try {
+      children = await ctx.fs.listDir(folder.target, signal)
+    } catch (error) {
+      if (signal.aborted || folder.target === root) throw error
+      incomplete = true
+      continue
+    }
+    let rules = folder.rules
+    if (request.respectGitignore) {
+      const file = children.find(child => child.name === '.gitignore' && child.type === 'file')
+      if (file && ctx.fs.contains(root, file.target)) {
+        try {
+          const bytes = await ctx.fs.readBytes(file.target, signal, 64 * 1024)
+          rules = [...rules, { depth: folder.segments.length, filter: ignore().add(new TextDecoder().decode(bytes)) }]
+        } catch {
+          signal.throwIfAborted()
+          incomplete = true
+        }
+      }
+    }
+    for (const entry of children.toSorted((a, b) => a.name.localeCompare(b.name))) {
+      if (--remaining < 0) return { matches, truncated: false, incomplete: true }
+      const { name, type, target } = entry
+      if (type === 'other' || VCS_NAMES.has(name) || excluded.has(name)
+        || (!request.includeHidden && name.startsWith('.')) || !ctx.fs.contains(root, target)) continue
+      const segments = [...folder.segments, name]
+      const relative = segments.join('/')
+      if (excluded.has(relative)) continue
+      if (segments.length > MAX_FILE_SEGMENTS || Buffer.byteLength(relative) > MAX_FILE_PATH_BYTES) {
+        incomplete = true
+        continue
+      }
+      let skipped = false
+      for (const { depth, filter } of rules) {
+        const scoped = segments.slice(depth).join('/') + (type === 'directory' ? '/' : '')
+        const result = filter.test(scoped)
+        if (result.ignored || result.unignored) skipped = result.ignored
+      }
+      if (skipped) continue
+      if ((pathQuery ? relative : name).toLowerCase().includes(query)) {
+        if (matches.length === limits.searchMaxResults) return { matches, truncated: true, incomplete }
+        matches.push({ ...wireEntry(entry), segments })
+      }
+      if (type === 'directory') queue.push({ target, segments, rules })
+    }
+  }
+  return { matches, truncated: false, incomplete }
 }
 
 async function fileEntry(

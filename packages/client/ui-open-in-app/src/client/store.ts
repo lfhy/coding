@@ -2,9 +2,8 @@
 
 import { defineStore, type EngineStoreHandle } from 'coding-client-runtime/client'
 import type { SessionId } from 'coding-session/types'
-import { activeDockPaneId, arrangeDock, emptyDock, findTabPane, getPane, syncDock, type DockCommand, type LayoutState,
-  type PaneId, type TabId, type TabOpenMode } from './dock.ts'
-import type { WorkspaceFilesPayload } from './wire.ts'
+import { activeDockPaneId, arrangeDock, emptyDock, findTabPane, getPane, renameDockTabs, syncDock, tabRecord,
+  type DockCommand, type LayoutState, type PaneId, type TabId, type TabOpenMode, type TabRecord } from './dock.ts'
 
 /** 已打开文件；segments 原样来自 Host provider。 */
 export interface WorkbenchFileTab {
@@ -14,10 +13,10 @@ export interface WorkbenchFileTab {
   segments: string[]
 }
 
-/** 会话级文件管理器标签，文件树筛选与展开状态仍由工作台保存。 */
+/** 每栏重复打开文件复用同一文件页，分栏之间不抢占标签。 */
 export interface WorkbenchFileManagerTab {
   type: 'file-manager'
-  id: 'file-manager'
+  id: 'file-manager' | `file-manager:${number}`
 }
 
 /** 独占一个 PTY 的终端标签；编号在所属 Session 内递增。 */
@@ -69,14 +68,7 @@ export interface WorkbenchExternalTab {
 export type WorkbenchTab = WorkbenchFileTab | WorkbenchFileManagerTab | WorkbenchHistoryTab | WorkbenchTerminalTab
   | WorkbenchExternalTab | WorkbenchLauncherTab
 
-/** 一层目录的读取状态。 */
-export interface WorkbenchFileLevel {
-  readonly phase: 'loading' | 'ready' | 'error'
-  readonly segments: readonly string[]
-  readonly listing: WorkspaceFilesPayload | undefined
-}
-
-/** 单个 Session 的标签、当前视图与文件树状态。 */
+/** 单个 Session 的标签和当前视图。 */
 export type WorkbenchState = {
   view: 'menu' | 'files' | 'history' | 'terminal' | 'external'
   tabs: WorkbenchTab[]
@@ -86,9 +78,6 @@ export type WorkbenchState = {
   nextTerminalNumber: number
   nextLauncherNumber: number
   nextExternalNumber: number
-  filesQuery: string
-  filesExpanded: readonly string[]
-  filesLevels: Readonly<Record<string, WorkbenchFileLevel | undefined>>
   /** 最近一次目录中的目标地址；关闭视图后同一页面不会被轮询重新打开。 */
   knownExternalAddresses: Readonly<Record<string, readonly string[]>>
 }
@@ -147,14 +136,10 @@ type WorkbenchActions = {
   closeTab: (draft: WorkbenchState, id: string) => void
   activateFile: (draft: WorkbenchState, id: string) => void
   closeFile: (draft: WorkbenchState, id: string) => void
-  /** 改名后重写已打开标签的 identity、名称与目录缓存键。 */
+  /** 改名后重写已打开标签的标识和名称。 */
   renameFile: (draft: WorkbenchState, from: readonly string[], to: readonly string[], name: string) => void
   /** 删除后关闭该条目及其后代对应的已打开标签，并丢弃它们的目录缓存。 */
   dropFile: (draft: WorkbenchState, segments: readonly string[]) => void
-  setFilesQuery: (draft: WorkbenchState, query: string) => void
-  toggleFilesExpanded: (draft: WorkbenchState, key: string) => void
-  setFilesLevel: (draft: WorkbenchState, segments: readonly string[], phase: 'loading' | 'error') => void
-  setFilesListing: (draft: WorkbenchState, segments: readonly string[], listing: WorkspaceFilesPayload) => void
 }
 
 /** 根级工作台保存的各 Session 状态。 */
@@ -181,18 +166,6 @@ export function tabIdForSegments(segments: readonly string[]): string {
   return JSON.stringify(segments)
 }
 
-/** 把标签 identity 还原成段链；不是段链 JSON 时返回 undefined。 */
-function parseSegmentsKey(key: string): string[] | undefined {
-  try {
-    const parsed = JSON.parse(key) as unknown
-    return Array.isArray(parsed) && parsed.every(segment => typeof segment === 'string')
-      ? parsed
-      : undefined
-  } catch {
-    return undefined
-  }
-}
-
 function initialWorkbenchState(): WorkbenchState {
   return {
     view: 'menu',
@@ -203,9 +176,6 @@ function initialWorkbenchState(): WorkbenchState {
     nextTerminalNumber: 1,
     nextLauncherNumber: 1,
     nextExternalNumber: 1,
-    filesQuery: '',
-    filesExpanded: [],
-    filesLevels: {},
     knownExternalAddresses: {},
   }
 }
@@ -240,14 +210,6 @@ function addTab(draft: WorkbenchState, tab: WorkbenchTab, index: number | undefi
   selectTab(draft, tab)
 }
 
-function retainLevel(
-  level: WorkbenchFileLevel | undefined,
-  segments: readonly string[],
-  phase: 'loading' | 'error',
-): WorkbenchFileLevel {
-  return { phase, segments: [...segments], listing: level?.listing }
-}
-
 function externalTabId(kind: string, number?: number): string {
   return `external:${JSON.stringify(number === undefined ? [kind] : [kind, number])}`
 }
@@ -276,14 +238,13 @@ const workbenchActions: WorkbenchActions = {
     syncDock(draft)
   },
   openFileManager: (draft) => {
+    const pane = getPane(draft.dock, activeDockPaneId(draft.dock))
     const launcherIndex = consumeLauncher(draft)
-    let tab = draft.tabs.find((candidate): candidate is WorkbenchFileManagerTab => candidate.type === 'file-manager')
-    if (tab === undefined) {
-      tab = { type: 'file-manager', id: 'file-manager' }
-      addTab(draft, tab, launcherIndex)
-      return
-    }
-    selectTab(draft, tab)
+    const existing = draft.tabs.find(tab => tab.type === 'file-manager' && pane.tabs.includes(tab.id as TabId))
+    if (existing) { selectTab(draft, existing); return }
+    const id: WorkbenchFileManagerTab['id'] = draft.tabs.some(tab => tab.id === 'file-manager')
+      ? `file-manager:${draft.nextDockNumber++}` : 'file-manager'
+    addTab(draft, { type: 'file-manager', id }, launcherIndex)
   },
   openHistory: (draft) => {
     const launcherIndex = consumeLauncher(draft)
@@ -465,72 +426,27 @@ const workbenchActions: WorkbenchActions = {
   closeFile: (draft, id) => {
     if (draft.tabs.some(tab => tab.id === id && tab.type === 'file')) workbenchActions.closeTab(draft, id)
   },
-  /**
-   * 一个条目改名后，所有位于它或其后代之下的文件标签与目录缓存都要跟上新段链，
-   * 否则再次点击标签会读到旧路径。
-   */
   renameFile: (draft, from, to, name) => {
     const matches = (segments: readonly string[]): boolean =>
       from.every((segment, index) => segments[index] === segment)
-    const rewrite = (segments: readonly string[]): string[] => [...to, ...segments.slice(from.length)]
-    const renameKey = (key: string): string => {
-      const segments = parseSegmentsKey(key)
-      return segments !== undefined && matches(segments) ? tabIdForSegments(rewrite(segments)) : key
-    }
+    const changes = new Map<TabId, TabRecord>()
     for (const tab of draft.tabs) {
       if (tab.type !== 'file' || !matches(tab.segments)) continue
-      tab.segments = rewrite(tab.segments)
+      const oldId = tab.id as TabId
+      tab.segments = [...to, ...tab.segments.slice(from.length)]
       tab.id = tabIdForSegments(tab.segments)
+      if (draft.activeId === oldId) draft.activeId = tab.id
       if (tab.segments.length === to.length) tab.name = name
+      changes.set(oldId, tabRecord(tab))
     }
-    if (draft.activeId !== null) draft.activeId = renameKey(draft.activeId)
-    draft.filesExpanded = [...new Set(draft.filesExpanded.map(renameKey))]
-    const levels: Record<string, WorkbenchFileLevel | undefined> = {}
-    for (const [key, level] of Object.entries(draft.filesLevels)) {
-      const nextKey = renameKey(key)
-      levels[nextKey] = level === undefined ? undefined : { ...level, segments: rewrite(level.segments) }
-    }
-    draft.filesLevels = levels
-    syncDock(draft)
+    draft.dock = renameDockTabs(draft.dock, changes)
   },
-  /** 删除会带走整棵子树，标签与缓存按同一前缀一起丢弃。 */
+  /** 删除会带走整棵子树，按同一前缀关闭预览。 */
   dropFile: (draft, segments) => {
     const matches = (candidate: readonly string[]): boolean =>
       segments.every((segment, index) => candidate[index] === segment)
     const removed = new Set(draft.tabs.filter(tab => tab.type === 'file' && matches(tab.segments)).map(tab => tab.id))
     for (const id of removed) workbenchActions.closeTab(draft, id)
-    draft.filesExpanded = draft.filesExpanded.filter((key) => {
-      const parsed = parseSegmentsKey(key)
-      return parsed === undefined || !matches(parsed)
-    })
-    const levels: Record<string, WorkbenchFileLevel | undefined> = {}
-    for (const [key, level] of Object.entries(draft.filesLevels)) {
-      const parsed = level?.segments ?? parseSegmentsKey(key)
-      if (parsed !== undefined && matches(parsed)) continue
-      levels[key] = level
-    }
-    draft.filesLevels = levels
-  },
-  setFilesQuery: (draft, query) => { draft.filesQuery = query },
-  toggleFilesExpanded: (draft, key) => {
-    const next = new Set(draft.filesExpanded)
-    if (next.has(key)) next.delete(key)
-    else next.add(key)
-    draft.filesExpanded = [...next]
-  },
-  setFilesLevel: (draft, segments, phase) => {
-    const key = tabIdForSegments(segments)
-    draft.filesLevels = {
-      ...draft.filesLevels,
-      [key]: retainLevel(draft.filesLevels[key], segments, phase),
-    }
-  },
-  setFilesListing: (draft, segments, listing) => {
-    const key = tabIdForSegments(segments)
-    draft.filesLevels = {
-      ...draft.filesLevels,
-      [key]: { phase: 'ready', segments: [...segments], listing },
-    }
   },
 }
 
@@ -604,18 +520,6 @@ export function createRetainedWorkbenchStore(): EngineStoreHandle<RetainedWorkbe
       },
       dropFile: (draft, id: SessionId, segments: readonly string[]) => {
         workbenchActions.dropFile(sessionState(draft, id), segments)
-      },
-      setFilesQuery: (draft, id: SessionId, query: string) => {
-        workbenchActions.setFilesQuery(sessionState(draft, id), query)
-      },
-      toggleFilesExpanded: (draft, id: SessionId, key: string) => {
-        workbenchActions.toggleFilesExpanded(sessionState(draft, id), key)
-      },
-      setFilesLevel: (draft, id: SessionId, segments: readonly string[], phase: 'loading' | 'error') => {
-        workbenchActions.setFilesLevel(sessionState(draft, id), segments, phase)
-      },
-      setFilesListing: (draft, id: SessionId, segments: readonly string[], listing: WorkspaceFilesPayload) => {
-        workbenchActions.setFilesListing(sessionState(draft, id), segments, listing)
       },
     },
   })

@@ -1,0 +1,317 @@
+diff --git a/package.json b/package.json
+index 2c423c3..5c90a48 100644
+--- a/package.json
++++ b/package.json
+@@ -24,2 +24,6 @@
+     },
++    "./coding": {
++      "types": "./src/client/coding.d.ts",
++      "default": "./src/client/coding.ts"
++    },
+     "./src/*": "./src/*",
+diff --git a/src/client/FileNavigator.tsx b/src/client/FileNavigator.tsx
+index 23dc15e..43552bb 100644
+--- a/src/client/FileNavigator.tsx
++++ b/src/client/FileNavigator.tsx
+@@ -17,7 +17,7 @@ import type { FactoryComponentPropsOf, RenderFactorySlot, TranslateNS } from '@d
+ import {
+-  Button, IconCloseOutlineRegular, IconEyeOffOutlineRegular, IconEyeOutlineRegular, IconInfoOutlineRegular, IconSearchOutlineRegular,
++  Button, IconCloseOutlineRegular, Icon, IconSearchOutline16 as IconSearchOutlineRegular,
+   StateDot, Tooltip,
+-} from '@deepseek-ai/dsh-client-ui-primitives/client'
++} from 'coding-client-ui-primitives'
+ import {
+-  fileAddressFor, relativeDirectoryUnder, resolveWorkingDirectory, resolveWorkspacePath,
++  relativeDirectoryUnder, resolveWorkspacePath,
+ } from '@deepseek-ai/dsh-util-workspace-path'
+@@ -134,3 +134,3 @@ function SearchNotes({ result, t }: { result: Extract<FilesSearchResult, { kind:
+               <Button variant="ghost" size="sm" className={css.infoButton} aria-label={t('search.emptyHint.label')} data-files-search-hint>
+-                <IconInfoOutlineRegular size={11} aria-hidden="true" />
++                <Icon name="info" size={12} />
+               </Button>
+@@ -274,18 +274,11 @@ function markedPathOf(
+ export function FileNavigator({
+-  useTabInfo, page, onOpen, sessionId, useSession, useProjection, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
++  info, page, sessionId, useStore, actions, useRowWidth, useSearchPreferences,
+   attach, placeBeside, hold, toggle, scrolled, bodyDrawn, currentDrawn, navigatorDrawn,
+-  setQuery, toggleSearch, retrySearch, setSearchPreferences, searchDrawn, t, renderFactorySlot, useContextMenu,
++  setQuery, toggleSearch, retrySearch, setSearchPreferences, searchDrawn, t, renderFactorySlot,
+ }: FactoryComponentPropsOf<'sidebar.files.navigator'>): ReactNode {
+-  const { tab, panel } = useTabInfo()
+-  const { getTriggerProps } = useContextMenu()
++  const { tab, panel, cwd } = info
+   const paneId = panel.id
+-  // The tree is rooted at the active execution host's directory, or the local working directory.
+-  const execHost = useProjection('workingDirectoryHost') ?? undefined
+-  const projectedCwd = useProjection('workingDirectory')
+-  const sessionCwd = useSession(s => s.cwd)
+-  const hostId = execHost?.id
+-  const cwd = execHost?.cwd ?? resolveWorkingDirectory(projectedCwd, sessionCwd)
++  const hostId = undefined
+   const state = useStore(store => store.byPane[paneId])
+   const rowWidth = useRowWidth(paneId)
+-  const canOpen = useCanOpen(check => check)
+   const open = page || state?.open === true
+@@ -383,3 +376,2 @@ export function FileNavigator({
+     if (tree === undefined) return undefined
+-    const hostField = tree.hostId === undefined ? {} : { hostId: tree.hostId }
+     return {
+@@ -388,9 +380,4 @@ export function FileNavigator({
+       onToggle: (entry: TreeEntry) => { toggle(paneId, parentOf(tree, entry.path), entry.path, tree.expanded) },
+-      onOpen: (entry: TreeEntry) => { onOpen(fileAddressFor(sessionId, tree.root, entry.path, tree.hostId)) },
+-      canOpen: (entry: TreeEntry) => canOpen(fileAddressFor(sessionId, tree.root, entry.path, tree.hostId)),
+-      rowTriggerProps: (entry: TreeEntry, kind: 'file' | 'directory') => getTriggerProps(kind === 'directory'
+-        ? { kind, value: { sessionId, path: entry.path, ...hostField } }
+-        : { kind, value: { sessionId, path: entry.path, paneId, ...hostField } }),
+     }
+-  }, [tree, paneId, sessionId, toggle, canOpen, onOpen, getTriggerProps])
++  }, [tree, paneId, toggle])
+   // The results keep their own expansion; every other gesture acts as on the tree.
+@@ -510,3 +497,3 @@ export function FileNavigator({
+               onClick={() => { setSearchPreferences(cwd, { showHidden: !preferences.showHidden }) }}>
+-              {preferences.showHidden ? <IconEyeOutlineRegular /> : <IconEyeOffOutlineRegular />}
++              {preferences.showHidden ? <Icon name="pointer-shown" /> : <Icon name="pointer-hidden" />}
+             </button>
+diff --git a/src/client/FileTree.tsx b/src/client/FileTree.tsx
+index 361871c..3eeadab 100644
+--- a/src/client/FileTree.tsx
++++ b/src/client/FileTree.tsx
+@@ -10,3 +10,3 @@ import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/c
+ import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
+-import { FileTypeIcon, classifyFileType, IconFolderCloseRegular, IconFolderOpenRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
++import { FileTypeIcon, IconFolderClose16 as IconFolderCloseRegular, IconFolderOpen16 as IconFolderOpenRegular } from 'coding-client-ui-primitives'
+ import type {} from './locales.ts'
+@@ -223,3 +223,3 @@ function Entry({ node, tree }: { node: TreeNode; tree: TreeContext }): ReactNode
+     return (
+-      <li className={css.item} data-files-entry="directory" data-files-path={entry.path}>
++      <li className={css.item} role="treeitem" aria-expanded={expanded} data-files-entry="directory" data-files-path={entry.path}>
+         <div className={clsx(css.row, current && css.current)}>
+@@ -234,3 +234,3 @@ function Entry({ node, tree }: { node: TreeNode; tree: TreeContext }): ReactNode
+         </div>
+-        {expanded && <ul className={css.level}><Level path={entry.path} tree={tree} /></ul>}
++        {expanded && <ul role="group" className={css.level}><Level path={entry.path} tree={tree} /></ul>}
+       </li>
+@@ -241,3 +241,3 @@ function Entry({ node, tree }: { node: TreeNode; tree: TreeContext }): ReactNode
+     return (
+-      <li className={css.item} data-files-entry="file" data-files-path={entry.path}>
++      <li className={css.item} role="treeitem" data-files-entry="file" data-files-path={entry.path}>
+         <div className={clsx(css.row, current && css.current)}>
+@@ -247,3 +247,3 @@ function Entry({ node, tree }: { node: TreeNode; tree: TreeContext }): ReactNode
+             onClick={() => { input.onOpen(entry) }}>
+-            <FileTypeIcon kind={classifyFileType(entry.name)} size={16} className={css.fileIcon} />
++            <FileTypeIcon path={entry.name} size={16} className={css.fileIcon} />
+             {label}
+@@ -258,6 +258,6 @@ function Entry({ node, tree }: { node: TreeNode; tree: TreeContext }): ReactNode
+   return (
+-    <li className={css.item} data-files-entry={kind} data-files-path={entry.path}>
++    <li className={css.item} role="treeitem" data-files-entry={kind} data-files-path={entry.path}>
+       <div className={clsx(css.row, css.inactive)}>
+-        <span className={clsx(css.action, hidden, css.other)} aria-disabled="true" title={tree.t(file ? 'entry.noViewer' : 'entry.other')}>
+-          {file && <FileTypeIcon kind={classifyFileType(entry.name)} size={16} className={css.fileIcon} />}
++        <span className={clsx(css.action, hidden, css.other)} aria-disabled="true" {...input.rowTriggerProps?.(entry, 'other')} title={tree.t(file ? 'entry.noViewer' : 'entry.other')}>
++          {file && <FileTypeIcon path={entry.name} size={16} className={css.fileIcon} />}
+           {label}
+@@ -285,3 +285,3 @@ function Level({ path, tree }: { path: string; tree: TreeContext }): ReactNode {
+     <>
+-      {state?.failure !== undefined && <li className={css.note} data-files-row="failed">{state.failure}</li>}
++      {state?.failure !== undefined && <li className={css.note} data-files-row="failed" role="alert">{state.failure} <button type="button" onClick={tree.input.retry}>{t('reload')}</button></li>}
+       {level.length === 0 && state?.failure === undefined && state?.omitted !== 'unmatched' && (
+@@ -303,4 +303,3 @@ function Level({ path, tree }: { path: string; tree: TreeContext }): ReactNode {
+  */
+-function FileTreeView({ t, useFactorySlot, ...input }: FactoryComponentPropsOf<'sidebar.files.tree'>): ReactNode {
+-  const Accessory = useFactorySlot('accessory', EmptyAccessory)
++function FileTreeView({ t, Accessory = EmptyAccessory, ...input }: FactoryComponentPropsOf<'sidebar.files.tree'>): ReactNode {
+   const levels = useMemo(() => levelsOf(input.entries, input.root), [input.entries, input.root])
+@@ -308,3 +307,3 @@ function FileTreeView({ t, useFactorySlot, ...input }: FactoryComponentPropsOf<'
+   const tree: TreeContext = { levels, expanded, input, t, Accessory }
+-  return <ul className={css.level}><Level path={input.root} tree={tree} /></ul>
++  return <ul role="tree" aria-label={t('guide.title')} className={css.level}><Level path={input.root} tree={tree} /></ul>
+ }
+diff --git a/src/client/FilesBody.tsx b/src/client/FilesBody.tsx
+index 199046c..d9853b7 100644
+--- a/src/client/FilesBody.tsx
++++ b/src/client/FilesBody.tsx
+@@ -9,5 +9,5 @@
+  */
+-import { resolveWorkingDirectory, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
++import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+ import type {} from '@deepseek-ai/dsh-working-directory/types'
+-import { useCallback, useEffect } from 'react'
++import { useEffect } from 'react'
+ import type { ReactNode } from 'react'
+@@ -18,4 +18,5 @@ import type {
+ import {
+-  IconPauseOutlineRegular, IconPlayOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular, PathLabel, Tooltip,
+-} from '@deepseek-ai/dsh-client-ui-primitives/client'
++  IconPauseOutline16 as IconPauseOutlineRegular, IconPlayOutline16 as IconPlayOutlineRegular, IconRefreshOutlineRegular,
++  IconSearchOutline16 as IconSearchOutlineRegular, PathLabel, Tooltip,
++} from 'coding-client-ui-primitives'
+ import type { FilesInjected } from './face.ts'
+@@ -42,11 +43,6 @@ export function FilesBody(props: FilesBodyProps): ReactNode {
+   const {
+-    useTabInfo, sessionId, useSession, useProjection, useStore, actions, refresh, focus, placeBeside, reveal,
+-    setAutoRefresh, renderSlot, renderFactorySlot, t, useContextMenu,
++    info, useStore, actions, refresh, focus, placeBeside, reveal,
++    setAutoRefresh, children, t,
+   } = props
+-  const { tab, panel } = useTabInfo()
+-  const { getTriggerProps } = useContextMenu()
+-  const onOpen = useCallback((address: string): void => {
+-    if (panel.isFloating) tab.actions.openResource(address)
+-    else tab.actions.openResource(address, { paneId: panel.id })
+-  }, [tab.actions, panel.id, panel.isFloating])
++  const { tab, panel, cwd } = info
+   useEffect(
+@@ -55,7 +51,2 @@ export function FilesBody(props: FilesBodyProps): ReactNode {
+   )
+-  const execHost = useProjection('workingDirectoryHost') ?? undefined
+-  const projectedCwd = useProjection('workingDirectory')
+-  const sessionCwd = useSession(s => s.cwd)
+-  const hostId = execHost?.id
+-  const cwd = execHost?.cwd ?? resolveWorkingDirectory(projectedCwd, sessionCwd)
+   // A directory link opens this page at that directory: the pane's tree expands
+@@ -70,3 +61,3 @@ export function FilesBody(props: FilesBodyProps): ReactNode {
+     const tree = store.byPane[panel.id]?.tree
+-    return tree?.root === cwd && tree?.hostId === hostId ? tree?.autoRefresh : undefined
++    return tree?.root === cwd ? tree?.autoRefresh : undefined
+   })
+@@ -83,3 +74,2 @@ export function FilesBody(props: FilesBodyProps): ReactNode {
+   const automatic = autoRefresh ?? true
+-  const navigator = renderFactorySlot('sidebar.files.navigator', { useTabInfo, page: true, onOpen })
+   return (
+@@ -87,4 +77,3 @@ export function FilesBody(props: FilesBodyProps): ReactNode {
+       <div className={css.header}>
+-        <PathLabel path={cwd} className={css.path} data-files-path
+-          {...getTriggerProps({ kind: 'directory', value: { sessionId, path: cwd, ...(hostId === undefined ? {} : { hostId }) } })} />
++        <PathLabel path={props.displayPath ?? cwd} className={css.path} data-files-path />
+         <span hidden>
+@@ -126,7 +115,4 @@ export function FilesBody(props: FilesBodyProps): ReactNode {
+         </Tooltip>
+-        <div className={css.externalActions}>
+-          {renderSlot('sidebar.right.tab.files.actions', { absolutePath: cwd, ...(hostId === undefined ? {} : { hostId }) })}
+-        </div>
+       </div>
+-      <div className={css.content} data-files-content>{navigator}</div>
++      <div className={css.content} data-files-content>{children}</div>
+     </div>
+diff --git a/src/client/FilesTitle.tsx b/src/client/FilesTitle.tsx
+index 5d901ad..abb2e2d 100644
+--- a/src/client/FilesTitle.tsx
++++ b/src/client/FilesTitle.tsx
+@@ -7,3 +7,3 @@
+ import type { ReactNode } from 'react'
+-import { FileTypeIcon } from '@deepseek-ai/dsh-client-ui-primitives/client'
++import { FileTypeIcon } from 'coding-client-ui-primitives'
+ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+@@ -16,4 +16,3 @@ import css from './FilesBody.module.css'
+  */
+-export function FilesTitle({ useTabInfo }: PropsRuntime<'sidebar.right.pane.tab.title'>): ReactNode {
+-  const { tab } = useTabInfo()
++export function FilesTitle({ title }: PropsRuntime<'sidebar.right.pane.tab.title'>): ReactNode {
+   return (
+@@ -21,3 +20,3 @@ export function FilesTitle({ useTabInfo }: PropsRuntime<'sidebar.right.pane.tab.
+       <FileTypeIcon kind="folder" size={16} className={css.titleIcon} />
+-      {tab.title}
++      {title}
+     </>
+diff --git a/src/client/NavigatorToggle.tsx b/src/client/NavigatorToggle.tsx
+index 1d05a01..f6998ab 100644
+--- a/src/client/NavigatorToggle.tsx
++++ b/src/client/NavigatorToggle.tsx
+@@ -7,3 +7,2 @@
+  */
+-import { resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
+ import { useCallback } from 'react'
+@@ -12,3 +11,3 @@ import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/c
+ import type { UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+-import { IconFolderCloseRegular, IconFolderOpenRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
++import { IconFolderClose16 as IconFolderCloseRegular, IconFolderOpen16 as IconFolderOpenRegular, Tooltip } from 'coding-client-ui-primitives'
+ import type { FilesInjected } from './face.ts'
+@@ -42,6 +41,5 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+ export function NavigatorToggle(
+-  { useTabInfo, useSession, useProjection, useStore, actions, toggleDrawn, t }: FactoryComponentPropsOf<'sidebar.files.navigator.toggle'>,
++  { info, useStore, actions, toggleDrawn, t }: FactoryComponentPropsOf<'sidebar.files.navigator.toggle'>,
+ ): ReactNode {
+-  const { panel } = useTabInfo()
+-  const cwd = resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))
++  const { panel, cwd } = info
+   const open = useStore(store => store.byPane[panel.id]?.open) === true
+diff --git a/src/client/SearchSettings.tsx b/src/client/SearchSettings.tsx
+index 3ed3a3a..68b6984 100644
+--- a/src/client/SearchSettings.tsx
++++ b/src/client/SearchSettings.tsx
+@@ -10,4 +10,4 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+ import {
+-  IconCloseOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutlineRegular, Tooltip,
+-} from '@deepseek-ai/dsh-client-ui-primitives/client'
++  IconCloseOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconTrashOutline16 as IconTrashOutlineRegular, Tooltip,
++} from 'coding-client-ui-primitives'
+ import type {} from './locales.ts'
+diff --git a/src/client/coding.d.ts b/src/client/coding.d.ts
+new file mode 100644
+index 0000000..72dc6b4
+--- /dev/null
++++ b/src/client/coding.d.ts
+@@ -0,0 +1,12 @@
++// Coding 用自己的 slot 绑定会话和文件访问，页面、导航器、树与状态逻辑均复用本插件。
++export { FilesBody } from '../../lib/types/client/FilesBody.js'
++export { FilesTitle } from '../../lib/types/client/FilesTitle.js'
++export { FileNavigator } from '../../lib/types/client/FileNavigator.js'
++export { NavigatorToggle } from '../../lib/types/client/NavigatorToggle.js'
++export { FileTree } from '../../lib/types/client/FileTree.js'
++export { filesFace } from '../../lib/types/client/face.js'
++export { createFilesStore, childPath } from '../../lib/types/client/store.js'
++export { createSearchPreferenceBook, SEARCH_PREFERENCES_KEY } from '../../lib/types/client/search-preferences.js'
++export { zh, en } from '../../lib/types/client/locales.js'
++export type { SidebarFilesKey, FilesState, FilesInjected, FileTreeInput, TreeEntry, WorkspaceSearchRequest, WorkspaceSearchAnswer } from '../../lib/types/client/index.js'
++export { FILL_BELOW, FULLSCREEN_QUERY } from '../../lib/types/client/navigator-layout.js'
+diff --git a/src/client/coding.ts b/src/client/coding.ts
+new file mode 100644
+index 0000000..c4f8072
+--- /dev/null
++++ b/src/client/coding.ts
+@@ -0,0 +1,11 @@
++// Coding 用自己的 slot 绑定会话和文件访问，页面、导航器、树与状态逻辑均复用本插件。
++export { FilesBody } from './FilesBody.tsx'
++export { FilesTitle } from './FilesTitle.tsx'
++export { FileNavigator } from './FileNavigator.tsx'
++export { NavigatorToggle } from './NavigatorToggle.tsx'
++export { FileTree } from './FileTree.tsx'
++export { filesFace } from './face.ts'
++export { createFilesStore, childPath } from './store.ts'
++export { createSearchPreferenceBook, SEARCH_PREFERENCES_KEY } from './search-preferences.ts'
++export { zh, en } from './locales.ts'
++export { FILL_BELOW, FULLSCREEN_QUERY } from './navigator-layout.ts'
+diff --git a/src/client/face.ts b/src/client/face.ts
+index 2af3fc4..dc3e356 100644
+--- a/src/client/face.ts
++++ b/src/client/face.ts
+@@ -7,3 +7,3 @@ import type { Context } from '@deepseek-ai/cordis'
+ import type { ClientRemote, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
+-import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
++import { createSnapshotStore, type SnapshotStore } from 'coding-client-runtime/client'
+ import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+@@ -17,3 +17,2 @@ import {
+ import type { WorkspaceFileWatchFrame, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
+-import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
+ import { DirectoryNode } from './directory-node.ts'
+@@ -576,3 +575,3 @@ export function filesFace(
+         // fails only on a defect; the pane reports either rather than wait forever.
+-        settle({ kind: 'failed', query, failure: new RemoteError('gateway/internal', error instanceof Error ? error.message : String(error), {}) })
++        settle({ kind: 'failed', query, failure: { code: 'gateway/internal', message: error instanceof Error ? error.message : String(error) } })
+       })
+@@ -718,4 +717,3 @@ export function filesFace(
+           // face throws it from its own copy of the class, so the marker identifies it, not `instanceof`.
+-          actions.failed(paneId, path, remoteErrorOf(error)
+-            ?? new RemoteError('gateway/internal', error instanceof Error ? error.message : String(error), {}))
++          actions.failed(paneId, path, { code: 'gateway/internal', message: error instanceof Error ? error.message : String(error) })
+         }, signal, kept?.expanded,
+diff --git a/src/client/store.ts b/src/client/store.ts
+index 0c32c52..bb16ad7 100644
+--- a/src/client/store.ts
++++ b/src/client/store.ts
+@@ -5,3 +5,3 @@
+  */
+-import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
++import { defineStore, type EngineStoreHandle } from 'coding-client-runtime/client'
+ import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'

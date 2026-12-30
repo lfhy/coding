@@ -41,6 +41,8 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@deepseek-ai/dsh-api-terminal-controller`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-attachment`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-client-ui-dockkit`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-client-ui-primitives`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-client-ui-sidebar-files`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-client-ui-sidebar-terminal`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-commands`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-compaction`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
@@ -60,6 +62,7 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@deepseek-ai/dsh-typert-protocol`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-user-approval`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@deepseek-ai/dsh-util-values`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
+| [`@deepseek-ai/dsh-util-workspace-path`](https://github.com/deepseek-ai/deepseek-harness) | MIT |
 | [`@douyinfe/semi-icons`](https://github.com/DouyinFE/semi-design) | MIT |
 | [`@earendil-works/pi-ai`](https://github.com/earendil-works/pi) | MIT |
 | [`@joplin/turndown-plugin-gfm`](https://github.com/laurent22/joplin-turndown-plugin-gfm) | MIT |
@@ -94,6 +97,7 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`eventsource-parser`](https://github.com/rexxars/eventsource-parser) | MIT |
 | [`fflate`](https://github.com/101arrowz/fflate) | MIT |
 | [`html-to-image`](https://github.com/bubkoo/html-to-image) | MIT |
+| [`ignore`](https://github.com/git@github.com:kaelzhang/node-ignore) | MIT |
 | [`immer`](https://github.com/immerjs/immer) | MIT |
 | [`ipaddr.js`](https://github.com/whitequark/ipaddr.js) | MIT |
 | [`isomorphic-git`](https://github.com/isomorphic-git/isomorphic-git) | MIT |
@@ -139,6 +143,7 @@ External packages that a workspace package resolves at runtime. The tier covers 
 
 pnpm applies local patches to the following packages at install time, so shipped artifacts carry modified copies; each patch file is the complete record of the modification:
 
+- `@deepseek-ai/dsh-client-ui-sidebar-files@0.4.0-rc.1` — [`patches/@deepseek-ai__dsh-client-ui-sidebar-files@0.4.0-rc.1.patch`](patches/@deepseek-ai__dsh-client-ui-sidebar-files@0.4.0-rc.1.patch)
 - `@deepseek-ai/dsh-api-terminal-controller@0.4.0-rc.1` — [`patches/@deepseek-ai__dsh-api-terminal-controller@0.4.0-rc.1.patch`](patches/@deepseek-ai__dsh-api-terminal-controller@0.4.0-rc.1.patch)
 - `@deepseek-ai/dsh-agent-loop@0.4.0-rc.1` — [`patches/@deepseek-ai__dsh-agent-loop@0.4.0-rc.1.patch`](patches/@deepseek-ai__dsh-agent-loop@0.4.0-rc.1.patch)
 - `@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1` — [`patches/@deepseek-ai__dsh-session-format-v0-to-v1@0.4.0-rc.1.patch`](patches/@deepseek-ai__dsh-session-format-v0-to-v1@0.4.0-rc.1.patch)

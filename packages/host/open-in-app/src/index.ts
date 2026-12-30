@@ -49,6 +49,7 @@ import {
   OPEN_IN_APP_ATTACH_ROUTE,
   OPEN_IN_APP_ENTRY_ACTION_ROUTE,
   OPEN_IN_APP_FILES_ROUTE,
+  OPEN_IN_APP_SEARCH_ROUTE,
   OPEN_IN_APP_ICON_PREFIX,
   OPEN_IN_APP_LOCATE_ROUTE,
   OPEN_IN_APP_MEDIA_ROUTE,
@@ -75,6 +76,7 @@ import {
   parseDeleteRequest,
   parseEntryActionRequest,
   parseFilesRequest,
+  parseSearchRequest,
   parseLocateRequest,
   parseMoveRequest,
   parseReadRequest,
@@ -84,6 +86,7 @@ import {
   readWorkspaceMedia,
   renameWorkspaceEntry,
   saveWorkspaceFile,
+  searchWorkspaceFiles,
   workspaceEntryTarget,
   WorkspaceProtocolError,
 } from './workspace.ts'
@@ -107,6 +110,12 @@ export interface Config {
   readonly previewMaxBytes: number
   /** 单个视频文件允许读入浏览器播放的完整字节数。 */
   readonly mediaMaxBytes: number
+  /** 文件名搜索最多检查的目录项数，超过时返回部分结果。 */
+  readonly searchMaxEntries: number
+  /** 单次文件名搜索最多返回的命中数。 */
+  readonly searchMaxResults: number
+  /** 单次文件名搜索的执行期限，单位为毫秒。 */
+  readonly searchTimeoutMs: number
   /** 本地工作台断线后保留的毫秒数，零表示断线即结束。 */
   readonly terminalReconnectMs: number
   /** 整个 Host 可保留的已断线终端数，达到上限时先回收最早断开的终端。 */
@@ -129,6 +138,9 @@ export const Config: z<Config> = z.object({
   terminalBufferBytes: z.number().step(1).min(65_536).max(8_388_608).default(2_097_152),
   previewMaxBytes: z.number().step(1).min(1).max(32 * 1024 * 1024).default(2 * 1024 * 1024),
   mediaMaxBytes: z.number().step(1).min(1).max(2048 * 1024 * 1024).default(512 * 1024 * 1024),
+  searchMaxEntries: z.number().step(1).min(1).max(1_000_000).default(100_000),
+  searchMaxResults: z.number().step(1).min(1).max(2_000).default(512),
+  searchTimeoutMs: z.number().step(1).min(1).max(600_000).default(30_000),
 })
 
 /** 本模块消费的最小 connection 信任接口。 */
@@ -485,6 +497,39 @@ export function apply(ctx: Context, config: Config): void {
       }
     },
   }), `open-in-app: POST ${OPEN_IN_APP_FILES_ROUTE}`)
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: OPEN_IN_APP_SEARCH_ROUTE,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const raw = await acceptedJson(req, res)
+      if (raw === undefined) return
+      const body = parseSearchRequest(raw)
+      if (!body) {
+        sendJson(res, 400, { code: 'bad-request', message: 'invalid session workspace file search' })
+        return
+      }
+      const request = new AbortController()
+      const cancel = () => { request.abort() }
+      res.once('close', cancel)
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(config.searchTimeoutMs)])
+      try {
+        const result = await searchWorkspaceFiles(ctx, body, config, signal)
+        if (!request.signal.aborted) sendJson(res, 200, result)
+      } catch (error) {
+        if (request.signal.aborted) return
+        if (signal.aborted) sendJson(res, 504, { code: 'search-timeout', message: 'workspace file search timed out' })
+        else sendWorkspaceError(res, error)
+      } finally {
+        res.removeListener('close', cancel)
+      }
+    },
+  }), `open-in-app: POST ${OPEN_IN_APP_SEARCH_ROUTE}`)
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',

@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { useEffect } from 'react'
+import { useEffect, type ComponentProps } from 'react'
+import { createFilesStore, createSearchPreferenceBook } from '@deepseek-ai/dsh-client-ui-sidebar-files/coding'
+import { createSnapshotStore } from 'coding-client-runtime/client'
+import { createFileSource, type FileStore } from '../src/client/sidebar-files.ts'
+import { WorkspaceFiles, formatBytes } from '../src/client/WorkspaceFiles.tsx'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IconBrowseOutline16 } from 'coding-client-ui-primitives'
 import { bindSnapshotSelector, makeTranslate } from 'coding-client-test-runtime'
@@ -10,8 +14,6 @@ import { createWorkbenchStore, createRetainedWorkbenchStore, type WorkbenchExter
 import type { SidebarRightTabDefinition } from '../src/client/sidebar-tab-registry.ts'
 import type { SidebarRightTabOwnerProps } from '../src/client/sidebar-tab-contract.ts'
 import {
-  formatBytes,
-  sortTreeEntries,
   WorkspaceWorkbench,
   type WorkspaceWorkbenchProps,
 } from '../src/client/WorkspaceWorkbench.tsx'
@@ -32,6 +34,10 @@ import type { WorkspaceFileEntry, WorkspaceEntryAction, WorkspaceEntryActionResu
 
 const browserScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe(): void {}
+    disconnect(): void {}
+  })
   Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
 })
 afterEach(() => {
@@ -86,7 +92,8 @@ function bench(over: {
     actions: Object.fromEntries(Object.entries(rootInstance.actions)
       .map(([key, action]) => [key, (...args: never[]) => { action(SESSION as never, ...args) }])) as ReturnType<ReturnType<typeof createWorkbenchStore>['create']>['actions'],
   }
-  if (over.initialView !== undefined) instance.actions.setView(over.initialView)
+  if (over.initialView === 'files') instance.actions.openFileManager()
+  else if (over.initialView !== undefined) instance.actions.setView(over.initialView)
   const closeWorkbench = vi.fn()
   const toggleWorkbenchFullscreen = vi.fn()
   const toggleBottom = vi.fn()
@@ -121,6 +128,24 @@ function bench(over: {
     ok: true, value: { type: 'file' },
   })))
   const gitHistory = vi.fn(over.gitHistory ?? (async () => null))
+  const searchFiles = vi.fn(async () => ({
+    matches: [{ name: 'note.txt', type: 'file' as const, segments: ['note.txt'] }], incomplete: false, truncated: false,
+  }))
+  const files: FileStore = createFilesStore()
+  const store = files.create(SESSION)
+  const signal = new AbortController().signal
+  const source = createFileSource(SESSION, store, {
+    listFiles: (_id, segments, signal) => listFiles(segments, signal), searchFiles,
+  }, createSearchPreferenceBook(createSnapshotStore<unknown>({})), () => ({
+    signal, actions: { bindCommands: () => () => {}, close: vi.fn(), openResource: vi.fn(), openTab: vi.fn() },
+  }))
+  const renderFiles = (owner: object) => <WorkspaceFiles {...{
+    ...source, ...owner, t, sessionId: SESSION, actions: store.actions, useStore: bindSnapshotSelector(store),
+    useSessions: (select: (value: object) => unknown) => select({ byId: { [SESSION]: { cwd: '/workspace' } } }),
+    useDisplayPath: bindSnapshotSelector(source.hooks.displayPath),
+    useRowWidth: (key: string) => bindSnapshotSelector(source.keyedHooks.rowWidth(key))(value => value),
+    useSearchPreferences: (key: string) => bindSnapshotSelector(source.keyedHooks.searchPreferences(key))(value => value),
+  } as unknown as ComponentProps<typeof WorkspaceFiles>} />
   const props = {
     sessionId: SESSION,
     shown: over.shown ?? true,
@@ -142,8 +167,8 @@ function bench(over: {
     useSessions: (selector: (state: { ids: readonly SessionId[]; current: SessionId }) => unknown) =>
       selector({ ids: [SESSION], current: SESSION }),
     renderSlot: (key: string, owner: object, opts?: { fallback: React.ReactNode }) =>
-      key === 'sidebar.right.tab.guide.entry' ? opts?.fallback : renderSlot(key, owner, opts),
-    listFiles: (_sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => listFiles(segments, signal),
+      key === 'workbench.files' ? renderFiles(owner)
+        : key === 'sidebar.right.tab.guide.entry' ? opts?.fallback : renderSlot(key, owner, opts),
     readFile: (_sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => readFile(segments, signal),
     readMedia: (_sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => readMedia(segments, signal),
     entryAction: (_sessionId: SessionId, segments: readonly string[], action: WorkspaceEntryAction,
@@ -157,19 +182,12 @@ function bench(over: {
     t,
   } as unknown as WorkspaceWorkbenchProps
   return { instance, rootInstance, props, closeWorkbench, openSidebarTab, openCreatedSidebarTab, renderSlot,
-    toggleWorkbenchFullscreen, toggleBottom, listFiles, readFile, readMedia, entryAction, renameEntry,
+    toggleWorkbenchFullscreen, toggleBottom, listFiles, searchFiles, readFile, readMedia, entryAction, renameEntry,
     removeEntry, gitHistory }
 }
 
 describe('workspace workbench helpers', () => {
-  it('sorts directories first and formats every size band', () => {
-    const entries: WorkspaceFileEntry[] = [
-      { name: 'z.ts', type: 'file', segments: ['z.ts'] },
-      { name: 'beta', type: 'directory', segments: ['beta'] },
-      { name: 'alpha', type: 'directory', segments: ['alpha'] },
-      { name: 'a.ts', type: 'file', segments: ['a.ts'] },
-    ]
-    expect(sortTreeEntries(entries).map(entry => entry.name)).toEqual(['alpha', 'beta', 'a.ts', 'z.ts'])
+  it('按文件大小显示适合的单位', () => {
     expect([
       formatBytes(undefined), formatBytes(42), formatBytes(2 * 1024), formatBytes(20 * 1024),
       formatBytes(2 * 1024 * 1024), formatBytes(20 * 1024 * 1024),
@@ -368,8 +386,7 @@ describe('WorkspaceWorkbench shell', () => {
     const topbar = screen.getByRole('region', { name: zh['workbench.label'] })
       .querySelector('header') as HTMLElement
     expect(topbar.hasAttribute('data-window-drag-region')).toBe(true)
-    expect(within(topbar).getAllByRole('button')
-      .filter(button => !button.classList.contains('tabSelect') && !button.classList.contains('tabClose')))
+    expect(within(topbar).getAllByRole('button').filter(button => !button.closest('[role="tablist"]')))
       .toHaveLength(6)
     expect(within(topbar).getByRole('button', { name: zh['dock.split'] })).toBeDefined()
   })
@@ -755,89 +772,45 @@ describe('WorkspaceWorkbench shell', () => {
     expect(screen.queryByRole('tab', { name: zh['tabs.new'] })).toBeNull()
   })
 
-  it('窄屏预览独占内容，返回文件管理器仍保留目录筛选与展开', async () => {
-    let resize: ResizeObserverCallback | undefined
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: ResizeObserverCallback) { resize = callback }
-      observe(): void {}
-      disconnect(): void {}
-    })
-    const b = bench({ listFiles: async segments => segments.length === 0
-      ? listing('/workspace', [
-        { name: 'src', type: 'directory', segments: ['src'] },
-        { name: 'note.txt', type: 'file', segments: ['note.txt'] },
-      ])
-      : listing('/workspace/src', [
-        { name: 'nested.txt', type: 'file', segments: ['src', 'nested.txt'] },
-      ]) })
-    const mounted = render(<WorkspaceWorkbench {...b.props} />)
-    fireEvent.click(screen.getByRole('button', { name: zh['workbench.menu.files'] }))
-    act(() => { resize?.([], {} as ResizeObserver) })
-    act(() => {
-      resize?.([{ contentRect: { width: 0 } } as ResizeObserverEntry], {} as ResizeObserver)
-    })
-    expect(screen.getByRole('region', { name: zh['workbench.label'] }).hasAttribute('data-narrow')).toBe(false)
-    act(() => {
-      resize?.([{ contentRect: { width: 440 } } as ResizeObserverEntry], {} as ResizeObserver)
-    })
-    const region = screen.getByRole('region', { name: zh['workbench.label'] })
-    expect(region.getAttribute('data-narrow')).toBe('true')
-    const tree = screen.getByRole('complementary', { name: zh['files.label'] }).parentElement as HTMLElement
-    expect(tree.hidden).toBe(false)
+  it('从预览返回文件页时保留展开位置，点击标题栏按钮能暂时显示和收起目录', async () => {
+    const b = bench({ initialView: 'files', listFiles: async segments => segments.length === 0
+      ? listing('/workspace', [{ name: 'src', type: 'directory', segments: ['src'] }])
+      : listing('/workspace/src', [{ name: 'main.ts', type: 'file', segments: ['src', 'main.ts'] }]) })
+    render(<WorkspaceWorkbench {...b.props} />)
     const manager = screen.getByRole('tab', { name: zh['files.tab'] })
-    expect(manager.getAttribute('aria-selected')).toBe('true')
-    const managerId = manager.getAttribute('aria-controls')
-    expect(managerId).not.toBeNull()
-    const managerPanels = () => mounted.container.querySelectorAll(`[id="${managerId}"][role="tabpanel"]`)
-    expect(managerPanels()).toHaveLength(1)
-    expect(managerPanels()[0]?.hasAttribute('hidden')).toBe(false)
-    expect(managerPanels()[0]?.querySelector('[role="tree"]')).not.toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: 'src' }))
-    await screen.findByRole('button', { name: 'nested.txt' })
-    const filter = screen.getByRole('searchbox', { name: zh['files.filter'] })
-    fireEvent.change(filter, { target: { value: 'note' } })
-    fireEvent.click(await screen.findByRole('button', { name: 'note.txt' }))
-    expect(screen.getByRole('tab', { name: 'note.txt' }).getAttribute('aria-selected')).toBe('true')
-    expect(tree.hidden).toBe(true)
-    expect(managerPanels()).toHaveLength(1)
-    expect(managerPanels()[0]?.hasAttribute('hidden')).toBe(true)
-    expect(screen.queryByRole('button', { name: /文件侧栏/ })).toBeNull()
-    expect(b.instance.getSnapshot().filesExpanded).toContain(JSON.stringify(['src']))
+    fireEvent.click(await screen.findByRole('button', { name: 'main.ts' }))
+    expect(screen.queryByRole('tree')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: zh['navigator.show'] }))
+    const search = screen.getByRole('searchbox')
+    expect(await screen.findByRole('button', { name: 'main.ts' })).toBeDefined()
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect(screen.queryByRole('tree')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: zh['navigator.show'] }))
     fireEvent.click(manager)
-    expect(tree.hidden).toBe(false)
-    expect(managerPanels()).toHaveLength(1)
-    expect(managerPanels()[0]?.hasAttribute('hidden')).toBe(false)
-    expect(filter).toHaveProperty('value', 'note')
-    fireEvent.change(filter, { target: { value: '' } })
-    expect(screen.getByRole('button', { name: 'nested.txt' })).toBeDefined()
-    fireEvent.click(screen.getByRole('tab', { name: 'note.txt' }))
-    expect(tree.hidden).toBe(true)
-    act(() => {
-      resize?.([{ contentRect: { width: 800 } } as ResizeObserverEntry], {} as ResizeObserver)
-    })
-    expect(region.hasAttribute('data-narrow')).toBe(false)
-    expect(tree.hidden).toBe(false)
-    expect(managerPanels()).toHaveLength(1)
-    expect(managerPanels()[0]?.hasAttribute('hidden')).toBe(true)
-    expect(screen.queryByRole('button', { name: /文件侧栏/ })).toBeNull()
+    expect(await screen.findByRole('button', { name: 'main.ts' })).toBeDefined()
+    expect(document.getElementById(manager.getAttribute('aria-controls')!)?.contains(screen.getByRole('tree'))).toBe(true)
   })
 
-  it('工作台隐藏后保留目录与筛选状态，恢复时不重复读取', async () => {
+  it('工作区搜索由 Host 执行，收起再打开时保留当前分栏的查询', async () => {
     const b = bench({ initialView: 'files' })
     const mounted = render(<WorkspaceWorkbench {...b.props} />)
-    await screen.findByText(zh['files.empty'])
-    expect(mounted.container.querySelector('aside')?.hidden).toBe(false)
-    act(() => { b.instance.actions.setFilesQuery('kept') })
+    await screen.findByText(zh.empty)
+    fireEvent.click(screen.getByRole('button', { name: zh['search.placeholder'] }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'note' } })
+    await screen.findByRole('button', { name: 'note.txt' })
+    expect(b.searchFiles).toHaveBeenCalledWith(SESSION, expect.objectContaining({
+      query: 'note', includeHidden: false, respectGitignore: true,
+    }), expect.any(AbortSignal))
     mounted.rerender(<WorkspaceWorkbench {...b.props} shown={false} />)
-    expect(mounted.container.querySelector('section')?.hidden).toBe(true)
-    expect(b.instance.getSnapshot()).toMatchObject({ filesQuery: 'kept' })
+    expect(screen.queryByRole('tree')).toBeNull()
     mounted.rerender(<WorkspaceWorkbench {...b.props} shown />)
-    await waitFor(() => { expect(mounted.container.querySelector('aside')?.hidden).toBe(false) })
-
-    expect(b.listFiles).toHaveBeenCalledExactlyOnceWith([], expect.any(AbortSignal))
+    expect(screen.getByRole('searchbox')).toHaveProperty('value', 'note')
+    fireEvent.click(screen.getByRole('button', { name: zh['search.clear'] }))
+    await screen.findByText(zh.empty)
   })
 
-  it('lazily expands provider segments, filters files, refreshes, and opens a tab', async () => {
+  it('按 provider 返回的段链展开目录、预览和刷新', async () => {
     const listFiles = vi.fn(async (segments: readonly string[]) => segments.length === 0
       ? listing('/remote/project', [
         { name: 'README.md', type: 'file', size: 1_536, segments: ['opaque-root', 'README.md'] },
@@ -859,15 +832,9 @@ describe('WorkspaceWorkbench shell', () => {
     await screen.findByRole('button', { name: 'src' })
     const tree = screen.getByRole('tree', { name: zh['files.label'] })
     const rows = within(tree).getAllByRole('button')
-    expect(rows.map(row => row.textContent).slice(0, 3)).toEqual(['src', 'alpha.txt', 'README.md1.5 KiB'])
-    expect(screen.getByText(zh['files.truncated'])).toBeDefined()
-
-    const filter = screen.getByRole('searchbox', { name: zh['files.filter'] })
-    fireEvent.change(filter, { target: { value: 'read' } })
-    expect(screen.queryByRole('button', { name: /alpha\.txt/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /README\.md/ })).toBeDefined()
-    fireEvent.change(filter, { target: { value: '' } })
-
+    expect(rows.map(row => row.textContent).slice(0, 3)).toEqual(['src', 'alpha.txt', 'README.md'])
+    expect(within(tree).getByText('1.5 KiB')).toBeDefined()
+    expect(screen.getByText(zh.truncated)).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'src' }))
     const child = await screen.findByRole('button', { name: /main\.ts/ })
     expect(listFiles).toHaveBeenLastCalledWith(['opaque-root', 'src'], expect.any(AbortSignal))
@@ -880,17 +847,11 @@ describe('WorkspaceWorkbench shell', () => {
       ['opaque-root', 'src', 'main.ts'], expect.any(AbortSignal),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'src' }))
-    fireEvent.click(screen.getByRole('button', { name: 'src' }))
-    expect(listFiles).toHaveBeenCalledTimes(2)
     fireEvent.click(screen.getByRole('button', { name: zh['tabs.close'].replace('{name}', 'main.ts') }))
-    expect(screen.getByRole('navigation', { name: zh['workbench.menu.label'] })).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: zh['workbench.menu.files'] }))
-    expect(await screen.findByText(zh['workbench.empty.detail'])).toBeDefined()
-
+    expect(screen.getByRole('tab', { name: zh['files.tab'], selected: true })).toBeDefined()
+    await screen.findByRole('button', { name: 'src' })
     const calls = listFiles.mock.calls.length
-    fireEvent.click(screen.getByRole('button', { name: zh['preview.refresh'] }))
-    expect(screen.getByText(zh['files.loading'])).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: zh.reload }))
     await waitFor(() => { expect(listFiles.mock.calls.length).toBeGreaterThan(calls) })
   })
 
@@ -974,8 +935,8 @@ describe('WorkspaceWorkbench shell', () => {
       .mockResolvedValueOnce({ path: '/w/bad.txt', content: { kind: 'text', text: 'recovered' } })
     const b = bench({ listFiles, readFile, initialView: 'files' })
     render(<WorkspaceWorkbench {...b.props} />)
-    expect((await screen.findByRole('alert')).textContent).toContain(zh['files.error'])
-    fireEvent.click(screen.getByRole('button', { name: zh['files.retry'] }))
+    expect((await screen.findByRole('alert')).textContent).toContain('offline')
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: zh.reload }))
     fireEvent.click(await screen.findByRole('button', { name: /bad\.txt/ }))
     expect((await screen.findByRole('alert')).textContent).toContain(zh['preview.error'])
     fireEvent.click(screen.getByRole('button', { name: zh['preview.retry'] }))
@@ -1002,9 +963,10 @@ describe('WorkspaceWorkbench shell', () => {
     b.instance.actions.openFile({ name: 'resolve.txt', segments: ['resolve.txt'] })
     b.instance.actions.openFile({ name: 'reject.txt', segments: ['reject.txt'] })
     const mounted = render(<WorkspaceWorkbench {...b.props} />)
+    fireEvent.click(screen.getByRole('tab', { name: zh['files.tab'] }))
     await waitFor(() => { expect(signals).toHaveLength(3) })
     mounted.unmount()
-    expect(signals.every(signal => signal.aborted)).toBe(true)
+    await waitFor(() => { expect(signals.every(signal => signal.aborted)).toBe(true) })
     rejectList(new Error('late list failure'))
     reads[0]?.resolve({ path: '/resolve.txt', version: 'v1', content: { kind: 'text', text: 'late' } })
     reads[1]?.reject(new Error('late read failure'))
@@ -1012,7 +974,7 @@ describe('WorkspaceWorkbench shell', () => {
     await Promise.resolve()
   })
 
-  it('supersedes an in-flight refresh of the same provider segment key', async () => {
+  it('同一目录的刷新合并排队，最终显示后一次读取', async () => {
     const requests: Array<{
       signal: AbortSignal | undefined
       resolve: (value: WorkspaceFilesPayload) => void
@@ -1022,10 +984,10 @@ describe('WorkspaceWorkbench shell', () => {
     })
     render(<WorkspaceWorkbench {...b.props} />)
     await waitFor(() => { expect(requests).toHaveLength(1) })
-    fireEvent.click(screen.getByRole('button', { name: zh['preview.refresh'] }))
-    await waitFor(() => { expect(requests).toHaveLength(2) })
-    expect(requests[0]?.signal?.aborted).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: zh.reload }))
+    expect(requests).toHaveLength(1)
     requests[0]?.resolve(listing('/stale', []))
+    await waitFor(() => { expect(requests).toHaveLength(2) })
     requests[1]?.resolve(listing('/fresh', [
       { name: 'fresh.txt', type: 'file', segments: ['fresh.txt'] },
     ]))
@@ -1090,11 +1052,12 @@ describe('WorkspaceWorkbench shell', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.open'] }))
     await waitFor(() => { expect(b.readFile).toHaveBeenCalledWith(['clip.mp4'], expect.any(AbortSignal)) })
 
-    const folder = screen.getByRole('button', { name: 'src' })
+    fireEvent.click(screen.getByRole('tab', { name: zh['files.tab'] }))
+    const folder = await screen.findByRole('button', { name: 'src' })
     fireEvent.contextMenu(folder)
     fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.open'] }))
     await waitFor(() => {
-      expect(b.instance.getSnapshot().filesExpanded).toContain(JSON.stringify(['src']))
+      expect(folder.getAttribute('aria-expanded')).toBe('true')
     })
   })
 
@@ -1105,9 +1068,10 @@ describe('WorkspaceWorkbench shell', () => {
       ]),
     })
     render(<WorkspaceWorkbench {...b.props} />)
-    fireEvent.click(await within(screen.getByRole('tree', { name: zh['files.label'] }))
+    fireEvent.click(await within(await screen.findByRole('tree', { name: zh['files.label'] }))
       .findByRole('button', { name: /old\.txt/ }))
     await screen.findByRole('tab', { name: 'old.txt' })
+    fireEvent.click(screen.getByRole('tab', { name: zh['files.tab'] }))
 
     fireEvent.contextMenu(within(screen.getByRole('tree', { name: zh['files.label'] }))
       .getByRole('button', { name: /old\.txt/ }))
@@ -1118,8 +1082,7 @@ describe('WorkspaceWorkbench shell', () => {
 
     await waitFor(() => { expect(b.renameEntry.mock.calls[0]?.slice(0, 2)).toEqual([['old.txt'], 'new.txt']) })
     expect(await screen.findByText(zh['files.action.renamed'].replace('{name}', 'new.txt'))).toBeDefined()
-    // 父目录重读一次，标签 identity 跟着新段链走。
-    await waitFor(() => { expect(b.listFiles).toHaveBeenCalledTimes(2) })
+    await waitFor(() => { expect(b.listFiles.mock.calls.length).toBeGreaterThanOrEqual(3) })
     await waitFor(() => { expect(screen.getByRole('tab', { name: 'new.txt' })).toBeDefined() })
   })
 
@@ -1129,7 +1092,7 @@ describe('WorkspaceWorkbench shell', () => {
       renameEntry: async () => ({ ok: false, error: { status: 409, code: 'file-conflict' } }),
     })
     render(<WorkspaceWorkbench {...b.props} />)
-    fireEvent.contextMenu(await within(screen.getByRole('tree', { name: zh['files.label'] }))
+    fireEvent.contextMenu(await within(await screen.findByRole('tree', { name: zh['files.label'] }))
       .findByRole('button', { name: /a\.txt/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: zh['files.menu.rename'] }))
     fireEvent.change(await screen.findByRole('textbox', { name: zh['files.rename.label'] }),
@@ -1150,6 +1113,7 @@ describe('WorkspaceWorkbench shell', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'src' }))
     fireEvent.click(await screen.findByRole('button', { name: /main\.ts/ }))
     await screen.findByRole('tab', { name: /main\.ts/ })
+    fireEvent.click(screen.getByRole('tab', { name: zh['files.tab'] }))
 
     const tree = screen.getByRole('tree', { name: zh['files.label'] })
     fireEvent.contextMenu(within(tree).getByRole('button', { name: 'src' }))

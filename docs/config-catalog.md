@@ -1154,6 +1154,12 @@ export interface Config {
   readonly previewMaxBytes: number
   /** 单个视频文件允许读入浏览器播放的完整字节数。 */
   readonly mediaMaxBytes: number
+  /** 文件名搜索最多检查的目录项数，超过时返回部分结果。 */
+  readonly searchMaxEntries: number
+  /** 单次文件名搜索最多返回的命中数。 */
+  readonly searchMaxResults: number
+  /** 单次文件名搜索的执行期限，单位为毫秒。 */
+  readonly searchTimeoutMs: number
   /** 本地工作台断线后保留的毫秒数，零表示断线即结束。 */
   readonly terminalReconnectMs: number
   /** 整个 Host 可保留的已断线终端数，达到上限时先回收最早断开的终端。 */
@@ -1165,7 +1171,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/host/open-in-app/src/index.ts:99`](../packages/host/open-in-app/src/index.ts)
+Source: [`packages/host/open-in-app/src/index.ts:102`](../packages/host/open-in-app/src/index.ts)
 
 <a id="coding-host-webserver"></a>
 

@@ -1,5 +1,7 @@
 /** `open-in-app` 命名空间词典。 */
 
+import { zh as filesZh, en as filesEn } from '@deepseek-ai/dsh-client-ui-sidebar-files/coding'
+
 /** 本插件拥有的词典命名空间。 */
 export const NS = 'open-in-app'
 
@@ -18,6 +20,7 @@ const PRODUCT_NAMES = {
 
 /** 简体中文词典，也是 key 集合的来源。 */
 export const zh = {
+  ...filesZh,
   'open.title': '在 {app} 中打开工作目录',
   'open.tooltip': '在本地打开',
   'open.error': '打开失败',
@@ -135,6 +138,7 @@ export const zh = {
 
 /** 与中文来源保持相同 key 的英文词典。 */
 export const en: Record<OpenInAppKey, string> = {
+  ...filesEn,
   'open.title': 'Open workspace in {app}',
   'open.tooltip': 'Open locally',
   'open.error': 'Failed to open',

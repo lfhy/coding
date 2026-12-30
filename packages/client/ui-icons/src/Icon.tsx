@@ -1,5 +1,6 @@
 /** 用产品语义名称选择图标，隔离具体图标库和旋转规则。 */
 import SemiSidebar from '@douyinfe/semi-icons/lib/es/icons/IconSidebar'
+import SemiInfoCircle from '@douyinfe/semi-icons/lib/es/icons/IconInfoCircle'
 import SemiTerminal from '@douyinfe/semi-icons/lib/es/icons/IconTerminal'
 import SemiImageStroked from '@douyinfe/semi-icons/lib/es/icons/IconImageStroked'
 import SemiLightningStroked from '@douyinfe/semi-icons/lib/es/icons/IconLightningStroked'
@@ -57,7 +58,7 @@ export type FormatIconName = 'format-bold' | 'format-italic' | 'format-underline
   | 'format-table'
 
 /** 消费方使用的图标含义，不暴露第三方库中的组件名。 */
-export type IconName = 'sidebar' | 'files-panel' | 'bottom-panel' | 'terminal-menu' | 'remote-host'
+export type IconName = 'sidebar' | 'files-panel' | 'bottom-panel' | 'terminal-menu' | 'remote-host' | 'info'
   | 'model-vision' | 'model-reasoning' | 'model-fast' | 'model-fast-active' | 'model-infinity' | 'model-reset'
   | 'open-window' | 'favorite' | 'ppt-workbench' | 'undo' | 'redo'
   | 'drag-handle' | 'home' | 'conversation' | 'recent' | 'file' | 'file-slides' | 'file-mindmap' | 'file-flowchart'
@@ -107,6 +108,9 @@ export interface SemanticIconProps extends IconProps {
  * @returns 隐藏于无障碍树的语义图标。
  */
 export function Icon({ name, size = 16, className }: SemanticIconProps) {
+  if (name === 'info') {
+    return <SemiInfoCircle size="inherit" style={{ fontSize: size }} className={className} aria-hidden="true" />
+  }
   if (Object.hasOwn(workbenchIcons, name)) {
     const Glyph = workbenchIcons[name as keyof typeof workbenchIcons]
     return <Glyph size={size} className={className} />

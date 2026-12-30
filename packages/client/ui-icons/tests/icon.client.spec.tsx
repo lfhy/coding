@@ -3,12 +3,25 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import {
   AspectRatioGlyph, Icon, IconCloudOutline16, IconOutfitOutline16, IconPanelLeftOutline16, IconTerminalOutline16,
-  IconThinkOutline16,
+  IconThinkOutline16, FileTypeIcon,
 } from '../src/index.ts'
 
 afterEach(cleanup)
 
 describe('语义图标适配', () => {
+  it('官方文件页与标签共用文件夹和按类型区分的文件图标', () => {
+    const view = render(<><FileTypeIcon kind="folder" size={16} /><FileTypeIcon path="work.ts" size={16} />
+      <FileTypeIcon path="readme.md" size={16} /><Icon name="info" size={12} /></>)
+    const icons = [...view.container.querySelectorAll(':scope > svg')]
+    expect(icons).toHaveLength(3)
+    for (const icon of icons) {
+      expect(icon.getAttribute('width')).toBe('16')
+      expect(icon.getAttribute('aria-hidden')).toBe('true')
+    }
+    expect(new Set(icons.map(icon => icon.innerHTML)).size).toBe(3)
+    expect(view.container.querySelector<HTMLElement>('.semi-icon')?.style.fontSize).toBe('12px')
+  })
+
   it.each([
     'format-bold', 'format-italic', 'format-heading', 'format-list', 'format-quote', 'format-insert-image', 'format-table',
     'format-underline', 'format-strike', 'format-align-left', 'format-align-center', 'format-align-right', 'format-align-justify',

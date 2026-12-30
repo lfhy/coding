@@ -224,6 +224,7 @@ describe('open-in-app host routes (real Loader composition)', () => {
     expect((await fetch(`${base}/open-in-app/open`, { method: 'POST' })).status).toBe(403)
     expect((await fetch(`${base}/open-in-app/target`, { method: 'POST' })).status).toBe(403)
     expect((await fetch(`${base}/open-in-app/files`, { method: 'POST' })).status).toBe(403)
+    expect((await fetch(`${base}/open-in-app/search`, { method: 'POST' })).status).toBe(403)
     expect((await fetch(`${base}/open-in-app/locate`, { method: 'POST' })).status).toBe(403)
     expect((await fetch(`${base}/open-in-app/read`, { method: 'POST' })).status).toBe(403)
     expect((await fetch(`${base}/open-in-app/media`, { method: 'POST' })).status).toBe(403)
@@ -328,6 +329,15 @@ describe('open-in-app host routes (real Loader composition)', () => {
       })
 
       const top = await post([])
+      const search = (query: string) => fetch(`${base}/open-in-app/search`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: 'session', query, includeHidden: false, respectGitignore: true, excludedPaths: [] }),
+      })
+      expect((await search('')).status).toBe(400)
+      expect(await (await search('INDEX')).json()).toEqual({
+        matches: [{ name: 'index.ts', type: 'file', segments: ['src', 'index.ts'], size: 6 }],
+        truncated: false, incomplete: false,
+      })
       expect(top.status).toBe(200)
       expect(await top.json()).toMatchObject({
         displayPath: workspace,

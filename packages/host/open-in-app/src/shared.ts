@@ -18,6 +18,9 @@ export const OPEN_IN_APP_OPEN_ROUTE = '/open-in-app/open'
 /** 按 Session 工作区逐层列出目录的 POST 路由。 */
 export const OPEN_IN_APP_FILES_ROUTE = '/open-in-app/files'
 
+/** 从当前会话的工作区根搜索文件名和相对路径。 */
+export const OPEN_IN_APP_SEARCH_ROUTE = '/open-in-app/search'
+
 /** 在 Session 的执行世界中把一条路径解析为工作区段链的 POST 路由。 */
 export const OPEN_IN_APP_LOCATE_ROUTE = '/open-in-app/locate'
 
@@ -110,6 +113,21 @@ export interface OpenInAppFilesPayload {
   readonly displayPath: string
   readonly entries: readonly OpenInAppFileEntry[]
   readonly truncated: boolean
+}
+
+/** 官方文件页发送的搜索条件。排除项是名称或相对路径，不解释为 glob。 */
+export interface WorkspaceSearchOptions {
+  readonly query: string
+  readonly includeHidden: boolean
+  readonly respectGitignore: boolean
+  readonly excludedPaths: readonly string[]
+}
+
+/** 搜索命中保留每个父目录的原始名称，点击后仍走普通的分段文件协议。 */
+export interface WorkspaceSearchPayload {
+  readonly matches: readonly (OpenInAppFileEntry & { readonly segments: readonly string[] })[]
+  readonly truncated: boolean
+  readonly incomplete: boolean
 }
 
 /** 一个工作区文件预览请求；最后一段必须匹配普通文件。 */

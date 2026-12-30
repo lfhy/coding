@@ -9,6 +9,8 @@ import {
   type OpenInAppOpenResult,
   type OpenInAppTargetPayload,
   type OpenInAppTargetRequest,
+  type WorkspaceSearchOptions,
+  type WorkspaceSearchPayload,
 } from 'coding-host-open-in-app/shared'
 import {
   OPEN_IN_APP_ROUTES,
@@ -258,6 +260,34 @@ export class OpenInAppController {
     })
     if (!response.ok) throw new Error(`workspace files failed: HTTP ${String(response.status)}`)
     return filesPayload(await responseRecord(response), pathSegments)
+  }
+
+  /**
+   * 搜索当前会话的整个工作区，命中项只能以 Host 提供的原始段链打开。
+   * @param sessionId 工作区所属会话。
+   * @param options 搜索文字、隐藏项及排除规则。
+   * @param signal 查询被替换或文件页隐藏时取消。
+   * @returns 经过校验的匹配条目与截断信息。
+   */
+  async searchFiles(sessionId: SessionId, options: WorkspaceSearchOptions, signal: AbortSignal): Promise<WorkspaceSearchPayload> {
+    const response = await this.fetcher(new URL(requiredRoute(this.routes.search, 'search route'), hostBase()), {
+      method: 'POST', signal, headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...options, sessionId }),
+    })
+    if (!response.ok) throw new Error(`workspace search failed: HTTP ${String(response.status)}`)
+    const value = await responseRecord(response)
+    if (!Array.isArray(value.matches) || typeof value.truncated !== 'boolean' || typeof value.incomplete !== 'boolean') {
+      throw new Error('open-in-app host returned invalid search results')
+    }
+    const matches = value.matches.map((raw: unknown) => {
+      const entry = record(raw, 'open-in-app host returned an invalid search match')
+      const { segments } = entry
+      if (!Array.isArray(segments) || !segments.length || segments.at(-1) !== entry.name
+        || !segments.every((item): item is string => typeof item === 'string' && item !== '' && item !== '.' && item !== '..'
+          && !item.includes('/') && !item.includes('\0'))) throw new Error('open-in-app host returned an invalid search path')
+      return fileEntry(entry, segments.slice(0, -1))
+    })
+    return { matches, truncated: value.truncated, incomplete: value.incomplete }
   }
 
   /**

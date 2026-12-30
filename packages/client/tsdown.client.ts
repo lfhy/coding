@@ -70,6 +70,9 @@ const VENDORED_LIBRARY = /^@deepseek-ai\/(cosmokit|schemastery)(\/|$)/
 // 右栏仅内联 DockKit 的纯布局算法。UI、运行时和插件入口仍须通过各自的模块边界。
 const DOCK_ENGINE = /^@deepseek-ai\/dsh-client-ui-dockkit\/src\/client\/engine\/(?:initial|operations|planner|tree|geometry|constraints)\.ts$/u
 
+// 工作台内联官方文件插件的源码适配入口，继续通过模块表共享 React、组件库和状态引擎。
+const SIDEBAR_FILES = /^@deepseek-ai\/dsh-(?:client-ui-sidebar-files\/coding|util-workspace-path)$/u
+
 /** Generated descriptor/codec contribution with no shared runtime identity. */
 const GENERATED_REMOTE = /^coding-[a-z0-9]+(?:-[a-z0-9]+)*\/remote$/
 
@@ -486,7 +489,8 @@ function clientConfig(id: string, entry: string): UserConfig {
       resolveId(source: string) {
         if (!source.startsWith('coding-') && !source.startsWith('@deepseek-ai/')) return null
         if (isRequested(source)) return null // requested module-table row: external wins
-        if (VENDORED_LIBRARY.test(source) || (id === 'coding-client-ui-open-in-app' && DOCK_ENGINE.test(source))) return null
+        if (VENDORED_LIBRARY.test(source)) return null
+        if (id === 'coding-client-ui-open-in-app' && (DOCK_ENGINE.test(source) || SIDEBAR_FILES.test(source))) return null
         if (INLINE_SAFE.test(source) || GENERATED_REMOTE.test(source)) return null // wire contribution: inline is the point
         throw new Error(
           `client bundle purity: "${source}" is not in the default client externals or ${id}'s dsh.client.external, an inline-safe wire layer, or a generated /remote contribution — `

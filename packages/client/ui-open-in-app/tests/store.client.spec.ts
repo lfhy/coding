@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionId } from 'coding-session/types'
-import { emptyDock } from '../src/client/dock.ts'
+import { emptyDock, findTabPane, type TabId } from '../src/client/dock.ts'
 import { createRetainedWorkbenchStore, createWorkbenchStore, tabIdForSegments } from '../src/client/store.ts'
 
 describe('file workbench store', () => {
@@ -42,9 +42,6 @@ describe('file workbench store', () => {
       nextTerminalNumber: 1,
       nextLauncherNumber: 1,
       nextExternalNumber: 1,
-      filesQuery: '',
-      filesExpanded: [],
-      filesLevels: {},
       knownExternalAddresses: {},
     })
   })
@@ -62,39 +59,6 @@ describe('file workbench store', () => {
     first.actions.setView('menu')
     first.actions.openFile({ name: 'next.txt', segments: ['next.txt'] })
     expect(first.store.getSnapshot().view).toBe('files')
-  })
-
-  it('keeps file viewing state in the session store', () => {
-    const instance = createWorkbenchStore().create()
-    instance.actions.setFilesQuery('readme')
-    instance.actions.toggleFilesExpanded('root')
-    instance.actions.setFilesLevel(['src'], 'loading')
-    instance.actions.setFilesListing(['src'], {
-      path: '/w/src',
-      entries: [{ name: 'main.ts', type: 'file', size: 1, segments: ['src', 'main.ts'] }],
-      truncated: false,
-    })
-    expect(instance.store.getSnapshot()).toMatchObject({
-      filesQuery: 'readme',
-      filesExpanded: ['root'],
-      filesLevels: {
-        [tabIdForSegments(['src'])]: {
-          phase: 'ready',
-          segments: ['src'],
-          listing: { path: '/w/src' },
-        },
-      },
-    })
-
-    instance.actions.setFilesLevel(['src'], 'error')
-    expect(instance.store.getSnapshot()).toMatchObject({
-      filesLevels: {
-        [tabIdForSegments(['src'])]: {
-          phase: 'error',
-          listing: { path: '/w/src' },
-        },
-      },
-    })
   })
 })
 
@@ -290,44 +254,51 @@ describe('统一工作台标签', () => {
     instance.actions.closeTab('file-manager')
     expect(instance.getSnapshot()).toMatchObject({ view: 'terminal', activeId: 'terminal:1' })
   })
-
 })
 
 describe('文件树改名与删除的标签同步', () => {
-  it('改写在旧段链下的标签、展开键与目录缓存', () => {
+  it('从另一栏改名时保留原栏和浮窗中的预览位置', () => {
+    const store = createWorkbenchStore().create()
+    store.actions.openFile({ name: 'left.txt', segments: ['src', 'left.txt'] })
+    store.actions.openFile({ name: 'float.txt', segments: ['src', 'float.txt'] })
+    store.actions.arrange({ type: 'float', tabId: tabIdForSegments(['src', 'float.txt']) })
+    store.actions.arrange({ type: 'split' })
+    store.actions.openFileManager()
+    const before = store.getSnapshot().dock
+    store.actions.renameFile(['src'], ['lib'], 'lib')
+    const after = store.getSnapshot().dock
+    expect(after.activePaneId).toBe(before.activePaneId)
+    expect(after.floats).toEqual(before.floats)
+    for (const name of ['left.txt', 'float.txt']) {
+      const oldId = tabIdForSegments(['src', name]) as TabId
+      const newId = tabIdForSegments(['lib', name]) as TabId
+      expect(findTabPane(after, newId)).toEqual({ ...findTabPane(before, oldId), tabs: [newId], activeTabId: newId })
+      expect(after.tabs[oldId]).toBeUndefined()
+    }
+  })
+
+  it('改写在旧段链下的标签并保持选中项', () => {
     const instance = createRetainedWorkbenchStore().create()
     const SESSION = 'rename-session' as SessionId
     instance.actions.initSession(SESSION)
     instance.actions.openFile(SESSION, { name: 'main.ts', segments: ['src', 'main.ts'] })
-    instance.actions.setFilesListing(SESSION, ['src'], {
-      path: '/w/src', entries: [], truncated: false,
-    })
-    instance.actions.toggleFilesExpanded(SESSION, tabIdForSegments(['src', 'nested']))
-
     instance.actions.renameFile(SESSION, ['src'], ['lib'], 'lib')
     const state = instance.getSnapshot().sessions[SESSION]!
     expect(state.tabs).toEqual([{ type: 'file', id: tabIdForSegments(['lib', 'main.ts']),
       name: 'main.ts', segments: ['lib', 'main.ts'] }])
     expect(state.activeId).toBe(tabIdForSegments(['lib', 'main.ts']))
-    expect(state.filesExpanded).toEqual([tabIdForSegments(['lib', 'nested'])])
-    expect(Object.keys(state.filesLevels)).toEqual([tabIdForSegments(['lib'])])
-    expect(state.filesLevels[tabIdForSegments(['lib'])]?.segments).toEqual(['lib'])
   })
 
-  it('关闭被删条目及其后代的标签并丢弃对应缓存', () => {
+  it('关闭被删条目及其后代的标签', () => {
     const instance = createRetainedWorkbenchStore().create()
     const SESSION = 'delete-session' as SessionId
     instance.actions.initSession(SESSION)
     instance.actions.openFile(SESSION, { name: 'main.ts', segments: ['src', 'main.ts'] })
     instance.actions.openFile(SESSION, { name: 'keep.ts', segments: ['keep.ts'] })
-    instance.actions.setFilesListing(SESSION, ['src'], { path: '/w/src', entries: [], truncated: false })
-    instance.actions.toggleFilesExpanded(SESSION, tabIdForSegments(['src']))
 
     instance.actions.dropFile(SESSION, ['src'])
     const state = instance.getSnapshot().sessions[SESSION]!
     expect(state.tabs.map(tab => tab.id)).toEqual([tabIdForSegments(['keep.ts'])])
-    expect(state.filesExpanded).toEqual([])
-    expect(Object.keys(state.filesLevels)).toEqual([])
   })
 })
 
@@ -411,7 +382,7 @@ describe('根级保留工作台状态', () => {
     expect(instance.getSnapshot().sessions[secondId]?.tabs).toEqual([{ type: 'file-manager', id: 'file-manager' }])
   })
 
-  it('按 Session 延迟初始化，隔离标签和文件树，并仅释放离开会话列表的状态', () => {
+  it('按 Session 延迟初始化，隔离标签，并仅释放离开会话列表的状态', () => {
     const instance = createRetainedWorkbenchStore().create()
     expect(instance.getSnapshot().sessions).toEqual({})
     instance.actions.initSession(firstId)
@@ -421,18 +392,13 @@ describe('根级保留工作台状态', () => {
     instance.actions.openTerminal(firstId)
     instance.actions.openTerminal(secondId)
     instance.actions.openFile(firstId, { name: 'first.txt', segments: ['first.txt'] })
-    instance.actions.setFilesQuery(firstId, 'first')
-    instance.actions.toggleFilesExpanded(firstId, 'root')
-    instance.actions.setFilesLevel(firstId, [], 'loading')
-    instance.actions.setFilesListing(firstId, [], { path: '/first', entries: [], truncated: false })
     instance.actions.openExternalTab(secondId, { definitionId: 'agent-browser', kind: 'ego-browser:watch',
       name: '浏览器', address: 'sidebar://ego-browser%3Awatch' })
     expect(instance.getSnapshot().sessions[firstId]).toMatchObject({
-      view: 'files', filesQuery: 'first', filesExpanded: ['root'],
-      filesLevels: { '[]': { phase: 'ready', listing: { path: '/first' } } },
+      view: 'files', activeId: tabIdForSegments(['first.txt']),
     })
     expect(instance.getSnapshot().sessions[secondId]).toMatchObject({
-      view: 'external', activeId: 'external:["ego-browser:watch"]', filesQuery: '', filesExpanded: [], filesLevels: {},
+      view: 'external', activeId: 'external:["ego-browser:watch"]',
       tabs: [{ type: 'terminal', id: 'terminal:1', number: 1 }, { type: 'external', kind: 'ego-browser:watch' }],
     })
     instance.actions.activateTab(firstId, 'terminal:1')

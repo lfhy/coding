@@ -2,6 +2,8 @@
   - text: a.txt
   - button "Refresh file":
     - img
+  - button "Show file tree":
+    - img
   - alert:
     - text: This file could not be read
     - button "Read again"

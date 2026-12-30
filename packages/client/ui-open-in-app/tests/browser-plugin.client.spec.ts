@@ -192,11 +192,11 @@ describe('open-in-app browser half', () => {
     await expect(workbenchFace.readFile(SESSION, ['README.md'])).resolves.toEqual({
       path: '/w/README.md', version: 'v1', content: { kind: 'markdown', text: '# Readme' },
     })
-    await expect(workbenchFace.listFiles(SESSION, [])).resolves.toEqual({
+    const workspaceFiles = ctx.get('workspaceFiles') as WorkspaceFilesService
+    await expect(workspaceFiles.list(SESSION, [])).resolves.toEqual({
       path: '/w', entries: [{ name: 'README.md', type: 'file', segments: ['README.md'] }], truncated: false,
     })
-    const workspaceFiles = ctx.get('workspaceFiles') as WorkspaceFilesService
-    await expect(workspaceFiles.list(SESSION, [])).resolves.toMatchObject({ path: '/w' })
+    expect(ctx.slots.entries('workbench.files')).toHaveLength(1)
     await expect(workspaceFiles.read(SESSION, ['README.md'])).resolves.toMatchObject({ version: 'v1' })
     await expect(workspaceFiles.save(SESSION, ['README.md'], 'v1', '# Updated')).resolves.toEqual({
       ok: true, value: { path: '/w/README.md', version: 'v2', operation: 'update' },
@@ -225,6 +225,7 @@ describe('open-in-app browser half', () => {
     expect(toggleWorkbenchBottom).toHaveBeenCalledTimes(1)
     await fiber.dispose()
     expect(ctx.get('chatFileOpener')).toBeUndefined()
+    expect(ctx.slots.entries('workbench.files')).toEqual([])
   })
 
   it('opens remote workspace tool paths through Host locate instead of the local opener', async () => {

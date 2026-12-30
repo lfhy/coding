@@ -71,7 +71,20 @@ minimumReleaseAgeExclude:
   - isomorphic-git@1.44.14
   - '@agentclientprotocol/codex-acp@2.15.0'
 
+# 从固定版本的官方源码编译文件页。上游预构建包把源码需要的库列为开发依赖。
+packageExtensions:
+  '@deepseek-ai/dsh-client-ui-sidebar-files@0.4.0-rc.1':
+    dependencies:
+      '@deepseek-ai/dsh-util-workspace-path': '0.4.0-rc.1'
+      clsx: '^2.1.1'
+  '@deepseek-ai/dsh-client-ui-primitives@0.4.0-rc.1':
+    dependencies:
+      '@deepseek-ai/dsh-util-workspace-path': '0.4.0-rc.1'
+      clsx: '^2.1.1'
+
 patchedDependencies:
+  # 复用官方文件页、导航器、搜索及目录树，改接 Coding 的共享组件、会话和文件协议。
+  '@deepseek-ai/dsh-client-ui-sidebar-files@0.4.0-rc.1': patches/@deepseek-ai__dsh-client-ui-sidebar-files@0.4.0-rc.1.patch
   # 直接使用官方终端进程与屏幕实现，客户端仍走工作台的 WebSocket 协议。
   '@deepseek-ai/dsh-api-terminal-controller@0.4.0-rc.1': patches/@deepseek-ai__dsh-api-terminal-controller@0.4.0-rc.1.patch
   # 暴露官方驱动器并接入 Coding 的请求、工具、ACP 和日志边界，调度与流执行仍由上游拥有。

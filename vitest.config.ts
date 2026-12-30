@@ -19,6 +19,17 @@ const uncoveredLocationsReporter = fileURLToPath(new URL('./scripts/coverage-unc
 // lib/ never loads a second module-singleton copy.
 const pathsPlugin = (): ReturnType<typeof tsconfigPaths> => tsconfigPaths({ projects: ['./tsconfig.base.json'] })
 
+// npm 中的官方文件插件源码不在工作区 tsconfig 覆盖范围内。让它和本地插件共用同一套源码模块。
+const sidebarFilesSource = {
+  name: 'coding-sidebar-files-source',
+  enforce: 'pre' as const,
+  resolveId(source: string, importer?: string) {
+    if (!importer?.includes('/@deepseek-ai/dsh-client-ui-sidebar-files/src/')) return
+    if (source === 'coding-client-runtime/client') return fileURLToPath(new URL('./packages/client/runtime/src/client/index.ts', import.meta.url))
+    if (source === 'coding-client-ui-primitives') return fileURLToPath(new URL('./packages/client/ui-primitives/src/index.ts', import.meta.url))
+  },
+}
+
 const windowsUnsupportedPackages = process.platform === 'win32'
   ? [
       // Bash-requiring suites (a real POSIX shell is unavailable on Windows).
@@ -129,7 +140,7 @@ const processBoundTests = [
 ]
 
 export default defineConfig({
-  plugins: [pathsPlugin(), standardDecoratorPlugin()],
+  plugins: [pathsPlugin(), sidebarFilesSource, standardDecoratorPlugin()],
   resolve: { extensions: resolveExtensions },
   test: {
     setupFiles: ['./scripts/test-invariants.ts'],
@@ -140,7 +151,7 @@ export default defineConfig({
     // Node stability; process-bound suites stay separate for inventory control.
     projects: [
       {
-        plugins: [pathsPlugin(), standardDecoratorPlugin()],
+        plugins: [pathsPlugin(), sidebarFilesSource, standardDecoratorPlugin()],
         resolve: { extensions: resolveExtensions },
         test: {
           name: 'thread-safe',
@@ -159,7 +170,7 @@ export default defineConfig({
         },
       },
       {
-        plugins: [pathsPlugin(), standardDecoratorPlugin()],
+        plugins: [pathsPlugin(), sidebarFilesSource, standardDecoratorPlugin()],
         resolve: { extensions: resolveExtensions },
         test: {
           name: 'process-bound',

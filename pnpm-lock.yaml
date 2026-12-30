@@ -8,9 +8,12 @@ overrides:
   '@deepseek-ai/cosmokit': link:vendor/cosmokit
   '@deepseek-ai/schemastery': link:vendor/schemastery
 
+packageExtensionsChecksum: sha256-azIlg3cALk45TijrjcRRZUjSIRfRSS/yTAYLGDTyjvE=
+
 patchedDependencies:
   '@deepseek-ai/dsh-agent-loop@0.4.0-rc.1': 082ca77f3f9b32bc62953628010e49354e1c5c90474ca367ac0a9abadebd657f
   '@deepseek-ai/dsh-api-terminal-controller@0.4.0-rc.1': d73bec7d70b9c221b79f5460ecb3f13840278c0754396d5bbce2fed500aad1ee
+  '@deepseek-ai/dsh-client-ui-sidebar-files@0.4.0-rc.1': 48ec87128e2363b522de47ce8ec21e6a531169ecc09d037759893c199d0de07b
   '@deepseek-ai/dsh-session-format-v0-to-v1@0.4.0-rc.1': ce93893468d5b920dbef227a5b8b87c48201d7820b903f8f851b374ead9cbeee
   '@earendil-works/pi-ai@0.82.1': c1dca494c10df6e136b2981b276a589d2c1528d16e3e64a55ae024004b2281ed
   node-pty@1.2.0-beta.15: b40ae545608897914bd25fb009c97eeac478c34e8a910298ddcb01b746534bb0
@@ -3021,6 +3024,9 @@ importers:
 
   packages/client/ui-icons:
     dependencies:
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.4.0-rc.1
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
       '@douyinfe/semi-icons':
         specifier: 2.103.0
         version: 2.103.0(react@18.3.1)
@@ -3534,6 +3540,12 @@ importers:
       '@deepseek-ai/dsh-client-ui-dockkit':
         specifier: 0.4.0-rc.1
         version: 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
+      '@deepseek-ai/dsh-client-ui-sidebar-files':
+        specifier: 0.4.0-rc.1
+        version: 0.4.0-rc.1(patch_hash=48ec87128e2363b522de47ce8ec21e6a531169ecc09d037759893c199d0de07b)(@deepseek-ai/cordis@vendor+cordis)
+      '@deepseek-ai/dsh-util-workspace-path':
+        specifier: 0.4.0-rc.1
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
       '@xterm/addon-fit':
         specifier: ^0.11.0
         version: 0.11.0
@@ -3769,6 +3781,9 @@ importers:
 
   packages/client/ui-primitives:
     dependencies:
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: 0.4.0-rc.1
+        version: 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
       '@deepseek-ai/dsh-client-ui-sidebar-terminal':
         specifier: 0.4.0-rc.1
         version: 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
@@ -7290,6 +7305,9 @@ importers:
       coding-subprocess:
         specifier: workspace:^
         version: link:../../subprocess/subprocess
+      ignore:
+        specifier: ^5.3.2
+        version: 5.3.2
       ws:
         specifier: ^8.21.0
         version: 8.21.0
@@ -13061,8 +13079,18 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.0
 
+  '@deepseek-ai/dsh-client-ui-primitives@0.4.0-rc.1':
+    resolution: {integrity: sha512-fKZwl2C+Cc0oigrO0iN5xOP0NcRfneGpQzSXj+CdBDvGXS5CMkHxL4m69YfukWKhZxrFGz2yRisbkBJD4si51w==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.3.0
+
   '@deepseek-ai/dsh-client-ui-sidebar-browser@0.4.0-rc.1':
     resolution: {integrity: sha512-ehWXTz6MLEfvrAMFX2j2RXxS0OgS90f74Pjqk2UvBnjMWNJwLbgwTsmh5TPTJ4tK5MgXED/aXIBYKPH5RuV2+Q==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.3.0
+
+  '@deepseek-ai/dsh-client-ui-sidebar-files@0.4.0-rc.1':
+    resolution: {integrity: sha512-omuI9OFBNtvkb/1Vf2Tpda15RTIjYoMbrpGMCMPN/9Ujkh/RPWysRuiryoHiJUjKwAtSU2FPdUxMsA3TAEon2A==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.0
 
@@ -13252,6 +13280,11 @@ packages:
 
   '@deepseek-ai/dsh-util-values@0.4.0-rc.1':
     resolution: {integrity: sha512-AmfLGAYWV5J0RtfqfByZKjlSVYktrDxvF00W8FjjlJW7aELrmGmBWxSSlXZpN3D1h/ba2y5D3bbCjhV1mZMbaA==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.3.0
+
+  '@deepseek-ai/dsh-util-workspace-path@0.4.0-rc.1':
+    resolution: {integrity: sha512-ZDRp6/3ak7H+0UoZI2pBQMQRJhiR6XSUwWSLMGq1kL3CHZF3vVRe3oU/onRNhcH68RLa17aRTeqyOr72bLBEXg==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.3.0
 
@@ -19466,9 +19499,21 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
 
+  '@deepseek-ai/dsh-client-ui-primitives@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
+    dependencies:
+      '@deepseek-ai/cordis': link:vendor/cordis
+      '@deepseek-ai/dsh-util-workspace-path': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
+      clsx: 2.1.1
+
   '@deepseek-ai/dsh-client-ui-sidebar-browser@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
+
+  '@deepseek-ai/dsh-client-ui-sidebar-files@0.4.0-rc.1(patch_hash=48ec87128e2363b522de47ce8ec21e6a531169ecc09d037759893c199d0de07b)(@deepseek-ai/cordis@vendor+cordis)':
+    dependencies:
+      '@deepseek-ai/cordis': link:vendor/cordis
+      '@deepseek-ai/dsh-util-workspace-path': 0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
+      clsx: 2.1.1
 
   '@deepseek-ai/dsh-client-ui-sidebar-terminal@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
     dependencies:
@@ -19690,6 +19735,10 @@ snapshots:
       rrule: 2.8.1
 
   '@deepseek-ai/dsh-util-values@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
+    dependencies:
+      '@deepseek-ai/cordis': link:vendor/cordis
+
+  '@deepseek-ai/dsh-util-workspace-path@0.4.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
 

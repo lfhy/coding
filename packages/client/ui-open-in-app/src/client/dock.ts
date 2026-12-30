@@ -43,6 +43,31 @@ export function tabRecord(tab: WorkbenchTab): TabRecord {
   return { id, kind, title, contentId }
 }
 
+/**
+ * 改名只替换标签标识，不走关闭再打开。关闭浮窗的唯一标签会销毁宿主，重新打开也会落到当前分栏。
+ * @param layout 当前会话的停靠布局。
+ * @param changes 旧标签标识与改名后的标签记录。
+ * @returns 保留分栏位置、浮窗矩形、顺序和选中项的布局。
+ */
+export function renameDockTabs(layout: LayoutState, changes: ReadonlyMap<TabId, TabRecord>): LayoutState {
+  if (!changes.size) return layout
+  const tabs: Record<TabId, TabRecord> = {}
+  const nodes = { ...layout.nodes }
+  for (const current of Object.values(layout.tabs)) {
+    const record = changes.get(current.id) ?? current
+    tabs[record.id] = record
+  }
+  const rename = (id: TabId) => changes.get(id)?.id ?? id
+  for (const pane of Object.values(nodes)) {
+    if (pane.kind !== 'pane' || !pane.tabs.some(id => changes.has(id))) continue
+    nodes[pane.id] = {
+      ...pane, tabs: pane.tabs.map(rename),
+      activeTabId: pane.activeTabId === undefined ? undefined : rename(pane.activeTabId),
+    }
+  }
+  return { ...layout, tabs, nodes }
+}
+
 function mintFor(draft: WorkbenchState): Mint {
   return ((prefix: string) => `${prefix}${draft.nextDockNumber++}`) as Mint
 }

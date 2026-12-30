@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SlotTestRuntime } from 'coding-client-test-runtime'
 import { LocaleRuntime } from 'coding-client-locale/client'
@@ -100,7 +100,7 @@ async function bench() {
     toggleWorkbenchBottom: vi.fn(), closeWorkbenchBottom: vi.fn(),
     workbench: () => createSnapshotStore({ open: true, fullscreen: false, bottomOpen: true, floating: false }),
   })
-  const first = await runtime.sessions.add({ id: 'workbench-retained-first' })
+  const first = await runtime.sessions.add({ id: 'workbench-retained-first', summary: { cwd: '/workspace' } })
   const second = await runtime.sessions.add({ id: 'workbench-retained-second' }, { current: false })
   await runtime.declare({
     workbench: { kind: 'single', scope: 'root' },
@@ -116,6 +116,36 @@ async function bench() {
 }
 
 describe('root workbench terminal lifetime', () => {
+  it('两个分栏能各自打开文件页并独立展开目录和搜索', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, options: RequestInit) => {
+      if (typeof options.body !== 'string') throw new Error('缺少目录请求体')
+      const { segments } = JSON.parse(options.body) as { segments: string[] }
+      return Response.json({
+        displayPath: '/workspace', truncated: false,
+        entries: segments.length ? [{ name: 'index.ts', type: 'file' }] : [{ name: 'src', type: 'directory' }],
+      })
+    }))
+    const b = await bench()
+    const view = b.workbench.view
+    fireEvent.click(view.getByRole('button', { name: '文件' }))
+    fireEvent.click(await view.findByRole('button', { name: 'src' }))
+    await view.findByRole('button', { name: 'index.ts' })
+    fireEvent.click(view.getByRole('button', { name: '向右分栏' }))
+    fireEvent.click(view.getByRole('button', { name: '文件' }))
+    const panes = view.getAllByRole('tabpanel', { name: '文件管理器' })
+    expect(panes).toHaveLength(2)
+    const left = within(panes[0]!)
+    const right = within(panes[1]!)
+    expect((await right.findByRole('button', { name: 'src' })).getAttribute('aria-expanded')).toBe('false')
+    expect(left.getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(right.getByRole('button', { name: '搜索文件' }))
+    await waitFor(() => { expect(right.getByRole('searchbox')).toBe(document.activeElement) })
+    expect(left.queryByRole('searchbox')).toBeNull()
+    fireEvent.click(view.getAllByRole('button', { name: '关闭 文件管理器' })[1]!)
+    expect(view.getByRole('button', { name: 'index.ts' })).toBeTruthy()
+    expect(view.queryByRole('separator', { name: '调整分栏宽度' })).toBeNull()
+  })
+
   it('removes a completed hidden terminal without changing the selected file manager', async () => {
     const b = await bench()
     fireEvent.click(b.workbench.view.getByRole('button', { name: '终端' }))
@@ -140,12 +170,12 @@ describe('root workbench terminal lifetime', () => {
     vi.stubGlobal('fetch', fetcher)
     const b = await bench()
     fireEvent.click(b.workbench.view.getByRole('button', { name: '文件' }))
-    expect(fetcher).toHaveBeenCalledTimes(1)
+    await waitFor(() => { expect(fetcher).toHaveBeenCalledTimes(1) })
     expect(requests[0]!.signal.aborted).toBe(false)
     await b.runtime.sessions.setCurrent(b.second)
     expect(requests[0]!.signal.aborted).toBe(true)
     await b.runtime.sessions.setCurrent(b.first)
-    expect(fetcher).toHaveBeenCalledTimes(2)
+    await waitFor(() => { expect(fetcher).toHaveBeenCalledTimes(2) })
     expect(requests[1]!.signal.aborted).toBe(false)
     await act(async () => {
       requests[1]!.resolve(new Response(JSON.stringify({
@@ -160,14 +190,21 @@ describe('root workbench terminal lifetime', () => {
     })
     expect(b.workbench.view.queryByRole('button', { name: /stale\.txt/ })).toBeNull()
     fireEvent.click(b.workbench.view.getByRole('button', { name: 'src' }))
-    expect(fetcher).toHaveBeenCalledTimes(3)
+    await waitFor(() => { expect(fetcher).toHaveBeenCalledTimes(3) })
     await b.runtime.sessions.setCurrent(b.second)
     expect(requests[2]!.signal.aborted).toBe(true)
     await b.runtime.sessions.setCurrent(b.first)
-    expect(fetcher).toHaveBeenCalledTimes(4)
+    await waitFor(() => { expect(fetcher).toHaveBeenCalledTimes(4) })
     expect(requests[3]!.signal.aborted).toBe(false)
     await act(async () => {
       requests[3]!.resolve(new Response(JSON.stringify({
+        displayPath: '/workspace', entries: [{ name: 'src', type: 'directory' }], truncated: false,
+      }), { status: 200 }))
+    })
+    // 官方导航器重新显示后先刷新根目录，确认目录仍然存在再恢复展开项。
+    await waitFor(() => { expect(fetcher).toHaveBeenCalledTimes(5) })
+    await act(async () => {
+      requests[4]!.resolve(new Response(JSON.stringify({
         displayPath: '/workspace/src', entries: [{ name: 'index.ts', type: 'file' }], truncated: false,
       }), { status: 200 }))
     })

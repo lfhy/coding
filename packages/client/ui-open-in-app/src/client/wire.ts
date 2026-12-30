@@ -4,6 +4,7 @@ import {
   OPEN_IN_APP_DELETE_ROUTE,
   OPEN_IN_APP_ENTRY_ACTION_ROUTE,
   OPEN_IN_APP_FILES_ROUTE,
+  OPEN_IN_APP_SEARCH_ROUTE,
   OPEN_IN_APP_LOCATE_ROUTE,
   OPEN_IN_APP_MEDIA_ROUTE,
   OPEN_IN_APP_MOVE_ROUTE,
@@ -22,6 +23,7 @@ import type {
 /** 本包所有 Host 请求使用的集中路由表。 */
 export interface OpenInAppRoutes {
   readonly files: string
+  readonly search: string
   readonly locate: string
   readonly readFile: string
   readonly media: string
@@ -36,6 +38,7 @@ export interface OpenInAppRoutes {
 /** 默认值直接来自 Host shared；本包不复制协议路径。 */
 export const OPEN_IN_APP_ROUTES: OpenInAppRoutes = {
   files: OPEN_IN_APP_FILES_ROUTE,
+  search: OPEN_IN_APP_SEARCH_ROUTE,
   locate: OPEN_IN_APP_LOCATE_ROUTE,
   readFile: OPEN_IN_APP_READ_ROUTE,
   media: OPEN_IN_APP_MEDIA_ROUTE,

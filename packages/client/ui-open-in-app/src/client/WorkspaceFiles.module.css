@@ -1,0 +1,18 @@
+.entryField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font: var(--dsw-font-xs-13);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.size {
+  white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .size { display: none; }
+}

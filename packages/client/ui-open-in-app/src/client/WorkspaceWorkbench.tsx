@@ -10,34 +10,25 @@ import {
   type ReactNode,
 } from 'react'
 import clsx from 'clsx'
+import { FilesTitle } from '@deepseek-ai/dsh-client-ui-sidebar-files/coding'
+import type { WorkspaceFilesOwner } from './WorkspaceFiles.tsx'
 import {
-  Button,
-  IconBrowseOutline16,
   GuideArtworkFiles,
   PluginArtworkTerminal,
-  IconChevronRightOutline14,
   IconChevronLeftOutline14,
-  IconEditOutline16,
-  IconFolderClose16,
-  IconFolderOpen16,
   IconFolderOpenOutline16,
   IconCordisPluginOutline14,
   IconBranchOutline16,
   Icon,
+  FileTypeIcon,
+  PathLabel,
   IconRefreshOutline16,
   IconPlusOutline16,
-  IconRightUpOutline16,
-  IconSearchOutline16,
-  IconTrashOutline16,
   CodeBlock,
-  Input,
   MarkdownText,
   Menu,
-  Modal,
-  Toast,
   Tooltip,
 } from 'coding-client-ui-primitives'
-import type { MenuEntry } from 'coding-client-ui-primitives'
 import type {
   InjectFace,
   HostObservable,
@@ -50,13 +41,14 @@ import type { SessionId } from 'coding-session/types'
 import type { GitHistory } from 'coding-host-apiproxy/api'
 import type { BoundActions } from 'coding-client-ui-slots'
 import type {
-  createWorkbenchStore, createRetainedWorkbenchStore, WorkbenchExternalTab, WorkbenchFileTab, WorkbenchState, WorkbenchTab,
+  createWorkbenchStore, createRetainedWorkbenchStore, WorkbenchExternalTab, WorkbenchFileManagerTab, WorkbenchFileTab,
+  WorkbenchState, WorkbenchTab,
 } from './store.ts'
 import type { SidebarRightTabDefinition } from './sidebar-tab-registry.ts'
 import type { SidebarRightTabOwnerProps } from './index.ts'
 import { TerminalPanel } from './TerminalPanel.tsx'
 import { GitHistoryPanel } from './GitHistoryPanel.tsx'
-import { tabIdForSegments, viewForTab } from './store.ts'
+import { viewForTab } from './store.ts'
 import { dockPaneIds, findTabPane, getPane, type PaneId, type PaneNode, type TabId } from './dock.ts'
 import { DockDivider, RetainedContent, WorkbenchPane } from './WorkbenchDock.tsx'
 import { NS } from './locales.ts'
@@ -65,16 +57,13 @@ import type {
   WorkspaceEntryActionResult,
   WorkspaceEntryMutationResult,
   WorkspaceEntryRemovalResult,
-  WorkspaceFileEntry,
   WorkspaceFilePayload,
-  WorkspaceFilesPayload,
 } from './wire.ts'
 import css from './WorkspaceWorkbench.module.css'
 
 /** 根级工作台按所属 Session 调用 Host 和布局动作。 */
 export interface WorkspaceWorkbenchInjected {
   hooks: { sidebarRightTabs: HostObservable<readonly SidebarRightTabDefinition[]>; guideActions: HostObservable<boolean> }
-  listFiles: (sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilesPayload>
   readFile: (sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilePayload>
   /** 读取视频原始字节；`<video>` 用它的对象 URL 播放。 */
   readMedia: (sessionId: SessionId, segments: readonly string[], signal?: AbortSignal) => Promise<Blob>
@@ -102,7 +91,7 @@ export interface WorkspaceWorkbenchInjected {
 /** 工作台 slot、根级 viewing store、Host 能力和词典组成的 props。 */
 export type WorkspaceWorkbenchProps =
   & PropsRuntime<'workbench'>
-  & PropsRenderSlots<'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title' | 'sidebar.right.tab.menu.item'
+  & PropsRenderSlots<'workbench.files' | 'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title' | 'sidebar.right.tab.menu.item'
     | 'sidebar.right.tab.guide' | 'sidebar.right.tab.guide.entry' | 'sidebar.right.tab.guide.actions'>
   & PropsStore<ReturnType<typeof createRetainedWorkbenchStore>>
   & PropsLocale<typeof NS>
@@ -113,7 +102,6 @@ type WorkbenchActions = Omit<BoundActions<ReturnType<typeof createWorkbenchStore
   'activateFile' | 'closeFile' | 'setView'>
 type WorkbenchViewProps = Pick<WorkspaceWorkbenchProps, 'shown' | 'fullscreen' | 'bottomOpen' | 't' | 'renderSlot' | 'renderSlotChain'> & {
   sessionId: SessionId
-  narrow: boolean
   pane: PaneNode
   split: boolean
   right: boolean
@@ -136,7 +124,6 @@ type WorkbenchViewProps = Pick<WorkspaceWorkbenchProps, 'shown' | 'fullscreen' |
   openSidebarTab: (kind: string) => void
   openCreatedSidebarTab: (kind: string, address: string, launcherId: string,
     params?: WorkbenchExternalTab['params']) => void
-  listFiles: (segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilesPayload>
   readFile: (segments: readonly string[], signal?: AbortSignal) => Promise<WorkspaceFilePayload>
   readMedia: (segments: readonly string[], signal?: AbortSignal) => Promise<Blob>
   entryAction: (segments: readonly string[], action: WorkspaceEntryAction,
@@ -147,36 +134,6 @@ type WorkbenchViewProps = Pick<WorkspaceWorkbenchProps, 'shown' | 'fullscreen' |
   gitHistory: (query: { count: number }, signal: AbortSignal) => Promise<GitHistory | null>
 }
 
-interface LevelState {
-  readonly phase: 'loading' | 'ready' | 'error'
-  readonly segments: readonly string[]
-  readonly listing: WorkspaceFilesPayload | undefined
-}
-
-type Levels = Readonly<Record<string, LevelState | undefined>>
-
-const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-
-/** 目录优先，同类型按用户 locale 对文件名排序。 */
-export function sortTreeEntries(entries: readonly WorkspaceFileEntry[]): readonly WorkspaceFileEntry[] {
-  return entries.toSorted((left, right) => {
-    if (left.type === 'directory' && right.type !== 'directory') return -1
-    if (left.type !== 'directory' && right.type === 'directory') return 1
-    return nameCollator.compare(left.name, right.name)
-  })
-}
-
-/** 紧凑显示文件大小。 */
-export function formatBytes(size: number | undefined): string {
-  if (size === undefined) return ''
-  if (size < 1024) return `${String(size)} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(size < 10 * 1024 ? 1 : 0)} KiB`
-  if (size < 1024 * 1024 * 1024) {
-    return `${(size / (1024 * 1024)).toFixed(size < 10 * 1024 * 1024 ? 1 : 0)} MiB`
-  }
-  return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GiB`
-}
-
 function ToolbarButton({ label, pressed, onClick, icon, buttonRef }: {
   label: string
   pressed?: boolean
@@ -185,12 +142,11 @@ function ToolbarButton({ label, pressed, onClick, icon, buttonRef }: {
   buttonRef?: Ref<HTMLButtonElement>
 }): React.JSX.Element {
   return (
-    <Tooltip label={label} side="bottom">
+    <Tooltip label={label} side="bottom" delayMs={500}>
       <button
         type="button"
         ref={buttonRef}
         className={css.toolButton}
-        title={label}
         aria-label={label}
         {...pressed === undefined ? {} : { 'aria-pressed': pressed }}
         onClick={onClick}
@@ -232,317 +188,6 @@ function guideAvailable(definition: SidebarRightTabDefinition): boolean {
 function GuideGlyph({ definition }: { definition: SidebarRightTabDefinition | undefined }) {
   const Glyph = definition?.icon ?? definition?.guide?.[0]?.icon ?? IconCordisPluginOutline14
   return <Glyph size={16} />
-}
-
-function FileGlyph(): React.JSX.Element {
-  return <span className={css.fileGlyph} aria-hidden />
-}
-
-/** 右键菜单的定位信息；矩形在打开时固定，避免每次渲染都重建定位回调。 */
-interface TreeMenuState {
-  readonly entry: WorkspaceFileEntry
-  readonly rect: DOMRect
-}
-
-/** 目录树条目上的对话框目标；重命名与删除共用同一份选中信息。 */
-interface EntryDialogState {
-  readonly entry: WorkspaceFileEntry
-}
-
-function TreeLevel({
-  pathSegments,
-  levels,
-  expanded,
-  query,
-  onToggle,
-  onOpen,
-  onRetry,
-  onContextMenu,
-  t,
-}: {
-  pathSegments: readonly string[]
-  levels: Levels
-  expanded: ReadonlySet<string>
-  query: string
-  onToggle: (entry: WorkspaceFileEntry) => void
-  onOpen: (entry: WorkspaceFileEntry) => void
-  onRetry: (segments: readonly string[]) => void
-  onContextMenu: (entry: WorkspaceFileEntry, event: MouseEvent) => void
-  t: WorkspaceWorkbenchProps['t']
-}): React.JSX.Element {
-  const key = tabIdForSegments(pathSegments)
-  const state = levels[key]
-  if (state === undefined) {
-    return <li className={css.treeMessage} role="status">{t('files.loading')}</li>
-  }
-  if (state.phase === 'error') {
-    return (
-      <li className={css.treeMessage} role="alert">
-        <span>{t('files.error')}</span>
-        <button type="button" className={css.inlineAction} onClick={() => { onRetry(pathSegments) }}>
-          {t('files.retry')}
-        </button>
-      </li>
-    )
-  }
-  if (state.listing === undefined) {
-    return <li className={css.treeMessage} role="status">{t('files.loading')}</li>
-  }
-  const entries = sortTreeEntries(state.listing.entries).filter(entry =>
-    query === '' || entry.name.toLocaleLowerCase().includes(query))
-  return (
-    <>
-      {entries.map((entry) => {
-        const entryKey = tabIdForSegments(entry.segments)
-        const directory = entry.type === 'directory'
-        const open = directory && expanded.has(entryKey)
-        return (
-          <li className={css.treeItem} role="treeitem" key={entryKey} aria-expanded={directory ? open : undefined}>
-            {entry.type === 'other' ? (
-              <div className={css.treeRow} title={t('files.type.other')}
-                onContextMenu={(event) => { onContextMenu(entry, event.nativeEvent) }}>
-                <span className={css.chevronSpace} />
-                <FileGlyph />
-                <span className={css.treeName}>{entry.name}</span>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className={css.treeRow}
-                title={entry.name}
-                onClick={() => {
-                  if (directory) onToggle(entry)
-                  else onOpen(entry)
-                }}
-                onContextMenu={(event) => { onContextMenu(entry, event.nativeEvent) }}
-              >
-                {directory ? (
-                  <IconChevronRightOutline14 className={clsx(css.chevron, open && css.chevronOpen)} />
-                ) : <span className={css.chevronSpace} />}
-                {directory
-                  ? open ? <IconFolderOpen16 className={css.entryIcon} /> : <IconFolderClose16 className={css.entryIcon} />
-                  : <FileGlyph />}
-                <span className={css.treeName}>{entry.name}</span>
-                {entry.type === 'file' && <span className={css.treeSize}>{formatBytes(entry.size)}</span>}
-              </button>
-            )}
-            {open && (
-              <ul className={css.treeGroup} role="group">
-                <TreeLevel
-                  pathSegments={entry.segments}
-                  levels={levels}
-                  expanded={expanded}
-                  query={query}
-                  onToggle={onToggle}
-                  onOpen={onOpen}
-                  onRetry={onRetry}
-                  onContextMenu={onContextMenu}
-                  t={t}
-                />
-              </ul>
-            )}
-          </li>
-        )
-      })}
-      {entries.length === 0 && <li className={css.treeMessage}>{t('files.empty')}</li>}
-      {state.listing.truncated && (
-        <li className={css.treeNotice} role="status">{t('files.truncated')}</li>
-      )}
-      {state.phase === 'loading' && (
-        <li className={css.treeNotice} role="status">{t('files.loading')}</li>
-      )}
-    </>
-  )
-}
-
-function FileTree({
-  shown, onOpen, query, expanded, levels, setQuery, toggle, load,
-  entryAction, renameEntry, removeEntry, t,
-}: {
-  shown: boolean
-  onOpen: (entry: WorkspaceFileEntry) => void
-  query: string
-  expanded: ReadonlySet<string>
-  levels: Levels
-  setQuery: (query: string) => void
-  toggle: (entry: WorkspaceFileEntry) => void
-  load: (segments: readonly string[]) => void
-  entryAction: WorkbenchViewProps['entryAction']
-  renameEntry: WorkbenchViewProps['renameEntry']
-  removeEntry: WorkbenchViewProps['removeEntry']
-  t: WorkspaceWorkbenchProps['t']
-}): React.JSX.Element {
-  const root = levels[tabIdForSegments([])]?.listing
-  const normalizedQuery = query.trim().toLocaleLowerCase()
-  const [menu, setMenu] = useState<TreeMenuState | null>(null)
-  const [renameTarget, setRenameTarget] = useState<EntryDialogState | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<EntryDialogState | null>(null)
-  const [entryName, setEntryName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [toast, setToast] = useState<{ id: number; text: string } | null>(null)
-  const notify = (text: string): void => {
-    setToast(previous => ({ id: (previous?.id ?? 0) + 1, text }))
-  }
-
-  const openMenu = useCallback((entry: WorkspaceFileEntry, event: MouseEvent): void => {
-    event.preventDefault()
-    event.stopPropagation()
-    setMenu({ entry, rect: new DOMRect(event.clientX, event.clientY, 1, 1) })
-  }, [])
-
-  // Menu 的定位副作用以该回调为依赖；每次渲染新建会不断重排，因此按当前菜单缓存。
-  const anchorRect = useCallback(() => menu?.rect ?? null, [menu])
-
-  /** 系统动作没有本地状态可改，成功只关闭菜单；拒绝按错误码提示。 */
-  const runEntryAction = async (entry: WorkspaceFileEntry, action: WorkspaceEntryAction): Promise<void> => {
-    try {
-      const result = await entryAction(entry.segments, action)
-      if (!result.ok) {
-        notify(result.error.code === 'workspace-unavailable' ? t('files.action.remote') : t('files.action.failed'))
-      }
-    } catch {
-      notify(t('files.action.failed'))
-    }
-  }
-
-  const submitRename = async (): Promise<void> => {
-    const target = renameTarget
-    const name = entryName.trim()
-    if (target === null || busy) return
-    if (name === '' || name === target.entry.name) {
-      setRenameTarget(null)
-      return
-    }
-    setBusy(true)
-    try {
-      const result = await renameEntry(target.entry.segments, name)
-      if (!result.ok) {
-        notify(result.error.code === 'file-conflict' ? t('files.action.conflict') : t('files.action.failed'))
-        return
-      }
-      notify(t('files.action.renamed', { name: result.value.name }))
-      setRenameTarget(null)
-      // 目录缓存按段链作键，改名后父目录必须重读才能看到新名称。
-      load(target.entry.segments.slice(0, -1))
-    } catch {
-      notify(t('files.action.failed'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const submitDelete = async (): Promise<void> => {
-    const target = deleteTarget
-    if (target === null || busy) return
-    setBusy(true)
-    try {
-      const result = await removeEntry(target.entry.segments, target.entry.type === 'directory')
-      if (!result.ok) {
-        notify(t('files.action.failed'))
-        return
-      }
-      notify(t('files.action.deleted', { name: target.entry.name }))
-      setDeleteTarget(null)
-      load(target.entry.segments.slice(0, -1))
-    } catch {
-      notify(t('files.action.failed'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const menuEntries: MenuEntry[] = menu === null ? [] : [
-    { id: 'open', label: t('files.menu.open'), icon: <IconFolderOpenOutline16 size={16} /> },
-    { id: 'reveal', label: t('files.menu.reveal'), icon: <IconBrowseOutline16 size={16} /> },
-    { id: 'openExternal', label: t('files.menu.openExternal'), icon: <IconRightUpOutline16 size={16} /> },
-    { type: 'separator', id: 'edit-divider' },
-    { id: 'rename', label: t('files.menu.rename'), icon: <IconEditOutline16 size={16} /> },
-    { id: 'delete', label: t('files.menu.delete'), icon: <IconTrashOutline16 size={16} />, danger: true },
-  ]
-
-  return (
-    <aside className={css.filesPanel} hidden={!shown} aria-label={t('files.label')}>
-      <div className={css.filesHeader}>
-        <div className={css.filesPath} title={root?.path}>{root?.path ?? t('files.label')}</div>
-        <ToolbarButton label={t('preview.refresh')} onClick={() => { load([]) }} icon={<IconRefreshOutline16 />} />
-      </div>
-      <label className={css.search}>
-        <IconSearchOutline16 className={css.searchIcon} />
-        <span className={css.visuallyHidden}>{t('files.filter')}</span>
-        <input
-          type="search"
-          value={query}
-          placeholder={t('files.filter')}
-          onChange={(event) => { setQuery(event.currentTarget.value) }}
-        />
-      </label>
-      <ul className={css.tree} role="tree" aria-label={t('files.label')}>
-        <TreeLevel
-          pathSegments={[]}
-          levels={levels}
-          expanded={expanded}
-          query={normalizedQuery}
-          onToggle={toggle}
-          onOpen={onOpen}
-          onRetry={load}
-          onContextMenu={openMenu}
-          t={t}
-        />
-      </ul>
-      {menu !== null && <Menu open portal keyboardNavigation compact anchor={null} items={menuEntries}
-        onSelect={(id) => {
-          const { entry } = menu
-          setMenu(null)
-          if (id === 'open') {
-            if (entry.type === 'directory') toggle(entry)
-            else onOpen(entry)
-            return
-          }
-          if (id === 'reveal' || id === 'openExternal') {
-            void runEntryAction(entry, id === 'reveal' ? 'reveal' : 'open')
-            return
-          }
-          if (id === 'rename') {
-            setEntryName(entry.name)
-            setRenameTarget({ entry })
-            return
-          }
-          setDeleteTarget({ entry })
-        }}
-        onClose={() => { setMenu(null) }}
-        getAnchorRect={anchorRect} />}
-      {renameTarget !== null && <Modal open title={t('files.rename.title')} closeLabel={t('files.close')} trapFocus
-        description={t('files.rename.description', { name: renameTarget.entry.name })}
-        onClose={() => { if (!busy) setRenameTarget(null) }}
-        footer={<>
-          <Button variant="outline" disabled={busy}
-            onClick={() => { setRenameTarget(null) }}>{t('files.cancel')}</Button>
-          <Button disabled={busy || entryName.trim() === ''}
-            onClick={() => { void submitRename() }}>
-            {busy ? t('files.action.busy') : t('files.rename.confirm')}
-          </Button>
-        </>}>
-        <label className={css.entryField}>
-          <span>{t('files.rename.label')}</span>
-          <Input value={entryName} autoFocus aria-label={t('files.rename.label')}
-            onChange={(event) => { setEntryName(event.target.value) }} />
-        </label>
-      </Modal>}
-      {deleteTarget !== null && <Modal open title={t('files.delete.title')} closeLabel={t('files.close')} trapFocus
-        description={deleteTarget.entry.type === 'directory'
-          ? t('files.delete.directory', { name: deleteTarget.entry.name })
-          : t('files.delete.file', { name: deleteTarget.entry.name })}
-        onClose={() => { if (!busy) setDeleteTarget(null) }}
-        footer={<>
-          <Button variant="outline" disabled={busy}
-            onClick={() => { setDeleteTarget(null) }}>{t('files.cancel')}</Button>
-          <Button disabled={busy} onClick={() => { void submitDelete() }}>
-            {busy ? t('files.action.busy') : t('files.delete.confirm')}
-          </Button>
-        </>} />}
-      {toast !== null && <Toast key={toast.id} text={toast.text} onDone={() => { setToast(null) }} />}
-    </aside>
-  )
 }
 
 interface PreviewState {
@@ -677,7 +322,9 @@ function VideoPreview({ name, mimeType, segments, revision, readMedia, t }: {
   )
 }
 
-function FilePreview({ tab, visible, readFile, readMedia, t }: {
+function FilePreview({ tab, visible, readFile, readMedia, t, renderSlot, controls }: {
+  renderSlot: WorkbenchViewProps['renderSlot']
+  controls: Omit<WorkspaceFilesOwner, 'mode'>
   tab: WorkbenchFileTab
   visible: boolean
   readFile: WorkbenchViewProps['readFile']
@@ -702,7 +349,7 @@ function FilePreview({ tab, visible, readFile, readMedia, t }: {
   return (
     <article className={css.preview} hidden={!visible} aria-label={tab.name}>
       <header className={css.previewHeader}>
-        <span className={css.previewPath} title={state.payload?.path}>{state.payload?.path ?? tab.name}</span>
+        <PathLabel className={css.previewPath} path={state.payload?.path ?? tab.name} />
         {state.phase === 'ready' && state.payload !== undefined && state.payload.content.kind !== 'image'
           && state.payload.content.kind !== 'video'
           && state.payload.content.kind !== 'unsupported' && (
@@ -713,23 +360,27 @@ function FilePreview({ tab, visible, readFile, readMedia, t }: {
           onClick={() => { setRevision(value => value + 1) }}
           icon={<IconRefreshOutline16 />}
         />
+        {visible && renderSlot('workbench.files', { ...controls, mode: 'toggle' })}
       </header>
-      <div className={css.previewBody}>
-        {state.phase === 'loading' && <div className={css.previewMessage} role="status">{t('preview.loading')}</div>}
-        {state.phase === 'error' && (
-          <div className={css.previewMessage} role="alert">
-            <span>{t('preview.error')}</span>
-            <button type="button" className={css.inlineAction} onClick={() => { setRevision(value => value + 1) }}>
-              {t('preview.retry')}
-            </button>
-          </div>
-        )}
-        {state.phase === 'ready' && state.payload !== undefined && (
-          state.payload.content.kind === 'video'
-            ? <VideoPreview name={tab.name} mimeType={state.payload.content.mimeType}
-              segments={tab.segments} revision={revision} readMedia={readMedia} t={t} />
-            : <PreviewContent payload={state.payload} name={tab.name} t={t} view={view} />
-        )}
+      <div className={css.previewRow}>
+        <div className={css.previewBody}>
+          {state.phase === 'loading' && <div className={css.previewMessage} role="status">{t('preview.loading')}</div>}
+          {state.phase === 'error' && (
+            <div className={css.previewMessage} role="alert">
+              <span>{t('preview.error')}</span>
+              <button type="button" className={css.inlineAction} onClick={() => { setRevision(value => value + 1) }}>
+                {t('preview.retry')}
+              </button>
+            </div>
+          )}
+          {state.phase === 'ready' && state.payload !== undefined && (
+            state.payload.content.kind === 'video'
+              ? <VideoPreview name={tab.name} mimeType={state.payload.content.mimeType}
+                segments={tab.segments} revision={revision} readMedia={readMedia} t={t} />
+              : <PreviewContent payload={state.payload} name={tab.name} t={t} view={view} />
+          )}
+        </div>
+        {visible && renderSlot('workbench.files', { ...controls, mode: 'navigator' })}
       </div>
     </article>
   )
@@ -747,7 +398,6 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
   const panelPrefix = useId()
   const rootRef = useRef<HTMLElement>(null)
   const [width, setWidth] = useState(0)
-  const narrow = width > 0 && width <= 640
   const [focusRequest, setFocusRequest] = useState<number | null>(0)
   const [completedFocus, setCompletedFocus] = useState<{ sessionId: SessionId; tabId: string } | null>(null)
   const state = sessionId === undefined ? undefined : sessions[sessionId]
@@ -793,10 +443,6 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
         setFocusRequest(null)
         props.actions.closeTab(sessionId, id)
       },
-      setFilesQuery: (query) => { props.actions.setFilesQuery(sessionId, query) },
-      toggleFilesExpanded: (key) => { props.actions.toggleFilesExpanded(sessionId, key) },
-      setFilesLevel: (segments, phase) => { props.actions.setFilesLevel(sessionId, segments, phase) },
-      setFilesListing: (segments, listing) => { props.actions.setFilesListing(sessionId, segments, listing) },
       renameFile: (from, to, name) => { props.actions.renameFile(sessionId, from, to, name) },
       dropFile: (segments) => { props.actions.dropFile(sessionId, segments) },
     }
@@ -806,7 +452,6 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
         setFocusRequest(previous => focus ? (previous ?? 0) + 1 : null)
         actions.activateTab(id)
       },
-      listFiles: (segments: readonly string[], signal?: AbortSignal) => props.listFiles(sessionId, segments, signal),
       readFile: (segments: readonly string[], signal?: AbortSignal) => props.readFile(sessionId, segments, signal),
       readMedia: (segments: readonly string[], signal?: AbortSignal) => props.readMedia(sessionId, segments, signal),
       entryAction: (segments: readonly string[], action: WorkspaceEntryAction, signal?: AbortSignal) =>
@@ -825,7 +470,7 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
         props.openCreatedSidebarTab(sessionId, kind, address, launcherId, params)
       },
     }
-  }, [props.actions, props.listFiles, props.readFile, props.readMedia, props.entryAction, props.renameEntry,
+  }, [props.actions, props.readFile, props.readMedia, props.entryAction, props.renameEntry,
     props.removeEntry, props.gitHistory, props.closeWorkbench, props.toggleWorkbenchFullscreen, props.toggleBottom,
     props.openSidebarTab, props.openCreatedSidebarTab, props.closeSidebarTab, props.shown, props.openWorkbench, sessionId])
   const definitions = props.useSidebarRightTabs(value => value)
@@ -864,7 +509,6 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
       arrange={viewProps.actions.arrange} t={props.t} hostId={paneHost(pane)}>
       <WorkbenchView {...props} {...viewProps} sessionId={sessionId} state={scoped} panelPrefix={panelPrefix}
         pane={pane} right={right} split={split} shown={props.shown || floating}
-        narrow={floating || narrow || (split && width * (index === 0 ? fraction : 1 - fraction) <= 640)}
         canSplit={!split && (width === 0 || width >= 640)}
         tabDefinitions={definitions} guideActions={guideActions} hiddenEntries={hiddenEntries} onPinnedChange={onPinnedChange}
         dragTab={setDragged} dragged={dragged} menuFor={(tabId, x, y) => { setMenu({ sessionId, tabId, x, y }) }}
@@ -893,7 +537,7 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
   const floatingMenu = menuTab && dock && findTabPane(dock, menuTab.id).host === 'float'
   return <section ref={rootRef} className={css.root} hidden={!props.shown || state === undefined}
     aria-label={props.t('workbench.label')} data-fullscreen={props.fullscreen || undefined}
-    data-narrow={narrow || undefined} data-dockkit-split={split || undefined}
+    data-dockkit-split={split || undefined}
     data-dockkit-menu={menuTab ? '' : undefined} data-dockkit-dragging={dragged ? '' : undefined}
     style={{ gridTemplateColumns: split ? `minmax(0, ${fraction}fr) 0px minmax(0, ${1 - fraction}fr)` : 'minmax(0, 1fr)' }}
     onKeyDown={(event) => {
@@ -954,11 +598,11 @@ export function WorkspaceWorkbench(props: WorkspaceWorkbenchProps): React.JSX.El
 
 function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
   const {
-    shown, fullscreen, bottomOpen, narrow, actions, readFile, readMedia, listFiles, gitHistory, completedFocusTabId,
+    shown, fullscreen, bottomOpen, actions, readFile, readMedia, gitHistory, completedFocusTabId,
     closeWorkbench, toggleWorkbenchFullscreen, toggleBottom, openSidebarTab, openCreatedSidebarTab, t, renderSlot,
     panelPrefix, selectTab, tabDefinitions, entryAction, renameEntry, removeEntry,
   } = props
-  const { view, tabs, activeId, filesQuery, filesExpanded, filesLevels } = props.state
+  const { view, tabs, activeId } = props.state
   const floating = props.pane.host === 'float'
   // 仅处理本工作台开始的拖动，外部文本和文件不参与标签重排。
   const tabTrigger = (id: string, index: number) => ({
@@ -1004,10 +648,6 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
     kind: 'guide', address: 'sidebar://guide', name: t('tabs.new'), revision: 0,
   }, shown && view === 'menu', panelPrefix, props.sessionId, () => { selectTab(active.id, true) },
   () => { actions.closeTab(active.id) }) : undefined
-  const narrowPreview = narrow && view === 'files' && active?.type === 'file'
-  const treeVisible = view === 'files' && !narrowPreview
-  // 窄屏目录树承接文件管理器标签的面板关联，宽屏仍与预览区并列。
-  const narrowFileManager = narrow ? tabs.find(tab => tab.type === 'file-manager') : undefined
   const returnButton = useRef<HTMLButtonElement>(null)
   const menuTerminalButton = useRef<HTMLButtonElement>(null)
   const tablist = useRef<HTMLDivElement>(null)
@@ -1039,10 +679,6 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
     if (tabs.length > 0 || collapsedEmpty.current || view !== 'menu') return
     actions.ensureLauncher()
   }, [actions, closeWorkbench, shown, tabs.length, view])
-  const showFiles = useCallback((): void => {
-    pendingFocus.current = 'return'
-    actions.openFileManager()
-  }, [actions])
   /** 返回功能菜单落到新标签页：已有“新标签页”就切回去，否则补一个空闲入口。 */
   const showMenu = useCallback((): void => {
     pendingFocus.current = 'menu'
@@ -1067,13 +703,19 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
     }
   }, [view, activeId])
   useLayoutEffect(() => {
-    if (!shown) return
-    const selected = tablist.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')
-    const item = selected?.parentElement
-    if (item !== undefined && item !== null && typeof item.scrollIntoView === 'function') {
+    const strip = tablist.current
+    const item = strip?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.parentElement
+    if (!shown || !strip || !item || typeof item.scrollIntoView !== 'function') return
+    const reveal = () => {
       item.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
     }
-  }, [activeId, view, shown, props.pane.tabs, props.fullscreen, props.narrow])
+    reveal()
+    // 分栏拖动和最大化过渡都可能改变可用宽度，但不改变选中项。
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    return () => { observer.disconnect() }
+  }, [activeId, view, shown, props.pane.tabs])
   useLayoutEffect(() => {
     if (!focusAfterClose.current) return
     focusAfterClose.current = false
@@ -1087,59 +729,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
     if (view === 'menu') menuTerminalButton.current?.focus()
     else tablist.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus()
   }, [completedFocusTabId, tabs, view])
-  const expanded = useMemo(() => new Set(filesExpanded), [filesExpanded])
-  const requests = useRef(new Map<string, AbortController>())
-  const rootKey = tabIdForSegments([])
-  const rootRequested = useRef(filesLevels[rootKey] !== undefined && filesLevels[rootKey].phase !== 'loading')
-  const interruptedLevels = useRef(Object.values(filesLevels)
-    .filter((level): level is LevelState => level?.phase === 'loading' && tabIdForSegments(level.segments) !== rootKey))
-  const load = useCallback((pathSegments: readonly string[]): void => {
-    const key = tabIdForSegments(pathSegments)
-    requests.current.get(key)?.abort()
-    const request = new AbortController()
-    requests.current.set(key, request)
-    actions.setFilesLevel(pathSegments, 'loading')
-    void listFiles(pathSegments, request.signal).then((listing) => {
-      if (request.signal.aborted) return
-      actions.setFilesListing(pathSegments, listing)
-    }, () => {
-      if (request.signal.aborted) return
-      actions.setFilesLevel(pathSegments, 'error')
-    }).finally(() => {
-      if (requests.current.get(key) === request) requests.current.delete(key)
-    })
-  }, [actions, listFiles])
-
-  useEffect(() => {
-    if (shown && view === 'files' && !rootRequested.current
-      && (filesLevels[rootKey] === undefined || filesLevels[rootKey].phase === 'loading')) {
-      rootRequested.current = true
-      load([])
-    }
-  }, [filesLevels, load, rootKey, shown, view])
-
-  useEffect(() => {
-    if (!shown || view !== 'files') return
-    // Session 展示树重挂载时，继续被上一棵树取消的目录读取。
-    for (const level of interruptedLevels.current) load(level.segments)
-    interruptedLevels.current = []
-  }, [load, shown, view])
-
-  useEffect(() => {
-    return () => {
-      for (const request of requests.current.values()) request.abort()
-      requests.current.clear()
-    }
-  }, [])
-
-  const toggle = useCallback((entry: WorkspaceFileEntry): void => {
-    const key = tabIdForSegments(entry.segments)
-    const opening = !expanded.has(key)
-    actions.toggleFilesExpanded(key)
-    if (opening && filesLevels[key]?.phase !== 'ready') load(entry.segments)
-  }, [actions, expanded, filesLevels, load])
-
-  // 改名与删除在 Host 成功后同步改写本地标签与目录缓存键，否则再点标签会读到旧路径。
+  // 目录刷新由文件插件管理，预览标签只在 Host 确认变更后改写。
   const applyRename = useCallback(async (
     segments: readonly string[],
     name: string,
@@ -1157,6 +747,12 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
     return result
   }, [actions, removeEntry])
 
+  const fileControls = (tab: WorkbenchFileTab | WorkbenchFileManagerTab): Omit<WorkspaceFilesOwner, 'mode'> => ({
+    paneId: props.pane.id, tabId: tab.id, segments: tab.type === 'file' ? tab.segments : [],
+    onOpen: (entry) => { actions.openFile({ name: entry.name, segments: entry.segments }) },
+    entryAction, renameEntry: applyRename, removeEntry: applyRemove,
+  })
+
   // 已卸载或词条失效的提供方仅隐藏自己的入口；异步新建不能覆盖用户稍后选中的其它页面。
   const cards = guideEntries.flatMap(({ definition, entry }) => {
     try {
@@ -1165,7 +761,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
         available: guideAvailable(definition), pinned: !props.hiddenEntries.includes(id) }]
     } catch { return [] }
   })
-  const pick = (id: string) => {
+  const pick = (id: string, keyboard = false) => {
     const card = cards.find(item => item.id === id)
     if (!card?.available || pendingCreate.current !== null) return
     const { entry, definition } = card
@@ -1190,7 +786,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
       })
       return
     }
-    pendingFocus.current = 'return'
+    pendingFocus.current = keyboard ? 'return' : null
     try {
       openSidebarTab(definition.kind)
     } catch {
@@ -1201,8 +797,8 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
   const menu = (
     <nav className={css.functionMenu} aria-label={t('workbench.menu.label')} data-sidebar-right-guide="">
       <span className={css.hero} aria-hidden="true"><Icon name="workbench-compass" size={56} /></span>
-      <button type="button" className={css.functionItem} onClick={() => {
-        pendingFocus.current = 'return'
+      <button type="button" className={css.functionItem} onClick={(event) => {
+        pendingFocus.current = event.detail === 0 ? 'return' : null
         actions.openHistory()
       }}>
         <IconBranchOutline16 size={26} />
@@ -1214,7 +810,10 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
         <PluginArtworkTerminal size={26} />
         <span>{t('workbench.menu.terminal')}</span>
       </button>
-      <button type="button" className={css.functionItem} onClick={showFiles}>
+      <button type="button" className={css.functionItem} onClick={(event) => {
+        pendingFocus.current = event.detail === 0 ? 'return' : null
+        actions.openFileManager()
+      }}>
         <GuideArtworkFiles size={26} />
         <span>{t('workbench.menu.files')}</span>
       </button>
@@ -1223,7 +822,7 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
         const GuideIcon = entry.icon ?? IconPlusOutline16
         const fallback = <button type="button" className={css.functionItem}
           disabled={!available || creating !== null} title={!available ? t('workbench.menu.unavailable') : undefined}
-          onClick={() => { pick(id) }}>
+          onClick={(event) => { pick(id, event.detail === 0) }}>
           <GuideIcon size={26} />
           <span>{title}</span>
           {description !== undefined && <small>{description}</small>}
@@ -1300,12 +899,13 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
                 entryKey: definition?.id ?? tab.definitionId, hookContext: owner,
                 fallback: title(<GuideGlyph definition={definition} />),
               })
+            } else if (tab.type === 'file-manager') {
+              content = <FilesTitle title={name} />
             } else {
               content = title(tab.type === 'launcher' ? <Icon name="workbench-compass" size={16} className={css.compass} />
                 : tab.type === 'terminal' ? <Icon name="terminal-tab" size={16} />
                   : tab.type === 'history' ? <IconBranchOutline16 size={14} />
-                    : tab.type === 'file-manager' ? <IconFolderOpen16 className={css.folderGlyph} />
-                      : <Icon name="file" size={14} />)
+                    : <FileTypeIcon path={name} size={16} />)
             }
             const quiet = !props.split && tabs.length === 1 && tab.type === 'launcher'
             return <div className={clsx(css.tab, selected && css.tabActive, quiet && css.tabQuiet)}
@@ -1369,85 +969,56 @@ function WorkbenchView(props: WorkbenchViewProps): React.JSX.Element {
           </>}
         </div>
       </header>
-      <div className={clsx(css.body, !treeVisible && css.filesClosed)}
-        data-file-manager={view === 'files' && active?.type === 'file-manager' || undefined}>
-        <main className={css.previewStack}>
-          <div className={css.menuView} hidden={view !== 'menu'} {...view !== 'menu' ? { inert: '' } : {}}
-            {...view === 'menu' && active?.type === 'launcher' ? {
-              id: tabDomId(panelPrefix, props.sessionId, active.id, 'panel'),
-              role: 'tabpanel',
-              'aria-labelledby': tabDomId(panelPrefix, props.sessionId, active.id, 'tab'),
-            } : {}}>
-            {guide ? props.renderSlotChain('sidebar.right.tab.guide', {}, { fallback: menu, hookContext: guide }) : menu}
-          </div>
-          {tabs.filter(tab => tab.type === 'launcher' && tab.id !== activeId).map(tab => (
-            <div key={tab.id} id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
-              role="tabpanel" aria-labelledby={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')} hidden />
-          ))}
-          <div className={css.fileView} hidden={view !== 'files'} {...view !== 'files' ? { inert: '' } : {}}>
-            {tabs.filter(tab => tab.type === 'file-manager' && !narrow).map(tab => (
-              <div id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
-                role="tabpanel" aria-labelledby={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')}
-                hidden={tab.id !== activeId || view !== 'files'} className={css.previewSlot} key={tab.id}>
-                <div className={css.emptyState}>
-                  <IconFolderOpenOutline16 size={36} />
-                  <strong>{t('workbench.empty.title')}</strong>
-                  <span>{t('workbench.empty.detail')}</span>
-                </div>
-              </div>
-            ))}
-            {tabs.filter(tab => tab.type === 'file').map(tab => (
-              <div id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
-                role="tabpanel" aria-labelledby={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')}
-                hidden={tab.id !== activeId || view !== 'files'} className={css.previewSlot} key={tab.id}>
-                <FilePreview tab={tab} visible={tab.id === activeId && view === 'files'}
-                  readFile={readFile} readMedia={readMedia} t={t} />
-              </div>
-            ))}
-            {active === undefined && (
-              <div className={css.emptyState}>
-                <IconFolderOpenOutline16 size={36} />
-                <strong>{t('workbench.empty.title')}</strong>
-                <span>{t('workbench.empty.detail')}</span>
-              </div>
-            )}
-          </div>
-          <div className={css.historyView} hidden={view !== 'history' || !shown}
-            {...view !== 'history' || !shown ? { inert: '' } : {}}>
-            {tabs.filter(tab => tab.type === 'history').map(tab => <div key={tab.id}
-              id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
-              role="tabpanel" aria-labelledby={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')}
-              hidden={view !== 'history' || activeId !== tab.id}>
-              <GitHistoryPanel shown={shown && view === 'history' && activeId === tab.id}
-                history={gitHistory} t={t} />
-            </div>)}
-          </div>
-        </main>
-        <div className={css.treeView} hidden={!treeVisible}
-          {...narrowFileManager !== undefined ? {
-            id: tabDomId(panelPrefix, props.sessionId, narrowFileManager.id, 'panel'),
+      <main className={css.previewStack}>
+        <div className={css.menuView} hidden={view !== 'menu'} {...view !== 'menu' ? { inert: '' } : {}}
+          {...view === 'menu' && active?.type === 'launcher' ? {
+            id: tabDomId(panelPrefix, props.sessionId, active.id, 'panel'),
             role: 'tabpanel',
-            'aria-labelledby': tabDomId(panelPrefix, props.sessionId, narrowFileManager.id, 'tab'),
-          } : {}}
-          {...!treeVisible ? { inert: '' } : {}}>
-          <FileTree
-            shown={treeVisible}
-            onOpen={(entry) => {
-              actions.openFile({ name: entry.name, segments: entry.segments })
-            }}
-            query={filesQuery}
-            setQuery={actions.setFilesQuery}
-            expanded={expanded}
-            levels={filesLevels}
-            toggle={toggle}
-            load={load}
-            entryAction={entryAction}
-            renameEntry={applyRename}
-            removeEntry={applyRemove}
-            t={t}
-          />
+            'aria-labelledby': tabDomId(panelPrefix, props.sessionId, active.id, 'tab'),
+          } : {}}>
+          {guide ? props.renderSlotChain('sidebar.right.tab.guide', {}, { fallback: menu, hookContext: guide }) : menu}
         </div>
-      </div>
+        {tabs.filter(tab => tab.type === 'launcher' && tab.id !== activeId).map(tab => (
+          <div key={tab.id} id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
+            role="tabpanel" aria-labelledby={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')} hidden />
+        ))}
+        <div className={css.fileView} hidden={view !== 'files'} {...view !== 'files' ? { inert: '' } : {}}>
+          {tabs.filter(tab => tab.type === 'file-manager').map(tab => (
+            <div id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
+              role="tabpanel" aria-labelledby={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')}
+              hidden={tab.id !== activeId || view !== 'files'} className={css.previewSlot} key={tab.id}>
+              {shown && view === 'files' && tab.id === activeId &&
+                renderSlot('workbench.files', { ...fileControls(tab), mode: 'page' })}
+            </div>
+          ))}
+          {tabs.filter(tab => tab.type === 'file').map(tab => (
+            <div id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
+              role="tabpanel" aria-labelledby={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')}
+              hidden={tab.id !== activeId || view !== 'files'} className={css.previewSlot} key={tab.id}>
+              <FilePreview tab={tab} visible={shown && tab.id === activeId && view === 'files'}
+                controls={fileControls(tab)} renderSlot={renderSlot}
+                readFile={readFile} readMedia={readMedia} t={t} />
+            </div>
+          ))}
+          {active === undefined && (
+            <div className={css.emptyState}>
+              <IconFolderOpenOutline16 size={36} />
+              <strong>{t('workbench.empty.title')}</strong>
+              <span>{t('workbench.empty.detail')}</span>
+            </div>
+          )}
+        </div>
+        <div className={css.historyView} hidden={view !== 'history' || !shown}
+          {...view !== 'history' || !shown ? { inert: '' } : {}}>
+          {tabs.filter(tab => tab.type === 'history').map(tab => <div key={tab.id}
+            id={tabDomId(panelPrefix, props.sessionId, tab.id, 'panel')}
+            role="tabpanel" aria-labelledby={tabDomId(panelPrefix, props.sessionId, tab.id, 'tab')}
+            hidden={view !== 'history' || activeId !== tab.id}>
+            <GitHistoryPanel shown={shown && view === 'history' && activeId === tab.id}
+              history={gitHistory} t={t} />
+          </div>)}
+        </div>
+      </main>
     </>
   )
 }

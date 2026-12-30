@@ -3,7 +3,7 @@ import type { SessionId } from 'coding-session/types'
 import { createSnapshotStore, type ObservableSnapshot } from 'coding-client-runtime/client'
 import type { ILayout } from 'coding-client-ui-layout/client'
 import type { SidebarRightTabRegistry } from './sidebar-tab-registry.ts'
-import type { SidebarRightDestination, SidebarRightTabSlotInject, SidebarRightTabParamsFor } from './sidebar-tab-contract.ts'
+import type { SidebarRightDestination, SidebarRightTabInfo, SidebarRightTabSlotInject, SidebarRightTabParamsFor } from './sidebar-tab-contract.ts'
 import { SidebarTabLifetimes, type SidebarRightOpenTab } from './sidebar-tab-lifetime.ts'
 import { activeDockPaneId, dockPaneIds, findTabPane, getPane, type FloatRect, type PaneId,
   type TabId, type TabOpenMode, type TabRecord } from './dock.ts'
@@ -165,6 +165,17 @@ export class SidebarRightController implements ISidebarRight {
   /** 已卸载的定义会连同其保留的标签一起移除。 */
   closeDefinitionTabs(definitionId: string): void {
     this.actions?.closeExternalByDefinition(definitionId)
+  }
+
+  /**
+   * 文件页与预览随实际标签关闭才释放目录，切到其他标签时保留。
+   * @param sessionId 持有文件页或预览的会话。
+   * @param id 标签在停靠布局中的标识。
+   * @returns 与该标签共用生命周期的取消信号和操作。
+   */
+  fileBinding(sessionId: SessionId, id: string): Pick<SidebarRightTabInfo['tab'], 'signal' | 'actions'> {
+    const { signal, tabActions } = this.domain.occurrence(sessionId, { id: id as TabId })
+    return { signal, actions: tabActions }
   }
 
   /** 绑定正文与标题的共同 Hook。标题在非活动标签上仍然可见。 */

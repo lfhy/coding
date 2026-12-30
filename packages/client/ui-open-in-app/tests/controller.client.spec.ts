@@ -16,6 +16,7 @@ afterEach(() => {
 const SESSION = 'session-1' as SessionId
 const ROUTES: OpenInAppRoutes = {
   files: '/open-in-app/files',
+  search: '/open-in-app/search',
   locate: '/open-in-app/locate',
   readFile: '/open-in-app/files/read',
   media: '/open-in-app/media',
@@ -124,6 +125,26 @@ describe('OpenInAppController local actions', () => {
 })
 
 describe('OpenInAppController workspace files', () => {
+  it('搜索校验命中项的名称和每一段路径，并传递取消信号', async () => {
+    const signal = new AbortController().signal
+    const options = { query: 'readme', excludedPaths: ['build'], includeHidden: false, respectGitignore: true }
+    const match = { name: 'README', type: 'file', segments: ['src', 'README'] }
+    const answer = { matches: [match], truncated: false, incomplete: true }
+    const fetcher = vi.fn(async () => jsonResponse(answer))
+    await expect(new OpenInAppController(fetcher, ROUTES).searchFiles(SESSION, options, signal)).resolves.toEqual(answer)
+    expect(fetcher).toHaveBeenCalledWith(expect.any(URL), expect.objectContaining({
+      method: 'POST', signal, body: JSON.stringify({ ...options, sessionId: SESSION }),
+    }))
+    for (const bad of [null, { ...answer, truncated: 2 }, { ...answer, matches: [null] },
+      ...[[], ['src', 'other'], ['..', 'README'], ['a/b', 'README'], [2, 'README']].map(segments =>
+        ({ ...answer, matches: [{ ...match, segments }] }))]) {
+      await expect(new OpenInAppController(async () => jsonResponse(bad), ROUTES).searchFiles(SESSION, options, signal))
+        .rejects.toThrow()
+    }
+    await expect(new OpenInAppController(async () => jsonResponse({}, 504), ROUTES).searchFiles(SESSION, options, signal))
+      .rejects.toThrow('HTTP 504')
+  })
+
   it('posts only sessionId plus provider segments and validates entries', async () => {
     const fetcher = vi.fn(async (_input: string | URL, _init?: RequestInit) => jsonResponse({
       displayPath: 'C:\\work\\src',
@@ -392,7 +413,7 @@ describe('OpenInAppController terminal URL and shared routes', () => {
 
   it('fails loudly when Host shared omits a required route', async () => {
     const missing: OpenInAppRoutes = {
-      files: '', locate: '', readFile: '', saveFile: '', rename: '', move: '', remove: '', terminal: '',
+      files: '', search: '', locate: '', readFile: '', saveFile: '', rename: '', move: '', remove: '', terminal: '',
       media: '', entryAction: '',
     }
     const controller = new OpenInAppController(async () => jsonResponse({}), missing)
