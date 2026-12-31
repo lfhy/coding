@@ -37,6 +37,38 @@ Rules:
 3. A P2 block is allowed to be boring. Documentation links are links, not cards.
 4. Promote by moving, resizing, and separating; do not promote by adding color or shadow to everything.
 
+### Progressive disclosure
+
+For each secondary section, decide what stays visible, what opens it, and what changes when it closes.
+A setting can be optional to edit yet essential to understand. Show its effect in the summary when it
+changes the result. If people must switch back and forth to compare values, show them together.
+
+| Situation | Visible by default | Reveal on demand |
+| --- | --- | --- |
+| Search results | Search, common filters, and active values such as “Open · Assigned to me” with a way to clear them | Open “Filters (2)” to inspect and edit the full set. |
+| Delivery options | The selected delivery method and its cost | Selecting “Schedule” reveals the required date and time beside that choice. |
+| A list of records | Identity, status, values needed for comparison, and frequent actions | Open a row for details or a contextual drawer for editing. Put occasional commands in a labeled actions menu. |
+| A task in progress | Current step, progress, blockers, and a way to stop | Expand “Completed steps (8)” for the history. |
+
+Use an inline disclosure for a short explanation or advanced options. Name the trigger after what it opens.
+Avoid chains of “More” links and hover-only access. Let independent sections stay open together unless
+the task calls for one choice at a time.
+
+Use the project's disclosure primitive. For a custom disclosure, use a named button with `aria-expanded`
+in sync with visibility and `aria-controls` pointing to a stable panel ID. Support Enter and Space.
+Keep focus on the trigger when opening inline details. If focus is inside a section when it closes,
+return it to the trigger before hiding the content. Remove collapsed controls from keyboard navigation
+and the accessibility tree, including during animations.
+
+Collapsing a section preserves drafts, selections, and active values. If validation fails inside it,
+open it and focus the first invalid field with its error. A field made inapplicable by a different choice
+should no longer block submission. Preserve the user's open sections across updates and resizes.
+
+For example, a conversation can show a task count, a goal summary, and a queue count above the composer.
+Try expanding all three with a long goal and many messages. Keep the latest reply readable. Let the three
+sections scroll together between the fixed progress indicator and composer. Opening a section near the
+bottom should bring its content into view without scrolling the conversation or clearing the draft.
+
 ## 3. Choose one skeleton, then keep it
 
 | Page type | Skeleton |

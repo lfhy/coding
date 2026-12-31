@@ -56,9 +56,13 @@ Then rank every block into P0 (the user's current situation), P1 (the work and i
 wizard, dashboard — and keep it. A hub of several ways to do the same job is a header plus a current-state band
 plus one row per way plus quiet reference links, not a row of identical cards.
 
-Read [`information-architecture.md`](information-architecture.md) before composing a new page, and whenever a
-finished page works but reads flat. It carries the tier rules, the demote ladder (card → row → link), the weight
-ladder, the spacing scale, and the three defects with before/after examples.
+**Progressive disclosure.** Show what people need to decide and act now. Keep frequent actions, required
+inputs, blockers, and consequences visible. Put advanced options and long explanations behind clearly
+labeled controls. Summarize what is active. If every visit starts by expanding a section, show it by default.
+
+Read [`information-architecture.md`](information-architecture.md) before composing a page or when a screen feels
+flat or crowded. Use its “Progressive disclosure” section when choosing what to show initially, how to
+reveal details, and how to recover from an error in a closed section.
 
 ## Pick a named visual direction (optional)
 
@@ -233,10 +237,13 @@ are inline flex with their own line height, and numbers use tabular figures. Hea
 template and alignment. A cell that drifts high or low — typically a badge inheriting the row's line height, or
 a flex row left at `flex-start` — is a defect; read [`list-scroll.md`](list-scroll.md) "Row alignment".
 
-Bound each card or panel list: `min-height: 0` plus `overflow: auto` inside the card, a fixed or clamped height
-that matches its sibling panel, single-line rows, and a "View all" action that opens the full set in a dialog, a
-drawer, or an expanded panel with its own scroll area. Keep the page height equal to the viewport at any row
-count. Starting point: [`pages/dashboard-page.tsx`](examples/pages/dashboard-page.tsx).
+For independent dashboard panels, give each list a fixed or clamped height, `min-height: 0`, and
+`overflow: auto`. Keep rows on one line and provide “View all” to open the full set in a drawer, dialog,
+or expanded panel. See [`pages/dashboard-page.tsx`](examples/pages/dashboard-page.tsx).
+
+When expandable sections share a small area beside the main task, limit their **combined** height using
+the space available after headers and toolbars. Let the group scroll as one, with essential status and
+actions outside it. A collapsed default still needs a layout that works with every allowed section open.
 
 ## Motion
 
@@ -291,6 +298,10 @@ never restates it. A copyable example is not a library to vendor wholesale; it i
    action.
 8. Check that tabs, drawers, and modal dialogs create the intended hierarchy: a create trigger opens its form in
    a dialog or contextual drawer rather than rendering the form beside the trigger at the same level.
+   Try the common path with optional sections closed. Then open every section allowed together, use long
+   content in a short viewport, and reach the last control by touch and keyboard. Check that the main task
+   stays usable. Where validation applies, test an error inside a closed section. Check focus, edits,
+   and scroll position after closing, reopening, and resizing.
 9. Scan every visible string, including empty, loading, error, and disabled states, placeholders, tooltips, and
    accessible names, for implementation leakage: instructions, prompts, plans, framework or package names, file
    paths, raw errors, JSON, logs, and process narration. If any survived, replace it with product language.
