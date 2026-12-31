@@ -34,7 +34,7 @@ endif
 toolkit:
 	@./scripts/install-toolkit.sh
 
-# 内嵌 Node Host 的 SEA 单文件运行时（所有客户端共用）。
+# 独立 Node Host 和 SEA 单文件运行时。桌面安装只需要展开目录。
 runtime:
 	pnpm run build:runtime
 
@@ -79,7 +79,10 @@ install-app: desktop
 	  }; \
 	  trap cleanup EXIT; \
 	  trap 'exit 1' HUP INT TERM; \
-	  cp -R dist/Coding.app "$$stage/Coding.app"; \
+	  if ! /bin/cp -cR dist/Coding.app "$$stage/Coding.app"; then \
+	    rm -rf "$$stage/Coding.app"; \
+	    /bin/cp -R dist/Coding.app "$$stage/Coding.app"; \
+	  fi; \
 	  if [ -e /Applications/Coding.app ] || [ -L /Applications/Coding.app ]; then mv /Applications/Coding.app "$$stage/previous"; fi; \
 	  mv "$$stage/Coding.app" /Applications/Coding.app; \
 	  installed=1; \

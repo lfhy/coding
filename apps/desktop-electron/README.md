@@ -66,6 +66,10 @@ Web 与 CLI 不受影响：没有这个端点时运行时照旧启动本机 Edge
 
 ## 打包与安装边界
 
-`pnpm run build:desktop` 组装 `dist/Coding.app` macOS arm64 包，使用 `com.coding.desktop` bundle identifier。打包不会触碰 `/Applications/Coding.app`；只有调用 `make install` 才将新包安装到该路径，并替换已有应用。打包资源包含 Electron Framework、独立 Host runtime、Go helper 和 remote-agent；打包脚本核验 Host 生产闭包内的 `coding-browser-ego-host` 入口、浏览器运行时、采集 worker 与许可证／来源声明，不再要求 `coding-browser-electron`、Playwright JavaScript 包或另行捆绑 Chromium 浏览器。运行时仍需本机可用的 Edge、Chrome 或 Chromium。
+`pnpm run build:desktop` 通过 `pnpm run package:electron` 组装 macOS arm64 应用 `dist/Coding.app`，应用标识为 `com.coding.desktop`。打包流程只编译一次 Host 和 Web，通过 `build:runtime --desktop-only` 取得[预展开的 Host 运行时](../runtime/README.md)。应用还包含 Electron Framework、Go helper 和 remote-agent。
+
+打包脚本核验 Host 生产依赖中的 `coding-browser-ego-host` 入口、浏览器运行时、采集 worker、许可证和来源声明。打包无需 `coding-browser-electron`、Playwright JavaScript 包或另行捆绑 Chromium 浏览器。运行时仍需本机可用的 Edge、Chrome 或 Chromium。
+
+打包时会校验应用的代码签名，不改动 `/Applications/Coding.app`。`make install` 会在 `/Applications` 内暂存新包，再替换已有应用。复制应用时优先使用本机文件系统克隆，克隆失败则回退到普通复制。替换失败时，安装脚本会尝试恢复原应用。
 
 本机包经 ad-hoc 深签名；`pnpm run test:electron:packaged` 在隔离 HOME 中直接运行 `.app`。该脚本的旧 guest 浏览器断言尚待迁移，更新前不能视为 ego 浏览器的验收；生产包的完整原生浏览器验证另行执行。生产配置使用已有 `~/.coding`（首次启动自动从 `~/.dsh` 迁移）与单独的 `~/.dsh-electron-user-data`；helper 在操作共享 Home 前取得安装版单实例锁，获锁失败时不得碰共享 Home。桌面 preload 的无凭据远程连接取消、单实例及退出清理可在原生冒烟更新后重验；原生菜单/托盘点击、真实外部模型请求和安装后运行仍不在该冒烟覆盖范围；Windows/Linux 原生运行尚未验证。

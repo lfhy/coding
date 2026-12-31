@@ -133,6 +133,19 @@ async function fileHash(path: string): Promise<string> {
   return createHash('sha256').update(await readFile(path)).digest('hex')
 }
 
+/** 目标必须是本次新建的临时路径。优先克隆文件，跨卷或文件系统不支持时重新复制。 */
+async function copyBundleTree(source: string, destination: string): Promise<void> {
+  if (process.platform === 'darwin') {
+    try {
+      await execFile('/bin/cp', ['-cR', source, destination])
+      return
+    } catch {
+      await rm(destination, { recursive: true, force: true })
+    }
+  }
+  await cp(source, destination, { recursive: true, verbatimSymlinks: true })
+}
+
 /** 校验生产 Host 实际加载的 ego 浏览器包，而非 Electron 主进程的旧浏览器桥。 */
 async function validateEgoBrowser(paths: PackagingPaths): Promise<void> {
   const modules = join(paths.runtime, 'runtime', 'node_modules')
@@ -213,11 +226,18 @@ async function validate(paths: PackagingPaths, run: Run): Promise<string> {
   await requireFile(join(cliPackage, 'lib', 'bin.js'))
   const metadataPath = join(paths.runtime, 'metadata.json')
   const version = await readVersion(metadataPath)
-  const metadata = JSON.parse(await readFile(metadataPath, 'utf8')) as { sha256?: unknown }
-  if (typeof metadata.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(metadata.sha256)) {
+  const metadata = JSON.parse(await readFile(metadataPath, 'utf8')) as {
+    layout?: unknown
+    entrySha256?: unknown
+    sha256?: unknown
+  }
+  if (metadata.layout === 'directory') {
+    if (metadata.entrySha256 !== await fileHash(join(cliPackage, 'lib', 'bin.js'))) {
+      throw new Error('package: deployed Host CLI entry differs from runtime metadata')
+    }
+  } else if (metadata.layout !== undefined || typeof metadata.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(metadata.sha256)) {
     throw new Error('package: invalid Host runtime archive digest metadata')
   }
-  // 该摘要属于构建阶段的 tar.gz，而非预展开目录；无不可变归档时不能伪造目录校验。
   if (version !== manifest.version) throw new Error('package: Host runtime version differs from Electron application')
   if (await readVersion(join(cliPackage, 'package.json')) !== version) {
     throw new Error('package: deployed Host CLI version differs from runtime metadata')
@@ -252,7 +272,20 @@ async function validate(paths: PackagingPaths, run: Run): Promise<string> {
   return version
 }
 
+/** 文件扩展名不足以判断是否需要签名。分批读文件头，限制同时打开的文件数。 */
+async function machO(path: string): Promise<boolean> {
+  const handle = await open(path, 'r')
+  const header = Buffer.alloc(4)
+  try {
+    await handle.read(header, 0, 4, 0)
+  } finally {
+    await handle.close()
+  }
+  return ['cffaedfe', 'feedfacf', 'cafebabe', 'bebafeca'].includes(header.toString('hex'))
+}
+
 async function walk(path: string, binaries: string[], bundles: string[]): Promise<void> {
+  const files: string[] = []
   for (const entry of await readdir(path, { withFileTypes: true })) {
     const child = join(path, entry.name)
     if (entry.isSymbolicLink()) continue
@@ -260,16 +293,14 @@ async function walk(path: string, binaries: string[], bundles: string[]): Promis
       if (/\.(?:app|framework|bundle|xpc)$/u.test(entry.name)) bundles.push(child)
       await walk(child, binaries, bundles)
     } else if (entry.isFile()) {
-      const handle = await open(child, 'r')
-      const header = Buffer.alloc(4)
-      try {
-        await handle.read(header, 0, 4, 0)
-      } finally {
-        await handle.close()
-      }
-      const magic = header.toString('hex')
-      if (['cffaedfe', 'feedfacf', 'cafebabe', 'bebafeca'].includes(magic)) binaries.push(child)
+      files.push(child)
     }
+  }
+  const batchSize = 32
+  for (let offset = 0; offset < files.length; offset += batchSize) {
+    const batch = files.slice(offset, offset + batchSize)
+    const native = await Promise.all(batch.map(machO))
+    binaries.push(...batch.filter((_, index) => native[index]))
   }
 }
 
@@ -338,7 +369,7 @@ export async function packageElectronMacosApp(
   const stage = join(outputDirectory, `.Coding.staging-${process.pid}.app`)
   await rm(stage, { recursive: true, force: true })
   try {
-    await cp(join(paths.electron, 'Electron.app'), stage, { recursive: true, verbatimSymlinks: true })
+    await copyBundleTree(join(paths.electron, 'Electron.app'), stage)
     const contents = join(stage, 'Contents')
     await rename(join(contents, 'MacOS', 'Electron'), join(contents, 'MacOS', applicationExecutable))
     const resources = join(contents, 'Resources')
@@ -369,9 +400,9 @@ export async function packageElectronMacosApp(
     await rm(appDirectory, { recursive: true, force: true })
     await copyFile(join(paths.runtime, 'coding-node-darwin-arm64'), join(resources, 'coding-host'))
     await chmod(join(resources, 'coding-host'), 0o755)
-    await cp(join(paths.runtime, 'runtime'), join(resources, 'runtime'), { recursive: true })
+    await copyBundleTree(join(paths.runtime, 'runtime'), join(resources, 'runtime'))
     await copyFile(join(paths.runtime, 'metadata.json'), join(resources, 'metadata.json'))
-    await cp(paths.remoteAgent, join(resources, 'remote-agent'), { recursive: true })
+    await copyBundleTree(paths.remoteAgent, join(resources, 'remote-agent'))
     await copyFile(paths.helper, join(resources, 'coding-electron-helper'))
     await chmod(join(resources, 'coding-electron-helper'), 0o755)
     await copyFile(paths.icon, join(resources, 'AppIcon.icns'))

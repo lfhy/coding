@@ -1,8 +1,8 @@
-/** Build the Coding SEA Host runtime and native Go client binaries. */
+/** 组装桌面端的预展开 Host，独立运行时另行生成 SEA 归档和可执行文件。 */
 
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { copyFile, cp, lstat, mkdir, readFile, readdir, realpath, rm, stat, writeFile, chmod } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readFile, readdir, realpath, rm, stat, writeFile, chmod } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { spawn } from 'node:child_process'
 import { parseArgs } from 'node:util'
@@ -79,25 +79,19 @@ function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
-/** Walk the staging tree and report any symbolic link below `directory`. */
+/** 直接使用目录项携带的文件类型，避免对部署目录的每个文件再做一次系统调用。 */
 async function findSymlink(directory: string): Promise<string | undefined> {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name)
-    const metadata = await lstat(path)
-    if (metadata.isSymbolicLink()) return path
-    if (metadata.isDirectory()) {
-      const nested = await findSymlink(path)
+    if (entry.isSymbolicLink()) return join(directory, entry.name)
+    if (entry.isDirectory()) {
+      const nested = await findSymlink(join(directory, entry.name))
       if (nested !== undefined) return nested
     }
   }
   return undefined
 }
 
-/**
- * Legacy pnpm deploy leaves workspace links behind and can omit hoisted direct
- * dependencies (vendored cosmokit/schemastery): replace links with dereferenced
- * copies and restore missing hoists from the workspace node_modules.
- */
+/** 补齐 legacy deploy 遗漏的传递依赖，并把残留的工作区链接替换为真实文件。 */
 async function normalizeStaging(staging: string): Promise<void> {
   // 预扫 packages 两级目录，建立 scoped 包名 → 源码目录的映射，供缺失
   // 依赖的回填使用（legacy deploy 不会搬运 workspace:^ 的传递依赖）。
@@ -211,10 +205,13 @@ async function main(): Promise<void> {
     args: process.argv.slice(2).filter(argument => argument !== '--'),
     options: {
       target: { type: 'string' },
+      'desktop-only': { type: 'boolean', default: false },
       'skip-build': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
     },
   }).values
+  const desktopOnly = values['desktop-only']
+  const deploy = desktopOnly ? desktopRuntime : staging
   const manifest = JSON.parse(await readFile(runtimeManifest, 'utf8')) as { version: string }
   if (!values['skip-build']) await command(process.execPath, ['--import', 'tsx/esm', join(root, 'scripts', 'build.ts')])
   // deploy 按每个包的 files 清单裁剪产物；先核对相对导入闭包，避免缺少分片的安装包。
@@ -224,21 +221,27 @@ async function main(): Promise<void> {
     throw new Error(`build:runtime: missing ${cliBin}; pnpm run build must emit the CLI bin before deploy`)
   }
   if (values['dry-run']) {
-    console.log(`build:runtime: deploy ${runtimeManifest} into ${staging}`)
-    console.log('build:runtime: create tgz and Node SEA blob with useCodeCache=false/useSnapshot=false')
+    console.log(`build:runtime: deploy ${runtimeManifest} into ${deploy}`)
+    if (!desktopOnly) console.log('build:runtime: create tgz and Node SEA blob with useCodeCache=false/useSnapshot=false')
     return
   }
-  await rm(artifacts, { recursive: true, force: true })
-  await rm(dist, { recursive: true, force: true })
-  await mkdir(staging, { recursive: true })
+  // 桌面包直接部署到最终运行目录，保留独立命令已构建的 SEA 产物。
+  if (desktopOnly) {
+    await rm(desktopMetadata, { force: true })
+    await rm(desktopRuntime, { recursive: true, force: true })
+  } else {
+    await rm(artifacts, { recursive: true, force: true })
+    await rm(dist, { recursive: true, force: true })
+  }
   await mkdir(dist, { recursive: true })
-  await deployProductionClosure(staging)
-  const stagedBin = join(staging, 'node_modules', 'coding', 'lib', 'bin.js')
+  await mkdir(deploy, { recursive: true })
+  await deployProductionClosure(deploy)
+  const stagedBin = join(deploy, 'node_modules', 'coding', 'lib', 'bin.js')
   if (!existsSync(stagedBin)) {
     throw new Error(`build:runtime: deploy omitted ${stagedBin}`)
   }
-  await normalizeStaging(staging)
-  await cp(staging, desktopRuntime, { recursive: true, dereference: true })
+  await normalizeStaging(deploy)
+  if (!desktopOnly) await cp(staging, desktopRuntime, { recursive: true, dereference: true })
   const desktopBin = join(desktopRuntime, 'node_modules', 'coding', 'lib', 'bin.js')
   if (!existsSync(desktopBin)) {
     throw new Error(`build:runtime: desktop runtime omitted ${desktopBin}`)
@@ -246,6 +249,17 @@ async function main(): Promise<void> {
   const desktopSymlink = await findSymlink(desktopRuntime)
   if (desktopSymlink !== undefined) {
     throw new Error(`build:runtime: desktop runtime contains symbolic link ${desktopSymlink}`)
+  }
+  const target = values.target ?? `${process.platform}-${process.arch}`
+  const desktopHost = join(dist, `coding-node-${target}${process.platform === 'win32' ? '.exe' : ''}`)
+  await copyFile(process.execPath, desktopHost)
+  await chmod(desktopHost, 0o755)
+  if (desktopOnly) {
+    // 桌面端不解包 SEA。用入口文件摘要校对部署来源，整包内容仍由 macOS 代码签名保护。
+    const metadata = { version: manifest.version, layout: 'directory', entrySha256: sha256(await readFile(desktopBin)) }
+    await writeFile(desktopMetadata, `${JSON.stringify(metadata)}\n`)
+    console.log(`build:runtime: desktop runtime ${desktopRuntime}`)
+    return
   }
   await command('tar', ['--format=pax', '-chzf', archive, '-C', staging, '.'])
   const archiveBytes = await readFile(archive)
@@ -266,11 +280,7 @@ async function main(): Promise<void> {
     },
   }, null, 2)}\n`)
   await command(process.execPath, ['--experimental-sea-config', seaConfig])
-  const target = values.target ?? `${process.platform}-${process.arch}`
   const output = join(dist, `coding-host-${target}${process.platform === 'win32' ? '.exe' : ''}`)
-  const desktopHost = join(dist, `coding-node-${target}${process.platform === 'win32' ? '.exe' : ''}`)
-  await copyFile(process.execPath, desktopHost)
-  await chmod(desktopHost, 0o755)
   await copyFile(process.execPath, output)
   // Homebrew 的 node 是 555，copyFile 会保留只读位；postject 需要写回同一路径。
   await chmod(output, 0o755)
