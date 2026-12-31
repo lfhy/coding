@@ -933,6 +933,22 @@ describe('built-in conversation node Definitions', () => {
     expect(node(snapshot(value), 'tool-call')).toBeUndefined()
   })
 
+  it('手动重试入队后收起对应的失败卡片，重试本身的错误仍可操作', () => {
+    const failed = (seq: number, turn: number) => at(seq, 'turn/end', {
+      turn, reason: { kind: 'error', error: { code: 'PROVIDER', message: 'failed' } },
+    })
+    const value = assembler([at(1, 'turn/start', { turn: 1 }), failed(2, 1)])
+    expect(node(snapshot(value), 'turn-error')?.data).toMatchObject({ turn: 1 })
+    const retry = { ...textMessage('again', '继续'), source: { kind: 'user', retry: { turn: 1, replaceSeq: 0 } } }
+    const queued = at(3, 'agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [retry] })
+    value.append(queued)
+    value.flush()
+    expect(node(snapshot(value), 'turn-error')?.visibility).toBe('hidden')
+    const replay = assembler([failed(2, 1), queued, at(4, 'turn/start', { turn: 2 }), failed(5, 2)], true)
+    const visible = snapshot(replay).nodes.values().filter(entry => entry.kind === 'turn-error' && entry.visibility !== 'hidden')
+    expect(visible.map(entry => entry.data)).toMatchObject([{ turn: 2 }])
+  })
+
   it('suppresses a turn error when the loaded tail contains only a later retry attempt', () => {
     const value = assembler([
       at(5, 'llm/retry', {

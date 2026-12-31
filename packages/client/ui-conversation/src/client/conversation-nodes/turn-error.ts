@@ -8,7 +8,7 @@ import { chatNode } from './common.ts'
 
 declare module 'coding-client-ui-conversation/client' {
   interface ChatNodeDataMap {
-    /** Terminal turn failure not superseded by retry. */
+    /** 尚未被重试取代的轮次失败。 */
     'turn-error': TurnErrorNode
   }
 }
@@ -31,6 +31,15 @@ function lastStep(context: ConversationNodeContext<TurnErrorState>): number {
 }
 
 function retryTurn(event: Parameters<ConversationNodeDefinition['match']>[0]): number | undefined {
+  // 以 Host 接受重试的入队记录为准。原提问若已被压缩，重跑时不会再写一条替换消息。
+  if (event.type === 'agent/inbox/spliced' && event.data.target === 'next-turn') {
+    for (const { source } of event.data.inserted) {
+      if (source.kind !== 'user' || !('retry' in source)) continue
+      const { retry } = source
+      if (typeof retry === 'object' && retry !== null && 'turn' in retry
+        && typeof retry.turn === 'number' && Number.isSafeInteger(retry.turn) && retry.turn > 0) return retry.turn
+    }
+  }
   return event.type === 'llm/retry' || event.type === 'llm/retry-started'
     ? event.data.turn
     : undefined
@@ -60,7 +69,7 @@ function fallbackState(context: ConversationNodeContext<TurnErrorState>): TurnEr
   }
 }
 
-/** Terminal turn failure Definition, suppressed when the turn owns a retry chain. */
+/** 自动重试或手动重跑后收起旧失败卡片。重跑本身的失败由新轮次独立显示。 */
 export const turnErrorDefinition: ConversationNodeDefinition<TurnErrorState> = {
   kind: 'turn-error',
   target: 'chat',
