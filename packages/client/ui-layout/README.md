@@ -17,7 +17,7 @@ kind: "package-reference"
 | Slot | Scope | Owner 数据 |
 | --- | --- | --- |
 | `sidebar` | `root` | `collapsed`、实际 `width`、欢迎页操作行是否可见 |
-| `conversation` | `session-maybe` | `sidebarCollapsed`；在页面助手中附加 `inPageAssistant` |
+| `conversation` | `session-maybe` | `sidebarCollapsed`。页面助手附加 `inPageAssistant`。仅在普通对话已开始且终端底栏开启时提供 `onMinimumHeightChange`，供对话上报所需的最小高度 |
 | `details` | `session` | 空 owner share |
 | `workbench` | `root` | `shown`、`fullscreen`、`drawer?`、`bottomOpen`。`fullscreen` 表示手动最大化，抽屉模式另传 `drawer: true`。占用者通过 `useSessions` 读取当前会话 |
 | `workbench.bottom` | `root` | 当前 Session id 与底栏可见性；占用者按工作区保留终端标签 |
@@ -64,7 +64,11 @@ kind: "package-reference"
 
 小窗顶部手柄可拖动悬浮聊天并吸附到左下角、底部居中或右下角，收起胶囊沿用同一停靠位置；聚焦手柄后，左右方向键依次切换位置，Home／End 直接移到左／右。拖动取消或窗口失焦会恢复上次位置，视口、侧栏或底栏变化时保持不越界并避让底部终端；位置仅属于当前页面与当前会话，不写入文件，也不改变消息或草稿，小窗不提供自由缩放。小窗的显隐同时经 `ctx.layout` 投影为 `floating`，压在工作台上的内容（例如桌面端的原生浏览器页面）据此先让出窗口，浮窗才不会被原生层盖住。
 
-工作台底栏横跨导航栏之外的主内容，默认高度 260px，拖拽范围为 160--480px。欢迎页和会话页头均可只显示底栏，保持对话区可用并把右列收为零宽；窄屏同样如此。视口过矮时实际高度会向上方工作区让步，尺寸偏好保持不变。工作台、底栏、详情和对话始终保留固定 React 树位置；视觉关闭通过零尺寸、`visibility`、`aria-hidden` 和 `inert` 实现，因此收起底栏或关闭工作台不会仅因布局切换而卸载已激活的终端占用者。
+工作台底栏横跨导航栏之外的主内容，默认高度 260px，拖拽范围为 160–480px。欢迎页和会话页头均可只显示底栏，保持对话区可用并把右列收为零宽。窄屏同样如此。视口过矮时，底栏会为上方工作区让出空间。
+
+普通对话的输入区显示待办、目标或排队消息时，`AppFrame` 会先为页头、消息正文和输入区预留最小高度，再用剩余空间限制终端底栏的实际高度。自动限高不改写底栏高度偏好。面板全部消失后，对话上报 `0`，底栏按原偏好和可用空间恢复高度。
+
+工作台、底栏、详情和对话在 React 树中的位置固定。关闭时通过零尺寸、`visibility`、`aria-hidden` 和 `inert` 隐藏，因此收起底栏或关闭工作台不会仅因布局切换而卸载已激活的终端组件。
 
 每个尺寸分隔条使用 pointer capture，并把高频移动合并到 animation frame。pointer cancel、capture 丢失、窗口失焦和卸载都会取消待处理帧并结束拖拽。分隔条暴露 `separator` 角色、方向和值域，可用方向键、Home 和 End 调整；轨道动效遵守 `prefers-reduced-motion`。
 

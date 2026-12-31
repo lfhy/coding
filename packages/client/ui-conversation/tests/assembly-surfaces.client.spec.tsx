@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Conversation assembly acceptance independent of Tool presentation. */
+/** 通过实际插槽组合验证会话骨架，不依赖具体工具的展示。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { useState } from 'react'
@@ -74,6 +74,40 @@ async function bench(opts?: { blank?: boolean }) {
 }
 
 describe('resident composer', () => {
+  it('只有上下文面板在共享滚动区内，展开与收起不会重挂计时或输入框', async () => {
+    const runtime = await bench()
+    const Status = () => <span role="timer">处理中</span>
+    function Panel() {
+      const [open, setOpen] = useState(false)
+      return (
+        <section aria-label="任务面板">
+          <button type="button" aria-expanded={open} onClick={() => { setOpen(value => !value) }}>查看任务</button>
+          {open && <div>任务内容</div>}
+        </section>
+      )
+    }
+    runtime.slots.register({ name: 'conversation.input.status', id: 'timer' }, Status)
+    runtime.slots.register({ name: 'conversation.input.dock', id: 'tasks' }, Panel)
+    const view = runtime.renderRoot()
+    const area = view.container.querySelector<HTMLElement>('[data-composer-panels]')!
+    const timer = view.getByRole('timer')
+    const composer = view.container.querySelector('textarea')!
+    const tasks = view.getByRole('region', { name: '任务面板' })
+    expect(area.contains(tasks)).toBe(true)
+    expect(area.contains(timer)).toBe(false)
+    expect(area.contains(composer)).toBe(false)
+    vi.spyOn(area, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 250, 120))
+    vi.spyOn(tasks, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 180, 250, 100))
+    const toggle = view.getByRole('button', { name: '查看任务' })
+    fireEvent.click(toggle)
+    await waitFor(() => { expect(area.scrollTop).toBe(60) })
+    fireEvent.click(toggle)
+    expect(view.queryByText('任务内容')).toBeNull()
+    expect(view.getByRole('timer')).toBe(timer)
+    expect(view.container.querySelector('textarea')).toBe(composer)
+    await runtime.dispose()
+  })
+
   it('renders the locked view state while no session exists at all', async () => {
     const runtime = await SlotTestRuntime.create()
     runtime.provide('connection', { api: { settings: {} }, isLoopback: false })

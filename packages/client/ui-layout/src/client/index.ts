@@ -78,6 +78,8 @@ export interface ConvOwnerProps {
   sidebarCollapsed: boolean
   /** 作为独立页面的上下文助手时，隐藏完整对话页才需要的入口。 */
   inPageAssistant?: boolean | undefined
+  /** 底栏打开时，对话可上报保留页头、消息和输入区所需的最低高度。没有面板时传 0。 */
+  onMinimumHeightChange?: (height: number) => void
 }
 
 /** 详情栏没有额外 owner 数据；会话 id 由框架提供。 */

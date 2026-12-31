@@ -295,31 +295,65 @@
   min-height: 0;
 }
 
-/* Composer context stack (Figma 9:937): standalone dock cards share one
-   rhythm above the input card. */
+/* 状态、可滚动的上下文面板和输入卡片共用纵向间距。 */
 .composerStack {
-  /* Horizontal geometry (card width, clearance, dock inset) rides the shared
-     .root variables above so takeover siblings match the stack. */
   --dsh-composer-stack-gap: 6px;
+  --panel-clearance: var(--dsh-composer-side-clearance);
 
   display: flex;
   flex-direction: column;
   gap: var(--dsh-composer-stack-gap);
 }
 
-/* Common seat for the composer chain (fallback + elected overlay siblings). */
+/* 通常为消息留出三分之一的可用高度。极矮窗口优先保留一行面板操作、计时和输入工具栏。 */
+.root[data-phase='active'] .composerStack:has(.contextPanels > [data-slot] > *) {
+  --stack-limit: max(var(--stack-floor), calc(var(--dsh-conversation-height, 100dvh) * 2 / 3));
+  /* 草稿超过一行才开始占用剩余空间，给面板、计时与工具栏合计预留 256px。 */
+  --dsh-composer-text-max-height: clamp(28px, calc(var(--stack-limit) - 256px), 336px);
+  max-height: var(--stack-limit);
+}
+
+.contextPanels {
+  /* 滚动条占用的列宽从两边留白扣除，使面板中线和输入框一致。 */
+  --dsh-composer-side-clearance: calc(var(--panel-clearance) - var(--dsh-composer-gutter, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--dsh-composer-stack-gap);
+  align-self: center;
+  width: 100%;
+  max-width: calc(var(--dsh-composer-card-max-width) + 2 * var(--panel-clearance));
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  overscroll-behavior-y: contain;
+}
+
+/* 插槽保留空锚点时不应占用面板间距。 */
+.contextPanels:not(:has(> [data-slot] > *)) {
+  display: none;
+}
+
+/* 将队列与输入框的接缝留在滚动区外，避免最后一行被裁掉。 */
+.contextPanels:has([data-queue-dock]) {
+  margin-bottom: calc(0px - var(--dsh-composer-stack-gap) - 3px);
+}
+
+/* 输入框及接管面板共用的底部区域。 */
 .composerSeat {
+  --stack-floor: 192px;
   display: flex;
   flex: none;
   flex-direction: column;
-  /* One cap for every scrolling text region a composer seat can hold: the
-     InputBar draft (figma Input 75:8208 max 14 lines × 24px line) and the
-     takeover panels' bodies top out at the same height, so electing a
-     takeover never grows the footer past the card it replaces. Declared on
-     the seat because it is the chain's only shared ancestor — fallback and
-     elected overlay are siblings — and custom properties inherit down to
-     whichever entry is mounted. */
+  /* 默认输入框与接管面板的正文最多显示 14 行。 */
   --dsh-composer-text-max-height: 336px;
+}
+
+@media (max-width: 480px) {
+  .composerSeat {
+    /* 输入卡片工具栏在窄屏下分两行显示。 */
+    --stack-floor: 232px;
+  }
 }
 
 /* Active phase: header is ordinary column chrome above the scrollport (not

@@ -1,7 +1,7 @@
 // 常驻会话骨架在无会话与有会话之间切换时保留 Hero、编辑器定位、接管链和
 // session-maybe 输入栏；没有会话时由 owner props 锁定输入栏。
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import clsx from 'clsx'
 import { isRemoteWorkspacePath, type SessionId } from 'coding-client-runtime/client'
 import { Toast } from 'coding-client-ui-primitives'
@@ -16,11 +16,31 @@ export type ConversationRootProps = ConversationSlotProps
 
 // 748px 居中消息列与右侧 288px 卡片之间保留至少 16px，另计卡片右边距 16px。
 const OVERVIEW_MIN_COLUMN_WIDTH = 1_388
+// 底部终端挤压工作区时，消息至少保留两行正文和行间距。
+const MIN_TRANSCRIPT_HEIGHT = 64
+
+/** 展开靠近下沿的面板时，仅在面板区内滚动。超出一屏的内容从标题开始阅读。 */
+function revealExpandedPanel(event: MouseEvent<HTMLDivElement>): void {
+  const viewport = event.currentTarget
+  const button = event.target instanceof Element ? event.target.closest('button[aria-expanded="false"]') : null
+  if (!button) return
+  // 等待各面板提交展开状态。直接调整局部滚动位置，避免 scrollIntoView 同时移动外层聊天记录。
+  requestAnimationFrame(() => {
+    if (!viewport.contains(button) || button.getAttribute('aria-expanded') !== 'true') return
+    const panel = button.closest('[data-slot="conversation.input.dock"] > *')
+    if (!panel) return
+    const bounds = viewport.getBoundingClientRect()
+    const item = panel.getBoundingClientRect()
+    const start = item.top - bounds.top
+    const overflow = Math.max(0, item.bottom - bounds.bottom)
+    viewport.scrollTop += Math.min(start, overflow)
+  })
+}
 
 export function ConversationRoot({
   sessionId, sidebarCollapsed, useSession, useSessions, useWorkspaces, useInput, inputActions, useComposerBlock,
   renderSlot, renderSlotChain, selectWorkspace, selectWithoutWorkspace, abortBlankSelection, resumeSession, t,
-  focusInput, inPageAssistant = false,
+  focusInput, inPageAssistant = false, onMinimumHeightChange,
 }: ConversationRootProps) {
   const openState = useSession(s => s.openState)
   const composerPhase = useSession(s => s.composerPhase)
@@ -64,20 +84,30 @@ export function ConversationRoot({
     setOverviewPreference({ sessionId, compact: overviewCompact, expanded: !overviewExpanded })
   }
 
-  // 将编辑器座位的实时高度发布到滚动主体的 --dsh-composer-height，供 ChatView
-  // 回到底部等浮动控件避让。稳定的 callback ref 可避免首个空会话填入常驻主体时
-  // 重建 observer。
+  // 底栏、分屏和页头都会改变可用高度。面板按对话主体限高，消息浮动控件按输入区实际高度避让。
   const seatObserver = useRef<ResizeObserver | null>(null)
+  const panelsRef = useRef<HTMLDivElement>(null)
   const seatResizeRef = useCallback((seat: HTMLDivElement | null): void => {
     seatObserver.current?.disconnect()
     seatObserver.current = null
     const scroller = seat?.parentElement ?? null
     if (seat === null || scroller === null) return
     seatObserver.current = new ResizeObserver(() => {
-      scroller.style.setProperty('--dsh-composer-height', `${seat.offsetHeight}px`)
+      const gutter = scroller.offsetWidth - scroller.clientWidth
+      const available = scroller.clientHeight
+      const height = seat.offsetHeight
+      // 底栏只根据输入区的最小高度让位，避免按面板的实时高度反复改变两区的分配。
+      if (onMinimumHeightChange) {
+        const floor = Number.parseFloat(getComputedStyle(seat).getPropertyValue('--stack-floor'))
+        onMinimumHeightChange(panelsRef.current?.offsetHeight ? scroller.offsetTop + floor + MIN_TRANSCRIPT_HEIGHT : 0)
+      }
+      seat.style.setProperty('--dsh-composer-gutter', `${gutter}px`)
+      seat.style.setProperty('--dsh-conversation-height', `${available}px`)
+      scroller.style.setProperty('--dsh-composer-height', `${height}px`)
     })
+    seatObserver.current.observe(scroller)
     seatObserver.current.observe(seat)
-  }, [])
+  }, [onMinimumHeightChange])
 
   const sessionWorkspace = sessionId === undefined
     ? undefined
@@ -206,7 +236,12 @@ export function ConversationRoot({
       {projectHero && <HeroGlow className={css.heroGlow} />}
       {projectHero && <HeroShell t={t} renderSlot={renderSlot} />}
       {heroWorkspaceRow}
-      {zone !== undefined && renderSlot('conversation.input.dock', zone)}
+      {zone !== undefined && renderSlot('conversation.input.status', zone)}
+      {zone !== undefined && (
+        <div key={sessionId} ref={panelsRef} className={css.contextPanels} data-composer-panels="" onClickCapture={revealExpandedPanel}>
+          {renderSlot('conversation.input.dock', zone)}
+        </div>
+      )}
       {inputBar}
     </div>
   )

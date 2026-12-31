@@ -1,6 +1,7 @@
 /* 目标栏与待办、排队消息共用输入区的列宽和左右缩进。 */
 
 .dock {
+  container-type: inline-size;
   box-sizing: border-box;
   width: calc(
     100% -
@@ -72,6 +73,13 @@
 
 .objectiveExpanded {
   overflow-wrap: anywhere;
+}
+
+/* 窄栏展开时让正文独占整行，避免每行只能容纳几个字。 */
+@container (max-width: 320px) {
+  .objectiveExpanded {
+    flex-basis: 100%;
+  }
 }
 
 .error {

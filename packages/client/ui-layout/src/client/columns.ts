@@ -164,12 +164,13 @@ export function computePageAssistant(available: number, preferred: number): Page
  * @param viewport - AppFrame 可用高度。
  * @param preferred - 底栏高度偏好。
  * @param shown - 是否请求显示底栏。
+ * @param conversationMin - 当前对话有附加面板时需要保留的上方高度。
  * @returns 底栏实际高度；0 表示视觉隐藏但不卸载。
  */
-export function computeWorkbenchBottom(viewport: number, preferred: number, shown: boolean): number {
+export function computeWorkbenchBottom(viewport: number, preferred: number, shown: boolean, conversationMin = 0): number {
   if (!shown) return 0
   return Math.min(
     clampWidth(preferred, WORKBENCH_BOTTOM_MIN, WORKBENCH_BOTTOM_MAX),
-    Math.max(0, viewport - WORKBENCH_TOP_MIN),
+    Math.max(0, viewport - Math.max(WORKBENCH_TOP_MIN, conversationMin)),
   )
 }

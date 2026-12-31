@@ -162,11 +162,9 @@ export function apply(ctx: ClientContext): void {
     const models = scope.modelDirectories
     const sessions = scope.sessions
     const timer = createModeTimerStore()
-    scope.slots.inject('conversation.input.dock', () => scope.slots.register({
-      name: 'conversation.input.dock',
+    scope.slots.inject('conversation.input.status', () => scope.slots.register({
+      name: 'conversation.input.status',
       id: 'persistent-timer',
-      // 计时放在待办和目标上方，让排队消息的下沿始终紧贴输入卡片。
-      order: -10,
       store: timer,
       locale: NS,
     }, PersistentTimerDock))

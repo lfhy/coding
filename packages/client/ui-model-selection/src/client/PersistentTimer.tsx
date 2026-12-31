@@ -60,7 +60,7 @@ function PersistentTimer({ startedAt, t }: { startedAt: number | null } & Copy) 
   )
 }
 
-type DockProps = Pick<OwnerOf<'conversation.input.dock'>, 'session'> & Pick<ModeTimerProps, 'useStore'> & Copy
+type DockProps = Pick<OwnerOf<'conversation.input.status'>, 'session'> & Pick<ModeTimerProps, 'useStore'> & Copy
 
 /**
  * 主会话等待复核或下一轮时仍展示任务用时。只开启偏好、等待用户输入时不占位置。

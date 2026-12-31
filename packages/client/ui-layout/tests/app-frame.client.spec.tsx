@@ -15,7 +15,7 @@ import {
   PAGE_ASSISTANT_MIN,
 } from 'coding-client-ui-layout/src/client/columns.ts'
 import { CONVERSATION_COLUMN_ID } from 'coding-client-ui-layout/src/client/ConversationColumn.tsx'
-import type { ShellPageOwnerProps } from 'coding-client-ui-layout/client'
+import type { ConvOwnerProps, ShellPageOwnerProps } from 'coding-client-ui-layout/client'
 import {
   DETAILS_MAX,
   DETAILS_MIN,
@@ -1226,7 +1226,7 @@ describe('AppFrame — fixed workbench', () => {
     expect(conversationColumn(getByTestId('center-content'))?.hasAttribute('inert')).toBe(false)
   })
 
-  it('keeps a blank Session bottom panel and sidebar state when its first message arrives', () => {
+  it('首条消息到达后保留底栏和侧栏状态，并开始接收当前对话的高度下限', () => {
     selectedSessionBlank.current = true
     const { frame, instance, rerenderFrame, ownerFor, publishWorkbench } = mountFrame()
     act(() => {
@@ -1244,7 +1244,9 @@ describe('AppFrame — fixed workbench', () => {
     expect(frame.hasAttribute('data-bottom-open')).toBe(true)
     expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
     expect(ownerFor('sidebar')).toMatchObject({ welcomeActionsVisible: false })
-    expect(ownerFor('conversation')).toEqual({ sidebarCollapsed: true })
+    const conversation = ownerFor('conversation') as ConvOwnerProps
+    expect(conversation.sidebarCollapsed).toBe(true)
+    expect(conversation.onMinimumHeightChange).toBeTypeOf('function')
   })
 
   it('opens the right workbench from the Hero files entry and publishes its visibility', () => {
@@ -1384,7 +1386,21 @@ describe('AppFrame — fixed workbench', () => {
     expect(tracks(frame)).toEqual([280, 370])
   })
 
-  it('bottom yields to short heights and restores its preference after resize', () => {
+  it('对话面板出现时，底栏和拖柄上限一起让出空间，面板消失后恢复原高度', () => {
+    frameHeight = 520
+    const { frame, instance, ownerFor } = mountFrame()
+    act(() => { instance.actions.toggleWorkbenchBottom('s-test') })
+    const { onMinimumHeightChange } = ownerFor('conversation') as ConvOwnerProps
+    expect(rows(frame)).toBe(260)
+    act(() => { onMinimumHeightChange!(312) })
+    expect(rows(frame)).toBe(208)
+    expect(handleFor(frame, 'bottom').getAttribute('aria-valuemax')).toBe('208')
+    expect(instance.getSnapshot().workbench['s-test']?.bottomHeight).toBe(260)
+    act(() => { onMinimumHeightChange!(0) })
+    expect(rows(frame)).toBe(260)
+  })
+
+  it('底栏为较矮的上方工作区让位，窗口变高后恢复偏好', () => {
     frameHeight = 300
     const { frame, instance } = mountFrame()
     act(() => {

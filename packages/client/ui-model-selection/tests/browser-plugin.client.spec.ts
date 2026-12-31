@@ -95,9 +95,9 @@ async function bench() {
     name: 'root',
     children: {
       'conversation.input.model': { kind: 'single', scope: 'session' },
-      'conversation.input.dock': { kind: 'list', scope: 'session' },
+      'conversation.input.status': { kind: 'list', scope: 'session' },
     },
-  }, (_props: PropsRenderSlots<'conversation.input.model' | 'conversation.input.dock'>) => null)
+  }, (_props: PropsRenderSlots<'conversation.input.model' | 'conversation.input.status'>) => null)
   const localeRuntime = new LocaleRuntime(ctx)
   localeRuntime.setLocale('zh')
   ctx.provide('locale', localeRuntime)
@@ -147,9 +147,9 @@ describe('ui-model-selection dual entry', () => {
     expect(b.contribution().ui.kind).toBe('popupSelect')
     expect(b.seat().inject).toBeTypeOf('function')
     expect(b.seat().locale).toBe('model')
-    expect(b.ctx.slots.entries('conversation.input.dock')[0]?.options).toMatchObject({ id: 'persistent-timer', order: -10 })
+    expect(b.ctx.slots.entries('conversation.input.status')[0]?.options.id).toBe('persistent-timer')
     await b.fiber.dispose()
-    expect(b.ctx.slots.entries('conversation.input.dock')).toHaveLength(0)
+    expect(b.ctx.slots.entries('conversation.input.status')).toHaveLength(0)
     expect(b.ctx.slots.entries('conversation.input.model')).toHaveLength(0)
     expect(b.contribution()).toBeUndefined()
   })

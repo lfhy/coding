@@ -2,14 +2,14 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
+import { chromium, type Page } from 'playwright'
 import { expect, it } from 'vitest'
 import { CallId, LlmAdapter, ReasoningEffortId, type GenerateOptions, type StreamChunk } from 'coding-llm'
 import { SessionId, type Session } from 'coding-session'
 import type { GoalView } from 'coding-goal'
 import { foldSubagentDescriptor } from 'coding-subagent'
 import { assertFixtureInventory, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
-import { connectFreshWorkspaceZh } from './support.ts'
+import { connectFreshWorkspaceZh, setMeasuredViewport } from './support.ts'
 
 const snapshots = fileURLToPath(new URL('./snapshots/persistent-mode', import.meta.url))
 const mode = webSnapshotMode()
@@ -88,6 +88,41 @@ class PersistentAdapter extends LlmAdapter {
     else if (step === 10) yield* text('最终复核已收到')
     else throw new Error('验收流程发生意外续跑')
   }
+}
+
+/** 三块面板同时展开时，滚动面板不能带动计时、聊天记录或输入框。 */
+async function checkPanelScroll(page: Page) {
+  const panels = page.locator('[data-composer-panels]')
+  const measure = () => panels.evaluate((area) => {
+    const chat = area.closest('[data-conversation-scroll]')!
+    const timer = chat.querySelector('[data-persistent-timer]')!.getBoundingClientRect()
+    const card = chat.querySelector('[data-composer-card]')!.getBoundingClientRect()
+    const region = area.getBoundingClientRect()
+    const body = chat.getBoundingClientRect()
+    return {
+      fixed: [timer.top, card.top, card.bottom, chat.scrollTop],
+      reading: timer.top - body.top, height: body.height, bottom: body.bottom,
+      panelHeight: area.clientHeight, start: area.scrollTop,
+      end: area.scrollHeight - area.clientHeight - area.scrollTop,
+      attached: region.bottom - card.top, timerGap: region.top - timer.bottom,
+      nested: [...area.querySelectorAll('ul')].some(list => list.scrollHeight > list.clientHeight + 1),
+    }
+  })
+  const initial = await measure()
+  expect(initial.reading).toBeGreaterThanOrEqual(initial.height / 3 - 1)
+  expect(initial.panelHeight).toBeGreaterThanOrEqual(40)
+  expect(initial.start + initial.end).toBeGreaterThan(0)
+  expect(initial.attached).toBeCloseTo(3)
+  expect(initial.timerGap).toBeCloseTo(8)
+  expect(initial.fixed[2]).toBeLessThanOrEqual(initial.bottom)
+  expect(initial.nested).toBe(false)
+  await panels.hover()
+  await page.mouse.wheel(0, -2000)
+  await expect.poll(async () => (await measure()).start).toBeLessThan(1)
+  expect((await measure()).fixed).toEqual(initial.fixed)
+  await page.mouse.wheel(0, 2000)
+  await expect.poll(async () => (await measure()).end).toBeLessThan(1)
+  expect((await measure()).fixed).toEqual(initial.fixed)
 }
 
 it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，快速模式只保留在主会话', async () => {
@@ -206,6 +241,50 @@ it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，�
     const remove = queue.getByRole('button', { name: '删除排队消息' })
     await expect.poll(() => remove.count()).toBe(2)
     await checkStack()
+    agent.session.append('todo/write', {
+      todos: Array.from({ length: 10 }, (_, index) => ({
+        content: `核验样本第 ${String(index + 1)} 项`, status: index === 0 ? 'in_progress' : 'pending',
+      })),
+    })
+    const tasks = page.getByTestId('todo-panel').getByRole('button')
+    await setMeasuredViewport(page, { width: 375, height: 812 }, true)
+    await tasks.click()
+    await goal.getByRole('button', { name: '展开目标' }).click()
+    await goal.getByRole('button', { name: '收起目标' }).waitFor()
+    expect(await tasks.getAttribute('aria-expanded')).toBe('true')
+    expect(await header.getAttribute('aria-expanded')).toBe('true')
+    await checkPanelScroll(page)
+    await header.click()
+    await header.click()
+    await expect.poll(() => remove.count()).toBe(2)
+    await expect.poll(() => queue.evaluate((element) => {
+      const parent = element.closest('[data-composer-panels]')!
+      return element.getBoundingClientRect().bottom - parent.getBoundingClientRect().bottom
+    })).toBeLessThan(1)
+    await input.fill('多行草稿\n'.repeat(15))
+    await setMeasuredViewport(page, { width: 812, height: 375 }, true)
+    await checkPanelScroll(page)
+    await queue.getByRole('button', { name: '编辑排队消息' }).last().click()
+    await queue.getByRole('textbox', { name: '编辑排队消息' }).press('Escape')
+    expect(await input.inputValue()).toBe('多行草稿\n'.repeat(15))
+    // 手机横屏叠加终端时仍要能读到对话、操作面板和输入框。
+    const sessionHeader = page.getByRole('banner')
+    await sessionHeader.getByRole('button', { name: '显示终端底栏' }).click()
+    const body = page.locator('[data-conversation-scroll]')
+    await expect.poll(() => body.evaluate((el) => {
+      const room = el.getBoundingClientRect()
+      const timer = el.querySelector('[data-persistent-timer]')!.getBoundingClientRect()
+      const panels = el.querySelector('[data-composer-panels]')!.getBoundingClientRect()
+      const box = el.querySelector('[data-composer-card]')!.getBoundingClientRect()
+      const frame = el.closest('[data-window-frame]')!
+      const terminal = frame.querySelector('#dsh-layout-workbench-bottom')!.getBoundingClientRect()
+      const target = Number.parseFloat(getComputedStyle(frame).getPropertyValue('--layout-bottom-height'))
+      return target > 0 && Math.abs(terminal.height - target) < 1 && Math.abs(room.bottom - terminal.top) < 1
+        && timer.top - room.top >= 63 && panels.height >= 40 && box.bottom <= room.bottom
+    })).toBe(true)
+    await sessionHeader.getByRole('button', { name: '隐藏终端底栏' }).click()
+    await input.fill('')
+    await setMeasuredViewport(page, { width: 1440, height: 900 }, false)
     await remove.first().click()
     await expect.poll(() => remove.count()).toBe(1)
     await remove.click()

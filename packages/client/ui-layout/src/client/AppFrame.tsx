@@ -30,7 +30,6 @@ import {
   WORKBENCH_DEFAULT,
   WORKBENCH_MAX,
   WORKBENCH_MIN,
-  WORKBENCH_TOP_MIN,
 } from './columns.ts'
 import type { createLayoutStore } from './stores.ts'
 import type { PageRoute } from './stores.ts'
@@ -341,10 +340,14 @@ export function AppFrame({
   const workbenchWidth = workbenchShown ? workbenchColumns.workbench : 0
   const rightWidth = detailsWidth + workbenchWidth
   const bottomRequested = activeSession !== undefined && (rootPanels.details === 0 || activeBlank) && panels.bottomOpen
+  const [conversationMin, setConversationMin] = useState(0)
+  const reserveChat = bottomRequested && !pageVisible && !workbenchMaximized && !activeBlank
+  const topMin = reserveChat ? conversationMin : 0
   const bottomHeight = computeWorkbenchBottom(
     viewport.height,
     panels.bottomHeight,
     bottomRequested,
+    topMin,
   )
   const bottomShown = bottomRequested && bottomHeight > 0
   const floatingEligible = workbenchMaximized && !pageVisible
@@ -509,7 +512,11 @@ export function AppFrame({
         onNewAssistantConversation={pageConversationAvailable ? startPageConversation : undefined}
         onCloseAssistant={closeAssistant}
       >
-        {renderSlot('conversation', { sidebarCollapsed, ...(hasPageAssistant ? { inPageAssistant: true } : {}) })}
+        {renderSlot('conversation', {
+          sidebarCollapsed,
+          ...(hasPageAssistant ? { inPageAssistant: true } : {}),
+          ...(reserveChat ? { onMinimumHeightChange: setConversationMin } : {}),
+        })}
       </ConversationColumn>
       <button
         ref={launcherRef}
@@ -604,10 +611,7 @@ export function AppFrame({
           startInset={sidebarWidth}
           value={bottomHeight}
           min={Math.min(WORKBENCH_BOTTOM_MIN, bottomHeight)}
-          max={Math.max(
-            bottomHeight,
-            Math.min(WORKBENCH_BOTTOM_MAX, Math.max(0, viewport.height - WORKBENCH_TOP_MIN)),
-          )}
+          max={computeWorkbenchBottom(viewport.height, WORKBENCH_BOTTOM_MAX, true, topMin)}
           controls={WORKBENCH_BOTTOM_ID}
           onStart={onBottomStart}
           onDrag={onBottomDrag}

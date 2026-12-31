@@ -186,15 +186,12 @@ declare module 'coding-client-ui-slots' {
     // this package, while this package's input contract already imports
     // ui-input-trigger, so the type arrives transitively). The runtime declaration
     // (children table in apply.ts) stays here with the other input slots.
+    /** 位于输入面板上方的常驻单行状态，如持续任务计时。面板滚动时保持可见。 */
+    'conversation.input.status': { kind: 'list'; scope: 'session'; owner: InputZone }
     /**
-     * A full-width row of its own, stacked above the composer card — the seat
-     * for anything that needs a line to itself (queue rows, a todo strip, a
-     * goal bar). Pick this over the three seats below when your content wraps
-     * or carries prose; pick `conversation.composer.dock` for an ambient
-     * readout under the card, and `conversation.input.left` /
-     * `.right` for a small control INSIDE the card's tool row.
-     * Read only `session`/`input` off the owner share ({@link InputZone}) —
-     * both are point-in-time snapshots re-rendered for you, never subscribe.
+     * 输入框上方的待办、目标与排队消息共用限高滚动区。需要常驻的单行状态放入
+     * `conversation.input.status`，卡片下方的只读信息放入 `conversation.composer.dock`。
+     * 直接读取 {@link InputZone} 的会话和输入快照，外层负责跟随变化更新。
      */
     'conversation.input.dock': { kind: 'list'; scope: 'session'; owner: InputZone }
     /**
@@ -729,7 +726,7 @@ export type ConversationSlotProps =
     | 'conversation.session' | 'conversation.session.header' | 'conversation.overview'
     | 'conversation.composer' | 'conversation.composer.bar'
     | 'conversation.input.overlay'
-    | 'conversation.input.dock' | 'conversation.composer.dock'
+    | 'conversation.input.status' | 'conversation.input.dock' | 'conversation.composer.dock'
     | 'conversation.input.left' | 'conversation.input.right'
     | 'conversation.hero.brand.mark'
     | 'conversation.hero.workspace'
