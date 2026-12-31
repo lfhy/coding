@@ -147,7 +147,7 @@ describe('ui-model-selection dual entry', () => {
     expect(b.contribution().ui.kind).toBe('popupSelect')
     expect(b.seat().inject).toBeTypeOf('function')
     expect(b.seat().locale).toBe('model')
-    expect(b.ctx.slots.entries('conversation.input.dock')[0]?.options).toMatchObject({ id: 'persistent-timer', order: 30 })
+    expect(b.ctx.slots.entries('conversation.input.dock')[0]?.options).toMatchObject({ id: 'persistent-timer', order: -10 })
     await b.fiber.dispose()
     expect(b.ctx.slots.entries('conversation.input.dock')).toHaveLength(0)
     expect(b.ctx.slots.entries('conversation.input.model')).toHaveLength(0)

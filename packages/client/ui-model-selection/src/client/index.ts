@@ -165,7 +165,8 @@ export function apply(ctx: ClientContext): void {
     scope.slots.inject('conversation.input.dock', () => scope.slots.register({
       name: 'conversation.input.dock',
       id: 'persistent-timer',
-      order: 30,
+      // 计时放在待办和目标上方，让排队消息的下沿始终紧贴输入卡片。
+      order: -10,
       store: timer,
       locale: NS,
     }, PersistentTimerDock))
