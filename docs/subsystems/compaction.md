@@ -11,12 +11,14 @@
 | 事件 | 载荷 | 作用 |
 |---|---|---|
 | `compaction/start` | `{ turn }` | 获取日志记录的锁；数字标识尚未结束的自动轮次，`null` 标识独立手动尝试 |
-| `compaction/summary` | `{ summary, focus?, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, shadowedTokenCount, provider, model, maxTokens?, usage? }` | 安全摘要投影、可选的完整提供方输出与 usage、生成结果时恰好通过此上下文的 `ctx.llm.stream()` 发起一次调用所带的 `llmStreamCall: true` 标记（此时必须提供完整的 `rawOutput`）、被遮蔽的 surface 边界对（`start`/`end` seq——位置跨度，而非数值区间）、按 surface 顺序排列的被遮蔽 seq、估算 token 数，以及摘要调用的 envelope（`provider`、`model`，若有生成上限则还包括该上限）——写入日志后，该一次性请求可由日志 + 代码重建（见可重建性 设计记录）；未带标记的 `rawOutput` 并不能判定调用路径 |
+| `compaction/summary` | `{ summary, focus?, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, shadowedTokenCount, provider, model, reasoningEffort?, maxTokens?, usage? }` | 记录安全摘要、可选的完整提供方输出与用量、被遮蔽的表层边界（`start`/`end` seq 表示位置跨度）、按表层顺序排列的被遮蔽 seq、估算 token 数和摘要调用参数。`llmStreamCall: true` 表示恰好通过此上下文的 `ctx.llm.stream()` 发起一次调用，此时必须提供完整的 `rawOutput`。单凭 `rawOutput` 无法判定调用路径 |
 | `compaction/end` | `{ turn, error? }` | 使用相同的数字或 `null` 归属值释放锁（`error` 记录失败尝试） |
 
 锁括住**整个**操作：先追加 `compaction/start`，然后执行摘要生成、写入 `compaction/summary` 记录与 `user/message` 替换，最后才追加 `compaction/end`。最后释放锁意味着操作中途崩溃会表现为可检测的遗留锁（有 `compaction/start` 而无匹配的 `compaction/end`），而非一个虚假声称压缩已完成的 `compaction/end`。
 
-`focus` 只在请求方（当前是模型的 `context_compact` 工具）交代了后续工作所需内容时出现：它进入摘要指令，因此与 `provider`／`model`／`maxTokens`／`rawOutput` 一样，必须随摘要一起记录，那次一次性请求才能由日志 + 代码重建。
+摘要请求的 `provider` 和 `model` 标识实际调用的模型。`reasoningEffort` 和 `maxTokens` 分别记录请求中显式指定的推理档位和生成上限。旧日志可缺少 `reasoningEffort`，[轨迹](../../packages/client/ui-trajectory/README.md)的 `requestConfig` 也只保留已记录的档位。
+
+请求方（当前为 `context_compact` 工具）指定后续工作重点时，`focus` 会进入摘要指令，须随摘要和调用参数一起记录，以便结合日志和代码重建这次请求。
 
 这些标记表示锁的时间点，而不是排他的容器。摘要等待期间，不相关的空闲注入可以出现在独立的手动 start 与 end 之间。手动路径只重新验证所选位置 span，因此替换检查点之后仍保留该注入上下文。活动的未匹配 start 会阻塞所有入口点；较新 `session/end-seed` 之前的未匹配 start 是先前生命周期留下的陈旧证据，会被忽略。
 

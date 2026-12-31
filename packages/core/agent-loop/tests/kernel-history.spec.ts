@@ -123,6 +123,36 @@ describe('Coding 会话与 dsh 内核', () => {
     expect(() => restoreKernelHistory(extra.header, extra.events)).toThrow(/unknown/)
   })
 
+  it('摘要的推理档位和保留重点留在原日志，重新打开时检查点仍能替换历史', () => {
+    const owner = { compactionId: 'summary-id', turn: null }
+    const summary = [{ type: 'text', text: '检查点' }]
+    const history = (extra: object) => log('compact', [
+      ['turn/start', turn], ['step/start', step],
+      ['user/message', message, { surfaceOp: 'append' }],
+      ['request/header', { header: { config: model }, reason: 'initial' }],
+      ['step/end', step], ['turn/end', result],
+      ['compaction/start', owner],
+      ['compaction/summary', {
+        ...model, compactionId: owner.compactionId, summary, maxTokens: 8192,
+        shadowedRange: { start: 2, end: 2 }, shadowedSeqs: [2], shadowedTokenCount: 12, ...extra,
+      }],
+      ['user/message', {
+        ...message, content: summary, source: { kind: 'plugin', plugin: 'compact', compactionId: owner.compactionId },
+      }, { surfaceOp: { op: 'replace', start: 2, end: 2 }, sourceEventSeqs: [6, 7, 2] }],
+      ['compaction/end', owner],
+    ])
+    const extra = { reasoningEffort: 'off', focus: '保留待办' }
+    const session = history(extra)
+    const restored = readKernelArtifact(restoreKernelHistory(session.header, session.events))
+    expect(session.events[7]?.data).toMatchObject(extra)
+    expect(restored.events.find(event => event.type === 'compaction/summary')?.data).toMatchObject({ summary, maxTokens: 8192 })
+    expect(restored.events.filter(event => event.type === 'user/message').at(-1)?.surfaceOp).toMatchObject({ op: 'replace' })
+    for (const invalid of [{ reasoningEffort: '' }, { focus: 1 }, { unknown: true }]) {
+      const bad = history(invalid)
+      expect(() => restoreKernelHistory(bad.header, bad.events)).toThrow(/推理档位|保留重点|unknown/)
+    }
+  })
+
   it('工具的原生语法与 JSON 参数随请求头一同保留，其他语法和额外字段仍会被拒绝', () => {
     const inputFormat = { type: 'grammar', syntax: 'lark', definition: 'start: /.+/', description: '原生参数' }
     const tool = { name: 'edit', description: '修改文件', parameters: { type: 'object' }, inputFormat }

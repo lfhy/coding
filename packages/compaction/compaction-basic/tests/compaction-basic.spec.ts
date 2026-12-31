@@ -12,7 +12,7 @@ import {
   resolveTargetPolicy,
 } from 'coding-compaction-basic/src/config.ts'
 import type { CompactionResult } from 'coding-compaction'
-import LlmRuntime, { createUserMessage, CallId, CONTEXT_WINDOW_EXCEEDED_CODE, createToolResultMessage, LlmAdapter , createMessage } from 'coding-llm'
+import LlmRuntime, { createUserMessage, CallId, CONTEXT_WINDOW_EXCEEDED_CODE, createToolResultMessage, LlmAdapter, createMessage, ReasoningEffortId } from 'coding-llm'
 import type {
   ContentBlock,
   GenerateOptions,
@@ -1184,7 +1184,28 @@ async function summarizerHarness(
   return { ctx, adapter, compact }
 }
 
-describe('default one-shot summarizer', () => {
+describe('默认摘要器', () => {
+  it.each(['off', 'low'])('摘要使用实际模型支持的首档 %s，保留主对话的 Max 档', async (first) => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'checkpoint' }])
+    const max = ReasoningEffortId('max')
+    vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
+      provider: MODEL, id: MODEL, name: MODEL, context: { contextWindow: 1_000_000 },
+      reasoning: {
+        efforts: [{ id: ReasoningEffortId(first), name: first }, { id: max, name: 'Max' }],
+        defaultEffort: max,
+      },
+    })
+    const session = conversation(3)
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL, reasoningEffort: max } }, reason: 'change',
+    })
+    await compact.compactContext(agent(session, MODEL), {}, SIGNAL)
+    expect(adapter.lastOptions).toMatchObject({ purpose: 'compaction', reasoningEffort: first, maxTokens: 8192 })
+    expect(session.events.findLast(event => event.type === 'compaction/summary')?.data)
+      .toMatchObject({ reasoningEffort: first, maxTokens: 8192 })
+    expect(session.requestHeader()?.config.reasoningEffort).toBe(max)
+  })
+
   it.each(['pressure', 'context-overflow'] as const)('%s 按摘要窗口缩短历史时，完整保留跨过预算的工具调用和结果', async (trigger) => {
     const { ctx, adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }], undefined, MODEL, {
       auto: false, maxTokens: 700,
@@ -1354,6 +1375,7 @@ describe('default one-shot summarizer', () => {
     const last = messages.at(-1)?.content[0]
     const lastText = last?.type === 'text' ? last.text : ''
     expect(lastText).toContain('Write concise English engineering prose.')
+    expect(lastText).toContain('Group repeated tool calls by outcome')
     expect(lastText).toContain('numeric values, function signatures, and syntax fragments.')
     expect(lastText).toContain('## Primary Request and Intent')
   })

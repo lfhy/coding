@@ -62,6 +62,8 @@
 
 `compaction/*` 事件通过 declaration merging 扩展 `SessionEventMap`（可合并扩展）：它们是会话事件，不是 cordis `Events`，三者均仅存在于日志（不含 `surfaceOp`）。各事件 payload 与语义见生成的 [持久化日志事件目录](../../../docs/persistence-catalog.md)。
 
+摘要成功时，`compaction/summary.reasoningEffort` 可记录摘要请求实际选择的推理档位。旧日志或未指定档位的请求可省略该字段，回放时不从主对话补值。[基础摘要器](../compaction-basic/README.md#辅助摘要器请求)按摘要模型声明的档位独立选择。
+
 ## 实现后端
 
 继承 `CompactionEngine`，实现 `compactIfNeeded`、`compactNow` 与 `compactRegion`，再将子类作为插件加载：它会注册为 `ctx.compaction`。每个成功后端都使用 `compactCheckpointSource(compactionId, sourceCommandId?)` 创建替换 user 消息的源；必填的 `compactionId` 将检查点与对应 `compaction/*` 事务关联，而 `isCompactCheckpointSource()` 可在持久化或克隆后识别该标记，无需依赖后端身份。基于模板或模型的实现可以放在同级包中，不需更改调用方或共享 token meter。

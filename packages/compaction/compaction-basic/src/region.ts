@@ -455,7 +455,7 @@ function assertSelectedSpanStable(
   }
 }
 
-/** Append one completed summary record and replacement body without yielding. */
+/** 连续追加摘要及其替换消息，确保计量事件与替换操作相邻。 */
 function commitCompactionBody(
   session: Session,
   startEvent: SessionEvent<'compaction/start'>,
@@ -469,6 +469,7 @@ function commitCompactionBody(
     summary,
     provider,
     model,
+    reasoningEffort,
     maxTokens,
     usage,
     checkpointMessage,
@@ -489,6 +490,7 @@ function commitCompactionBody(
     shadowedTokenCount,
     provider,
     model,
+    ...reasoningEffort === undefined ? {} : { reasoningEffort },
     ...maxTokens === undefined ? {} : { maxTokens },
     ...usage === undefined ? {} : { usage },
   })

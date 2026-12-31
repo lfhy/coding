@@ -20,7 +20,7 @@
 - **溢出恢复**：提供方已确认的溢出不需容量元数据。它会绕过常规压力与保留，执行剪枝，再尝试压缩摘要窗口内能容纳的最长历史前缀，并留下最新不可分单元。只要 `surface.replaceGeneration` 前进，就允许重试，包括剪枝在后续摘要工作抛出异常前已落地的情况。如果没有替换、目标特定上限已耗尽、已取消，或遇到未知／非规范错误，则保留原始提供方失败。
 - **失败处理**：活动的未匹配 `compaction/start` 是持久锁。位于较新 `session/end-seed` 之前的未匹配标记，是先前生命周期留下的陈旧证据，不会阻塞；位于该边界之后的标记报告 `busy`。摘要和 span 变更失败会以错误闭合，并保持会话表层不变，但日志中仍保留该尝试。闭合失败会有意留下阻塞性的未匹配标记。压力检查中的运行故障会发出警告并继续；只有此前没有替换推进表层时，溢出恢复失败才保留原始提供方错误。完成清理与持久化后，取消仍具有最终决定权。
 
-受保护的 `summarize()` 方法是唯一的子类钩子。基于模板或远程摘要器的子类可以覆盖该方法，同时压力、保留、被引用的源事件、缩减验证与已遮蔽 token 计量仍由 `ctx.tokenMeter` 负责。自定义摘要器可以调用 `input.fitHistory`，传入扣除指令后的容量和生成上限。调用后必须使用返回的消息和生成上限，事务只替换这些消息对应的历史。钩子返回安全摘要，以及完整提供方输出、调用 envelope 和可用时的 usage（`{ summary, rawOutput?, llmStreamCall?, provider, model, maxTokens?, usage? }`）；`llmStreamCall: true` 表示生成该结果时恰好通过此上下文的 `ctx.llm.stream()` 发起了一次调用，且必须提供完整的 `rawOutput`；未带标记的 `rawOutput` 并不能判定调用路径。事务会在 `compaction/summary` 上保留这些字段。
+受保护的 `summarize()` 方法是唯一的子类钩子。基于模板或远程摘要器的子类可以覆盖该方法，同时压力、保留、被引用的源事件、缩减验证与已遮蔽 token 计量仍由 `ctx.tokenMeter` 负责。自定义摘要器可以调用 `input.fitHistory`，传入扣除指令后的容量和生成上限。调用后必须使用返回的消息和生成上限，事务只替换这些消息对应的历史。钩子返回安全摘要、调用参数和可选的完整提供方输出与用量（`{ summary, rawOutput?, llmStreamCall?, provider, model, reasoningEffort?, maxTokens?, usage? }`）。`llmStreamCall: true` 表示生成该结果时恰好通过此上下文的 `ctx.llm.stream()` 发起了一次调用，且必须提供完整的 `rawOutput`。未带标记的 `rawOutput` 不能判定调用路径。事务会在 `compaction/summary` 上保留这些字段。
 
 ## 配置（`BasicCompactionConfig`）
 
@@ -105,7 +105,9 @@ This is an automatically generated checkpoint condensing an earlier span of the 
 
 #### 模型看到的内容
 
-摘要模型会接收逐字回放的会话：与上次已路由请求为已遮蔽区域发送的相同系统提示词、工具 schema 与消息，后面跟随一条最终 user 消息，即下方压缩指令。会话模型绝不会看到该私有请求或其推理；只有返回文本会被存储。
+摘要请求逐字回放上次已路由请求的系统提示词、工具 schema 和被选中的历史消息，最后追加下方压缩指令作为 user 消息。只有摘要文本进入主对话的检查点，主对话模型看不到辅助请求及其推理。
+
+默认摘要器选用实际摘要模型声明的首个推理档位。内置适配器按从低到高的顺序列出档位，支持 `off` 时选用 `off`。如果模型未声明档位，请求省略 `reasoningEffort`，沿用摘要模型的默认值。即使主对话使用 Max，摘要请求也独立选档，主对话的档位保持不变。
 
 ##### 压缩指令（最终 user 消息）
 
@@ -144,6 +146,7 @@ The work continuing after this checkpoint is:
 Keep what that work needs at full precision, condense or drop what it has outgrown, and still emit every section above.
 
 Rules:
+- Keep each section to a few short bullets. Group repeated tool calls by outcome and omit raw logs, long code listings, and superseded investigation steps.
 - Write concise English engineering prose. Preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and syntax fragments.
 - Capture user feedback and explicit instructions faithfully, especially corrections.
 - Do NOT mention this summarization request or that the context was compacted.

@@ -357,7 +357,7 @@ Source: [`packages/interaction/commands/src/types.ts:96`](../packages/interactio
 'compaction/end': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; error?: string }
 ```
 
-Source: [`packages/compaction/compaction/src/types.ts:78`](../packages/compaction/compaction/src/types.ts)
+Source: [`packages/compaction/compaction/src/types.ts:74`](../packages/compaction/compaction/src/types.ts)
 
 <a id="compactionprune--log-only"></a>
 
@@ -383,7 +383,7 @@ Source: [`packages/compaction/compaction/src/types.ts:78`](../packages/compactio
 }
 ```
 
-Source: [`packages/compaction/compaction/src/types.ts:88`](../packages/compaction/compaction/src/types.ts)
+Source: [`packages/compaction/compaction/src/types.ts:84`](../packages/compaction/compaction/src/types.ts)
 
 <a id="compactionstart--log-only"></a>
 
@@ -428,18 +428,14 @@ Source: [`packages/compaction/compaction/src/types.ts:23`](../packages/compactio
   shadowedRange: { start: number; end: number }
   shadowedSeqs: number[]
   shadowedTokenCount: number
-  /** The provider route that wrote the summary. */
+  /** 实际生成摘要的路由及模型，可能与主对话不同。 */
   provider: string
-  /**
-   * The model that wrote the summary — the summarize call's envelope,
-   * reported by the backend that made the call, logged so the one-shot
-   * request is reconstructable from log + code and "which model wrote
-   * this summary" has a durable answer (the reconstructability design record).
-   */
   model: string
-  /** The generation cap the summarize call sent, when one applied. */
+  /** 摘要单独选择的推理档位。旧日志和未指定档位的请求省略此字段。 */
+  reasoningEffort?: ReasoningEffortId
+  /** 摘要请求实际发送的输出上限。 */
   maxTokens?: number
-  /** Provider-reported token usage for the summarization request, when emitted. */
+  /** 提供方返回的摘要请求用量。 */
   usage?: TokenUsage
 } & (
   | {

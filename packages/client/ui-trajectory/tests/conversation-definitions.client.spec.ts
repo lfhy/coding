@@ -218,7 +218,7 @@ describe('Trajectory conversation Definitions', () => {
     }])
   })
 
-  it('assembles compaction lifecycle, checkpoint replacement, and orphan interruption', () => {
+  it('从压缩生命周期组装摘要请求参数、检查点替换和中断状态', () => {
     const current = snapshot(assembler([
       at(1, 'compaction/start', { compactionId: 'complete', turn: null }),
       at(2, 'compaction/summary', {
@@ -227,6 +227,7 @@ describe('Trajectory conversation Definitions', () => {
         summary: 'summary',
         provider: 'test',
         model: 'test',
+        reasoningEffort: 'off',
         maxTokens: 100,
         usage: { inputTokens: 20, outputTokens: 5 },
       }),
@@ -248,6 +249,7 @@ describe('Trajectory conversation Definitions', () => {
         status: 'complete',
         resultSeq: 2,
         replacementSeq: 3,
+        requestConfig: { reasoningEffort: 'off', maxTokens: 100 },
         summary: 'summary',
       },
       {

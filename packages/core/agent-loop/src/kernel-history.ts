@@ -47,6 +47,15 @@ function kernelMessage(input: SessionFormatJsonValue, seq: number, events: reado
 function kernelRow(event: SessionEvent, events: readonly SessionEvent[]): SessionFormatEvent {
   const row = event as unknown as SessionFormatEvent
   const { data, seq } = row
+  // 官方 v0 的摘要事件不接受这两个辅助调用参数。仅在内核视图中省略，轨迹仍读 Coding 原日志。
+  if (row.type === 'compaction/summary' && isRecord(data)) {
+    const { reasoningEffort, focus, ...summary } = data
+    if (reasoningEffort !== undefined && (typeof reasoningEffort !== 'string' || !reasoningEffort.trim())) {
+      throw new TypeError(`压缩摘要（seq ${seq}）的推理档位无效`)
+    }
+    if (focus !== undefined && typeof focus !== 'string') throw new TypeError(`压缩摘要（seq ${seq}）的保留重点无效`)
+    return { ...row, data: summary }
+  }
   if (row.type === 'user/message') return { ...row, data: kernelMessage(data, seq, events) }
   if (row.type === 'agent/inbox/spliced' && isRecord(data) && Array.isArray(data.inserted)) {
     const inserted = data.inserted.map((message: SessionFormatJsonValue) => kernelMessage(message, seq, events))
