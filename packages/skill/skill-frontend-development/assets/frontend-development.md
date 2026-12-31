@@ -56,12 +56,14 @@ Then rank every block into P0 (the user's current situation), P1 (the work and i
 wizard, dashboard — and keep it. A hub of several ways to do the same job is a header plus a current-state band
 plus one row per way plus quiet reference links, not a row of identical cards.
 
-**Progressive disclosure.** Show what people need to decide and act now. Keep frequent actions, required
-inputs, blockers, and consequences visible. Put advanced options and long explanations behind clearly
-labeled controls. Summarize what is active. If every visit starts by expanding a section, show it by default.
+### 渐进式披露（Progressive Disclosure）
+
+Show what people need to decide and act now. Keep frequent actions, required inputs, blockers, and
+consequences visible. Put advanced options and long explanations behind clearly labeled controls.
+Summarize what is active. If every visit starts by expanding a section, show it by default.
 
 Read [`information-architecture.md`](information-architecture.md) before composing a page or when a screen feels
-flat or crowded. Use its “Progressive disclosure” section when choosing what to show initially, how to
+flat or crowded. Use its “渐进式披露” section when choosing what to show initially, how to
 reveal details, and how to recover from an error in a closed section.
 
 ## Pick a named visual direction (optional)

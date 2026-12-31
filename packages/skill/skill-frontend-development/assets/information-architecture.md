@@ -37,7 +37,9 @@ Rules:
 3. A P2 block is allowed to be boring. Documentation links are links, not cards.
 4. Promote by moving, resizing, and separating; do not promote by adding color or shadow to everything.
 
-### Progressive disclosure
+<a id="progressive-disclosure"></a>
+
+### 渐进式披露（Progressive Disclosure）
 
 For each secondary section, decide what stays visible, what opens it, and what changes when it closes.
 A setting can be optional to edit yet essential to understand. Show its effect in the summary when it
