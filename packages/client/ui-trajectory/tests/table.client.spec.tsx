@@ -812,7 +812,7 @@ describe('TrajectoryTable', () => {
     expect(errorResult.closest('[class*="errorPayload"]')).toBeTruthy()
   })
 
-  it('marks failed requests and lays coincident request markers left to right', () => {
+  it('失败和重试请求按顺序标记，空响应行不会被误报为压缩', () => {
     const turns: readonly TrajectoryTurnModel[] = [
       {
         turn: 1,
@@ -860,6 +860,8 @@ describe('TrajectoryTable', () => {
     const failed = screen.getByRole('button', { name: 'Request #1' })
     const retry = screen.getByRole('button', { name: 'Request #2' })
     const recovered = screen.getByRole('button', { name: 'Request #3' })
+    expect(screen.getByRole('row', { name: 'Request #1' }).contains(failed)).toBe(true)
+    expect(screen.getByRole('row', { name: 'Request #2' }).contains(retry)).toBe(true)
     expect(failed.getAttribute('data-request-status')).toBe('error')
     expect(failed.getAttribute('data-request-run-index')).toBe('0')
     expect(failed.style.getPropertyValue('--request-boundary-offset')).toBe('0px')

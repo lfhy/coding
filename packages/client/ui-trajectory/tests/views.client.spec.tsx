@@ -411,7 +411,7 @@ describe('tab switching in ConversationRoot', () => {
     expect(screen.queryByRole('complementary', { name: 'Event details' })).toBeNull()
   })
 
-  it('labels a standalone compaction as between-turn work in the ledger and inspector', async () => {
+  it('在列表和检查器中将独立压缩标记为轮次之间的请求', async () => {
     const nodes = [
       { kind: 'user', seq: 1, time: 1_000, content: [], source: null },
       {
@@ -441,6 +441,7 @@ describe('tab switching in ConversationRoot', () => {
     expect(screen.getByText('Between turns')).toBeTruthy()
     expect(view.container.textContent).not.toContain('Turn null')
 
+    expect(screen.getByRole('row', { name: 'Request 2, COMPACTED, standalone summary' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Request #2 · Compaction' }))
     expect(screen.getByText('Compaction · Between turns')).toBeTruthy()
     expect(view.container.textContent).not.toContain('Turn null')
