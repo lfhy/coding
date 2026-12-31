@@ -54,6 +54,11 @@ it('Web 默认提示词指导本地初始化与分步提交，但启动本身不
     expect(initializationGuidance).toContain('README.md')
     expect(initializationGuidance).toContain('AGENTS.md')
     expect(initializationGuidance).toContain('在根 `AGENTS.md` 写入「一步一 commit」约定并回读确认')
+    expect(initializationGuidance).toContain('`Makefile`')
+    for (const action of ['start', 'status', 'restart', 'stop']) {
+      expect(initializationGuidance).toContain(`\`${action}.sh\``)
+      expect(initializationGuidance).toContain(`\`make ${action}\``)
+    }
     expect(initializationGuidance).toContain('docs/codemap/README.md')
     expect(initializationGuidance).toContain('已有代码地图则沿用原路径与结构')
     expect(initializationGuidance).toContain('仓库内相对链接')

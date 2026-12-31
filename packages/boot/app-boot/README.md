@@ -63,6 +63,8 @@ profile 是位于 `$DSH_HOME/profiles/<name>` 下的目录（harness home 由 [`
 
 [工作方式提示词](src/coding-prompt.ts)要求新项目在实现业务代码前，在项目根准备 `README.md`（目标、用途、核心功能与可用的启动／使用方式）、`AGENTS.md`（结构、技术栈、实际命令、规范与安全边界）和从根 `AGENTS.md` 链接的 `docs/codemap/README.md`（模块入口、职责边界、连带改动与验证的总索引，模块增多时再补子图）。已有地图沿用原路径；动代码前先读总入口、相关模块和专项文档，并核对源码。架构、边界或数据流变更先记影响与验收，验证后在同一改动更新地图索引与必要的流程图。这些文件须在独立检出后可用：使用仓库内相对链接，写明依赖与安装前提，不引用本机绝对路径、外部项目或私有会话／记忆，也不杜撰命令；已有内容先读后增补。
 
+新项目根目录还须交付 `Makefile` 和四个可执行脚本 `start.sh`、`status.sh`、`restart.sh`、`stop.sh`。沿用已有命令和目标，让 `make start`、`make status`、`make restart`、`make stop` 分别调用对应脚本。在隔离环境中验证后，将用法写入 `README.md` 和根 `AGENTS.md`。具体步骤见 [`project-init` 技能](../../skill/skill-project-init/README.md)。
+
 #### KV Cache 影响
 
 `boot()` 不会直接使缓存失效；消费方调用 `addHarnessSourceSection` 时，会在系统提示词靠前位置、逐请求内容之前添加一行短文本，因此不会使跨轮次缓存失效。请求前缀的其他任何变化均由相应的具名消费方负责。
