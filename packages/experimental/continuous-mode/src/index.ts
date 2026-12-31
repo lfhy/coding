@@ -642,27 +642,30 @@ export class ContinuousModeService {
     return enabled
   }
 
-  registerPrompt() {
+  /**
+   * 阶段指引随运行时上下文按需追加，不改写模型请求前缀。快速模式仍独立控制系统提示词。
+   * @returns 无返回值，提示词随服务退出撤销。
+   */
+  registerPrompt(): void {
     if (this.unregisterPrompt || this.disposed) return
-    const goalOrder = typeof this.systemPrompt.getSectionOrder === 'function'
-      ? this.systemPrompt.getSectionOrder('TOOL_GOAL') : 100
-    this.unregisterPrompt = this.systemPrompt.section({
+    this.unregisterPrompt = this.systemPrompt.context({
       name: 'continuous-mode:policy',
-      order: goalOrder + 1,
-      retirement: 'The continuous-mode policy is no longer active.',
+      order: 101,
       text: (context) => {
         const agent = context?.agent
         if (this.isDelegatedAgent(agent)) return ''
         const id = agent?.id
         const rec = id ? this.records.get(id) : undefined
         if (!rec) return id && this.autoEnable && this.autoToolRegistered && !this.suppressed.has(id) ? AUTO_ENABLE_POLICY : ''
+        // 保留旧轮次的完整历史，当前快照须明确撤销持续工作指令。
+        if (rec.suspended) return 'Persistent work is paused. Do not resume the goal unless the user explicitly asks to continue.'
         if (rec.phase === AUDIT_PHASE) return rec.reviewMode === true ? REVIEW_GATE_POLICY : AUDIT_POLICY
         return rec.goalId === undefined ? SETUP_POLICY : CONTINUOUS_POLICY
       },
     })
     this.offFns.push(this.systemPrompt.section({
       name: 'continuous-mode:fast',
-      order: goalOrder + 2,
+      order: 102,
       text: ({ agent }) => agent && !this.isDelegatedAgent(agent) && this.fastMode.enabled(agent.session)
         ? FAST_MODE_PROMPT : '',
     }))
@@ -795,7 +798,11 @@ export class ContinuousModeService {
     }
   }
 
-  async loadState() {
+  /**
+   * 恢复偏好、持续任务、暂停标记与终止原因。缺少状态文件时使用初始状态。
+   * @returns 恢复结束后完成，状态文件无法读取或 JSON 无效时拒绝。
+   */
+  async loadState(): Promise<void> {
     let raw
     try {
       raw = await readFile(this.stateFile, 'utf8')
@@ -825,6 +832,10 @@ export class ContinuousModeService {
       const rec = { phase: saved.phase === AUDIT_PHASE ? AUDIT_PHASE : WORK_PHASE }
       if (typeof saved.goalId === 'string' && saved.goalId) rec.goalId = saved.goalId
       if (saved.automatic === true) rec.automatic = true
+      if (saved.suspended !== undefined && typeof saved.suspended !== 'boolean') {
+        this.logger.warn?.('[continuous-mode] state.json sessions[].suspended must be a boolean; keeping the task paused')
+        rec.suspended = true
+      } else if (saved.suspended === true) rec.suspended = true
       if (saved.teamRestore === true) rec.teamRestore = true
       // Every enabled session now uses the independent-review gate. Upgrade
       // records written by older builds instead of letting them fall back to
@@ -886,13 +897,19 @@ export class ContinuousModeService {
     }
   }
 
-  async writeNow(defaults = this.defaults) {
+  /**
+   * 原子替换运行状态，不持久化复核正文和运行中的异常详情。
+   * @param defaults - 本次写入的手动偏好。
+   * @returns 文件替换成功后完成。
+   */
+  async writeNow(defaults = this.defaults): Promise<void> {
     const sessions = {}
     for (const [sessionId, rec] of this.records) {
       const saved = {}
       if (rec.goalId) saved.goalId = rec.goalId
       if (rec.phase === AUDIT_PHASE) saved.phase = AUDIT_PHASE
       if (rec.automatic) saved.automatic = true
+      if (rec.suspended) saved.suspended = true
       if (rec.teamRestore) saved.teamRestore = true
       if (rec.reviewMode) saved.reviewMode = true
       if (rec.iteration) saved.iteration = rec.iteration
@@ -1598,17 +1615,28 @@ export class ContinuousModeService {
     }
   }
 
-  onGoalChanged(payload) {
+  /**
+   * 同步目标栏的暂停、恢复和清除操作，完成后交由独立复核判断。
+   * @param payload - 已提交的目标变更和所属 Agent。
+   * @returns 无返回值。
+   */
+  onGoalChanged(payload): void {
     const agent = payload?.agent
     const change = payload?.change
     const rec = agent && this.records.get(agent.id)
     if (!rec) return
     if (rec.adjusting) return
+    // 暂停期间不跑后台协调。即使随后创建了新目标，也只释放已清除目标的记录。
+    if (change?.operation === 'clear' && rec.goalId === change.ref.id) {
+      this.suppressAutomatic(agent.id)
+      this.stopRecord(agent, agent.id, 'goal-removed')
+      this.queueSave()
+      return
+    }
     const goal = this.goals.get(agent)
     if (!goal) return
     if (rec.goalId === undefined) {
-      // The model owns goal creation. An explicit ON only arms the plugin;
-      // the assistant creates its own native goal during a direct human turn.
+      // 开关只表达工作偏好，目标由用户或模型创建。
       if (goal.phase === 'complete') return
       rec.goalId = goal.id
       if (rec.phase === AUDIT_PHASE) rec.phase = WORK_PHASE
@@ -1618,11 +1646,16 @@ export class ContinuousModeService {
     } else {
       if (rec.goalId !== goal.id) return
       if (rec.phase === AUDIT_PHASE && change?.operation === 'edit' && goal.phase !== 'complete') {
-        // A direct human turn may ask the model to edit the objective. New
-        // work means the audit is superseded and a fresh audit follows later.
+        // 用户修改目标后按新目标继续工作，结束后重新复核。
         rec.phase = WORK_PHASE
         this.queueSave()
       }
+    }
+    if (rec.suspended && (goal.phase === 'complete'
+      || (change?.operation === 'resume' && goal.phase === 'active' && goal.activation === 'armed'))) {
+      delete rec.suspended
+      delete rec.lastError
+      this.queueSave()
     }
     if (goal.phase === 'complete') {
       if (rec.reviewMode === true || rec.reviewing || this.reviewRuns.has(agent.id)) {
@@ -1631,7 +1664,7 @@ export class ContinuousModeService {
         return
       }
       if (rec.phase !== AUDIT_PHASE) {
-        // Work completion opens a fresh, clearly named refinement goal.
+        // 完成工作后还需发起单独的复核目标。
         this.enqueueReconcile(agent)
         return
       }
@@ -1639,21 +1672,20 @@ export class ContinuousModeService {
       this.queueSave()
       return
     }
-    if (goal.phase === 'paused' && rec.suspended) {
-      // Paused by this switch's explicit Pause control; keep the record so
-      // Resume can re-arm the same native goal.
+    if (goal.phase === 'paused') {
+      if (!rec.suspended) {
+        rec.suspended = true
+        this.queueSave()
+      }
       return
     }
-    if (goal.phase === 'blocked' || goal.phase === 'paused') {
-      // A native pause/block is an intentional stop. Do not silently auto-enable
-      // this session again on a later request unless the user turns it on.
+    if (goal.phase === 'blocked') {
       this.suppressAutomatic(agent.id)
       this.stopRecord(agent, agent.id, `goal-${goal.phase}`)
       this.queueSave()
       return
     }
-    // The native driver may disarm a still-active goal after a recoverable
-    // interruption. An explicit ON remains authoritative, so reconcile.
+    // 等待重新激活的目标仍需检查本会话是否已暂停。
     if (goal.phase === 'active' && goal.activation !== 'armed') {
       this.enqueueReconcile(agent)
     }
@@ -1678,36 +1710,56 @@ export class ContinuousModeService {
     this.enqueueReconcile(agent)
   }
 
-  onAgentError(payload) {
-    const agent = payload?.agent
-    if (!agent || !this.records.has(agent.id)) return
-    // Native goal-round-driver disarms the goal on agent/error. Treat the
-    // interruption as a stop, otherwise an idle event would resume it.
+  /**
+   * 驱动器报错时停止本轮自动续行，即使失败发生在轮次开始前。
+   * @param payload - 报错的 Agent 与错误信息。
+   * @returns 无返回值。
+   */
+  onAgentError(payload): void {
+    if (payload.agent) this.interruptWork(payload.agent, 'agent-error')
+  }
+
+  /**
+   * 轮次失败和终止可能同时发出 agent/error 和 turn/end。只暂停一次已接管的工作目标，
+   * 保留 ∞ 和原有预算。未建目标时没有自动续行权，保持等待即可。
+   * @param agent - 发生中断的 Agent。
+   * @param reason - 无法恢复时写入的终止原因。
+   * @returns 无返回值。
+   */
+  private interruptWork(agent, reason: string): void {
     const rec = this.records.get(agent.id)
-    this.pauseManagedGoal(agent, rec)
-    this.stopRecord(agent, agent.id, 'agent-error')
+    if (!rec || rec.suspended || this.agents.get(agent.id) !== agent) return
+    if (rec.phase === WORK_PHASE && !rec.reviewing && !rec.reworkDigest) {
+      if (rec.goalId === undefined) return
+      const goal = this.goals.get(agent)
+      if (goal?.id === rec.goalId && (goal.phase === 'active' || goal.phase === 'paused')) {
+        // 先挡住已排队的 idle 协调，再提交原生暂停。它自身也会触发 goal/changed。
+        rec.suspended = true
+        if (goal.phase === 'active') {
+          try {
+            this.goals.pause(agent, { id: goal.id, revision: goal.revision })
+          } catch (error) {
+            this.goals.disarm(agent)
+            this.setRecordError(agent.id, error)
+          }
+        }
+        this.queueSave()
+        return
+      }
+    }
+    // 无可恢复的目标时，保留复核与目标替换流程原有的终止语义。
+    this.suppressAutomatic(agent.id)
+    this.stopRecord(agent, agent.id, reason)
     this.queueSave()
   }
 
-  pauseManagedGoal(agent, rec) {
-    if (!agent || !rec || rec.goalId === undefined) return
-    try {
-      const goal = this.goals.get(agent)
-      if (goal && goal.id === rec.goalId && goal.phase === 'active') {
-        // Native GoalService requires an optimistic-concurrency ref.
-        rec.adjusting = true
-        let result
-        try {
-          result = this.goals.pause(agent, { id: goal.id, revision: goal.revision })
-        } finally {
-          delete rec.adjusting
-        }
-        Promise.resolve(result).catch(() => {})
-      }
-    } catch {}
-  }
-
-  onSessionEvent(session, event) {
+  /**
+   * 依据已提交事件处理轮次中断和复核期间新增的用户请求。
+   * @param session - 事件所属会话。
+   * @param event - 最新追加的会话事件。
+   * @returns 无返回值。
+   */
+  onSessionEvent(session, event): void {
     const sessionId = session?.id
     if (event?.type === 'turn/end' || event?.type === 'image-gen/created' || event?.type === 'goal/change') {
       const agent = this.agents.get(sessionId)
@@ -1737,15 +1789,8 @@ export class ContinuousModeService {
     if (event.type === 'turn/end') {
       const kind = event.data?.reason?.kind
       if (kind && kind !== 'completed') {
-        // User aborts, model errors, token limits, blocked and interrupted
-        // turns all stop automatic continuation. Native pause/complete also
-        // arrive here as a completed turn, but their goal/changed handler
-        // has already switched continuous mode OFF in that case.
         const agent = this.agents.get(sessionId)
-        this.suppressAutomatic(sessionId)
-        this.pauseManagedGoal(agent, rec)
-        this.stopRecord(agent, sessionId, kind === 'aborted' ? 'aborted' : 'interrupted')
-        this.queueSave()
+        if (agent?.session === session) this.interruptWork(agent, kind === 'aborted' ? 'aborted' : 'interrupted')
       }
     }
   }
@@ -1781,15 +1826,20 @@ export class ContinuousModeService {
     return run
   }
 
-  async reconcileInner(agent) {
+  /**
+   * 协调当前会话的工作或复核。异步准备期间发生的暂停和退出优先。
+   * @param agent - 当前会话的 Agent。
+   * @returns 本次协调完成后结算，不等待后台复核结束。
+   */
+  async reconcileInner(agent): Promise<void> {
     if (this.disposed) return
     const sessionId = agent.id
     const rec = this.records.get(sessionId)
     if (!rec || rec.suspended) return
     await this.ensureTeam(agent, rec)
-    if (this.disposed || this.records.get(sessionId) !== rec) return
+    if (this.disposed || rec.suspended || this.records.get(sessionId) !== rec) return
     await this.applyReasoningBoost(agent, rec)
-    if (this.disposed || this.records.get(sessionId) !== rec) return
+    if (this.disposed || rec.suspended || this.records.get(sessionId) !== rec) return
 
     let goal = this.goals.get(agent)
     if (
@@ -1808,7 +1858,7 @@ export class ContinuousModeService {
       delete rec.stage
       delete rec.lastError
       await this.persist().catch((error) => this.setRecordError(sessionId, error))
-      if (this.disposed || this.records.get(sessionId) !== rec) return
+      if (this.disposed || rec.suspended || this.records.get(sessionId) !== rec) return
     }
     if (goal && rec.goalId !== undefined && goal.id !== rec.goalId) {
       // Another goal replaced the one this switch created. Do not hijack it.
@@ -1837,7 +1887,7 @@ export class ContinuousModeService {
         delete rec.auditDigest
         delete rec.lastError
         await this.persist().catch((error) => this.setRecordError(sessionId, error))
-        if (this.disposed || this.records.get(sessionId) !== rec) return
+        if (this.disposed || rec.suspended || this.records.get(sessionId) !== rec) return
       } else if (goal.phase !== 'complete') {
         // A different non-complete goal appeared while preparing the audit: it
         // is new execution work, not the audit goal. Return to work phase.
@@ -1846,7 +1896,7 @@ export class ContinuousModeService {
         delete rec.auditDigest
         delete rec.lastError
         await this.persist().catch((error) => this.setRecordError(sessionId, error))
-        if (this.disposed || this.records.get(sessionId) !== rec) return
+        if (this.disposed || rec.suspended || this.records.get(sessionId) !== rec) return
       }
     }
     if (rec.reworkDigest && !rec.reworkDraft) {
@@ -1872,7 +1922,7 @@ export class ContinuousModeService {
       if (rec.phase === AUDIT_PHASE) rec.phase = WORK_PHASE
       delete rec.lastError
       await this.persist().catch((error) => this.setRecordError(sessionId, error))
-      if (this.disposed || this.records.get(sessionId) !== rec) return
+      if (this.disposed || rec.suspended || this.records.get(sessionId) !== rec) return
     }
 
     if (goal && goal.phase === 'complete') {
@@ -1910,7 +1960,7 @@ export class ContinuousModeService {
       delete rec.goalId
       delete rec.lastError
       await this.persist().catch((error) => this.setRecordError(sessionId, error))
-      if (this.disposed || this.records.get(sessionId) !== rec) return
+      if (this.disposed || rec.suspended || this.records.get(sessionId) !== rec) return
 
       let audit
       rec.adjusting = true
@@ -1955,7 +2005,7 @@ export class ContinuousModeService {
     try {
       if (Object.keys(patch).length) {
         goal = await this.goals.edit(agent, { id: goal.id, revision: goal.revision }, patch)
-        if (this.disposed || !this.records.has(sessionId)) return
+        if (this.disposed || rec.suspended || this.records.get(sessionId) !== rec) return
       }
       if (!(goal.phase === 'active' && goal.activation === 'armed')) {
         await this.goals.resume(agent, { id: goal.id, revision: goal.revision })

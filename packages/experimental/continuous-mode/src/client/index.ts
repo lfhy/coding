@@ -16,6 +16,7 @@ window.__ModuleLoader__.load({
       zh: {
         offTitle: '选中滑轨最右端的 ∞ 或按 End 开启持续模式',
         waitingTitle: '持续模式已开启，等待创建目标。目标创建后将自动继续工作。',
+        pausedTitle: '持续模式已开启，目标已暂停。可在目标栏恢复，或切换推理档位退出持续模式。',
         onTitle: '持续模式已开启（深度工作）。向左拖动或点击其他档位即可退出',
         auditTitle: '持续模式正在独立复查与打磨。向左拖动或点击其他档位即可退出',
         ariaOn: '关闭持续模式',
@@ -24,6 +25,7 @@ window.__ModuleLoader__.load({
       en: {
         offTitle: 'Select ∞ at the right end of the slider or press End to enable persistent mode.',
         waitingTitle: 'Persistent mode is waiting for a goal. Work continues automatically once a goal is created.',
+        pausedTitle: 'Persistent mode is on. Resume the paused goal from the goal bar or choose another level to exit.',
         onTitle: 'Persistent mode is on. Drag left or choose another level to exit.',
         auditTitle: 'Independent review in progress. Drag left or choose another level to exit.',
         ariaOn: 'Turn off persistent mode',
@@ -61,7 +63,7 @@ window.__ModuleLoader__.load({
         const publish = (state, error = '') => {
           const copy = language()
           const { enabled, fastMode } = state
-          const title = error || (!enabled ? copy.offTitle : state.phase === 'audit' ? copy.auditTitle
+          const title = error || (!enabled ? copy.offTitle : state.paused ? copy.pausedTitle : state.phase === 'audit' ? copy.auditTitle
             : state.waiting ? copy.waitingTitle : copy.onTitle)
           const clock = status.enabled && !status.paused ? {
             startedAt, background: status.phase === 'audit' || status.goal?.phase === 'active',

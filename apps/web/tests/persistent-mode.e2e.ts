@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Page } from 'playwright'
 import { expect, it } from 'vitest'
-import { CallId, LlmAdapter, ReasoningEffortId, type GenerateOptions, type StreamChunk } from 'coding-llm'
+import { CallId, LlmAdapter, LlmError, ReasoningEffortId, type GenerateOptions, type StreamChunk } from 'coding-llm'
 import { SessionId, type Session } from 'coding-session'
 import type { GoalView } from 'coding-goal'
 import { foldSubagentDescriptor } from 'coding-subagent'
@@ -78,7 +78,7 @@ class PersistentAdapter extends LlmAdapter {
     if (step === 7) await this.rework.promise
     if (step === 1) yield* text('简短回答')
     else if (step === 2) yield* call(step, 'create_goal', { objective: '核验两行样本，给出完整报告', max_goal_rounds: 4 })
-    else if (step === 3) yield* text('开始核对样本')
+    else if (step === 3) throw new LlmError('本地额度测试', 'QUOTA')
     else if (step === 4 || step === 7) yield* call(step, 'get_goal', {})
     else if (step === 5 || step === 8) {
       const goal = this.currentGoal()
@@ -125,7 +125,7 @@ async function checkPanelScroll(page: Page) {
   expect((await measure()).fixed).toEqual(initial.fixed)
 }
 
-it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，快速模式只保留在主会话', async () => {
+it.skipIf(mode === 'record')('持续模式额度中断后可恢复原目标，复核整改后还原推理档位，快速模式只保留在主会话', async () => {
   const scaffold = await launchWebScaffold({ defaultModel: route, localePreference: 'zh' })
   const browser = await chromium.launch()
   const adapter = new PersistentAdapter(join(scaffold.workspaceCwd, 'workspace', 'sample.txt'))
@@ -135,7 +135,7 @@ it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，�
     const policies = new Set<string>()
     ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
       const result = await next()
-      const policy = result.sections.find(section => section.name === 'continuous-mode:policy')?.text
+      const policy = result.contexts.find(section => section.name === 'continuous-mode:policy')?.text
       if (policy) policies.add(policy)
       return result
     })
@@ -192,7 +192,8 @@ it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，�
     await page.getByText('简短回答', { exact: true }).waitFor()
     await agent.whenIdle()
     await timer.waitFor({ state: 'hidden' })
-    expect(adapter.main[0]?.system).toContain('autonomous objective setup')
+    expect(adapter.main[0]?.system).not.toContain('Persistent quality mode')
+    expect(JSON.stringify(adapter.main[0]?.messages)).toContain('autonomous objective setup')
     expect(adapter.main[0]?.tools?.some(tool => tool.name === 'create_goal')).toBe(true)
     expect(adapter.main[0]?.reasoningEffort).toBe('ultra')
     expect(await status()).toMatchObject({ enabled: true, waiting: true, goal: null, reasoningBoosted: true })
@@ -209,6 +210,18 @@ it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，�
 
     await input.fill('检查两行样本，按复核意见整改并重新验收')
     await input.press('Enter')
+    const resume = page.getByRole('button', { name: '恢复目标' })
+    await resume.waitFor({ timeout: 15_000 })
+    await agent.whenIdle()
+    await expect.poll(status).toMatchObject({ enabled: true, paused: true, goal: { phase: 'paused' } })
+    await timer.waitFor({ state: 'hidden' })
+    await trigger.click()
+    await expect.poll(() => slider.getAttribute('title')).toContain('目标已暂停')
+    expect(await slider.getAttribute('aria-valuetext')).toBe('Persistent')
+    await page.keyboard.press('Escape')
+    expect(adapter.main).toHaveLength(3)
+    await resume.click()
+
     // 主会话暂时空闲时，复核仍在运行。整改目标发起新轮次，沿用同一累计时间。
     await expect.poll(() => adapter.reviews.length, { timeout: 15_000 }).toBe(1)
     expect(await status()).toMatchObject({ enabled: true, reviewing: true })
@@ -297,7 +310,7 @@ it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，�
     for (const request of adapter.main.slice(1)) expect(request.system).toContain(fastPrompt)
     const events = agent.session.events
     expect(events.filter(e => e.type === 'goal/change').map(e => e.data.operation))
-      .toEqual(['create', 'complete', 'create', 'complete'])
+      .toEqual(['create', 'pause', 'resume', 'complete', 'create', 'complete'])
     const rounds = events.flatMap(e => e.type === 'user/message' && e.data.source.kind === 'goal' ? [e.data.source] : [])
     expect(rounds.map(r => r.round)).toEqual([1, 1])
     expect(rounds[0]?.goalId).not.toBe(rounds[1]?.goalId)
@@ -333,9 +346,21 @@ it.skipIf(mode === 'record')('持续模式复核整改后恢复推理档位，�
     await trigger.click()
     await expect.poll(() => fast.getAttribute('aria-pressed')).toBe('true')
     expect(consoleLog.pageErrors).toEqual([])
-    // 只固定实际发给模型的阶段指令，避免录入工作目录、目标标识和其他预设的提示词。
+    // 快速模式由用户在第二轮前打开。建目标、恢复、复核和整改只追加上下文。
+    for (const [index, request] of adapter.main.entries()) {
+      expect(request.system).toBe(adapter.main[index === 0 ? 0 : 1]!.system)
+      expect(request.tools).toEqual(adapter.main[0]!.tools)
+      if (index === 0) continue
+      const previous = adapter.main[index - 1]!.messages
+      expect(request.messages.slice(0, previous.length)).toEqual(previous)
+    }
+    const phaseAt = (request: GenerateOptions) => request.messages.findLast(message =>
+      message.source.kind === 'plugin' && message.source.plugin === 'coding-system-prompt')
+    const contextText = (request: GenerateOptions) => phaseAt(request)?.content.flatMap(block =>
+      block.type === 'text' ? [block.text] : []).join('\n')
     expect(policies.size).toBe(3)
-    for (const policy of policies) expect(adapter.main.some(request => request.system?.includes(policy))).toBe(true)
+    for (const policy of policies) expect(adapter.main.some(request => contextText(request)?.includes(policy))).toBe(true)
+    expect(contextText(adapter.main.at(-1)!)).not.toContain('Persistent quality mode')
     if (mode === 'refresh') await mkdir(snapshots, { recursive: true })
     await compareOrRefreshGolden(join(snapshots, 'system-prompt.expected.md'), [...policies].join('\n\n'), mode)
     await assertFixtureInventory(snapshots, ['system-prompt.expected.md'])

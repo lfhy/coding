@@ -66,6 +66,7 @@ async function expectStaticStars(page: Page, effort: Locator) {
 /** 为两种主题的强度面板提供含 Max 与 Ultra 的确切模型目录，不执行网络请求。 */
 class ReferenceEffortAdapter extends LlmAdapter {
   readonly prompts: string[] = []
+  readonly history: GenerateOptions['messages'][] = []
 
   override providerInfo(provider: string) { return { id: provider, name: 'Reference' } }
 
@@ -87,6 +88,7 @@ class ReferenceEffortAdapter extends LlmAdapter {
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.prompts.push(options.system ?? '')
+    this.history.push(options.messages)
     yield { type: 'block-start', index: 0, blockType: 'text' }
     yield { type: 'block-end', index: 0, block: { type: 'text', text: '已收到' } }
     yield { type: 'finish', reason: { kind: 'stop' } }
@@ -677,7 +679,8 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
       await agent.whenIdle()
       const prompt = adapter.prompts[index]
       expect(prompt?.includes(flash)).toBe(fastMode)
-      expect(prompt?.includes(setup)).toBe(persistent)
+      expect(prompt).not.toContain(setup)
+      expect(JSON.stringify(adapter.history[index]).includes(setup)).toBe(persistent)
       expect(foldRequestHeader(agent.session.events)?.system).toBe(prompt)
       expect(agent.session.events.filter(event => event.type === 'fast-mode/change')).toHaveLength(fastMode ? 1 : 0)
       await trigger.click()
@@ -764,7 +767,8 @@ describe.skipIf(MODE === 'record')('web e2e: declared reasoning efforts reach th
     await agent.whenIdle()
     const prompt = foldRequestHeader(agent.session.events)?.system
     expect(prompt).toContain((await readFile(join(SNAPSHOT_DIR, 'fast-mode.expected.md'), 'utf8')).trim())
-    expect(prompt).toContain('## Persistent quality mode — autonomous objective setup')
+    expect(prompt).not.toContain('## Persistent quality mode')
+    expect(JSON.stringify(adapter.history[before])).toContain('## Persistent quality mode — autonomous objective setup')
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 

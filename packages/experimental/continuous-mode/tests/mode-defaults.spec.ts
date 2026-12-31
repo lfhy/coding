@@ -2,9 +2,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { installModelSelection, type ModelSelectionRef } from 'coding-agent'
+import AgentRegistry, { agentEvents, installModelSelection, type Agent, type ModelSelectionRef } from 'coding-agent'
+import GoalService from 'coding-goal'
+import SystemPrompt, { renderContextSnapshot, renderPrompt } from 'coding-system-prompt'
+import ToolRuntime from 'coding-tools'
 import { ReasoningEffortId } from 'coding-llm'
-import { Session, SessionId } from 'coding-session'
+import SessionStore, { Session, SessionId } from 'coding-session'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ContinuousModeService } from '../src/index.ts'
 
@@ -20,7 +23,7 @@ async function fixture() {
     agents: { get: (id: string) => agents.get(id), create: vi.fn() },
     llm: { resolveModelInfo },
     goals: { get: () => undefined },
-    systemPrompt: { section: () => () => {} },
+    systemPrompt: { section: () => () => {}, context: () => () => {} },
     tools: { register: () => () => {} },
     on: () => () => {},
   }
@@ -236,5 +239,130 @@ describe('新会话的模式偏好', () => {
     expect(await service.status('other')).toMatchObject({ enabled: false, fastMode: false })
     await service.persist({ fastMode: true })
     expect(await service.status('other')).toMatchObject({ enabled: false, fastMode: true })
+  })
+})
+
+/** 保留真实目标服务、持久事件和 Cordis 分发，直接控制模型结束这一轮的原因。 */
+async function liveTask() {
+  const stateDir = await mkdtemp(join(tmpdir(), 'coding-persistent-interruption-'))
+  const ctx = new Context()
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(AgentRegistry)
+  await ctx.plugin(GoalService)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  const session = ctx.sessions.create(SessionId('task'))
+  const agent = { id: session.id, session, status: 'idle', ctx } as Agent
+  ctx.agents.register(agent)
+  const start = async () => {
+    const service = new ContinuousModeService(ctx, { stateDir, companionDir: stateDir })
+    service.start()
+    await service.status(agent.id)
+    return service
+  }
+  const service = await start()
+  onTestFinished(async () => {
+    service.dispose()
+    await ctx.fiber.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  })
+  await service.setEnabled(agent.id, true)
+  session.append('turn/start', { turn: 1 })
+  return { ctx, agent, service, session, start, stateDir }
+}
+
+describe('持续任务中断与恢复', () => {
+  it('开关、建目标、暂停和恢复只更新动态上下文，系统提示词与工具头逐字相同', async () => {
+    const { ctx, agent, service, session } = await liveTask()
+    const read = async () => {
+      const assembly = await ctx.systemPrompt.assemble({ agent, scope: agent })
+      return { prefix: JSON.stringify([renderPrompt(assembly), assembly.tools]), context: renderContextSnapshot(assembly) }
+    }
+    const { prefix, context } = await read()
+    expect(context).toContain('autonomous objective setup')
+    const goal = ctx.goals.create(agent, { objective: '保持请求前缀' })
+    await service.enqueueReconcile(agent)
+    const work = await read()
+    expect(work.prefix).toBe(prefix)
+    expect(work.context).toContain('deep work phase')
+    const paused = ctx.goals.pause(agent, goal)
+    await service.enqueueReconcile(agent)
+    const stopped = await read()
+    expect(stopped.prefix).toBe(prefix)
+    expect(stopped.context).toContain('Persistent work is paused')
+    expect(stopped.context).not.toContain('deep work phase')
+    ctx.goals.resume(agent, paused)
+    await service.enqueueReconcile(agent)
+    expect(await read()).toEqual(work)
+    await service.setEnabled(agent.id, false)
+    expect(await read()).toEqual({ prefix, context: '' })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  })
+
+  it('模型额度错误和同轮结束只暂停目标一次，空闲协调和重启不能自动重试', async () => {
+    const { ctx, agent, session, service, start, stateDir } = await liveTask()
+    const goal = ctx.goals.create(agent, { objective: '完成工作并核对结果' })
+    const events = agentEvents(ctx, agent)
+    events.emit('agent/error', { turn: 1, step: 3, error: new Error('quota') })
+    session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'QUOTA', message: 'quota' } } })
+    events.emit('agent/status', { status: 'idle' })
+    await vi.waitFor(() => {
+      expect(ctx.goals.get(agent)).toMatchObject({ id: goal.id, phase: 'paused', activation: 'disarmed' })
+    })
+    await service.enqueueReconcile(agent)
+    await service.persist()
+    const state = async () => JSON.parse(await readFile(join(stateDir, 'state.json'), 'utf8')) as {
+      sessions: { task: { startedAt: number; suspended?: boolean } }
+    }
+    const saved = await state()
+    expect(saved.sessions.task).toMatchObject({ suspended: true, goalId: goal.id })
+    expect(await service.status(agent.id)).toMatchObject({ enabled: true, paused: true, lastStop: null })
+    service.dispose()
+    const recovered = await start()
+    try {
+      await recovered.enqueueReconcile(agent)
+      expect(await recovered.status(agent.id)).toMatchObject({ enabled: true, paused: true })
+      expect(session.events.filter(e => e.type === 'goal/change').map(e => e.data.operation)).toEqual(['create', 'pause'])
+      ctx.goals.resume(agent, ctx.goals.get(agent)!)
+      await vi.waitFor(async () => {
+        expect(await recovered.status(agent.id)).toMatchObject({ enabled: true, paused: false, goal: { phase: 'active' } })
+      })
+      await recovered.persist()
+      const resumed = await state()
+      expect(resumed.sessions.task).not.toHaveProperty('suspended')
+      expect(resumed.sessions.task.startedAt).toBe(saved.sessions.task.startedAt)
+      await recovered.setEnabled(agent.id, false)
+      expect(await recovered.status(agent.id)).toMatchObject({ enabled: false })
+    } finally {
+      recovered.dispose()
+    }
+  })
+
+  it('尚无目标时中止并立即发送下一轮，开关保持等待并可接管新目标', async () => {
+    const { ctx, agent, session, service } = await liveTask()
+    session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+    session.append('turn/start', { turn: 2 })
+    await service.enqueueReconcile(agent)
+    expect(await service.status(agent.id)).toMatchObject({ enabled: true, waiting: true, paused: false })
+    ctx.goals.create(agent, { objective: '只处理下一条请求' })
+    session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    await service.enqueueReconcile(agent)
+    expect(await service.status(agent.id)).toMatchObject({ enabled: true, waiting: false, goal: { phase: 'active' } })
+  })
+
+  it.each([
+    { kind: 'max-tokens' as const },
+    { kind: 'aborted' as const, reason: { kind: 'user' as const } },
+  ])('已有目标时 $kind 不会触发下一轮，清除目标后才关闭开关', async (reason) => {
+    const { ctx, agent, session, service } = await liveTask()
+    ctx.goals.create(agent, { objective: '等待用户确认' })
+    session.append('turn/end', { turn: 1, reason })
+    await service.enqueueReconcile(agent)
+    expect(await service.status(agent.id)).toMatchObject({ enabled: true, paused: true, goal: { phase: 'paused' } })
+    ctx.goals.clear(agent, ctx.goals.get(agent)!)
+    await vi.waitFor(async () => {
+      expect(await service.status(agent.id)).toMatchObject({ enabled: false, lastStop: { reason: 'goal-removed' } })
+    })
+    await service.persist()
   })
 })

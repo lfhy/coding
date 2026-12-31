@@ -202,6 +202,35 @@ describe('模型菜单中的持续模式档位', () => {
     expect(screen.queryByRole('timer')).toBeNull()
   })
 
+  it('工作轮中断后保留 Persistent，暂停期间隐藏计时并提示从目标栏恢复', async () => {
+    const { menu, session, fetchMock, select, clock } = renderMenu(true)
+    await within(menu).findByText('Persistent')
+    const useSession = bindSnapshotSelector(session)
+    const useStore = bindSnapshotSelector(clock)
+    function Dock() {
+      return <PersistentTimerDock session={useSession(s => s)} useStore={useStore} t={translator} />
+    }
+    render(<Dock />)
+    const change = async (running: boolean, paused: boolean) => {
+      fetchMock.mockResolvedValueOnce(okResponse({ ok: true, state: {
+        sessionId: 's1', enabled: true, fastMode: false, paused, elapsedMs: 5000, phase: 'work',
+        goal: { phase: paused ? 'paused' : 'active' },
+      } }))
+      await act(async () => { session.update((state) => { state.running = running }) })
+    }
+    await change(true, false)
+    expect(screen.queryByRole('timer')).toBeTruthy()
+    await change(false, true)
+    expect(screen.queryByRole('timer')).toBeNull()
+    expect(slider().getAttribute('aria-valuetext')).toBe('Persistent')
+    expect(slider().title).toContain('目标已暂停')
+    expect(slider().title).toContain('目标栏恢复')
+    await change(true, false)
+    expect(slider().title).toContain('深度工作')
+    expect(select).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  })
+
   it('从服务端起点恢复分钟和小时，切换会话不携带旧任务的秒数', () => {
     vi.useFakeTimers()
     const first = createModeTimerStore().create()
