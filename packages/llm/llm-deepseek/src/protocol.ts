@@ -55,7 +55,8 @@ export function streamCompatibleRequest(options: GenerateOptions, request: Compa
     input: [...model?.inputModalities ?? ['text']],
     cost: NO_COST,
     contextWindow: model?.contextWindow ?? connection.defaultContextWindow,
-    maxTokens: model?.maxTokens ?? connection.maxTokens,
+    // SDK 的模型描述必须包含输出容量。没有单独声明时以整窗为物理边界，线上的可选上限由请求决定。
+    maxTokens: model?.maxTokens ?? connection.maxTokens ?? model?.contextWindow ?? connection.defaultContextWindow,
     reasoning: efforts.some(level => level.id !== 'off'),
     thinkingLevelMap: {
       minimal: null,

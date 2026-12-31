@@ -71,6 +71,8 @@ describe('PiAiAdapter provider routing', () => {
     expect(result.finish).toEqual({ kind: 'stop' })
     expect(result.usage).toEqual({ inputTokens: 3, outputTokens: 1 })
     expect(server.paths).toEqual(['/chat/completions'])
+    expect(server.requests[0]).not.toHaveProperty('max_tokens')
+    expect(server.requests[0]).not.toHaveProperty('max_completion_tokens')
   })
 
   it('merges profile headers with Harness attribution winning', async () => {

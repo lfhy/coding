@@ -382,6 +382,9 @@ function fitPrefix(session: Session, prepared: PreparedCompaction, historyBudget
   }
 }
 
+/** 只在选择历史前缀时为摘要留出空间，不能把预留量写进请求或回放日志。 */
+const SUMMARY_OUTPUT_RESERVE = 8_192
+
 /** 摘要、缩减检查、提交和回放都使用实际送入摘要模型的同一段历史。 */
 async function summarizeCompaction(
   dependencies: RegionDependencies,
@@ -395,13 +398,13 @@ async function summarizeCompaction(
   let prepared = initial
   const input = options.range === 'exact' ? initial.input : {
     ...initial.input,
-    fitHistory: (capacity: number, maxTokens: number) => {
+    fitHistory: (capacity: number, maxTokens?: number) => {
       // 扣除系统提示、工具和提供方实测用量高于估算的差额。小窗口至少留一半给待压缩的原文。
       const { totalTokens, surfaceTokens } = initial.measurement
       const remaining = capacity - (totalTokens - surfaceTokens)
-      const output = Math.min(maxTokens, Math.max(1, Math.floor(remaining / 2)))
-      prepared = fitPrefix(session, initial, remaining - output)
-      return { messages: prepared.input.messages, maxTokens: output }
+      const reserve = Math.min(maxTokens ?? SUMMARY_OUTPUT_RESERVE, Math.max(1, Math.floor(remaining / 2)))
+      prepared = fitPrefix(session, initial, remaining - reserve)
+      return { messages: prepared.input.messages, ...maxTokens === undefined ? {} : { maxTokens: reserve } }
     },
   }
   let summaryResult: SummaryResult

@@ -7862,6 +7862,9 @@ importers:
       coding-llm:
         specifier: workspace:^
         version: link:../llm
+      coding-llm-pi-ai:
+        specifier: workspace:^
+        version: link:../llm-pi-ai
       coding-timeout:
         specifier: workspace:^
         version: link:../../util/timeout

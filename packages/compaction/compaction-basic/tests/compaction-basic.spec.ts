@@ -293,7 +293,6 @@ describe('compact configuration and defaults', () => {
       retainRatio: 0.16,
       summarizationProvider: '',
       summarizationModel: '',
-      maxTokens: 8192,
       compactionRetries: 1,
       maxOverflowRetries: 1,
       modelPolicies: [],
@@ -1190,6 +1189,7 @@ describe('默认摘要器', () => {
     const max = ReasoningEffortId('max')
     vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
       provider: MODEL, id: MODEL, name: MODEL, context: { contextWindow: 1_000_000 },
+      defaultMaxTokens: 256_000,
       reasoning: {
         efforts: [{ id: ReasoningEffortId(first), name: first }, { id: max, name: 'Max' }],
         defaultEffort: max,
@@ -1200,9 +1200,11 @@ describe('默认摘要器', () => {
       header: { config: { provider: MODEL, model: MODEL, reasoningEffort: max } }, reason: 'change',
     })
     await compact.compactContext(agent(session, MODEL), {}, SIGNAL)
-    expect(adapter.lastOptions).toMatchObject({ purpose: 'compaction', reasoningEffort: first, maxTokens: 8192 })
-    expect(session.events.findLast(event => event.type === 'compaction/summary')?.data)
-      .toMatchObject({ reasoningEffort: first, maxTokens: 8192 })
+    expect(adapter.lastOptions).toMatchObject({ purpose: 'compaction', reasoningEffort: first })
+    expect(adapter.lastOptions).not.toHaveProperty('maxTokens')
+    const record = session.events.findLast(event => event.type === 'compaction/summary')?.data
+    expect(record).toMatchObject({ reasoningEffort: first })
+    expect(record).not.toHaveProperty('maxTokens')
     expect(session.requestHeader()?.config.reasoningEffort).toBe(max)
   })
 
@@ -1256,7 +1258,7 @@ describe('默认摘要器', () => {
     expect(stream).toHaveBeenCalledTimes(1)
   })
 
-  it('按单独指定的摘要模型计算预算，包含系统、工具、保留重点和实际生成上限', async () => {
+  it('按单独指定的摘要模型预留输出空间，不把预留量用作输出上限', async () => {
     const { ctx, compact } = await summarizerHarness([], undefined, MODEL, {
       auto: false, summarizationProvider: 'small', summarizationModel: 'writer',
     })
@@ -1276,10 +1278,11 @@ describe('默认摘要器', () => {
     expect(call).toMatchObject({ system, tools, provider: 'small', model: 'writer' })
     expect(result?.shadowedSeqs).toEqual(before.nodes.slice(0, 2).map(node => node.seq))
     const tokens = call.messages.reduce((sum, message) => sum + ctx.tokenMeter.estimateMessage(message), 0)
-    expect(tokens + before.totalTokens - before.surfaceTokens + call.maxTokens!).toBeLessThanOrEqual(4096)
-    expect(call.maxTokens).toBeGreaterThan(0)
-    expect(session.events.findLast(event => event.type === 'compaction/summary')?.data)
-      .toMatchObject({ maxTokens: call.maxTokens, focus })
+    expect(tokens + before.totalTokens - before.surfaceTokens).toBeLessThan(4096)
+    expect(call).not.toHaveProperty('maxTokens')
+    const record = session.events.findLast(event => event.type === 'compaction/summary')?.data
+    expect(record).toMatchObject({ focus })
+    expect(record).not.toHaveProperty('maxTokens')
   })
 
   it('调用方指定的完整范围不会被替换为预算内的较短前缀', async () => {

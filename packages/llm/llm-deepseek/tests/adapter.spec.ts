@@ -90,10 +90,10 @@ describe('DeepSeekAdapter against a mock server', () => {
     expect(result.finish).toEqual({ kind: 'stop' })
     expect(result.usage).toEqual({ inputTokens: 3, outputTokens: 1 })
 
-    // The wire request carried the auth header contents we configured.
+    // 未配置时应让提供方决定生成长度。
+    expect(server.requests[0]).not.toHaveProperty('max_tokens')
     expect(server.requests[0]).toMatchObject({
       model: 'deepseek-v4-flash',
-      max_tokens: 256_000,
       reasoning_effort: 'max',
       stream: true,
       stream_options: { include_usage: true },
@@ -789,7 +789,6 @@ describe('plugin registration and config', () => {
         id: 'deepseek-v4-flash',
         name: 'DeepSeek-V4-Flash',
         context: { contextWindow: 1_000_000 },
-        defaultMaxTokens: 256_000,
         reasoning: {
           efforts: [
             { id: ReasoningEffortId('off'), name: 'Off' },
@@ -947,7 +946,6 @@ describe('plugin registration and config', () => {
       .resolves.toMatchObject({
         // 未声明容量的模型回退到 256K，与自定义渠道的缺省一致；目录里的 V4 自己声明 1M。
         context: { contextWindow: 262_144 },
-        defaultMaxTokens: 256_000,
       })
   })
 

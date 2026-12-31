@@ -14,7 +14,7 @@ import type { Agent } from 'coding-agent'
 interface SummaryConfig {
   readonly summarizationProvider: string
   readonly summarizationModel: string
-  readonly maxTokens: number
+  readonly maxTokens?: number
 }
 
 /** Tags wrapping the structured summary inside the landed checkpoint node. */
@@ -102,8 +102,8 @@ export interface SummarizationInput {
   readonly tools?: readonly ToolSchema[]
   /** 按表层顺序排列的候选消息，不含末尾摘要指令。 */
   readonly messages: readonly Message[]
-  /** 给出扣除摘要指令后的窗口和生成上限。调用后只能提交返回的消息对应的历史前缀。 */
-  readonly fitHistory?: (capacity: number, maxTokens: number) => { messages: readonly Message[]; maxTokens: number }
+  /** 给出扣除摘要指令后的窗口和显式上限。只提交返回的消息对应的历史前缀。 */
+  readonly fitHistory?: (capacity: number, maxTokens?: number) => { messages: readonly Message[]; maxTokens?: number }
   /** 调用方指定的保留重点，未指定时使用通用摘要指令。 */
   readonly focus?: string
 }
@@ -188,7 +188,7 @@ export async function summarizeWithLlm(
     ...input.system === undefined ? {} : { system: input.system },
     ...input.tools === undefined ? {} : { tools: [...input.tools] },
     ...reasoningEffort === undefined ? {} : { reasoningEffort },
-    maxTokens: history.maxTokens,
+    ...history.maxTokens === undefined ? {} : { maxTokens: history.maxTokens },
     sessionId: agent.session.id,
     purpose: 'compaction',
     ...signal === undefined ? {} : { signal },
@@ -209,7 +209,7 @@ export async function summarizeWithLlm(
     provider: options.provider,
     model: options.model,
     ...reasoningEffort === undefined ? {} : { reasoningEffort },
-    maxTokens: history.maxTokens,
+    ...history.maxTokens === undefined ? {} : { maxTokens: history.maxTokens },
     ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
   }
 }

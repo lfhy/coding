@@ -731,7 +731,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 })
               } } : {}} />
             <ModelListEditor {...catalogProps} probe={probe} modelSchema={modelSchema}
-              capacityHints={{ contextWindow: '256K', maxTokens: hasField('defaultMaxTokens') ? '32K' : '256K' }}
+              capacityHints={{ contextWindow: '256K', maxTokens: t('maxTokensPlaceholder') }}
               probeBlocked={keyFailure ?? (catalogManaged ? 'catalogManaged' : undefined)} api={api}
               protocols={modelProtocols} channelProtocol={channelApi ?? automaticApi}
               deploymentModelProtocols={deploymentModelProtocols}

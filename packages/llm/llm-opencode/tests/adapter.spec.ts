@@ -127,8 +127,10 @@ describe('adapter wire shape', () => {
     // OpenAI SDK 会把尾随空格裁掉，`Bearer ` 实际会上游变成 `Bearer` 并被当作无效 key；
     // null 是 pi-ai 的显式抑制标记，真实 HTTP 请求不会带 Authorization。
     expect(headers.Authorization).toBeNull()
-    // 没有伪装、指纹或工具形状门：请求形状就是标准 chat/completions。
-    expect(options.onPayload).toBeUndefined()
+    // 目录容量只用于描述模型，不能作为用户配置发送。
+    expect(options).not.toHaveProperty('maxTokens')
+    const onPayload = options.onPayload as (payload: unknown) => Promise<unknown>
+    expect(await onPayload({ max_tokens: 4096, max_completion_tokens: 4096, stream: true })).toEqual({ stream: true })
     expect(options.apiKey).toBe('free-anonymous-placeholder')
     expect(call.model.baseUrl).toBe('https://oai.endpoints.kepler.ai.cloud.ovh.net/v1')
     // 能力声明进入 pi-ai 的模型描述符：模态决定图片是否内联。

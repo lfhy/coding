@@ -83,7 +83,7 @@ export type {
 } from './config.ts'
 export { configuredProtocolStreams, supportedProtocols } from './provider.ts'
 export type { ConfiguredProtocol } from './provider.ts'
-export { streamPiAiRequest } from './stream-request.ts'
+export { streamPiAiRequest, withOutputLimit } from './stream-request.ts'
 export type { PiAiStreamRequest } from './stream-request.ts'
 export { streamChannelRequest } from './channel-stream.ts'
 export { queryModelListing } from './discovery.ts'

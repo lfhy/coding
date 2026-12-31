@@ -18,7 +18,7 @@ export interface CompactionPolicyConfig {
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
   summarizationModel?: string
-  /** 摘要输出上限，含推理 token。默认 `8192`。 */
+  /** 仅在显式设置时限制摘要输出（含推理 token），未设置时由提供方决定。 */
   maxTokens?: number
   /** 每次自动压力检查的额外摘要次数，截断后缩短前缀和成功后继续压缩共用。默认 `1`。 */
   compactionRetries?: number
@@ -52,7 +52,7 @@ interface ResolvedPolicyFields {
   readonly thresholdRatio: number
   readonly summarizationProvider: string
   readonly summarizationModel: string
-  readonly maxTokens: number
+  readonly maxTokens?: number
   readonly compactionRetries: number
   readonly maxOverflowRetries: number
 }

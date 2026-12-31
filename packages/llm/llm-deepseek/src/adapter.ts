@@ -70,8 +70,8 @@ export interface DeepSeekConnectionOptions {
   apiKeyEnv: CredentialRef
   /** Request defaults applied to every call (thinking mode, effort). */
   defaults: RequestDefaults
-  /** Default per-request output cap; explicit request values win. */
-  maxTokens: number
+  /** 渠道显式指定的输出上限。留空时不为请求添加上限。 */
+  maxTokens?: number
   /** Positive context capacity used when the selected model has no exact value. */
   defaultContextWindow: number
   /** Advisory models exposed to discovery consumers; requests remain unrestricted. */
@@ -119,8 +119,6 @@ export interface DeepSeekAdapterOptions {
 export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000
 /** 未声明容量的模型沿用的回退上下文容量（256K），与自定义渠道的缺省一致。 */
 export const DEFAULT_CONTEXT_WINDOW = 262_144
-/** Default per-request output-token cap. */
-export const DEFAULT_MAX_TOKENS = 256_000
 /** Default bound on accumulated base64 image payload per request. */
 export const DEFAULT_MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024
 const OFF_REASONING_EFFORT = ReasoningEffortId('off')
@@ -233,13 +231,14 @@ export class DeepSeekAdapter extends LlmAdapter {
         : ReasoningEffortId(connection.defaults.reasoningEffort)
     const contextWindow = configured?.contextWindow
       ?? connection.defaultContextWindow
+    const maxTokens = configured?.maxTokens ?? connection.maxTokens
     return Promise.resolve({
       // 未列出的模型按纯文本处理，避免把未经验证的视觉输入持久写入会话。
       ...configured === undefined
         ? { provider, id: model, name: model, inputModalities: ['text' as const] }
         : modelInfo(provider, configured),
       context: { contextWindow },
-      defaultMaxTokens: configured?.maxTokens ?? connection.maxTokens,
+      ...maxTokens === undefined ? {} : { defaultMaxTokens: maxTokens },
       reasoning: {
         efforts,
         defaultEffort: efforts.find(effort => effort.id === requestedDefault)?.id ?? efforts.at(0)?.id ?? OFF_REASONING_EFFORT,

@@ -755,11 +755,12 @@ export class LlmRuntime extends Service {
 
   private async resolveCallFor(
     registration: AdapterRegistration,
-    config: LlmCallConfig,
+    config: LlmCallConfig & Pick<GenerateOptions, 'purpose'>,
     signal?: AbortSignal,
   ): Promise<{ config: LlmCallConfig; context?: LlmModelContext; inputModalities?: readonly ModelModality[] }> {
     const info = await this.resolveModelInfoFor(registration, config.model, signal)
-    const defaulted = config.maxTokens === undefined && info.defaultMaxTokens !== undefined
+    // 摘要与主对话独立，不能把模型的对话输出设置补到未设上限的压缩请求中。
+    const defaulted = config.purpose !== 'compaction' && config.maxTokens === undefined && info.defaultMaxTokens !== undefined
       ? { ...config, maxTokens: info.defaultMaxTokens }
       : config
     const reasoning = info.reasoning

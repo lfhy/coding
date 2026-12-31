@@ -25,7 +25,6 @@ import type { ConfiguredProtocol } from 'coding-llm-pi-ai'
 import {
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_REQUEST_IMAGE_BYTES,
-  DEFAULT_MAX_TOKENS,
   DEFAULT_STREAM_IDLE_TIMEOUT_MS,
   DeepSeekAdapter,
 } from './adapter.ts'
@@ -39,7 +38,6 @@ import type { DeepSeekOutbound, DeepSeekOutboundConfig } from './outbound.ts'
 export {
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_REQUEST_IMAGE_BYTES,
-  DEFAULT_MAX_TOKENS,
   DEFAULT_STREAM_IDLE_TIMEOUT_MS,
   DeepSeekAdapter,
 } from './adapter.ts'
@@ -91,7 +89,7 @@ export interface Config {
   thinking?: 'enabled' | 'disabled'
   /** 默认思考档位；省略时使用所选模型支持的最高档位；`off` 关闭思考。 */
   reasoningEffort?: 'off' | 'low' | 'high' | 'max'
-  /** Default per-request output cap (default 256,000); a model's own cap and explicit request values win. */
+  /** 可选的渠道输出上限。请求和模型的显式值优先，未配置时由提供方决定。 */
   maxTokens?: number
   /** 目录里未声明容量的模型沿用的回退上下文容量，默认 262,144（256K）。 */
   defaultContextWindow?: number
@@ -135,7 +133,7 @@ export const Config: z<Config> = z.object({
   api: z.union(REQUEST_PROTOCOLS),
   thinking: z.union(['enabled', 'disabled']),
   reasoningEffort: z.union(['off', 'low', 'high', 'max']),
-  maxTokens: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(DEFAULT_MAX_TOKENS),
+  maxTokens: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER),
   defaultContextWindow: z.number().step(1).min(1).default(DEFAULT_CONTEXT_WINDOW),
   models: z.array(catalogModel).default(DEFAULT_MODELS),
   streamIdleTimeoutMs: z.number().min(Number.MIN_VALUE).max(MAX_TIMER_DELAY_MS).default(DEFAULT_STREAM_IDLE_TIMEOUT_MS),
@@ -314,7 +312,7 @@ export function resolveAdapterOptions(config: Config, environment?: LaunchEnviro
       thinking: config.thinking,
       reasoningEffort: config.reasoningEffort,
     },
-    maxTokens: config.maxTokens ?? DEFAULT_MAX_TOKENS,
+    ...config.maxTokens === undefined ? {} : { maxTokens: config.maxTokens },
     defaultContextWindow: config.defaultContextWindow ?? DEFAULT_CONTEXT_WINDOW,
     models: resolveModels(config.models),
     streamIdleTimeoutMs,

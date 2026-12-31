@@ -723,7 +723,7 @@ export interface CompactionPolicyConfig {
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
   summarizationModel?: string
-  /** 摘要输出上限，含推理 token。默认 `8192`。 */
+  /** 仅在显式设置时限制摘要输出（含推理 token），未设置时由提供方决定。 */
   maxTokens?: number
   /** 每次自动压力检查的额外摘要次数，截断后缩短前缀和成功后继续压缩共用。默认 `1`。 */
   compactionRetries?: number
@@ -1278,7 +1278,7 @@ export interface Config {
   thinking?: 'enabled' | 'disabled'
   /** 默认思考档位；省略时使用所选模型支持的最高档位；`off` 关闭思考。 */
   reasoningEffort?: 'off' | 'low' | 'high' | 'max'
-  /** Default per-request output cap (default 256,000); a model's own cap and explicit request values win. */
+  /** 可选的渠道输出上限。请求和模型的显式值优先，未配置时由提供方决定。 */
   maxTokens?: number
   /** 目录里未声明容量的模型沿用的回退上下文容量，默认 262,144（256K）。 */
   defaultContextWindow?: number
@@ -1325,7 +1325,7 @@ export interface DeepSeekCatalogModel {
 
 Depends on: [`ConfiguredProtocol`](../packages/llm/llm-pi-ai/src/index.ts) · [`ModelModality`](subsystems/llm-streaming.md) · [`OutboundConfig`](../packages/net/proxy-pool/src/index.ts) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts)
 
-Source: [`packages/llm/llm-deepseek/src/index.ts:79`](../packages/llm/llm-deepseek/src/index.ts)
+Source: [`packages/llm/llm-deepseek/src/index.ts:77`](../packages/llm/llm-deepseek/src/index.ts)
 
 <a id="coding-llm-pi-ai"></a>
 

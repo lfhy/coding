@@ -28,6 +28,34 @@ function isResponsesModel(model: Model<Api>): model is Model<
     || model.api === 'openai-codex-responses'
 }
 
+/**
+ * pi-ai 的 streamSimple 会把模型容量补成请求上限。对允许省略上限的协议，在最终载荷中撤销该默认值。
+ * @param model - 实际发送请求的模型及协议。
+ * @param maxTokens - 本次请求的显式上限。
+ * @param base - 已选定的传输配置及载荷处理器。
+ * @returns 保留显式上限与协议必填字段的流式选项。
+ */
+export function withOutputLimit(
+  model: Model<Api>,
+  maxTokens: number | undefined,
+  base: SimpleStreamOptions,
+): SimpleStreamOptions {
+  if (maxTokens !== undefined) return { ...base, maxTokens }
+  if (model.api !== 'openai-completions' && !isResponsesModel(model)) return base
+  return {
+    ...base,
+    onPayload: async (payload, target) => {
+      const body = await base.onPayload?.(payload, target) ?? payload
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) return body
+      const result: Record<string, unknown> = { ...body }
+      delete result.max_tokens
+      delete result.max_completion_tokens
+      delete result.max_output_tokens
+      return result
+    },
+  }
+}
+
 /** Responses 原生语法由协议与配置决定；不改写已注册的模型或在途请求。 */
 function nativeGrammarModel(model: Model<Api>, options: GenerateOptions): Model<Api> {
   if (!isResponsesModel(model) || !options.tools?.some(tool => tool.inputFormat?.type === 'grammar')
@@ -55,7 +83,7 @@ export async function* streamPiAiRequest(options: GenerateOptions, request: PiAi
   const context = attachments === undefined
     ? toPiContext(options, undefined, request.onReplayDegrade, undefined, nativeGrammarTools)
     : await toPiContext(options, attachments, request.onReplayDegrade, request.maxRequestImageBytes, nativeGrammarTools)
-  const events = request.stream(model, context, {
+  const events = request.stream(model, context, withOutputLimit(model, options.maxTokens, {
     ...request.streamOptions,
     // DeepSeek Chat 在关闭能力时仍需要显式关闭；SDK 不会为非推理模型写这个字段。
     ...model.api === 'openai-completions' && !model.reasoning && model.compat !== undefined
@@ -63,8 +91,7 @@ export async function* streamPiAiRequest(options: GenerateOptions, request: PiAi
       ? { onPayload: (payload: unknown) => ({ ...payload as object, thinking: { type: 'disabled' } }) }
       : {},
     ...options.temperature === undefined ? {} : { temperature: options.temperature },
-    ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
     ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
-  })
+  }))
   yield* toStreamChunks(events, model.contextWindow)
 }

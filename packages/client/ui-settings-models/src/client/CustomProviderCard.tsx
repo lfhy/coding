@@ -279,7 +279,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         </> : <>
           <ModelListEditor models={models} onChange={setModels} modelSchema={props.modelSchema}
             {...props.modelProtocols === undefined ? {} : { protocols: props.modelProtocols }}
-            capacityHints={{ contextWindow: '256K', maxTokens: '32K' }}
+            capacityHints={{ contextWindow: '256K', maxTokens: t('maxTokensPlaceholder') }}
             onModelIdChange={(index, oldId, newId, duplicate) => {
               if (settingsReader === undefined) return
               const prior = modelIdentity.current.get(index)

@@ -36,6 +36,7 @@
     "coding-attachment": "workspace:^",
     "coding-invariants": "workspace:^",
     "coding-llm": "workspace:^",
+    "coding-llm-pi-ai": "workspace:^",
     "coding-timeout": "workspace:^",
     "@earendil-works/pi-ai": "^0.82.1",
     "coding-proxy-pool": "workspace:^",
@@ -52,6 +53,7 @@
     "coding-attachment": "workspace:^",
     "coding-invariants": "workspace:^",
     "coding-llm": "workspace:^",
+    "coding-llm-pi-ai": "workspace:^",
     "coding-timeout": "workspace:^",
     "coding-proxy-pool": "workspace:^",
     "coding-settings": "workspace:^"

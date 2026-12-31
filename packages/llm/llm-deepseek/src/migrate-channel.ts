@@ -30,7 +30,7 @@ export function migratedProfile(connection: DeepSeekConnectionOptions, displayNa
     streamIdleTimeoutMs: connection.streamIdleTimeoutMs,
     maxRequestImageBytes: connection.maxRequestImageBytes,
     defaultContextWindow: connection.defaultContextWindow,
-    defaultMaxTokens: connection.maxTokens,
+    ...connection.maxTokens === undefined ? {} : { defaultMaxTokens: connection.maxTokens },
     completionsThinkingFormat: 'deepseek',
     models: connection.models.map((model) => {
       const efforts = connection.defaults.thinking === 'disabled' ? ['off'] as const
@@ -39,13 +39,14 @@ export function migratedProfile(connection: DeepSeekConnectionOptions, displayNa
       const defaultReasoningEffort = defaultEffort === undefined ? efforts.at(-1)
         : efforts.find(level => level === defaultEffort) ?? efforts[0]
       const reasoningEfforts: PiAiReasoningEfforts = {}
+      const maxTokens = model.maxTokens ?? connection.maxTokens
       for (const level of efforts) reasoningEfforts[level] = level === 'off' ? null : level
       return {
         id: model.id,
         ...model.name === undefined ? {} : { name: model.name },
         ...model.api === undefined ? {} : { api: model.api },
         contextWindow: model.contextWindow ?? connection.defaultContextWindow,
-        maxTokens: model.maxTokens ?? connection.maxTokens,
+        ...maxTokens === undefined ? {} : { maxTokens },
         input: model.inputModalities ?? ['text'],
         reasoningEfforts: efforts.some(level => level !== 'off') ? reasoningEfforts : false,
         ...defaultReasoningEffort === undefined || !efforts.some(level => level !== 'off') ? {} : { defaultReasoningEffort },

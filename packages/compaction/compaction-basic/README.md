@@ -16,13 +16,13 @@
 - **自动压缩**只用完整且更短的摘要替换对应历史。成功后若仍未降到压力阈值以下，可继续压缩。若请求仍在窗口内，且唯一可压缩的旧检查点即使完全移除也无法让用量降到阈值以下，则等到有更多历史再合并。其他情况下用完重试仍未降到阈值以下会抛出异常。
 - **截断重试**仅用于步骤开始前的自动压力检查。摘要达到输出上限时，从上次实际送入摘要模型的历史中选取更短的完整前缀重试。前缀的估算 token 数不超过这段历史的一半，工具调用与对应结果始终成组。未送入本次摘要请求的尾部保留原文。截断重试与成功后继续压缩共用 `compactionRetries`，默认合计可额外尝试一次。
 - **无法安全缩短或用尽次数仍截断时**，`agent/pre-step` 以 `COMPACTION_TRUNCATED` 结束本轮，驱动器将尚未写入历史的输入退回队首。本轮不会把过长历史发给主模型，也不会在后续工具步骤反复压缩。下次正常输入会重新检查压力，已闭合的失败记录不会锁住会话。
-- **摘要**：直接 `llm/stream` 调用使用已配置的提供方／模型对与上限，回退到最新已记录请求目标，然后再回退到 agent（智能体）目标，而不运行仅用于 agent loop 的 `agent/request` 扩展点。该调用会逐字回放会话自身的系统提示词、工具与已遮蔽区域消息（包括图片引用），并将压缩指令作为最后一条 user 消息追加，从而复用提供方的热前缀 cache，而非使它失效。所选适配器必须解析或明确拒绝这些图片。它将 `GenerateOptions.purpose` 设为 `compaction`，适配器可将其作为请求归因转发（DeepSeek 适配器发送 `x-deepseek-harness-compact: 1`），但不会触碰模型可见的请求体。只有返回的文本会进入检查点；推理（reasoning）和工具调用都会被排除，以免泄露私有推理或产生遗留调用；图片输出会以 `UNSUPPORTED_CONTENT` 失败，而不是消失。
+- **摘要**：`llm/stream` 优先调用压缩策略中指定的提供方和模型。未指定时，先使用最近记录的请求目标，再回退到智能体的目标。摘要请求单独设置输出上限，不继承主对话的 `maxTokens`，也不运行 `agent/request` 扩展点。该调用会逐字回放会话自身的系统提示词、工具与已遮蔽区域消息（包括图片引用），并将压缩指令作为最后一条 user 消息追加，从而复用提供方的热前缀 cache，而非使它失效。所选适配器必须解析或明确拒绝这些图片。它将 `GenerateOptions.purpose` 设为 `compaction`，适配器可将其作为请求归因转发（DeepSeek 适配器发送 `x-deepseek-harness-compact: 1`），但不会触碰模型可见的请求体。只有返回的文本会进入检查点；推理（reasoning）和工具调用都会被排除，以免泄露私有推理或产生遗留调用；图片输出会以 `UNSUPPORTED_CONTENT` 失败，而不是消失。
 - **框定**：替换 user 消息使用 `<compacted-summary>` 标签标记已建立的检查点上下文。原始摘要保留在 `compaction/summary` 事件上，后续自动周期会合并之前的检查点。
 - **生命周期**：所有入口点共享一个先记录标记的区域事务。它会验证范围与活动锁，同步追加 `compaction/start`，准备并等待摘要，重新验证，再追加 `compaction/summary` 和替换，最后恰好进行一次闭合尝试。自动调用和显式范围调用要求数字标识的开放轮次归属，并要求整个表层保持稳定；串行 `agent/pre-step` listener 会在派生请求之前检查压力，而规范提供方溢出则经由 `agent/request-error` 进入，并且只在表层取得持久进展后才允许重试。`compactNow()` 会预留空闲接纳，使用 `turn: null`，允许所选 span 之外追加仅追加上下文，flush 每次已闭合尝试，并在 `finally` 中释放接纳预留。`compactContext()` 面向模型在轮内发起的请求：它归属打开的轮次，只要求所选 span 稳定，因此摘要期间落地的其他节点会保留；它和 `compactNow()` 一样至少保留最新的完整配对单元，把请求的 `focus` 送入摘要指令并记入 `compaction/summary.focus`。
 - **溢出恢复**：提供方已确认的溢出不需容量元数据。它会绕过常规压力与保留，执行剪枝，再尝试压缩摘要窗口内能容纳的最长历史前缀，并留下最新不可分单元。只要 `surface.replaceGeneration` 前进，就允许重试，包括剪枝在后续摘要工作抛出异常前已落地的情况。如果没有替换、目标特定上限已耗尽、已取消，或遇到未知／非规范错误，则保留原始提供方失败。
 - **失败处理**保留每次尝试的记录。活动的未匹配 `compaction/start` 是持久锁。较新 `session/end-seed` 之前的未匹配标记来自先前生命周期，不会阻塞。该边界之后的未匹配标记会报告 `busy`。摘要失败或选区发生变化时，本次尝试以错误闭合，不替换原文。闭合失败会留下阻塞性的未匹配标记。除上述截断外，压力检查中的运行故障会发出警告并继续。只有此前没有替换推进表层时，溢出恢复失败才保留原始提供方错误。完成清理与持久化后，取消仍具有最终决定权。
 
-受保护的 `summarize()` 方法是唯一的子类钩子。基于模板或远程摘要器的子类可以覆盖该方法，同时压力、保留、被引用的源事件、缩减验证与已遮蔽 token 计量仍由 `ctx.tokenMeter` 负责。自定义摘要器可以调用 `input.fitHistory`，传入扣除指令后的容量和生成上限。调用后必须使用返回的消息和生成上限，事务只替换这些消息对应的历史。钩子返回安全摘要、调用参数和可选的完整提供方输出与用量（`{ summary, rawOutput?, llmStreamCall?, provider, model, reasoningEffort?, maxTokens?, usage? }`）。`llmStreamCall: true` 表示生成该结果时恰好通过此上下文的 `ctx.llm.stream()` 发起了一次调用，且必须提供完整的 `rawOutput`。未带标记的 `rawOutput` 不能判定调用路径。事务会在 `compaction/summary` 上保留这些字段。
+受保护的 `summarize()` 方法是唯一的子类钩子。基于模板或远程摘要器的子类可以覆盖该方法，同时压力、保留、被引用的源事件、缩减验证与已遮蔽 token 计量仍由 `ctx.tokenMeter` 负责。自定义摘要器可以调用 `input.fitHistory`，传入扣除指令后的容量和可选的显式生成上限。调用后必须使用返回的消息和可选上限，事务只替换这些消息对应的历史。钩子返回安全摘要、调用参数和可选的完整提供方输出与用量（`{ summary, rawOutput?, llmStreamCall?, provider, model, reasoningEffort?, maxTokens?, usage? }`）。`llmStreamCall: true` 表示生成该结果时恰好通过此上下文的 `ctx.llm.stream()` 发起了一次调用，且必须提供完整的 `rawOutput`。未带标记的 `rawOutput` 不能判定调用路径。事务会在 `compaction/summary` 上保留这些字段。
 
 ## 配置（`BasicCompactionConfig`）
 
@@ -35,7 +35,7 @@
 | `retainTokens` | 否 | 逐字保留的近期表层绝对预算；与 `retainRatio` 互斥，并且必须低于已解析阈值。 |
 | `summarizationProvider` | 否（默认 `''`） | 与 `summarizationModel` 一起设置；空对会解析为最新已记录请求目标，再回退到 `AgentOptions` 对。 |
 | `summarizationModel` | 否（默认 `''`） | 与 `summarizationProvider` 一起设置；空对会解析为最新已记录请求目标，再回退到 `AgentOptions` 对。 |
-| `maxTokens` | 否（默认 `8192`） | 摘要输出上限，含推理 token。按窗口选择历史时，生成预算最多占扣除固定开销后可用空间的一半，实际请求上限记入 `compaction/summary.maxTokens`。 |
+| `maxTokens` | 否 | 仅在压缩策略中显式配置时限制摘要输出，含推理 token。按窗口选择历史时，预留量最多占扣除固定开销后剩余空间的一半。显式上限按此预算收紧，实际发送的值记入 `compaction/summary.maxTokens`。 |
 | `compactionRetries` | 否（默认 `1`） | 每次自动压力检查在首次摘要后的额外尝试总数。因截断缩短前缀和因压力仍高继续压缩共用此限额。 |
 | `maxOverflowRetries` | 否（默认 `1`） | 规范上下文窗口溢出后的最大重试次数；`0` 只禁用恢复。 |
 | `modelPolicies` | 否（默认 `[]`） | 精确的 `{ provider, model, ...partialPolicy }` 覆盖；匹配使用两个字段，不依赖 `listModels()`。 |
@@ -158,7 +158,7 @@ Rules:
 
 #### Token 影响
 
-每次摘要都独立调用模型，输入包含回放的会话前缀和压缩指令。推理和摘要正文共用 `maxTokens` 输出上限。缩短前缀重试或继续压缩都会产生额外用量。
+每次摘要都独立调用模型，输入包含回放的会话前缀和压缩指令。未配置 `maxTokens` 时，`8192` 仅用于估算为摘要预留的 token 数。摘要器发起的调用和 `compaction/summary` 事件都省略 `maxTokens`，实际输出受提供方和协议约束。缩短前缀重试或继续压缩都会产生额外用量。
 
 #### KV Cache 影响
 

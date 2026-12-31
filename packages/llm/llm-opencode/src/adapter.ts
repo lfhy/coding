@@ -29,6 +29,7 @@ import type {
   StreamChunk,
 } from 'coding-llm'
 import type { AttachmentStore, ImageAttachmentRef } from 'coding-attachment'
+import { withOutputLimit } from 'coding-llm-pi-ai'
 import { idleWatchdog, timeoutOf } from 'coding-timeout'
 import type {
   Context as PiContext,
@@ -334,11 +335,9 @@ export class FreeChannelAdapter extends LlmAdapter {
       // Auto 是虚拟条目：容量取候选里最紧的约束，避免把某个候选放不下的
       // 历史当成一定能发；档位不透出，路由到的候选各自按目录事实校验。
       const contextWindow = Math.min(...AUTO_MODEL_CANDIDATES.map(entry => entry.contextWindow))
-      const maxTokens = Math.min(...AUTO_MODEL_CANDIDATES.map(entry => entry.maxTokens))
       return Promise.resolve({
         ...autoModelInfo(provider),
         context: { contextWindow },
-        defaultMaxTokens: maxTokens,
       })
     }
     const served = freeChannelModel(model)
@@ -360,7 +359,6 @@ export class FreeChannelAdapter extends LlmAdapter {
         ? { provider, id: model, name: model, inputModalities: ['text' as const] }
         : modelInfo(provider, served),
       context: { contextWindow: served?.contextWindow ?? 262_144 },
-      ...served === undefined ? {} : { defaultMaxTokens: served.maxTokens },
       ...efforts.length === 0 ? {} : { reasoning: { efforts } },
     })
   }
@@ -463,19 +461,14 @@ export class FreeChannelAdapter extends LlmAdapter {
     try {
       // 匿名免费层不接受伪造的 Bearer。pi-ai 需要非空本地 key 才会创建客户端，
       // 以占位值满足这一门槛，再用 null 明确抑制 OpenAI SDK 的 Authorization 头。
-      // 请求体不做改写：免费上游接受标准 `chat/completions` 形状。
-      const shape = {
-        headers: { Authorization: null },
-      }
-      const events = this.provider(served).streamSimple(model, context, {
+      const events = this.provider(served).streamSimple(model, context, withOutputLimit(model, options.maxTokens, {
         apiKey: ANONYMOUS_API_KEY,
-        ...shape,
+        headers: { Authorization: null },
         maxRetries: 0,
         ...reasoning === undefined ? {} : { reasoning },
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
-        ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         signal: watchdog.signal,
-      })
+      }))
       const iterator = toStreamChunks(events, model.contextWindow)[Symbol.asyncIterator]()
       let exhausted = false
       try {

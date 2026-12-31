@@ -157,12 +157,13 @@ describe('plugin apply', () => {
     await ctx.fiber.dispose()
   })
 
-  it('描述内置模型时给出显示名、容量与请求默认值', async () => {
+  it('内置目录的输出容量不会变成请求上限', async () => {
     const ctx = await mounted()
-    expect(await ctx.llm.resolveModelInfo(PROVIDER_ID, 'Qwen3.5-397B-A17B')).toMatchObject({
+    const model = await ctx.llm.resolveModelInfo(PROVIDER_ID, 'Qwen3.5-397B-A17B')
+    expect(model).not.toHaveProperty('defaultMaxTokens')
+    expect(model).toMatchObject({
       name: 'Qwen3.5 397B A17B (OVH)',
       context: { contextWindow: 262_144 },
-      defaultMaxTokens: 32_768,
     })
     expect(await ctx.llm.resolveModelInfo(PROVIDER_ID, 'nvidia/nemotron-3.5-lightning:free')).toMatchObject({
       name: 'Nemotron 3.5 Lightning (Kilo)',

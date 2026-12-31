@@ -23,9 +23,9 @@
 | `ovh-ai-endpoints` | `https://oai.endpoints.kepler.ai.cloud.ovh.net/v1` | 无 Authorization | 匿名直连 |
 | `kilo-free-pool` | `https://api.kilo.ai/api/gateway` | 无 Authorization | 匿名直连 |
 
-目录（显示名固定；能力以 2026-10-26 的线协议实测为准）：
+目录中的输出容量仅描述模型能力，Free 渠道和 Auto 路由均不会将它用作请求的默认 `maxTokens`。模型显示名固定，能力以 2026-10-26 的线协议实测为准。
 
-| 模型 id | 显示名 | 上下文 | 输出上限 | 图片输入 | 推理 |
+| 模型 id | 显示名 | 上下文 | 输出容量 | 图片输入 | 推理 |
 | --- | --- | --- | --- | --- | --- |
 | `auto` | Auto | 候选最紧值 | 候选最紧值 | 是 | 按候选 |
 | `Qwen3.5-397B-A17B` | Qwen3.5 397B A17B (OVH) | 262,144 | 32,768 | 是 | `none` / `low` / `medium` / `high` / `xhigh` |

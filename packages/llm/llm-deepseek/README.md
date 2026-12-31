@@ -18,7 +18,7 @@
     api: openai-completions   # 可选；渠道默认协议，省略时使用 Chat Completions
     thinking: enabled        # 可选；为渠道显式开启推理，也适用于通用协议
     reasoningEffort: max     # optional; off | low | high | max — omitted ⇒ highest level of each model
-    maxTokens: 256000        # optional positive per-request output cap; this is the default
+    # maxTokens: 16384       # 可选，显式限制普通对话的输出 token 数
     streamIdleTimeoutMs: 300000 # optional; positive finite Node timer delay; five-minute default
     maxRequestImageBytes: 20971520 # optional positive integer; 20 MiB base64-payload default
     retryPolicy:             # optional; omission uses normal mode with five retries
@@ -54,7 +54,7 @@
 
 `contextWindow` 对每个已配置模型都可选，不会通过建议 catalog 公开。`ctx.llm.resolveModelInfo('deepseek-official', model).context` 先返回精确模型值，再对不含容量的配置项或未列出原样传递 id 返回 `defaultContextWindow`。适配器默认值为 262,144（256K），与自定义渠道的缺省容量一致；因此，压力敏感插件可以获得由部署决定的容量，不会将模型 selector 视为权威。目录里两个 V4 模型各自声明 1,000,000，不受该回退值影响。为 `deepseek-official` 注册另一个适配器会抛出 `LlmError('DUPLICATE_ADAPTER')`。
 
-`maxTokens` 是适配器为对话请求配置的输出上限，默认值为 256,000。Catalog 配置项可以自带 `maxTokens`，它对该模型胜出；未设置上限的模型或未列出的模型沿用渠道值。确切模型解析会将胜出值公开为 `defaultMaxTokens`；`LlmRuntime` 在写入 `request/header` 前将该值填入 `GenerateOptions.maxTokens`，以便从持久记录重建请求。显式的请求值或 `AgentOptions.maxTokens` 优先。原生 Chat 将上限编码为 `max_tokens`；其他格式按各自协议编码。适配器不会根据 `contextWindow` 自动调低该预算；部署必须配置与上游相容的 `maxTokens`。
+普通对话默认由提供方决定输出长度。显式请求值或 `AgentOptions.maxTokens` 优先，其次是模型条目的 `maxTokens`，最后是渠道的 `maxTokens`。适配器通过 `defaultMaxTokens` 提供模型或渠道的配置值，`LlmRuntime` 在写入 `request/header` 前解析实际请求上限。原生 Chat 仅在有上限时发送 `max_tokens`，其他格式按各自协议编码。配置上限时须确保它与上游相容，适配器不会根据 `contextWindow` 自动调低。摘要请求只采用压缩策略显式设置的上限。
 
 部署允许思考时默认公布 `off`、`low`、`high`、`max`。`reasoningEfforts` 限定模型可用的档位；切换上游请求格式只改变编码，不改变模型档位或默认值。`reasoningEffort` 指定部署默认档位；省略时取模型可用的最高档，已配置的值不在模型列表中时取第一档。`agent/request` 可覆盖每步请求值，最终值记录于 `request/header`。
 
@@ -125,7 +125,7 @@ DeepSeek 请求身份独立于应用归因。凭据解析成功后，每个提�
 
 #### Token 影响
 
-生成 token 遵循请求中已记录的推理强度和 `maxTokens`；只有 loop 保留的块会影响后续输入。
+生成 token 遵循请求中已记录的推理强度和可选的 `maxTokens`。只有循环保留的块会影响后续输入。
 
 #### KV Cache 影响
 
