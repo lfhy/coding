@@ -366,6 +366,37 @@ class TruncatingAdapter extends LlmAdapter {
 }
 
 describe('压缩截断后恢复原会话', () => {
+  it('重试的原提问已被当前检查点覆盖时，直接沿用压缩后的历史', async () => {
+    const ctx = new Context()
+    const adapter = new TruncatingAdapter(0)
+    await mountAgentLoopTestDependencies(ctx)
+    await mountInvariants(ctx)
+    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(TokenMeter)
+    ctx.llm.registerAdapter(['mock'], adapter)
+    await ctx.plugin(BasicCompactionEngine)
+    try {
+      const { agent } = await ctx.agentLoop.createAgent(ctx, {
+        sessionId: SessionId('retry-pressure'), seed: interruptedPressureSeed(),
+        agentOptions: { provider: 'mock', model: 'mock' },
+      })
+      const { session } = agent
+      const prompt = session.events.find(event => event.type === 'user/message')!
+      const from = session.events.length
+      agent.followup(createUserMessage({
+        content: prompt.data.content, source: { kind: 'user', retry: { turn: 1, replaceSeq: prompt.seq } },
+      }))
+      await agent.whenIdle()
+      expect(session.events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
+      expect(adapter.calls.map(call => call.purpose)).toEqual(['compaction', undefined])
+      expect(session.surface.nodes).not.toContain(prompt.seq)
+      expect(session.events.slice(from).filter(event => event.type === 'user/message' && event.data.source.kind === 'user')).toEqual([])
+      expect(adapter.calls[1]!.messages[0]?.content).toContainEqual({ type: 'text', text: 'CHECKPOINT' })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it.each([0, 1, 2])('摘要连续截断 %i 次时只替换完整历史，主对话保留原档位', async (cuts) => {
     const ctx = new Context()
     const adapter = new TruncatingAdapter(cuts)

@@ -142,8 +142,16 @@ class CodingHost {
   /** 原有流式卡片和存储后端只消费 Coding 分片。尝试重发时不重复写入用户输入。 */
   async request(turn: number, step: number, decision: EnterStep, firstAttempt: boolean, signal: AbortSignal) {
     if (firstAttempt) {
+      const { session } = this.agent
       for (const message of decision.messages) {
-        this.agent.session.append('user/message', message, claimedSurfaceIntent(message))
+        const intent = claimedSurfaceIntent(message)
+        // 认领重试消息后，pre-step 可能已将原提问并入检查点。保留这次唤醒，不能再替换已隐藏的节点。
+        if (intent.surfaceOp !== 'append') {
+          const original = session.events[intent.surfaceOp.start]
+          if (original?.type === 'user/message' && original.data.source.kind === 'user'
+            && !session.surface.nodes.includes(original.seq)) continue
+        }
+        session.append('user/message', message, intent)
       }
     }
     const { assembly } = decision
