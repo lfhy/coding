@@ -1,0 +1,32 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`实际预设的首轮和后续请求只保留固定入口，技能与命中项可从日志恢复 1`] = `
+{
+  "guide": {
+    "text": "<system-reminder>Available on demand: mcp__rea__add, mcp__rea__admin_reset_620cd9e2ae3d, mcp__rea__crash, mcp__rea__fail, mcp__rea__greet, mcp__rea__image, mcp__rea__sample_0, mcp__rea__sample_1, mcp__rea__sample_10, mcp__rea__sample_100, mcp__rea__sample_101, mcp__rea__sample_102, …. Use tool_search for parameters and other matches. Call them in run_code with await tools[name](args).</system-reminder>",
+    "type": "text",
+  },
+  "result": {
+    "content": [
+      {
+        "text": "5",
+        "type": "text",
+      },
+    ],
+    "isError": false,
+    "toolCallId": "invoke",
+    "type": "tool-result",
+  },
+  "search": {
+    "content": [
+      {
+        "text": "{"matches":[{"name":"mcp__rea__add","description":"Adds two numbers.","parameters":{"type":"object","properties":{"a":{"type":"number","description":"First number"},"b":{"type":"number","description":"Second number"}},"required":["a","b"],"$schema":"http://json-schema.org/draft-07/schema#"}}],"total":1}",
+        "type": "text",
+      },
+    ],
+    "isError": false,
+    "toolCallId": "lookup",
+    "type": "tool-result",
+  },
+}
+`;

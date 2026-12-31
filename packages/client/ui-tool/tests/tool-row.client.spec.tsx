@@ -92,6 +92,23 @@ describe('tool-call-model', () => {
     expect(toolRowModel('cordis_unmount', running({ name: 'cordis_unmount', argsRaw: '{}' })).title).toBe('Tool call')
   })
 
+  it.each([
+    ['tool_search', '{"query":"calendar","offset":4}', '搜索外部工具', 'calendar'],
+    ['tool_call', '{"name":"mcp__docs__add","arguments":{"text":"private"}}', '调用外部工具', 'mcp__docs__add'],
+  ])('只在 %s 运行和回放时展示查询或目标', (name, argsRaw, title, summary) => {
+    expect(toolRowModel(name, running({ name, argsRaw }))).toMatchObject({ title, summary })
+    expect(toolRowModel(name, result({ call: { name, argsRaw } }))).toMatchObject({ title, summary })
+    expect(toolRowModel(name, running({ name, argsRaw: '{' }))).toMatchObject({ title, summary: '' })
+  })
+
+  it('工具搜索结算后保留查询和总命中数，完整参数定义只出现在详情', () => {
+    const text = JSON.stringify({ matches: [{ name: 'calendar_list', parameters: { internal: 'details' } }], total: 9 })
+    const row = toolRowModel('tool_search', result({
+      call: { name: 'tool_search', argsRaw: '{"query":"calendar"}' }, content: [{ type: 'text', text }],
+    }))
+    expect(row).toMatchObject({ summary: 'calendar · 找到 9 个工具', output: text })
+  })
+
   it('names the host of a cross-host command instead of the bare tool name', () => {
     const argsRaw = JSON.stringify({ host: 'me@build.example.com:2222', command: 'pnpm test\n--watch', cwd: 'app' })
     const model = toolRowModel('remote_host_exec', running({ name: 'remote_host_exec', argsRaw }))

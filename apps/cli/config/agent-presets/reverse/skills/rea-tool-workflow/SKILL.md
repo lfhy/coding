@@ -7,7 +7,7 @@ description: 选择 REA 分析工具、读取保留证据、以及工具缺失�
 
 REA（Reverse Engineer Anything）以 MCP 服务器的形式接入本模式，工具注册为 `mcp__rea__<原始名称>`。下文用短名指代，例如 `open_binary` 指 `mcp__rea__open_binary`。
 
-**以本次会话实际注册的工具列表为准。** 本技能按 REA 6.7.0 的工具面编写；较新的服务器会多出工具，较旧的会少。调用不存在的工具名会失败，`binary_session {}` 返回的 `result.tool_availability` 会说明哪些工具不可用以及为什么。
+**以本次会话实际注册的工具列表为准。** 有 `tool_search` 时按 `mcp__rea` 分组或工具名检索，使用命中项的完整名称和参数定义，在 `run_code` 内通过 `await tools[name](args)` 调用。 本技能按 REA 6.7.0 的工具面编写；较新的服务器会多出工具，较旧的会少。调用不存在的工具名会失败，`binary_session {}` 返回的 `result.tool_availability` 会说明哪些工具不可用以及为什么。
 
 ## 先按目标类型选第一个工具
 

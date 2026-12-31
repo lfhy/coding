@@ -155,6 +155,49 @@ const defaultOpts: ToolBridgeOptions = {
 
 // ---- Tests ----
 
+describe('MCP 按需工具', () => {
+  it('只从当前连接检索参数，调用保留服务端业务字段，目录变化不改写模型前缀', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime, { toolSearch: true })
+    const call = (name: string, args: unknown) => ctx.tools.execute({
+      name, arguments: args, signal: testToolSignal, callId: CallId('search'),
+    })
+    const tool = {
+      name: 'add', description: 'Insert a note',
+      inputSchema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] },
+    }
+    const client = createMockClient([tool, ...Array.from({ length: 360 }, (_, i) => ({
+      name: `unused_${i}`, description: '大目录'.repeat(400), inputSchema: { type: 'object' },
+    }))])
+    try {
+      const before = await ctx.systemPrompt.assemble()
+      const first = await syncTools(client as never, ctx, defaultOpts, new Map())
+      const actual = await ctx.systemPrompt.assemble()
+      expect(actual.tools).toEqual(before.tools)
+      expect(actual.sections).toEqual(before.sections)
+      expect(JSON.stringify(actual)).not.toContain('大目录')
+      expect(actual.contexts.find(context => context.name === 'tools:search')?.text).toContain('mcp__srv')
+      const name = 'mcp__srv__add'
+      expect((await call('tool_search', { query: name })).value).toMatchObject({
+        total: 1, matches: [{ name, parameters: { required: ['description'], properties: { description: { type: 'string' } } } }],
+      })
+      expect(client.callTool).not.toHaveBeenCalled()
+      const args = { name, arguments: { description: 'note', summary: 'display' } }
+      expect(await call('tool_call', args)).toMatchObject({ isError: false, content: [{ type: 'text', text: 'ok' }] })
+      expect(client.callTool.mock.calls[0]?.[0]).toEqual({ name: 'add', arguments: { summary: 'note' } })
+      const second = createMockClient([{ ...tool, name: 'new' }])
+      await syncTools(second as never, ctx, defaultOpts, first)
+      expect((await call('tool_search', { query: 'mcp__srv' })).value).toMatchObject({ total: 1, matches: [{ name: 'mcp__srv__new' }] })
+      expect((await call('tool_call', args)).isError).toBe(true)
+      expect((await ctx.systemPrompt.assemble()).tools).toEqual(before.tools)
+      expect(second.callTool).not.toHaveBeenCalled()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})
+
 describe('publicToolName', () => {
   it('joins clean names verbatim', () => {
     expect(publicToolName('github', 'create_issue')).toBe('mcp__github__create_issue')

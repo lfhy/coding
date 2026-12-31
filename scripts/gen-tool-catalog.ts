@@ -261,12 +261,7 @@ export interface ToolPackage {
   mount: (ctx: Context) => Promise<void>
   /** Agent-like scope key whose tool view is catalogued instead of the global view. */
   scope?: (ctx: Context) => Agent
-  /**
-   * Config for the caller's `ToolRuntime` mount. The registry itself ships a
-   * model-facing tool (`run_code`, registered under a non-native `mode`), so
-   * ITS catalog entry boots the registry in the mode that exposes it;
-   * every other entry uses the default (native) registry.
-   */
+  /** 仅在采集注册表本身时启用 Code Mode 与工具搜索，避免把传输入口归到其他插件。 */
   toolsConfig?: ToolsConfig
   /**
    * A deployment note rendered after the package's tools, for a fact that
@@ -379,16 +374,19 @@ const TOOL_PACKAGES: ToolPackage[] = [
   {
     pkg: 'coding-tools',
     dir: 'tools',
-    source: 'packages/core/tools/src/code-mode.ts',
+    source: {
+      run_code: 'packages/core/tools/src/code-mode.ts',
+      tool_search: 'packages/core/tools/src/tool-search.ts',
+      tool_call: 'packages/core/tools/src/tool-search.ts',
+    },
     requires: ['ctx.tools', 'ctx.codeRuntime (execution time)', 'ctx.systemPrompt'],
     writes: ['tool/call', 'one tool/code-dispatch-start + tool/code-dispatch pair per bridged sub-call', 'tool/result'],
-    // The registry's OWN tool: run_code exists only under a non-native mode
-    // (the registry registers it in its constructor; the code runtime is read
-    // at assembly/execution time, so the schema harvest needs none mounted).
-    toolsConfig: { mode: 'code' },
-    async mount() {},
+    toolsConfig: { mode: 'code', toolSearch: true },
+    async mount(ctx) {
+      await mountCatalogChildScope(ctx, child => child.tools.presentAs('native'), undefined, ['tools', 'systemPrompt'])
+    },
     note:
-      'Owned by the tool registry as a reserved transport outside filterable capability layers under `mode: code` / `mode: both` (see the Code Mode design record). Under `code` it is the registry\'s only wire contribution; the other visible capabilities are declared in a generated SDK section in the loaded runtime\'s language, and a program calls them through bindings scheduled under the native concurrency contract (submission-ordered starts and policy; concurrency-safe bodies overlap up to `maxParallelSubCalls`) that re-enter the complete guarded tool pipeline and link each nested execution to this outer result.',
+      'With toolSearch enabled, tool_search returns scoped schemas on demand. Code Mode calls matches by name inside run_code. Native-only scopes use tool_call instead. Under mode: code only run_code is directly callable.',
   },
   {
     pkg: 'coding-plan-mode',
@@ -1006,7 +1004,12 @@ export async function collectToolCatalog(packages: ToolPackage[] = TOOL_PACKAGES
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime, entry.toolsConfig ?? {})
       await entry.mount(ctx)
-      const schemas = ctx.tools.schemas(entry.scope?.(ctx)).sort((a, b) => a.name.localeCompare(b.name))
+      const schemas = ctx.tools.schemas(entry.scope?.(ctx))
+      // tool_call 只在原生视图下提供，Code Mode 通过 run_code 调用同一批工具。
+      if (entry.toolsConfig?.toolSearch) {
+        schemas.push(...ctx.tools.schemas(catalogChildScopes.get(ctx)).filter(schema => schema.name === 'tool_call'))
+      }
+      schemas.sort((a, b) => a.name.localeCompare(b.name))
       assertToolsHarvested(entry, schemas.length)
       catalog.push({
         pkg: entry.pkg,

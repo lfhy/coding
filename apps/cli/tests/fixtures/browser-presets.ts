@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import { boot, healProfilesModuleFallback, loadOverlayPatches } from 'coding-app-boot'
 import { provideCmdline } from 'coding-cmdline'
+import * as McpClient from 'coding-mcp-client/src/index.ts'
 import EgoBrowserHost from '../../../../packages/browser/browser-ego-host/src/index.ts'
-import * as BrowserTool from '../../../../packages/browser/tool-browser-ego/src/index.ts'
 import type { ToolDefinition, ToolRunContext } from 'coding-tools'
 import { expect, vi } from 'vitest'
 
@@ -64,12 +64,21 @@ export async function bootBrowserPresets(root: string): Promise<Context> {
     } },
   ], async (bootCtx) => {
     provideCmdline(bootCtx, { args: [], exit: () => {} })
-    // 浏览器消费方从当前源码加载，其余服务与预设使用默认的装配路径。
+    // 工具组、搜索入口和技能钩子从当前检出加载，旧的 lib 不能改变预设测试结果。
     const internal = bootCtx.loader.internal
     if (!internal) throw new Error('Loader module resolver is unavailable')
     bootCtx.loader.internal = { ...internal,
       import: (specifier: string, base: string, attributes: ImportAttributes) => {
-        if (specifier === 'coding-tool-browser-ego') return Promise.resolve(BrowserTool)
+        // 保留真实预设与 MCP 握手，仅把外部服务器换成本地只读的算术夹具。
+        if (specifier === 'coding-mcp-client') return Promise.resolve({
+          ...McpClient,
+          apply: (ctx: Context, config: McpClient.StdioConfig) => McpClient.apply(ctx, {
+            ...config, transport: 'stdio', command: process.execPath, cwd: root, failOnStartupError: true,
+            args: [join(ROOT, 'packages/mcp/mcp-client/tests/fixture-server.ts'), '--large-catalog'],
+          }),
+        })
+        // 作用域的身份和调度器的 symbol 必须与 agent loop 来自同一份模块。
+        if (specifier.startsWith('coding-') && !specifier.startsWith('coding-client-')) return import(/* @vite-ignore */ specifier)
         return internal.import(specifier, base, attributes)
       },
     }

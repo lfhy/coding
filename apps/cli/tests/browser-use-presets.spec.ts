@@ -38,16 +38,20 @@ function call(agent: Agent, name: string, args: unknown) {
 }
 
 describe('browser tools and skill in the shipped Web preset composition', () => {
-  // 标准模式同时提供两种调用形态；两种都要遵守同一份会话权限。
+  // 两种传输都按真实浏览器动作校验会话权限。
   it.each(['native', 'code'] as const)('honors Full access via %s without approval and restores session-local restrictions', async (form) => {
     const selected = await agent('standard', root)
     const isolated = await agent('standard', root)
+    if (form === 'native') {
+      selected.agent.ctx.tools.presentAs('native')
+      isolated.agent.ctx.tools.presentAs('native')
+    }
     const browser = ctx.egoBrowser as FixtureBrowser
     browser.commands.mockClear()
     const requested = vi.spyOn(ctx.approval, 'request')
     const args = { url: 'https://example.test' }
     const execute = (target: Agent) => form === 'native'
-      ? call(target, 'browser_navigate', args)
+      ? call(target, 'tool_call', { name: 'browser_navigate', arguments: args })
       : call(target, 'run_code', {
         code: `return await tools.browser_navigate(${JSON.stringify(args)})`,
         description: 'Inspect the full-access fixture browser',
@@ -98,7 +102,7 @@ describe('browser tools and skill in the shipped Web preset composition', () => 
     }
   }, 30_000)
 
-  it('presents native schemas and the run_code transport together, and executes both', async () => {
+  it('discovers browser tools on demand and invokes their real bindings in run_code', async () => {
     const merged = await agent('standard', root)
     const browser = ctx.egoBrowser as FixtureBrowser
     browser.commands.mockClear()
@@ -117,30 +121,35 @@ describe('browser tools and skill in the shipped Web preset composition', () => 
       ]
       expect(ctx.egoBrowser.toolDefinitions().map(tool => tool.name)).toEqual(
         browserTools.map(name => `ego_${name.slice('browser_'.length)}`))
-      // 合并后的标准模式同时通告原生 schema 与 run_code，SDK 段也照常生成。
       const modelTools = [...browserTools, 'browser_viewport', 'browser_record']
-      expect(prompt.tools.map(tool => tool.name).filter(name => name.startsWith('browser_')))
-        .toEqual([...modelTools].sort())
-      expect(prompt.tools.map(tool => tool.name)).not.toContain('browser_use')
-      expect(prompt.tools.map(tool => tool.name)).not.toContain('browser_act')
-      expect(prompt.tools.map(tool => tool.name)).not.toContain('browser_close')
-      expect(prompt.tools.map(tool => tool.name)).toContain('run_code')
-      expect(prompt.sections.find(section => section.name === 'tools:sdk')?.text)
-        .toMatch(/browser_navigate/)
-      expect(prompt.sections.find(section => section.name === 'tools:sdk')?.text).toContain('browser_record')
+      const names = prompt.tools.map(tool => tool.name)
+      expect(names.filter(name => name.startsWith('browser_'))).toEqual([])
+      expect(names).toEqual(expect.arrayContaining(['read', 'run_code', 'skill', 'tool_search']))
+      expect(names).not.toContain('tool_call')
+      const sdk = prompt.sections.find(section => section.name === 'tools:sdk')?.text
+      expect(sdk).toContain('tool_search')
+      expect(sdk).not.toContain('browser_navigate')
+      expect(sdk).not.toContain('browser_record')
       expect(ctx.tools.schemas(merged.agent).map(tool => tool.name).filter(name => name.startsWith('browser_')))
         .toEqual(modelTools)
-
-      const direct = await call(merged.agent, 'browser_navigate', { url: 'https://example.test' })
-      expect(direct).toMatchObject({ isError: false, value: {
-        ok: true, page: { url: 'https://example.test', title: 'Fixture' },
-      } })
-      // `both` 不收窄可调用面：直呼的第二个浏览器工具同样执行。
-      const directSnapshot = await call(merged.agent, 'browser_snapshot', {})
-      expect(directSnapshot).toMatchObject({ isError: false, value: {
+      expect((await call(merged.agent, 'browser_navigate', { url: 'https://example.test' })).error?.info)
+        .toMatchObject({ code: 'UNKNOWN_TOOL' })
+      const hit = await call(merged.agent, 'tool_search', { query: 'browser_navigate' })
+      expect(hit).toMatchObject({ value: { matches: [{ name: 'browser_navigate', parameters: { properties: {
+        url: { type: 'string' },
+      } } }] } })
+      expect(browser.commands).not.toHaveBeenCalled()
+      const inspect = await call(merged.agent, 'run_code', {
+        code: 'const {matches} = await tools.tool_search({query: "browser_navigate"}); '
+          + 'await tools[matches[0].name]({url:"https://example.test"}); return await tools.browser_snapshot({})',
+      })
+      expect(inspect).toMatchObject({ value: { result: {
         ok: true, page: { url: 'https://example.test' }, text: '[button-1] button Continue',
-      } })
+      } } })
       expect(browser.commands).toHaveBeenCalledTimes(2)
+      const after = await ctx.systemPrompt.assemble({ scope: merged.agent })
+      expect(after.tools).toEqual(prompt.tools)
+      expect(after.sections).toEqual(prompt.sections)
 
       const composed = await call(merged.agent, 'run_code', {
         code: 'const result = await tools.browser_navigate({ url: "https://example.org" }); return result.page.url',
@@ -177,8 +186,7 @@ describe('browser tools and skill in the shipped Web preset composition', () => 
       // 技能摘要的 order 决定目录位置：project-init 排在其它随包技能之前。
       const names = (await entries(native.agent)).map(skill => skill.name)
       expect(names.indexOf('project-init')).toBeLessThan(names.indexOf('browser-use'))
-      // Codex 同样提供浏览器技能与原生浏览器工具；它的 Code Mode 入口与 Codex 的
-      // 脚本形态一致，因此 `run_code` 也一并存在。
+      // Codex 也保留完整的本地注册表，按需工具由 Code Mode 调用。
       const codexSkills = (await entries(codex.agent)).map(skill => skill.name)
       expect(codexSkills).toEqual(expect.arrayContaining(['browser-use', 'frontend-development']))
       expect(ctx.tools.schemas(codex.agent).map(tool => tool.name)).toContain('browser_navigate')
@@ -190,13 +198,17 @@ describe('browser tools and skill in the shipped Web preset composition', () => 
       for (const target of [native.agent, codex.agent]) {
         const decision = await agentEvents(target.ctx, target).waterfall(
           'agent/pre-step',
-          { messages: [], turn: 1, step: 1, signal },
+          { messages: [createUserMessage({
+            content: [{ type: 'text', text: '请用浏览器检查页面并截图' }], source: { kind: 'user' },
+          })], turn: 1, step: 1, signal },
           () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
         )
         expect(decision.kind).toBe('enter')
         if (decision.kind !== 'enter') throw new Error('skill catalog was not entered')
         const catalog = decision.messages.find(message => message.source.kind === 'skill-catalog')
         expect(JSON.stringify(catalog?.content)).toContain('`browser-use`')
+        const reminder = decision.messages.find(message => message.source.kind === 'skill-reminder')
+        expect(JSON.stringify(reminder?.content)).toContain('`browser-use`')
         expect(JSON.stringify(catalog?.content)).toContain('`frontend-development`')
 
         const invoked = await agentEvents(target.ctx, target).waterfall(
@@ -208,7 +220,9 @@ describe('browser tools and skill in the shipped Web preset composition', () => 
         )
         expect(invoked.kind).toBe('enter')
         if (invoked.kind !== 'enter') throw new Error('explicit browser skill invocation was rejected')
-        expect(invoked.messages.filter(message => message.source.kind === 'skill-invocation')).toHaveLength(1)
+        const skillMessages = invoked.messages.filter(message => message.source.kind === 'skill-invocation')
+        expect(skillMessages).toHaveLength(1)
+        expect(JSON.stringify(skillMessages[0]?.content.at(-1))).toContain('Available on demand: browser_')
       }
 
       const nativeSkill = await call(native.agent, 'skill', { name: 'browser-use' })
@@ -229,8 +243,13 @@ describe('browser tools and skill in the shipped Web preset composition', () => 
       const browser = ctx.egoBrowser as FixtureBrowser
       browser.commands.mockClear()
       ctx.permissionPresets.set(codex.agent.session, 'danger-full-access')
-      const navigated = await call(codex.agent, 'browser_navigate', { url: 'https://example.test' })
-      expect(navigated).toMatchObject({ isError: false, value: { ok: true, page: { url: 'https://example.test' } } })
+      expect(JSON.stringify(codexSkill.content.at(-1))).toContain('run_code')
+      const nestedSkill = await call(codex.agent, 'run_code', { code: 'return (await tools.skill({name: "browser-use"})).name' })
+      expect(JSON.stringify(nestedSkill.additionalContexts?.[0]?.content[0])).toContain('tool_search')
+      const navigated = await call(codex.agent, 'run_code', {
+        code: 'return await tools.browser_navigate({url: "https://example.test"})',
+      })
+      expect(navigated).toMatchObject({ isError: false, value: { result: { ok: true, page: { url: 'https://example.test' } } } })
       expect(browser.commands).toHaveBeenCalledExactlyOnceWith('ego_navigate', { url: 'https://example.test' },
         expect.objectContaining({ agent: codex.agent }))
       const frontendSkill = await call(native.agent, 'skill', { name: 'frontend-development' })
@@ -268,7 +287,9 @@ describe('browser tools and skill in the shipped Web preset composition', () => 
     const requested = vi.fn(() => Promise.resolve('rejected' as const))
     const unlisten = ctx.on('approval/request', requested, { prepend: true })
     try {
-      const native = await call(local.agent, 'browser_navigate', { url: 'https://example.test' })
+      const restore = local.agent.ctx.tools.presentAs('native')
+      const native = await call(local.agent, 'tool_call', { name: 'browser_navigate', arguments: { url: 'https://example.test' } })
+      restore()
       expect(native.isError).toBe(true)
       expect(JSON.stringify(native.content)).toContain('approval rejected')
       const nested = await call(local.agent, 'run_code', {
@@ -280,10 +301,13 @@ describe('browser tools and skill in the shipped Web preset composition', () => 
 
       // 远程工作区照常使用宿主浏览器，只是不能借它读写本机文件。
       ctx.permissionPresets.set(remoteAgent.agent.session, 'danger-full-access')
-      const snapshot = await call(remoteAgent.agent, 'browser_snapshot', {})
+      remoteAgent.agent.ctx.tools.presentAs('native')
+      const snapshot = await call(remoteAgent.agent, 'tool_call', { name: 'browser_snapshot', arguments: {} })
       expect(snapshot.isError).toBe(false)
       expect(browser.commands.mock.calls.map(([name]) => name)).toEqual(['ego_snapshot'])
-      const upload = await call(remoteAgent.agent, 'browser_upload', { selector: 'input[type=file]', path: 'a.png' })
+      const upload = await call(remoteAgent.agent, 'tool_call', {
+        name: 'browser_upload', arguments: { selector: 'input[type=file]', path: 'a.png' },
+      })
       expect(upload.isError).toBe(true)
       expect(JSON.stringify(upload.content)).toContain('remote workspaces cannot read or write local files')
       expect(browser.commands).toHaveBeenCalledTimes(1)

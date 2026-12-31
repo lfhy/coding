@@ -1,6 +1,6 @@
 # dsh-agent-tool-presentation
 
-[agent preset](../../preset/agent-presets/README.md) 用来声明「模型看到的工具是哪一种形态」的那一行：`native`（全部 schema）、`code`（只有 `run_code` 加一份生成的 TypeScript SDK）或 `both`。
+[Agent 预设](../../preset/agent-presets/README.md)用本插件选择工具的呈现方式。`native` 提供原生函数定义，`code` 提供 `run_code` 和生成的 SDK，`both` 同时提供两种形式。
 
 ## 为什么是一行插件，而不是把注册表搬下来
 
@@ -18,11 +18,17 @@ preset 能拥有的是这份注册表的**呈现方式**。`ctx.tools.presentAs(
 
 ## 模型体验
 
-间接生效，取决于它在 `dsh-tools` 中选择的投影：`code` 呈现 `run_code`、一份生成的 SDK 段，以及「只有 `run_code` 可被直接调用」这条规则，`native` 呈现每个工具的 schema。该选择同时决定了**什么可以执行**：在 `code` 下，注册表会把模型直呼其他任何工具名解析为 `UNKNOWN_TOOL`，因此这一行正是让「通告面」与「可调用面」对每个被它覆盖的 agent 保持一致的东西（执行器塌缩 note）。
+本插件通过[工具注册表](../tools/README.md)间接决定模型看到的工具和调用方式。`mode` 与注册表的 `toolSearch` 独立生效。启用搜索时，请求前缀保留基础工具和固定入口，原生函数列表与生成的 SDK 都省略浏览器和 MCP 等按需工具的逐项定义。
+
+| `mode` | 如何搜索 | 如何调用搜到的工具 |
+|---|---|---|
+| `both` | 直接调用 `tool_search`，也可在 `run_code` 内查询 | 在 `run_code` 中按返回的准确名称调用，例如 `await tools.browser_navigate({url: "https://example.com/"})` |
+| `code` | 在 `run_code` 内调用 `await tools.tool_search({query: "browser_navigate"})` | 同样在 `run_code` 中按名称调用。模型直接调用 `run_code` 以外的工具会得到 `UNKNOWN_TOOL` |
+| `native` | 直接调用 `tool_search` | 用 `tool_call` 提交搜到的 `name` 和符合参数定义的 `arguments` 对象 |
 
 #### KV Cache effect
 
-没有直接的失效影响；呈现方式在 agent 组装时即固定，因此其请求前缀在该会话的整个生命周期内保持稳定。
+呈现方式在预设挂载时确定。修改 `mode` 会改变请求中的工具列表或 SDK 段。启用搜索时，搜索结果不会改写这两处前缀。
 
 ## 已知限制与暂缓事项
 

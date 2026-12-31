@@ -122,6 +122,8 @@ describe('minimal agent preset', () => {
           "render_ui",
           "set_status",
           "str_replace_editor",
+          "tool_call",
+          "tool_search",
           "validate_gen_ui",
         ],
       }

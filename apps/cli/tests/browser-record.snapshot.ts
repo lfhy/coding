@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { createUserMessage } from 'coding-llm'
+import { CallId, createUserMessage } from 'coding-llm'
 import { Session, SessionId } from 'coding-session'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
@@ -28,10 +28,11 @@ describe('browser_record', () => {
       setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'standard').then(() => undefined),
     })
     const { agent: owner } = handle
+    if (form === 'native') owner.ctx.tools.presentAs('native')
     ctx.permissionPresets.set(owner.session, 'danger-full-access')
     const args = { durationMs: 200, frames: 2 }
     const adapter = new MockAdapter([
-      form === 'native' ? toolCallResponse('record', 'browser_record', args)
+      form === 'native' ? toolCallResponse('record', 'tool_call', { name: 'browser_record', arguments: args })
         : toolCallResponse('code', 'run_code', {
           code: `return (await tools.browser_record(${JSON.stringify(args)})).timestampsMs`,
           description: 'Inspect motion',
@@ -65,7 +66,12 @@ describe('browser_record', () => {
       const timing = blocks.find(block => block.type === 'text' && block.text.includes('timestampsMs'))
       expect({ timing, images }).toMatchSnapshot()
       if (form === 'native') {
-        expect(adapter.requests[0]!.tools?.find(tool => tool.name === 'browser_record')).toMatchSnapshot('schema')
+        expect(adapter.requests[0]!.tools?.some(tool => tool.name === 'browser_record')).toBe(false)
+        const search = await ctx.tools.execute({
+          name: 'tool_search', arguments: { query: 'browser_record' }, agent: owner,
+          callId: CallId('find-record'), signal: new AbortController().signal,
+        })
+        expect(search.value).toMatchSnapshot('schema')
       }
       const next = owner.session.events.find(event => event.type === 'assistant/chunk' && event.data.step === 2)!
       const replay = Session.create(SessionId('record-replay'), structuredClone(owner.session.events.slice(0, next.seq)))

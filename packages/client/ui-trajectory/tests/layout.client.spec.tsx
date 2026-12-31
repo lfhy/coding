@@ -109,6 +109,21 @@ describe('deriveTrajectoryLayout', () => {
     })
   })
 
+  it.each([
+    ['tool_search', '{"query":"calendar","offset":4}', '搜索外部工具', 'calendar'],
+    ['tool_call', '{"name":"mcp__docs__add","arguments":{"text":"private"}}', '调用外部工具', 'mcp__docs__add'],
+  ])('%s 在轨迹中仅预览查询或目标名称', (name, argsRaw, text, previewMarkdown) => {
+    const nodes = [{
+      kind: 'tool-result', seq: 1, time: 2_000, callId: 'search',
+      call: { name, argsRaw }, callTime: 1_000,
+      content: [{ type: 'text', text: '{"total":0,"matches":[]}' }], isError: false, callView: null, resultView: null, subCalls: [],
+    }] as unknown as ConversationSnapshot['nodes']
+    const turns = deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
+    const cell = turns[0]?.groups[0]?.cells[0]
+    expect(cell).toMatchObject({ text, previewMarkdown, inputDetail: argsRaw })
+    if (name === 'tool_search') expect(cell?.result).toBe('没有匹配的工具')
+  })
+
   it('projects operation descriptions for running calls and keeps original arguments inspectable', () => {
     const argsRaw = JSON.stringify({ command: 'echo private', description: '检查当前目录' })
     const turns = deriveTrajectoryLayout({

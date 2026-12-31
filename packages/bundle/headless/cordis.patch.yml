@@ -17,6 +17,7 @@
 
 - id: tools
   config:
+    toolSearch: true
     # Keep the same temporary process-wide Code Mode opt-in as the Web surface.
     mode: !!js process.env.DSH_TOOLS_MODE
 

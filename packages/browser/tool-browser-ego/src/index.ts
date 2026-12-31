@@ -474,6 +474,7 @@ export function apply(ctx: Context): void {
     ctx.tools.register({
       ...source,
       name: visibleName,
+      searchGroup: 'browser',
       description: browserDescription(visibleName, source.description),
       parameters: parameterSchema,
       output: {
@@ -497,6 +498,7 @@ export function apply(ctx: Context): void {
   for (const tool of [viewportTool(ctx), recordingTool(ctx)]) {
     ctx.tools.register({
       ...tool,
+      searchGroup: 'browser',
       execute: (args, exec) => run(ctx, tool, tool.name, args, exec, imageForPath),
     })
   }

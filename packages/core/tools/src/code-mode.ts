@@ -11,6 +11,7 @@ import type { ContentBlock } from 'coding-llm'
 import type { CodeBindingFunction, CodeRunResult, CodeRuntime } from 'coding-code-runtime'
 import { snapshotJsonValue } from 'coding-session'
 import type { JsonValue } from 'coding-session'
+import type { ScopeKey } from 'coding-scope'
 import { defineTool, parameterSchemaSpecToJsonSchema } from './schema.ts'
 import { TOOL_RUNTIME_SCHEDULER } from './index.ts'
 import type { CodeDispatchLog, ToolDefinition, ToolExecutionResult, ToolRuntime, ToolRunContext } from './index.ts'
@@ -314,6 +315,8 @@ export interface RunCodeBridgeOptions {
   peekRuntime: () => CodeRuntime | undefined
   /** The run's overlap cap for parallel-classified sub-calls (the registry passes its validated `maxParallelSubCalls`). */
   maxParallel: number
+  /** 作用域内所有可调用的工具名，包括按需检索的工具，避免复制整份 schema。 */
+  bindingNames: (scope?: ScopeKey) => Iterable<string>
   /** Runs the contained `tools/code-dispatch-log` waterfall over one settled sub-dispatch (the registry's private invoker). */
   shapeDispatchLog: (dispatch: CodeDispatchLog) => Promise<ContentBlock[]>
 }
@@ -641,19 +644,11 @@ export function createRunCodeTool(registry: ToolRuntime, options: RunCodeBridgeO
         return outcome.value
       }
 
-      // Null-prototype + defineProperty, mirroring the worker-side namespace
-      // build: a registered tool named `__proto__` must become an ordinary
-      // own key (a plain-object assignment would hit the prototype setter,
-      // silently dropping the binding), and the runtime host resolves
-      // binding names as own properties only.
+      // 按真实名称绑定基础工具和延迟工具。无原型对象确保 `__proto__` 等工具名也只占一个普通自有属性。
       const functions: Record<string, CodeBindingFunction> = Object.create(null) as Record<string, CodeBindingFunction>
-      // Enumerate the CALLING AGENT's visible set (scoped tools join,
-      // restricted globals vanish) — the same view the SDK section declared,
-      // so a program can bind exactly what its prompt promised; sub-dispatch
-      // re-resolves per call through the same view (exec.agent threads down).
-      for (const schema of registry.schemas(exec.agent)) {
-        if (schema.name === RUN_CODE_NAME) continue
-        Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(schema.name) })
+      for (const name of options.bindingNames(exec.agent)) {
+        if (name === RUN_CODE_NAME) continue
+        Object.defineProperty(functions, name, { enumerable: true, value: binding(name) })
       }
 
       try {

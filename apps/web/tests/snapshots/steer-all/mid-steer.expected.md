@@ -25,6 +25,10 @@
   - img
   - img
   - text: Context injection skill-catalog
+- button "Context injection skill-reminder":
+  - img
+  - img
+  - text: Context injection skill-reminder
 - button "Think The user wants me to ask them a checkpoint question first, then continue with whatever they interject. Let me do exactly that.":
   - img
   - img

@@ -25,6 +25,10 @@
   - img
   - img
   - text: Context injection skill-catalog
+- button "Context injection skill-reminder":
+  - img
+  - img
+  - text: Context injection skill-reminder
 - button "Think The user wants me to use the ask_user_question tool with specific parameters. Let me do exactly that.":
   - img
   - img

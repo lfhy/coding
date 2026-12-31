@@ -25,6 +25,10 @@
   - img
   - img
   - text: Context injection skill-catalog
+- button "Context injection skill-reminder":
+  - img
+  - img
+  - text: Context injection skill-reminder
 - group:
   - status: Retried model request (1/5) · {{duration}}
 - button "Think The user is asking for a one-sentence description of event sourcing. This is a straightforward knowledge question that doesn't require any skill loading or tool calls.":

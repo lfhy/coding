@@ -312,6 +312,7 @@ function createDefinition(
   const projections = new WeakMap<ToolExecution, PreparedProjection>()
   return {
     name: publicName,
+    searchGroup: `mcp__${opts.serverName}`,
     description,
     parameters,
     output: createOutput(rawName, structuredSchema),

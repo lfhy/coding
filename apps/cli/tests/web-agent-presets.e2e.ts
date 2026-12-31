@@ -71,6 +71,8 @@ async function bootWeb(
     // `directory-picker` 仍保留：网关注入 agent 平面的宿主服务，启动审计应能
     // 发现这些服务被误移到预设而导致的等待状态。
     { id: 'webserver', disabled: true },
+    { id: 'channel-login', disabled: true },
+    { id: 'acp-manager', disabled: true },
     // 这几行依赖被禁用的 Web 服务；它们提供页面、系统打开器与工程路由，
     // 不决定 agent 的工具组装，不能让无端口 fixture 的启动审计报假失败。
     { id: 'web-runtime', disabled: true },
@@ -148,8 +150,8 @@ const minimalToolNames = (ctx: Context): string[] =>
 
 /** Web 宿主按设计向每个预设共享的工具，不能混进预设私有的工具。 */
 const GLOBAL_TOOL_NAMES = [
-  'list_subagent_models', 'memory_compact', 'memory_delete', 'memory_list', 'memory_read',
-  'memory_save', 'memory_update', 'render_ui', 'set_status', 'validate_gen_ui',
+  'list_subagent_models', 'mcp_configure', 'memory_compact', 'memory_delete', 'memory_list', 'memory_read',
+  'memory_save', 'memory_update', 'render_ui', 'set_status', 'tool_call', 'tool_search', 'validate_gen_ui',
 ] as const
 
 function toolParameterNames(ctx: Context, agent: Agent, toolName: string): string[] {
@@ -238,7 +240,7 @@ describe('the shipped Web composition', () => {
         'browser_click', 'browser_dialog', 'browser_doctor', 'browser_download',
         'browser_drag', 'browser_fill', 'browser_help', 'browser_hover',
         'browser_http', 'browser_js', 'browser_key', 'browser_login_import',
-        'browser_navigate', 'browser_page_info', 'browser_read_element',
+        'browser_navigate', 'browser_page_info', 'browser_read_element', 'browser_record',
         'browser_screenshot', 'browser_script', 'browser_scroll', 'browser_select',
         'browser_snapshot', 'browser_space_close', 'browser_space_open',
         'browser_status', 'browser_tabs', 'browser_upload', 'browser_viewport', 'browser_wait',
@@ -248,10 +250,10 @@ describe('the shipped Web composition', () => {
         'context_compact',
         'create_goal', 'delete_file', 'edit', 'exit_plan_mode', 'followup_task',
         'get_goal', 'interrupt_agent', 'job_kill', 'job_list',
-        'job_output', 'list_agents', 'list_subagent_models', 'memory_compact', 'memory_delete',
+        'job_output', 'list_agents', 'list_subagent_models', 'mcp_configure', 'memory_compact', 'memory_delete',
         'memory_list', 'memory_read', 'memory_save', 'memory_update', 'ralph',
         'read', 'read_image', 'remote_host_exec', 'remote_host_list', 'render_ui', 'run_code', 'send_message', 'set_status', 'skill',
-        'skill_read', 'subagent', 'subagent_fork', 'todo_write', 'update_file', 'update_goal', 'validate_gen_ui',
+        'skill_read', 'subagent', 'subagent_fork', 'todo_write', 'tool_search', 'update_file', 'update_goal', 'validate_gen_ui',
         'web_search', 'workflow', 'write',
       ])
     } finally {
@@ -502,6 +504,9 @@ describe('the shipped Web composition', () => {
       expect(names).toEqual(expect.arrayContaining(['bash', 'read', 'edit', 'skill']))
       const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
       expect(sdk).toContain('web_search')
+      expect(names).toContain('tool_search')
+      expect(names).not.toContain('browser_navigate')
+      expect(sdk).not.toContain('browser_navigate')
 
       // 呈现方式仍按 agent 隔离：minimal 只拿到它自己的两个工具，没有 run_code 与 SDK 段。
       const minimalAssembly = await ctx.systemPrompt.assemble({ scope: minimal.agent })

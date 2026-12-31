@@ -220,6 +220,11 @@ describe('reverse mode skills ship with the preset', () => {
 
     // 工具与技能入口：模型可以从提示词本身找到 REA 工具与总纲技能。
     expect(text).toContain('mcp__rea__')
+    expect(text).toContain('rea-tool-workflow')
+    expect(text).toContain('tool_search')
+    expect(text).toContain('run_code')
+    const [presentation] = rowsOf(await loadEntries(COMPOSITION), 'coding-agent-tool-presentation')
+    expect(configOf(presentation!).mode).toBe('both')
     expect(text).toContain('reverse-engineering')
     // 授权边界与静态／运行时之分是模式的必要约束，不是可选礼貌提示。
     expect(text).toContain('授权')

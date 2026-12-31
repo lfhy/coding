@@ -489,6 +489,8 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
   readonly inputFormat?: ToolSchema['inputFormat']
   /** 原始载荷工具禁止自动注入用于展示的 `summary` 参数。 */
   readonly summaryParameter?: false
+  /** 启用工具搜索时按此组名检索，省略则作为基础工具直接提供。 */
+  readonly searchGroup?: string
   /** Per-property parameter schema compiled to an implicit open object root. */
   readonly parameters: S
   /** Canonical output schema plus pure Native and presentation projections. */
@@ -575,6 +577,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     description: options.description,
     ...(options.inputFormat === undefined ? {} : { inputFormat: options.inputFormat }),
     ...(options.summaryParameter === undefined ? {} : { summaryParameter: options.summaryParameter }),
+    ...(options.searchGroup === undefined ? {} : { searchGroup: options.searchGroup }),
     parameters: parameters as unknown as Record<string, unknown>,
     output: {
       schema: outputSchema,

@@ -308,6 +308,7 @@
 - `tool-browser` → `coding-tool-browser-ego`
 - `tool-computer-use` → `coding-tool-computer-use`
 - `tool-image-gen` → `coding-tool-image-gen`
+- `tool-presentation` → `coding-agent-tool-presentation`
 - `mcp-rea` → `coding-mcp-client`
 - `mcp-rea-windows` → `coding-mcp-client`
 

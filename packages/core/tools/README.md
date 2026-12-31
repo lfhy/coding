@@ -9,9 +9,26 @@
 ```yaml
 tools:
   mode: native   # native (default) | code | both
+  toolSearch: false
 ```
 
 `native` 以函数定义的形式贡献可见工具。`code` 会提供保留的 `run_code` 传输、生成的 `tools:sdk` 段，以及声明「只有 `run_code` 可被直接调用」的 `tools:code-only` 规则。执行器随后强制执行该规则：模型直接调用其他任何工具时，会在策略运行前将该调用解析为 `UNKNOWN_TOOL`；`both` 同时提供两种形式，且不声明该规则，因为其中的原生调用确实可以执行。没有单独声明呈现模式的 agent 默认采用此配置；agent preset 可通过 [`dsh-agent-tool-presentation`](../agent-tool-presentation/README.md) 自行选择呈现模式。不能注册、遮蔽、限制或移除该保留传输，且无论配置何种模式，该名称都是保留的，因为任何 agent 都可能选择 code 模式。非原生模式要求所加载 `ctx.codeRuntime` 的 `language` 有已注册的 SDK 渲染器——TypeScript 经 [`dsh-code-runtime-worker-thread`](../../code-runtime/code-runtime-worker-thread/README.md) 交付；Python 渲染器内置，驱动任何报告 `language: 'python'` 的运行时（第一方 `dsh-code-runtime-python` 后端另行交付）。没有渲染器的运行时语言会导致提示词组装明确失败；如果 `systemPrompt.toolOrder` 条目指向当前模式未贡献的工具，系统会拒绝组装提示词。`system-prompt/assemble` 监听器可以替换注册表贡献；它返回的组装结果具有权威性，因此该监听器负责保留可用的 Code Mode 协议。
+
+### 按需工具
+
+`toolSearch` 默认关闭。[Web 与桌面](../../bundle/web-app/cordis.patch.yml)和 [headless](../../bundle/headless/cordis.patch.yml) 的出厂组合开启此选项。自定义 patch 替换整行配置，覆盖 `tools` 行时需同时保留所需的 `mode` 和 `toolSearch`。
+
+工具提供方在 `defineTool` 或 `register` 的定义里声明 `searchGroup` 即可加入按需工具。组名和工具名只能含 ASCII 字母、数字、点、下划线和连字符，分别为 1–64 和 1–128 个字符。未声明分组的基础工具照常提供。内置[浏览器](../../browser/tool-browser-ego/README.md)使用 `browser`，[MCP](../../mcp/mcp-client/README.md) 按服务器使用 `mcp__<serverName>`。关闭搜索时，所有可见工具都按所选的原始呈现方式提供。
+
+| 模式 | 查参数 | 调用命中项 |
+| --- | --- | --- |
+| `both` | 原生 `tool_search` 或程序内的 `tools.tool_search` | 在 `run_code` 中使用 `await tools[name](args)` |
+| `code` | 在 `run_code` 中使用 `await tools.tool_search({query: name})` | 在同一程序或后续程序中按名称调用 |
+| `native` | 原生 `tool_search` | `tool_call` 接收 `name` 和对象 `arguments`，无参数时传 `{}` |
+
+`tool_search` 和 `tool_call` 是开启搜索时的保留名称。工具白名单也适用于这两个入口，限制子代理时，若允许按需调用，需要同时保留相应入口和目标工具。[入口参数](../../../docs/tool-catalog.md#coding-tools)中，`query` 去除首尾空白后长度须为 1–256。完整名称精确匹配时只返回该项，完整组名只匹配该组。其余查询忽略大小写，按空白、点、连字符和下划线拆词，要求名称、组名或描述合计覆盖所有词。名称优先，同分按名称排序。`*` 可分页浏览。`matches` 只含当前作用域生效的按需工具，常规条目提供名称、至多 512 个 UTF-16 码元的描述和业务参数定义。每页最多 5 项，完整紧凑 JSON 至多 16 KiB。用同一查询和 `next_offset` 作为 `offset` 翻页。单个定义超限时，按工具全名查询，以返回的 `next_schema_offset` 作为 `schema_offset` 连续读取并拼接 `parameters_json`。
+
+搜索只读本地注册表，不激活工具或授予权限。直接以按需工具名发起原生调用会收到 `UNKNOWN_TOOL` 和入口提示。Code Mode 只枚举可见绑定名，调用仍经过调度和策略。纯原生模式在策略前展开目标，审批、超时、取消、结果投影和守卫只处理一次真实调用。审批期间同名定义被替换时拒绝分派。会话按模型原始请求保留 `tool_call` 或 `run_code`，程序内调用另有 `tool/code-dispatch` 记录。
 
 ### 公开 API
 
@@ -19,6 +36,7 @@ tools:
 - `ctx.tools.presentAs(mode: ToolPresentationMode): () => void`：为本 agent 选择面向模型的呈现方式，仅对该 agent 遮蔽 `mode` 配置；从普通上下文调用会抛出（进程级呈现方式是那个配置字段），同一 scope 内第二次声明也会抛出。code 类模式还会为该 agent 注册它自己的 `tools:sdk` 段。工具目录保持不变：`schemas(agent)` 仍会报告该 agent 的能力；只有组装结果中的工具列表会按所选呈现方式收束。随调用方 fiber dispose。
 - `ctx.tools.restrict(filter)`：对全局工具应用 agent 作用域的允许／拒绝掩码；从普通上下文调用会抛出。筛选器在注册时创建快照；多个掩码取交集，随后再合并作用域本地工具。拒绝掩码会接纳后来出现且未点名的全局工具，而允许掩码会排除后来出现的名称。未知、本地或保留名称以及空筛选器都会被拒绝。这是实时可见性组合，不是权限边界；参见作用域安全非目标。
 - `ctx.tools.get(name: string, scope?: ScopeKey): ToolDefinition | undefined`：返回指定作用域可见的解析结果，其中已应用名称遮蔽；被作用域限制排除的全局工具会被视为不存在。呈现器会传入发起调用的 agent，使卡片与实际执行内容一致。
+- `ctx.tools.searchGroups(scope?)` 返回经过限制和遮蔽后，从可搜索组名到工具名列表的映射，不复制 schema。关闭搜索时返回空映射。
 - `ctx.tools.schemas(scope?: ScopeKey): ToolSchema[]`：返回该作用域可见的所有 schema（不含 `execute` 函数）。已交付工具的 schema 收录在 [docs/tool-catalog.md](../../../docs/tool-catalog.md) 中；该目录通过启动每个工具插件并采集此方法的结果生成（参见工具 schema 目录 设计记录）。
 - `ctx.tools.guard(guard: ToolGuard): () => void`：在 `tools/pre-execute` 之后注册单调同步执行守卫：返回理由会拒绝调用，返回 `undefined` 则保持原决定。普通上下文守卫全局生效；`agent.ctx` 守卫只对该 agent 生效。后续 waterfall（瀑布式事件）监听器无法将守卫的拒绝重新变为允许。随调用 fiber dispose。
 - `ctx.tools.execute(exec)`：以无损方式快照并冻结参数，分配不透明 token，运行完整的策略／分发／结果流水线，然后在最终观测前独立快照权威结果。无效参数会进入同一结果路径，但不会到达策略或工具主体。环绕包装层只能替换 `signal`；注册表会在进入工具主体之前，立即将调用方的原始信号重新合并到当前信号中。
@@ -138,11 +156,25 @@ agent loop 将连续的 `parallel` 调用归入有界滚动池，并把每个 `e
 
 ## 模型体验
 
+### 按需发现
+
+#### 模型看到的内容
+
+开启搜索后，模型先看到[固定入口](../../../docs/tool-catalog.md#coding-tools)。运行时上下文开启且存在可见分组时，`tools:search` 快照列出最多 16 个按名称排序的组，提示先加载匹配技能，再搜索和调用。[技能加载提示](../../skill/tool-skill/README.md#按需工具提示)只列相关工具样例。搜索结果是普通工具结果，服务端描述是外部数据。
+
+#### Token 影响
+
+基础工具和固定入口仍有固定成本。按需工具的参数只在搜索命中时产生相应的结果 token，组提示、技能提示和结果随历史保留至压缩。
+
+#### KV Cache 影响
+
+搜索、调用、外部工具增删和重连不改写原生 schema 或静态 SDK。组名变化随运行时快照追加。改变基础工具、切换呈现模式或开关搜索会改变前缀。
+
 ### 普通工具 schema
 
 #### 模型看到的内容
 
-在普通模式下，模型会看到每个可见定义的确切名称、描述和 JSON Schema；已交付定义记录在生成的[工具包映射和 schema 章节](../../../docs/tool-catalog.md#tool-package-map)中。agent 作用域的限制、遮蔽和扩展注册会改变该 agent 的最终工具集合。
+关闭搜索的原生模式下，模型会看到每个可见定义的确切名称、描述和 JSON Schema；已交付定义记录在生成的[工具包映射和 schema 章节](../../../docs/tool-catalog.md#tool-package-map)中。agent 作用域的限制、遮蔽和扩展注册会改变该 agent 的最终工具集合。
 
 #### Token 影响
 
@@ -197,6 +229,8 @@ The available tools:
 仅追加；新的可见内容位于可复用请求前缀之后，不会使现有 KV Cache 条目失效。
 
 ## 已知限制与暂缓事项
+
+- 搜索分页读取实时目录。若连接在翻页期间更新，请重新查询。单页限额不限制调用者在 `run_code` 中自行拼接的输出。
 
 - **并发策略不是事件门禁**：`executionMode()` 直接读取已解析的工具定义；插件只能在自身拥有的定义上声明分类器。
 - **`tools/pre-execute` 有意不允许改写 `exec.arguments`**：否则日志记录和呈现的参数会与实际运行内容失去同步；改写设计记录在拟议的 设计记录中。

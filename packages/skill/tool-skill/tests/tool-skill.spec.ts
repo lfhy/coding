@@ -1232,7 +1232,7 @@ describe('turn-opening skill reminder', () => {
     const signal = new AbortController().signal
     const decision = await agentEvents(ctx, agent).waterfall(
       'agent/pre-step',
-      { messages: [request('帮我做一个 Go 后端的接口分层')], turn: 1, step: 0, signal },
+      { messages: [request('帮我做一个 Go 后端的接口分层')], turn: 1, step: 1, signal },
       () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
     )
     if (decision.kind !== 'enter') throw new Error('expected enter')
@@ -1260,11 +1260,10 @@ describe('turn-opening skill reminder', () => {
     const signal = new AbortController().signal
     const step = async (stepNumber: number) => await agentEvents(ctx, agent).waterfall(
       'agent/pre-step',
-      { messages: stepNumber === 0 ? [request('写一个前端页面')] : [], turn: 1, step: stepNumber, signal },
+      { messages: [request('写一个前端页面')], turn: 1, step: stepNumber, signal },
       () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
     )
-    expect(reminders(await step(0))).toHaveLength(1)
-    expect(reminders(await step(1))).toHaveLength(0)
+    expect(reminders(await step(1))).toHaveLength(1)
     expect(reminders(await step(2))).toHaveLength(0)
   })
 
@@ -1273,7 +1272,7 @@ describe('turn-opening skill reminder', () => {
     const signal = new AbortController().signal
     const decision = await agentEvents(ctx, agent).waterfall(
       'agent/pre-step',
-      { messages: [request('解释一下这一行正则')], turn: 1, step: 0, signal },
+      { messages: [request('解释一下这一行正则')], turn: 1, step: 1, signal },
       () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
     )
     if (decision.kind !== 'enter') throw new Error('expected enter')
@@ -1289,7 +1288,7 @@ describe('turn-opening skill reminder', () => {
     const signal = new AbortController().signal
     const off = await agentEvents(quiet, quietAgent).waterfall(
       'agent/pre-step',
-      { messages: [request('写一个前端页面')], turn: 1, step: 0, signal },
+      { messages: [request('写一个前端页面')], turn: 1, step: 1, signal },
       () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
     )
     expect(reminders(off)).toHaveLength(0)
@@ -1297,7 +1296,7 @@ describe('turn-opening skill reminder', () => {
     const { ctx, agent } = await reminderHarness()
     const explicit = await agentEvents(ctx, agent).waterfall(
       'agent/pre-step',
-      { messages: [request('/go-backend 按这个写')], turn: 1, step: 0, signal },
+      { messages: [request('/go-backend 按这个写')], turn: 1, step: 1, signal },
       () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
     )
     expect(reminders(explicit)).toHaveLength(0)
@@ -1310,7 +1309,7 @@ describe('turn-opening skill reminder', () => {
     const agent = sessionAgent(session)
     const decision = await agentEvents(ctx, agent).waterfall(
       'agent/pre-step',
-      { messages: [request('写一个前端页面')], turn: 1, step: 0, signal: new AbortController().signal },
+      { messages: [request('写一个前端页面')], turn: 1, step: 1, signal: new AbortController().signal },
       () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
     )
     expect(reminders(decision)).toHaveLength(0)
@@ -1326,7 +1325,7 @@ describe('turn-opening skill reminder', () => {
     const signal = new AbortController().signal
     const decision = await agentEvents(ctx, agent).waterfall(
       'agent/pre-step',
-      { messages: [request('写一个前端页面')], turn: 1, step: 0, signal },
+      { messages: [request('写一个前端页面')], turn: 1, step: 1, signal },
       () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
     )
     expect(reminders(decision)).toHaveLength(0)

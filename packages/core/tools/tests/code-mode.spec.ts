@@ -42,6 +42,7 @@ class FakeRuntime extends CodeRuntime {
 
 interface SetupOptions {
   mode?: Config['mode']
+  toolSearch?: boolean
   maxParallelSubCalls?: number
   runtime?: false | { language?: string }
   toolOrder?: string[]
@@ -50,7 +51,11 @@ interface SetupOptions {
 async function setup(options: SetupOptions = {}) {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt, { ...options.toolOrder ? { toolOrder: options.toolOrder } : {} })
-  await ctx.plugin(ToolRuntime, { mode: options.mode ?? 'code', ...options.maxParallelSubCalls !== undefined ? { maxParallelSubCalls: options.maxParallelSubCalls } : {} })
+  await ctx.plugin(ToolRuntime, {
+    mode: options.mode ?? 'code',
+    toolSearch: options.toolSearch ?? false,
+    ...options.maxParallelSubCalls !== undefined ? { maxParallelSubCalls: options.maxParallelSubCalls } : {},
+  })
   let runtime: FakeRuntime | undefined
   if (options.runtime !== false) {
     await ctx.plugin(FakeRuntime, options.runtime ?? {})
@@ -116,6 +121,46 @@ async function runCode(
 }
 
 describe('mode-aware wire contribution', () => {
+  it.each(['typescript', 'python'])('纯 Code Mode 的 %s SDK 固定，按实际作用域提供查询与调用', async (language) => {
+    const { ctx, runtime, systemPrompt } = await setup({ toolSearch: true, runtime: { language } })
+    const { agent, scope } = await mintAgentScope(ctx)
+    const before = await systemPrompt.assemble({ scope: agent })
+    const sdk = before.sections.find(section => section.name === 'tools:sdk')?.text
+    expect(sdk).toContain('tool_search')
+    expect(before.tools.map(tool => tool.name)).toEqual(['run_code'])
+    const external = (name: string) => defineTool({
+      name, description: 'On-demand lookup', searchGroup: 'calendar', parameters: {},
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      execute: () => Promise.resolve('ok'),
+    })
+    const remove = ctx.tools.register(external('list_events'))
+    ctx.tools.register(external('hidden_events'))
+    scope.ctx.tools.restrict({ deny: ['hidden_events'] })
+    const current = await systemPrompt.assemble({ scope: agent })
+    expect(current.tools).toEqual(before.tools)
+    expect(current.sections).toEqual(before.sections)
+    for (const name of ['list_events', 'tool_search', 'tool_call']) {
+      const result = await ctx.tools.execute({ name, agent, arguments: {}, callId: CallId(name), signal: testToolSignal })
+      expect(result.error?.info?.code).toBe('UNKNOWN_TOOL')
+    }
+    runtime.behavior = async (request) => {
+      const bindings = request.bindings[0]!.functions
+      expect(Object.keys(bindings).sort()).toEqual(['list_events', 'tool_search'])
+      expect(await bindings.tool_search!({ query: 'calendar' })).toMatchObject({
+        total: 1, matches: [{ name: 'list_events' }],
+      })
+      const value = await bindings.list_events!({})
+      remove()
+      await expect(bindings.list_events!({})).rejects.toThrow('unknown tool')
+      return { value, logs: [] }
+    }
+    // 对作用域使用最小会话记录器，子调用由真实的 Code Mode 调度和结算。
+    Object.assign(agent, { session: fakeAgent().agent.session })
+    expect(await runCode(ctx, 'test', { agent })).toMatchObject({ isError: false, value: { result: 'ok' } })
+    expect((await systemPrompt.assemble({ scope: agent })).sections).toEqual(before.sections)
+    await ctx.fiber.dispose()
+  })
+
   it("mode 'native' contributes every schema, no run_code, no SDK section — and needs no runtime", async () => {
     const { ctx, systemPrompt } = await setup({ mode: 'native', runtime: false })
     registerEcho(ctx)

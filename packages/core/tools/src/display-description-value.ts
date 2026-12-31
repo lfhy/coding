@@ -22,7 +22,7 @@ const STATIC_SUMMARY_TOOLS = new Set([
   'coding_session_list', 'coding_session_detail',
   'remote_host_list', 'remote_host_exec', 'notes_tabs',
   'team_task_create', 'workflow',
-  'mcp_configure',
+  'mcp_configure', 'tool_search', 'tool_call',
 ])
 
 /**

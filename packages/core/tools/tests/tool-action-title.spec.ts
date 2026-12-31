@@ -143,3 +143,13 @@ describe('update_file 别名', () => {
     expect(toolCallPreview('update_file', JSON.stringify({ file_path: 'src/a.ts' }))).toBe('src/a.ts')
   })
 })
+
+describe('工具搜索的回执', () => {
+  it('只读完整结果中的总数，不基于当前页长度推断', () => {
+    expect(toolResultPreview('tool_search', '{"matches":[{}],"total":10}', false)).toBe('找到 10 个工具')
+    expect(toolResultPreview('tool_search', '{"matches":[],"total":0}', false)).toBe('没有匹配的工具')
+    expect(toolResultPreview('tool_search', '{"matches":[{}],"total":0}', false)).toBeUndefined()
+    expect(toolResultPreview('tool_search', '{"matches":', false)).toBeUndefined()
+    expect(toolResultPreview('tool_search', '{"matches":[],"total":1}', true)).toBeUndefined()
+  })
+})

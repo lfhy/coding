@@ -298,11 +298,12 @@ describe('web e2e: Trajectory virtualization over tail-paged history', () => {
       expect(await mountedRows(page)).toBeLessThanOrEqual(MAX_MOUNTED_ROWS)
       expect(await mountedRows(page)).toBeLessThan(fullRows)
 
-      await scrollToRatio(page, 1)
-      await expect.poll(async () => {
+      const tailDistance = async () => {
         const value = await geometry(page)
         return value.scrollHeight - value.clientHeight - value.scrollTop
-      }, { timeout: 10_000 }).toBeLessThanOrEqual(GEOMETRY_TOLERANCE)
+      }
+      await scrollToRatio(page, 1)
+      await expect.poll(tailDistance, { timeout: 10_000 }).toBeLessThanOrEqual(GEOMETRY_TOLERANCE)
       await expect.poll(
         () => page.getByText(FIXTURE.markers.assistant(FIXTURE.turns), { exact: false }).count(),
         { timeout: 10_000 },
@@ -327,6 +328,8 @@ describe('web e2e: Trajectory virtualization over tail-paged history', () => {
       await settled
       await page.getByText('stream fragment 01', { exact: false }).waitFor({ timeout: 30_000 })
       await nextPaint(page)
+      // 上下文行共用一次定位后，流式回复仍须完整跟随到底部。
+      await expect.poll(tailDistance).toBeLessThanOrEqual(GEOMETRY_TOLERANCE)
       const streamingScrollCalls = await trajectoryScroll.evaluate(() => {
         return (window as Window & { __trajectoryScrollCalls?: number })
           .__trajectoryScrollCalls ?? 0

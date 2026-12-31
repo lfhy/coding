@@ -52,9 +52,11 @@ function toolRound(id: ReturnType<typeof CallId>, name: string, args: object, an
 
 function modelReplay(url: string): ReplayOverrideDoc {
   return [
-    toolRound(SPACE_ID, 'browser_space_open', { name: 'default' }, '')[0]!,
-    toolRound(NAVIGATE_ID, 'browser_navigate', { url }, '')[0]!,
-    ...toolRound(SNAPSHOT_ID, 'browser_snapshot', {}, 'Page inspected.'),
+    toolRound(CallId('load-browser-skill'), 'skill', { name: 'browser-use' }, '')[0]!,
+    toolRound(CallId('find-browser'), 'tool_search', { query: 'browser_navigate' }, '')[0]!,
+    toolRound(SPACE_ID, 'run_code', { code: 'return await tools.browser_space_open({ name: "default" })' }, '')[0]!,
+    toolRound(NAVIGATE_ID, 'run_code', { code: `return await tools.browser_navigate(${JSON.stringify({ url })})` }, '')[0]!,
+    ...toolRound(SNAPSHOT_ID, 'run_code', { code: 'return (await tools.browser_snapshot({})).text' }, 'Page inspected.'),
   ].map(chunks => ({ kind: 'chunks', chunks }))
 }
 

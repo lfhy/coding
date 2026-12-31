@@ -1,6 +1,6 @@
 # Browser use
 
-Load this skill before the first browser call. It maps a browser task to the registered tool and shows the loops and examples worth copying. Use the `browser_*` tools only: never an upstream `ego_*` name, the `ego-browser` CLI, or a headless-browser script. Each call takes one argument object. In Codex mode call the tools directly; when `run_code` is registered you may also compose steps with `await tools.browser_navigate({url: "https://example.com/"})`. Only registered tools exist — if a name below is missing from your catalog, that capability is unavailable in this session.
+Load this skill before the first browser call. It maps a browser task to the registered tool and shows the loops and examples worth copying. Use the `browser_*` tools only: never an upstream `ego_*` name, the `ego-browser` CLI, or a headless-browser script. Each call takes one argument object. When `tool_search` is available, look up the needed names and arguments first, for example `tool_search({query: "browser_navigate"})`. The examples below use short names. Invoke them inside Code Mode when `run_code` is registered, for example `return await tools.browser_navigate({url: "https://example.com/"})`. In a native-only session use `tool_call` with the exact name and an `arguments` object. If search is disabled, use the tools listed directly. Only registered tools exist. A missing SDK declaration alone does not mean the capability is unavailable.
 
 ## Pick the tool
 
@@ -64,7 +64,7 @@ browser_viewport({reset: true})
 
 A script still runs in the Host process, not in the session workspace: `page.screenshot()` without `path` returns the PNG's absolute path in the Host's temp directory, and a relative `path` lands beside the Host process rather than in your project. Print whatever it returns, or pass an absolute path the session may write — `browser_screenshot` is the tool that saves into the workspace for you.
 
-When `browser_viewport` is not in your catalog, `browser_script` with `Emulation.setDeviceMetricsOverride`, the measurement and `page.screenshot()` in a single call is the fallback: a `browser_cdp` override alone only holds while the host keeps that page's CDP session.
+When `browser_viewport` is unavailable even after an exact search, `browser_script` with `Emulation.setDeviceMetricsOverride`, the measurement and `page.screenshot()` in a single call is the fallback: a `browser_cdp` override alone only holds while the host keeps that page's CDP session.
 
 Verify appearance with pixels, not the semantic tree:
 

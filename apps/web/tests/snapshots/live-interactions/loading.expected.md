@@ -25,6 +25,10 @@
   - img
   - img
   - text: Context injection skill-catalog
+- button "Context injection skill-reminder":
+  - img
+  - img
+  - text: Context injection skill-reminder
 - paragraph: partial
 - status: Coding...
 - textbox "Message the agent"

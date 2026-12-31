@@ -3306,7 +3306,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/skill/tool-skill/src/index.ts:167`](../packages/skill/tool-skill/src/index.ts)
+Source: [`packages/skill/tool-skill/src/index.ts:193`](../packages/skill/tool-skill/src/index.ts)
 
 <a id="coding-tool-str-replace-editor"></a>
 
@@ -3527,16 +3527,13 @@ Requires: `systemPrompt`
 /** Plugin config: how the registered tools are presented to the model. */
 export interface Config {
   /**
-   * Model presentation. `native` (default) sends every visible schema; `code`
-   * sends only `run_code` plus a generated SDK prompt and collapses the
-   * executor to the same surface (a model-direct call may only name
-   * `run_code`; `run_code` SDK sub-dispatches keep every visible tool); `both`
-   * sends both forms. Code modes require a `ctx.codeRuntime` whose `language`
-   * has a registered SDK renderer (TypeScript or Python) and fail prompt
-   * assembly when it is absent or has no renderer. Under `code`, native names
-   * in `toolOrder` are invalid.
+   * 基础工具的呈现方式。`native` 默认提供原生函数，`code` 只提供 run_code 和生成的 SDK，
+   * `both` 同时提供两种形式。后两者要求运行时语言有对应的 SDK 渲染器。
+   * 在 `code` 模式下，toolOrder 只能指定 run_code。
    */
   mode?: ToolPresentationMode
+  /** 启用 tool_search 按需提供带 searchGroup 的工具。Code Mode 通过 run_code 调用，纯原生模式提供 tool_call。默认关闭。 */
+  toolSearch?: boolean
   /**
    * Concurrency cap for a `run_code` program's overlapping sub-calls
    * (default 10, the loop scheduler's own default). Sub-calls follow the
@@ -3551,7 +3548,7 @@ export interface Config {
 export type ToolPresentationMode = 'native' | 'code' | 'both'
 ```
 
-Source: [`packages/core/tools/src/index.ts:656`](../packages/core/tools/src/index.ts)
+Source: [`packages/core/tools/src/index.ts:659`](../packages/core/tools/src/index.ts)
 
 <a id="coding-typert-loader"></a>
 

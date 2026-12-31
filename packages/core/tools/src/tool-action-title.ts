@@ -12,6 +12,8 @@ const ACTION_TITLES: Readonly<Record<string, string>> = {
   set_status: '更新当前进度',
   skill: 'Load skill',
   skill_read: 'Read skill',
+  tool_search: '搜索外部工具',
+  tool_call: '调用外部工具',
   context_compact: 'Compact context',
   memory_list: 'List memory',
   memory_read: 'Read memory',
@@ -241,6 +243,8 @@ export function toolActionTitle(name: string, argsRaw?: string): string | undefi
  * 脚本、补丁正文和未登记的工具没有可展示对象，正文只留在调用详情。
  */
 const PREVIEW_KEYS: Readonly<Record<string, readonly string[]>> = {
+  tool_search: ['query'],
+  tool_call: ['name'],
   browser_click: ['label'],
   coding_session_send: ['message'],
   browser_navigate: ['url'],
@@ -355,13 +359,25 @@ export function backgroundSessionId(name: string, argsRaw: string): string | und
 }
 
 /**
- * 只给后台控制、子代理通信与主机清单提供回执摘要，不把命令输出或消息正文当作行标题。
+ * 用可核验的状态或数量概括工具回执，原始内容留在详情。
  * @param name - 会话记录中的工具名。
  * @param output - 已结算的模型可见结果文本。
  * @param isError - 调用是否失败；失败并不证明子代理没有收到消息。
  * @returns 面向用户的状态说明；其他工具不接管已有结果展示。
  */
 export function toolResultPreview(name: string, output: string, isError: boolean): string | undefined {
+  if (name === 'tool_search' && !isError) {
+    try {
+      const result: unknown = JSON.parse(output)
+      if (!result || typeof result !== 'object' || !('matches' in result) || !Array.isArray(result.matches)
+        || !('total' in result) || typeof result.total !== 'number' || !Number.isSafeInteger(result.total)
+        || result.total < result.matches.length) return undefined
+      return result.total === 0 ? '没有匹配的工具' : `找到 ${result.total} 个工具`
+    } catch {
+      // 旧记录或被输出策略改写的结果可能没有完整的 JSON。
+      return undefined
+    }
+  }
   if (name === 'remote_host_list') {
     if (isError) return undefined
     // 主机清单首行由工具自己写出数量；对不上格式时保持通用展示，不猜测台数。

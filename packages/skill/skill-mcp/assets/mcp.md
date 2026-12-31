@@ -15,7 +15,7 @@ description: 配置和排查 MCP 连接时使用，覆盖 STDIO、Streamable HTT
 
 ## 使用工具
 
-先调用 `mcp_configure` 的 `list` 查看已有连接。用户给出单个连接时用 `upsert`，给出 Claude/Codex 风格配置时用 `import_json`。只有用户明确要求时才删除连接。配置后再次 `list`，确认名称、传输和连接状态，再使用 `mcp__<server>__<tool>` 工具。
+先调用 `mcp_configure` 的 `list` 查看已有连接。用户给出单个连接时用 `upsert`，给出 Claude/Codex 风格配置时用 `import_json`。只有用户明确要求时才删除连接。配置后再次 `list`，确认名称、传输和连接状态，再用 `tool_search` 按 `mcp__<server>` 或关键词查找工具及参数。在 `run_code` 内用 `await tools[name](args)` 调用结果中的完整名称；只有原生入口时用 `tool_call` 传入 `name` 和 `arguments`。未启用搜索时直接使用已列出的工具。
 
 ## 导入与排查
 

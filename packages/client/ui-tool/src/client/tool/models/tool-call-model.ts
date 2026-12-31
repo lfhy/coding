@@ -293,7 +293,7 @@ export function toolRowModel(toolName: string, block: ToolCallBlock, cwd?: strin
   const receipt = done ? toolResultPreview(toolName, output ?? '', block.isError) : undefined
   const summary = toolName === 'write_stdin' && taskDescription !== undefined
     ? `${taskDescription} · ${receipt ?? '正在处理'}`
-    : receipt ?? callSummary
+    : toolName === 'tool_search' && callSummary && receipt ? `${callSummary} · ${receipt}` : receipt ?? callSummary
   // 已识别的回执说明当前状态；错误正文只留在展开详情，不覆盖安全的短提示。
   const errorSummary = toolName === 'write_stdin' || toolName === 'send_message' || toolName === 'followup_task'
     ? null : state === 'error' && output !== null ? firstLine(output) : null

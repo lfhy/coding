@@ -31,6 +31,7 @@ import { toolCallPreview } from 'coding-tools/tool-action-title'
 import css from './TrajectoryTable.module.css'
 
 const BOTTOM_FOLLOW_THRESHOLD_PX = 2
+const CONTEXT_FOLLOW_DELAY_MS = 64
 const OLDER_LOAD_THRESHOLD_PX = 48
 const HISTORY_LOAD_ROW_HEIGHT_PX = 30
 const VIRTUALIZATION_THRESHOLD = 100
@@ -1736,6 +1737,7 @@ export function TrajectoryTable({
   const rootRef = useRef<HTMLDivElement>(null)
   const tablePaneRef = useRef<HTMLDivElement>(null)
   const followsTableTail = useRef(false)
+  const pendingContextTop = useRef<number | null>(null)
   const tableScrollInitialized = useRef(false)
   const [tableScrollReady, setTableScrollReady] = useState(false)
   const pendingScrollRecordId = useRef<string | null>(null)
@@ -1781,6 +1783,7 @@ export function TrajectoryTable({
     [records],
   )
   const virtualRowStructure = useStableVirtualRowStructure(projectedVirtualRows)
+  const contextAtTail = records.at(-1)?.cell.kind === 'context'
   const virtualizationEnabled = hasOlderRecords
     || records.length > VIRTUALIZATION_THRESHOLD
   const virtualScrollMargin = hasOlderRecords ? HISTORY_LOAD_ROW_HEIGHT_PX : 0
@@ -2188,9 +2191,23 @@ export function TrajectoryTable({
       return
     }
     if (!followsTableTail.current) return
+    // 同一步的运行时快照、技能目录和提醒可能分帧抵达。只合并滚动，不合并记录。
+    // 下一行是回复时立即跟随，期间用户上滚或切走则取消定位。
+    if (virtualizationEnabled && contextAtTail) {
+      pendingContextTop.current = pane.scrollTop
+      const pending = window.setTimeout(() => {
+        pendingContextTop.current = null
+        if (followsTableTail.current) rowVirtualizer.scrollToEnd({ behavior: 'auto' })
+      }, CONTEXT_FOLLOW_DELAY_MS)
+      return () => {
+        pendingContextTop.current = null
+        window.clearTimeout(pending)
+      }
+    }
     if (virtualizationEnabled) rowVirtualizer.scrollToEnd({ behavior: 'auto' })
     else pane.scrollTop = pane.scrollHeight
   }, [
+    contextAtTail,
     historyLoading,
     historyStartSeq,
     rowVirtualizer,
@@ -2210,9 +2227,11 @@ export function TrajectoryTable({
         data-trajectory-scroll=""
         onScroll={(event) => {
           const pane = event.currentTarget
-          followsTableTail.current =
-            pane.scrollHeight - pane.clientHeight - pane.scrollTop
-              <= BOTTOM_FOLLOW_THRESHOLD_PX
+          // 上一次自动定位的 scroll 事件可能晚于下一行抵达。内容增高时，只有实际上滚才取消跟随。
+          const atBottom = pane.scrollHeight - pane.clientHeight - pane.scrollTop <= BOTTOM_FOLLOW_THRESHOLD_PX
+          if (atBottom || pendingContextTop.current === null || pane.scrollTop < pendingContextTop.current) {
+            followsTableTail.current = atBottom
+          }
           requestOlder(pane, true)
         }}
         onClick={(event) => {

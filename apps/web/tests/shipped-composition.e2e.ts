@@ -117,7 +117,7 @@ const EXPECTED_TOOLS = [
 const RIPGREP_TOOLS = ['glob', 'grep']
 const GLOBAL_TOOLS = [
   'list_subagent_models', 'mcp_configure', 'memory_compact', 'memory_delete', 'memory_list', 'memory_read', 'memory_save', 'memory_update',
-  'render_ui', 'set_status', 'validate_gen_ui',
+  'render_ui', 'set_status', 'tool_search', 'validate_gen_ui',
 ]
 
 let scaffold: WebScaffold | undefined
@@ -201,7 +201,7 @@ it('assembles the shipped Web catalog, file-reference guidance, retry policy, an
     }
   `)
   // 全局能力与预设私有工具分开注册；不带 Agent 的目录不能泄露会话级工具。
-  expect(ctx.tools.schemas().map(schema => schema.name).sort()).toEqual(GLOBAL_TOOLS)
+  expect(ctx.tools.schemas().map(schema => schema.name).sort()).toEqual([...GLOBAL_TOOLS, 'tool_call'].sort())
   const handle = await ctx.agents.create({
     sessionId: SessionId('shipped-composition'),
     setup: agentCtx => ctx.agentPresets.mount(agentCtx).then(() => undefined),

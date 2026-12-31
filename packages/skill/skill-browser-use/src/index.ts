@@ -21,10 +21,11 @@ const ASSETS_DIR = fileURLToPath(new URL('../assets/', import.meta.url))
 const SKILL_RESOURCE_PATH = internalSkillPath(SKILL_PACKAGE)
 const RESOURCE_BASE = internalSkillResourceBase(SKILL_PACKAGE)
 const INVOCATION = { modelInvocable: true, userInvocable: true } as const
-const DESCRIPTION = 'Use when a task requires reading, reproducing, verifying, or driving a rendered page, including your own app on localhost or a dev server, and any UI check or visual confirmation. Prefer registered browser_* tools over headless-browser scripts or the browser CLI. Load this skill before browser_navigate, browser_snapshot, browser_page_info, browser_tabs, browser_click, browser_fill, browser_scroll, browser_wait, browser_key, browser_read_element, or browser_screenshot.'
+const DESCRIPTION = 'Use for reading, driving or visually verifying rendered pages, including localhost. Load before any browser action. Search the browser group with tool_search when available.'
 const CANDIDATE: SkillCandidate = {
   name: 'browser-use',
   description: DESCRIPTION,
+  whenToUse: '浏览器、网页交互、页面操作、界面验收、检查页面、截图、录制动效',
   invocation: INVOCATION,
   provider: PROVIDER_NAME,
   source: 'bundled',

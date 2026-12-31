@@ -27,6 +27,7 @@ import { renderToolsSdk } from './ts-types.ts'
 import type { ToolSdkSchema } from './ts-types.ts'
 import { renderToolsSdkPy } from './py-types.ts'
 import { TOOL_SUMMARY_KEY, TOOL_SUMMARY_SCHEMA, toolBusinessArgs, supportsToolSummary } from './display-description.ts'
+import { assertSearchGroup, createToolSearch, renderSearchGroups, resolveToolCall, toolCall } from './tool-search.ts'
 
 /**
  * Language → SDK-section renderer. The registry looks up the loaded
@@ -226,6 +227,8 @@ export interface ToolDefinition extends ToolSchema {
   readonly output: ToolOutputDefinition
   /** 模型工具根参数为原样业务载荷、无需展示摘要时禁止注入和剥离 `summary`。 */
   readonly summaryParameter?: false
+  /** 启用工具搜索时按此组名检索，省略则作为基础工具直接提供。 */
+  readonly searchGroup?: string
   /**
    * Run one accepted call and return only its canonical lossless-JSON value.
    * Async work must observe or forward `exec.signal` and settle only after its
@@ -655,16 +658,13 @@ export type ToolPresentationMode = 'native' | 'code' | 'both'
 /** Plugin config: how the registered tools are presented to the model. */
 export interface Config {
   /**
-   * Model presentation. `native` (default) sends every visible schema; `code`
-   * sends only `run_code` plus a generated SDK prompt and collapses the
-   * executor to the same surface (a model-direct call may only name
-   * `run_code`; `run_code` SDK sub-dispatches keep every visible tool); `both`
-   * sends both forms. Code modes require a `ctx.codeRuntime` whose `language`
-   * has a registered SDK renderer (TypeScript or Python) and fail prompt
-   * assembly when it is absent or has no renderer. Under `code`, native names
-   * in `toolOrder` are invalid.
+   * 基础工具的呈现方式。`native` 默认提供原生函数，`code` 只提供 run_code 和生成的 SDK，
+   * `both` 同时提供两种形式。后两者要求运行时语言有对应的 SDK 渲染器。
+   * 在 `code` 模式下，toolOrder 只能指定 run_code。
    */
   mode?: ToolPresentationMode
+  /** 启用 tool_search 按需提供带 searchGroup 的工具。Code Mode 通过 run_code 调用，纯原生模式提供 tool_call。默认关闭。 */
+  toolSearch?: boolean
   /**
    * Concurrency cap for a `run_code` program's overlapping sub-calls
    * (default 10, the loop scheduler's own default). Sub-calls follow the
@@ -761,9 +761,11 @@ interface ToolAskResolution {
   readonly approvalCancelled: boolean
 }
 
-/** Caller cancellation and dispatch state kept outside the around-wrapper view. */
-interface ToolCancellationState {
+/** 注册表持有调用者的取消信号、分派进度和经搜索入口选定的目标。 */
+interface ToolExecutionState {
   readonly callerSignal: AbortSignal
+  /** 审批后必须仍是同一注册项，避免重连或同名遮蔽把调用转交给另一个工具。 */
+  readonly searchTarget?: ToolDefinition
   bodyInvoked: boolean
 }
 
@@ -791,6 +793,7 @@ export class ToolRuntime extends Service {
 
   static Config: z<Config> = z.object({
     mode: z.union(['native', 'code', 'both'] as const).default('native'),
+    toolSearch: z.boolean().default(false),
     maxParallelSubCalls: z.natural().min(1).default(10),
   })
 
@@ -806,8 +809,8 @@ export class ToolRuntime extends Service {
   private deferredContexts = new WeakMap<ToolRunContext, UserMessage[]>()
   /** Executions whose tool body declared the current turn complete. */
   private concludingExecutions = new WeakSet<ToolExecution>()
-  /** Original caller cancellation, kept outside the wrapper-mutable execution object. */
-  private cancellationStates = new WeakMap<ToolRunContext, ToolCancellationState>()
+  /** 策略与环绕包装器不能改写调用者的信号或已选定的工具。 */
+  private executionStates = new WeakMap<ToolExecution, ToolExecutionState>()
   /** Definition-owned final content transform snapshotted before policy begins. */
   private contentFinalizers = new WeakMap<ToolRunContext, ToolDefinition['finalizeContent']>()
   private readonly layers = new ScopedLayers(
@@ -816,6 +819,7 @@ export class ToolRuntime extends Service {
   )
   /** Presentation for scopes that declare none; {@link presentAs} shadows it per scope. */
   private readonly defaultMode: ToolPresentationMode
+  private readonly searchTool?: ToolDefinition
   private readonly maxParallelSubCalls: number
   /**
    * Reserved presentation transport, kept outside the filterable registration
@@ -827,10 +831,17 @@ export class ToolRuntime extends Service {
 
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'tools')
-    // The schema already defaulted an omitted mode; the ?? narrows the
-    // optional-input type for direct (non-Loader) construction in tests.
+    // 直接构造服务时也使用与 Loader 一致的默认呈现方式。
     this.defaultMode = config.mode ?? 'native'
     this.maxParallelSubCalls = resolveMaxParallelSubCalls(config.maxParallelSubCalls)
+    if (config.toolSearch) {
+      this.searchTool = createToolSearch(scope => this.view(scope).visible.values())
+      ctx.systemPrompt.context({
+        name: 'tools:search',
+        order: 105,
+        text: ({ scope }) => renderSearchGroups([...this.searchGroups(scope).keys()], this.modeFor(scope) !== 'native'),
+      })
+    }
     ctx.systemPrompt.tools(context => this.wireSchemas(context.scope))
     if (this.defaultMode !== 'native') {
       ctx.systemPrompt.section(this.collapseSection())
@@ -856,8 +867,7 @@ export class ToolRuntime extends Service {
     return {
       name: 'tools:code-only',
       order: COLLAPSE_SECTION_ORDER,
-      // The SAME predicate the executor denies by, so the prompt cannot state
-      // a rule the registry does not enforce (see `collapses`).
+      // 与 denial 使用同一个作用域的呈现方式，确保调用约束与提示一致。
       text: context => this.modeFor(context.scope) === 'code' ? CODE_ONLY_INSTRUCTION : '',
     }
   }
@@ -925,6 +935,7 @@ export class ToolRuntime extends Service {
       // the transport for an agent that chose code.
       peekRuntime: () => this.ctx.get('codeRuntime'),
       maxParallel: this.maxParallelSubCalls,
+      bindingNames: scope => this.view(scope).visible.keys(),
       shapeDispatchLog: dispatch => this.shapeDispatchLog(dispatch),
     })
     return this.codeTransport
@@ -970,31 +981,25 @@ export class ToolRuntime extends Service {
     return dispose
   }
 
-  /**
-   * Build one scope's wire schemas and names for prompt-order validation.
-   * Restrictions do not make known tools invalid, but a mode collapse does.
-   */
+  /** 原生与 SDK 声明在复制 schema 前排除延迟工具。run_code 仍按作用域绑定实际工具名。 */
+  private presented(view: ToolView): ToolDefinition[] {
+    return [...view.visible.values()].filter(tool => !this.searchTool || tool.searchGroup === undefined)
+  }
+
+  /** 工具顺序仍按注册名称校验，只有纯 Code Mode 将可用入口收窄到 run_code。 */
   private wireSchemas(scope?: ScopeKey): ToolProviderResult {
     const view = this.view(scope)
     const mode = this.modeFor(scope)
-    if (mode === 'native') {
-      const schemas = [...view.visible.values()].map(definition => this.schemaOf(definition))
-      return { schemas, knownNames: [...view.knownNames] }
-    }
-    // Validate the runtime language BEFORE projecting schemas: schemaOf reads
-    // run_code's language-aware description/parameters getters, whose own
-    // flavor-table guard would otherwise surface first. This keeps the
-    // renderer-table rejection the canonical assembly-time error for a
-    // language with no SDK renderer.
-    this.requireCodeRuntime(mode)
-    const schemas = [...view.visible.values()].map(definition => this.schemaOf(definition))
+    // 读取 run_code 的语言相关 schema 前先检查渲染器，保留统一的配置错误。
+    if (mode !== 'native') this.requireCodeRuntime(mode)
     if (mode === 'code') {
       return {
-        schemas: schemas.filter(schema => schema.name === RUN_CODE_NAME),
+        schemas: [this.schemaOf(this.requireCodeTransport())],
         knownNames: [RUN_CODE_NAME],
       }
     }
-    return { schemas, knownNames: [...view.knownNames, RUN_CODE_NAME] }
+    const schemas = this.presented(view).map(definition => this.schemaOf(definition))
+    return { schemas, knownNames: [...view.knownNames, ...(mode === 'both' ? [RUN_CODE_NAME] : [])] }
   }
 
   /**
@@ -1032,6 +1037,15 @@ export class ToolRuntime extends Service {
    */
   register(definition: ToolDefinition): () => void {
     const name = definition.name
+    if (definition.searchGroup !== undefined) {
+      assertSearchGroup(definition.searchGroup)
+      if (!/^[A-Za-z0-9_.-]{1,128}$/.test(name)) {
+        throw new TypeError('on-demand tool names must consist of 1–128 letters, digits, dots, underscores or hyphens')
+      }
+    }
+    if (this.searchTool && (name === this.searchTool.name || name === toolCall.name)) {
+      throw new Error(`tool name "${name}" is reserved for tool search and cannot be registered or shadowed`)
+    }
     const inputFormat = definition.inputFormat
     if (inputFormat !== undefined) {
       const value: unknown = snapshotJsonValue(inputFormat)
@@ -1176,6 +1190,12 @@ export class ToolRuntime extends Service {
       if (layer === own) continue
       for (const [name, definition] of layer.tools.entries()) inherited.set(name, definition)
     }
+    // 入口本身也受作用域白名单约束。只读复核会话不能多出搜索或调用能力。
+    const mode = this.modeFor(scope)
+    if (this.searchTool) {
+      inherited.set(this.searchTool.name, this.searchTool)
+      if (mode === 'native') inherited.set(toolCall.name, toolCall)
+    }
     const visible = new Map<string, ToolDefinition>()
     const knownNames = new Set<string>()
     const restrictableNames = new Set<string>()
@@ -1194,12 +1214,7 @@ export class ToolRuntime extends Service {
         visible.set(name, definition)
       }
     }
-    // Presentation infrastructure is resolved last and outside capability
-    // filtering. Registration rejects this reserved name, so the insertion is
-    // an invariant assertion as well as protection against future layer
-    // changes. Per scope: a native agent must not find `run_code` in its
-    // dispatch table because some other agent in the process presents it.
-    if (this.modeFor(scope) !== 'native') {
+    if (mode !== 'native') {
       visible.set(RUN_CODE_NAME, this.requireCodeTransport())
     }
     return { visible, knownNames, restrictableNames }
@@ -1219,22 +1234,30 @@ export class ToolRuntime extends Service {
   }
 
   /**
-   * Resolve the definition that MAY EXECUTE for a call, applying the mode
-   * collapse at the operation boundary that owns it. The registry view
-   * (`get`) is presentation-agnostic; here a MODEL-DIRECT call under `code`
-   * may only name the reserved `run_code` transport, while a nested
-   * sub-dispatch (a `parent` token set — the `run_code` SDK calling a tool
-   * it bound) may call any visible tool. Denial surfaces as `UNKNOWN_TOOL`
-   * through the executor, matching an absent definition.
-   * @param name - the tool name as registered.
-   * @param scope - the viewing scope (the agent); omitted = the global view.
-   * @param nested - whether the call is a transport sub-dispatch, not a model-direct call.
-   * @returns the definition that may run, or undefined when the call must be rejected.
+   * 读取当前可按需搜索的工具组，供运行时上下文与技能加载提示使用，不复制工具 schema。
+   * @param scope - 查看工具的 Agent，省略时只读取全局注册。
+   * @returns 组名到可见工具名列表的独立快照，未启用搜索时为空。
    */
-  private resolveExecution(name: string, scope: ScopeKey | undefined, nested: boolean): ToolDefinition | undefined {
-    const tool = this.get(name, scope)
-    if (tool === undefined) return undefined
-    if (this.collapses(name, scope, nested)) return undefined
+  searchGroups(scope?: ScopeKey): Map<string, string[]> {
+    const groups = new Map<string, string[]>()
+    if (!this.searchTool) return groups
+    const { visible } = this.view(scope)
+    if (!visible.has(this.searchTool.name)) return groups
+    for (const { name, searchGroup } of visible.values()) {
+      if (searchGroup === undefined) continue
+      const names = groups.get(searchGroup)
+      if (names) names.push(name)
+      else groups.set(searchGroup, [name])
+    }
+    return groups
+  }
+
+  /** 分派前复查可见性。搜索入口只能调用审批时解析出的同一工具，不能借同名替换改变目标。 */
+  private resolveExecution(exec: ToolExecution): ToolDefinition | undefined {
+    const tool = this.get(exec.name, exec.agent)
+    const target = this.executionStates.get(exec)?.searchTarget
+    if (target !== undefined) return tool === target ? tool : undefined
+    if (!tool || this.denial(tool, exec.agent, exec.parent !== undefined)) return undefined
     return tool
   }
 
@@ -1250,7 +1273,7 @@ export class ToolRuntime extends Service {
 
   /** Project visible callable tools onto the generated Code Mode SDK contract. */
   private sdkSchemas(scope?: ScopeKey): ToolSdkSchema[] {
-    return [...this.view(scope).visible.values()]
+    return this.presented(this.view(scope))
       .filter(definition => definition.name !== RUN_CODE_NAME)
       .map((definition): ToolSdkSchema => {
         const output = snapshotJsonValue(definition.output.schema)
@@ -1300,10 +1323,15 @@ export class ToolRuntime extends Service {
    * @returns the fail-closed scheduling mode.
    */
   executionMode(exec: ToolExecutionInput): ToolExecutionMode {
-    const tool = this.resolveExecution(exec.name, exec.agent, exec.parent !== undefined)
-    if (!tool?.isConcurrencySafe) return { kind: 'exclusive' }
+    const view = this.view(exec.agent)
+    const submitted = view.visible.get(exec.name)
+    if (!submitted || this.denial(submitted, exec.agent, exec.parent !== undefined)) return { kind: 'exclusive' }
     try {
-      const concurrencySafe: unknown = tool.isConcurrencySafe(toolBusinessArgs(exec.arguments, this.hasSummaryParameter(tool)))
+      const target = submitted === toolCall ? resolveToolCall(exec.arguments, view.visible) : undefined
+      const tool = target?.tool ?? submitted
+      if (!tool.isConcurrencySafe) return { kind: 'exclusive' }
+      const args = toolBusinessArgs(target?.args ?? exec.arguments, this.hasSummaryParameter(tool))
+      const concurrencySafe: unknown = tool.isConcurrencySafe(args)
       return concurrencySafe === true ? { kind: 'parallel' } : { kind: 'exclusive' }
     } catch {
       return { kind: 'exclusive' }
@@ -1331,23 +1359,16 @@ export class ToolRuntime extends Service {
     }
   }
 
-  /**
-   * Whether the `code` mode collapse denies a model-direct call: only the
-   * reserved `run_code` transport may be named. Nested sub-dispatches (a
-   * `parent` token set) bypass the collapse. One home for the
-   * security-relevant predicate, shared by {@link resolveExecution} and
-   * {@link createExecution} so the two can never drift apart.
-   * Resolved through {@link modeFor}, NOT `defaultMode`: an agent given `code`
-   * by an agent preset under a native deployment is the composition
-   * `dsh-agent-tool-presentation` exists for, and reading the deployment default would
-   * leave exactly that agent uncollapsed — announcing one surface while
-   * executing another, which is the bypass this collapse closes.
-   * @param name - the tool name as registered.
-   * @param scope - the viewing scope whose effective presentation mode applies.
-   * @param nested - whether the call is a transport sub-dispatch, not a model-direct call.
-   */
-  private collapses(name: string, scope: ScopeKey | undefined, nested: boolean): boolean {
-    return !nested && this.modeFor(scope) === 'code' && name !== RUN_CODE_NAME
+  /** 模型与 SDK 只能使用对应呈现方式的入口。拒绝发生在审批之前，并说明可行的调用路径。 */
+  private denial(tool: ToolDefinition, scope: ScopeKey | undefined, nested: boolean): string | undefined {
+    if (this.searchTool && tool.searchGroup !== undefined) {
+      if (this.modeFor(scope) === 'native') return 'use `tool_search` and `tool_call` for on-demand tools'
+      return nested ? undefined : 'use `tool_search`, then call the returned name inside `run_code` with await tools[name](args)'
+    }
+    if (!nested && this.modeFor(scope) === 'code' && tool.name !== RUN_CODE_NAME) {
+      return `only \`${RUN_CODE_NAME}\` is callable directly — call \`${tool.name}\` from inside a \`${RUN_CODE_NAME}\` program instead`
+    }
+    return undefined
   }
 
   /**
@@ -1395,15 +1416,9 @@ export class ToolRuntime extends Service {
     const agent = exec.agent
     const parent = exec.parent
     const signal = exec.signal
-    // Distinguish a mode-collapsed call (visible in the scope, denied only by
-    // the `code` collapse) from a genuinely unknown tool. A collapsed call is
-    // deterministically denied, so it terminates BEFORE the extensible policy
-    // pipeline: pre-execute listeners, approval `ask`, and guards must never
-    // observe — or worse, approve — a call that can only fail. An unknown tool
-    // keeps the historical dispatch-stage `UNKNOWN_TOOL` path so policy
-    // listeners still see every name that reaches the registry.
-    const visible = this.get(name, agent)
-    const collapsed = visible !== undefined && this.collapses(name, agent, parent !== undefined)
+    const view = this.view(agent)
+    const visible = view.visible.get(name)
+    const denial = visible && this.denial(visible, agent, parent !== undefined)
     const concludingExecutions = this.concludingExecutions
     const base = {
       token,
@@ -1420,52 +1435,36 @@ export class ToolRuntime extends Service {
         concludingExecutions.add(this as unknown as ToolExecution)
       },
     }
-    // Capture the finalizer BEFORE argument materialization: the
-    // `finalizeContent` contract snapshots the callback when the call starts,
-    // and an arguments getter can replace or clear the registered callback
-    // during `snapshotJsonValue`. The collapse only decides whether the
-    // CAPTURED callback is retained: the pre-dispatch abort path keeps it
-    // (the cancellation contract routes aborted results through it — a getter
-    // that aborts mid-materialization before an invalid-args failure lands in
-    // the same retained path), while the `UNKNOWN_TOOL` denial and the
-    // invalid-args failure of a NON-ABORTED collapsed call drop it (the call
-    // could never execute).
+    // 先捕获普通工具的回调，避免读取参数时被替换。搜索入口从快照解析出目标后再捕获它的回调。
     const capturedFinalizer = visible?.finalizeContent?.bind(visible)
     const finalizerFor = (): ToolDefinition['finalizeContent'] | undefined =>
-      collapsed && !signal.aborted ? undefined : capturedFinalizer
+      denial && !signal.aborted ? undefined : capturedFinalizer
     try {
       const detached = snapshotJsonValue(exec.arguments)
       if (detached === undefined) {
         throw new TypeError('tool execution arguments must be losslessly JSON-serializable')
       }
-      const hasSummary = visible !== undefined && this.hasSummaryParameter(visible)
-      const execution: MutableToolRunContext = { ...base, arguments: deepFreeze(toolBusinessArgs(detached, hasSummary)) }
+      // 历史保留原始 tool_call，流水线只处理一次真实工具，沿用同一调用 id、父级和取消信号。
+      const target = visible === toolCall && !denial ? resolveToolCall(detached, view.visible) : undefined
+      const tool = target?.tool ?? visible
+      const hasSummary = tool !== undefined && this.hasSummaryParameter(tool)
+      const execution: MutableToolRunContext = {
+        ...base,
+        name: target?.tool.name ?? name,
+        arguments: deepFreeze(toolBusinessArgs(target?.args ?? detached, hasSummary)),
+      }
       this.deferredContexts.set(execution, deferredContexts)
-      this.contentFinalizers.set(execution, finalizerFor())
-      this.cancellationStates.set(execution, {
+      this.contentFinalizers.set(execution, target ? target.tool.finalizeContent?.bind(target.tool) : finalizerFor())
+      this.executionStates.set(execution, {
         callerSignal: signal,
         bodyInvoked: false,
+        ...this.searchTool && tool?.searchGroup !== undefined ? { searchTarget: tool } : {},
       })
-      if (collapsed) {
-        // The collapse denies the call before the policy pipeline, but a
-        // pre-dispatch abort still keeps the established cancellation
-        // contract: `prepare`'s caller-cancellation check is skipped for
-        // final-results, so honor the abort here instead of surfacing
-        // `UNKNOWN_TOOL` on an already-cancelled call.
-        if (signal.aborted) {
-          return { kind: 'final-result', exec: execution, result: toolAbortedBeforeDispatchResult() }
-        }
-        // The name IS visible here, so the denial carries the route the model
-        // must take instead. Without it the model reads a bare `unknown tool`
-        // for a tool the prompt just declared and concludes the deployment is
-        // broken rather than correcting itself.
+      if (denial) {
         return {
           kind: 'final-result',
           exec: execution,
-          result: toolErrorResult(new ToolNotFoundError(
-            name,
-            `only \`${RUN_CODE_NAME}\` is callable directly — call \`${name}\` from inside a \`${RUN_CODE_NAME}\` program instead`,
-          )),
+          result: signal.aborted ? toolAbortedBeforeDispatchResult() : toolErrorResult(new ToolNotFoundError(name, denial)),
         }
       }
       return { kind: 'ready', exec: execution }
@@ -1534,7 +1533,7 @@ export class ToolRuntime extends Service {
 
   /** Whether the original caller signal is currently aborted. */
   private callerCancelled(exec: ToolRunContext): boolean {
-    const state = this.cancellationStates.get(exec)
+    const state = this.executionStates.get(exec)
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
     if (state === undefined) throw new Error('tool registry scheduler invariant violated: missing cancellation state')
     return state.callerSignal.aborted
@@ -1542,7 +1541,7 @@ export class ToolRuntime extends Service {
 
   /** Canonical cancellation outcome selected by whether the tool body started. */
   private cancellationResult(exec: ToolRunContext, prior?: ToolExecutionResult): ToolExecutionResult {
-    const state = this.cancellationStates.get(exec)
+    const state = this.executionStates.get(exec)
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
     if (state === undefined) throw new Error('tool registry scheduler invariant violated: missing cancellation state')
     return state.bodyInvoked
@@ -1556,7 +1555,7 @@ export class ToolRuntime extends Service {
    * a started promise reaches quiescence before its outcome becomes `ABORTED`.
    */
   private async dispatchToolBody(exec: MutableToolRunContext): Promise<ToolExecutionResult> {
-    const state = this.cancellationStates.get(exec)
+    const state = this.executionStates.get(exec)
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
     if (state === undefined) throw new Error('tool registry scheduler invariant violated: missing cancellation state')
     const wrapperSignal = exec.signal
@@ -1569,7 +1568,7 @@ export class ToolRuntime extends Service {
     }
     exec.signal = signal
     try {
-      const tool = this.resolveExecution(exec.name, exec.agent, exec.parent !== undefined)
+      const tool = this.resolveExecution(exec)
       if (!tool) throw new ToolNotFoundError(exec.name)
       state.bodyInvoked = true
       const returned = await tool.execute(exec.arguments, exec)
@@ -1791,7 +1790,7 @@ export class ToolRuntime extends Service {
       if (result.isError) {
         throw new TypeError('tools/post-execute cannot replace the value of a failed result')
       }
-      const tool = this.resolveExecution(exec.name, exec.agent, exec.parent !== undefined)
+      const tool = this.resolveExecution(exec)
       if (tool === undefined) throw new ToolNotFoundError(exec.name)
       const replaced = this.createSuccessResult(exec, tool, decision.value)
       return this.markCanonical(exec, {
@@ -1860,7 +1859,7 @@ export class ToolRuntime extends Service {
         ...result.additionalContexts !== undefined ? { additionalContexts: result.additionalContexts } : {},
       })
     }
-    const tool = this.resolveExecution(exec.name, exec.agent, exec.parent !== undefined)
+    const tool = this.resolveExecution(exec)
     if (tool === undefined) throw new ToolNotFoundError(exec.name)
     const normalized = this.createSuccessResult(exec, tool, result.value)
     return this.markCanonical(exec, {

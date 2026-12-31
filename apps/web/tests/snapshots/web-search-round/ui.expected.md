@@ -25,6 +25,10 @@
   - img
   - img
   - text: Context injection skill-catalog
+- button "Context injection skill-reminder":
+  - img
+  - img
+  - text: Context injection skill-reminder
 - button "Search DeepSeek Harness snapshot search, DeepSeek Harness multi-query search":
   - img
   - img

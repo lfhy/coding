@@ -1,6 +1,6 @@
 # coding-mcp-client
 
-MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器，把它们的工具注册到 `ctx.tools`，使模型能够通过服务器限定名称（`mcp__<serverName>__<rawName>`）将其作为原生工具使用。
+本插件连接外部 [Model Context Protocol](https://modelcontextprotocol.io/) 服务器，按服务器名称分组，将工具注册到 `ctx.tools`，供当前会话按需查找和调用。
 
 ## 用法
 
@@ -27,7 +27,7 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
       Authorization: !!js '`Bearer ${process.env.MCP_TOKEN}`'
 ```
 
-模型会看到 `mcp__github__create_issue`、`mcp__web__search` 等工具，这与 Claude Code 和 Codex 使用的服务器限定形状相同。HMR（热模块替换）支持热替换：编辑配置项会触发断开 + 重新连接，无需重启进程；`serverName` 不变时会生成完全相同的工具名称。
+上述连接可以注册 `mcp__github__create_issue`、`mcp__web__search` 等工具。启用 HMR（热模块替换）后，编辑配置项会断开并重新连接，无需重启进程。服务器名和原始工具名不变时，公开名称也不变。
 
 ## 配置
 
@@ -90,21 +90,21 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 
 #### 模型看到的内容
 
-初始发现成功后，每个已声明的 MCP 工具都会显示为名为 `mcp__<serverName>__<rawName>`（或其确定性规范化形式）的原生工具，并携带服务器提供的描述和输入 schema，同时接受 Harness 通用的展示用 `summary`。连接层会剥离该字段再发送到 MCP；轨迹历史对外部工具默认隐藏原始 `summary`，以免旧记录中的业务同名字段泄露，当前工具行仍可显示通用摘要。成功的重新同步——包括自动重连后的同步——会替换整个世代；对插件执行 dispose（资源释放）或重连预算耗尽会移除该世代。
+客户端将同一服务器的工具登记到 `mcp__<serverName>` 分组（`searchGroup`）。[工具注册表](../../core/tools/README.md)启用 `toolSearch` 时，模型通过 [`tool_search`](../../../docs/tool-catalog.md#coding-tools) 按分组、关键词或公开名称查询当前作用域的工具和参数。执行时按目标工具检查可见性、应用审批规则和超时设置。直接把 `mcp__*` 名称作为原生函数调用会得到 `UNKNOWN_TOOL` 和正确入口提示。关闭搜索时，注册表按呈现模式逐个提供原生定义或 SDK 声明。两种配置下，`ctx.tools.schemas(scope)` 都能列出该作用域可见的全部 MCP 工具。
 
 #### Token 影响
 
-工具注册期间，每次请求都会承担数据相关的 schema 成本。重新同步会替换而非累积 schema，服务器限定名称也会为每个工具定义和调用增加 token。
+启用搜索时，MCP 工具共用固定的搜索和调用入口，简短的分组提示和模型读取的搜索结果随会话消息追加。关闭搜索时，每次请求都要携带该作用域内全部 MCP 工具的定义，开销随工具数量和 schema 大小增长。
 
 #### KV Cache 影响
 
-只要已发现工具集合及其 schema 不变，前缀就保持稳定。增加、移除、重命名或更改工具的重新同步会替换定义，并可能使从第一个变化的 schema token 起的复用失效；恢复了未变列表的重连会生成完全相同的定义，前缀保持稳定。
+启用搜索时，模型搜索或调用工具、客户端重连或更新目录，都不会改写请求前缀中的原生工具列表或 SDK。关闭搜索时，重新同步产生的定义变化可能从首个变化的 token 起影响前缀复用。
 
 ### 工具调用历史与结果
 
 #### 模型看到的内容
 
-公开工具名称和 JSON 参数会保留在 assistant 历史中。执行局部的规范值始终为程序化调用方和 Code Mode 保留完整 JSON MCP 块及可选结构化内容。在 Native 上下文中，受支持的图片块会在确切路由能力得到证明后，按原始顺序与文本一起持久投影；Code Mode 还会经外层 `run_code` 结果转运这份已经结算的丰富投影，而不改变规范绑定值。被拒绝的图片、音频、嵌入资源、资源链接和未知块会继续以有界文本诊断可见；MCP `isError` 会在持久化图片前拒绝调用。
+启用搜索时，`both` 和 `code` 模式在 `run_code` 中用搜到的公开名称调用工具，例如 `await tools["mcp__web__search"](args)`。`native` 模式通过 `tool_call` 的 `name` 和 `arguments` 提交同一名称和参数对象。原生调用按模型提交的名称和 JSON 参数记入会话。注册表剥离可选的展示摘要 `summary`，客户端将[业务字段别名](#工具命名)还原后再发给服务器。对工具名以 `mcp__` 开头的调用，轨迹折叠行隐藏原始 `summary`，以免展示旧记录中的同名业务字段。程序化调用方和 Code Mode 可读取完整的 JSON MCP 块及可选结构化内容。文本按原始顺序保留，已接纳的图片仅在本次请求的模型路由明确支持图片输入时随文本保存。Code Mode 通过外层 `run_code` 转交图文结果，不改变 SDK 返回值。被拒绝的图片、音频、嵌入资源、资源链接和未知块会显示有长度限制的文本诊断。MCP 返回 `isError` 时，客户端在保存图片前拒绝调用。
 
 #### Token 影响
 
@@ -112,7 +112,7 @@ MCP 客户端桥接插件：连接外部 [Model Context Protocol](https://modelc
 
 #### KV Cache 影响
 
-仅追加；新可见内容位于可复用请求前缀之后，不会使现有 KV-cache 条目失效。
+工具结果追加在已发送的消息之后，保留已有请求前缀。缓存是否命中由模型服务决定。
 
 ## 已知限制与暂缓事项
 

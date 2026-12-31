@@ -187,7 +187,8 @@ describe('web e2e: plugin configuration section', () => {
     }
     // 夹具的 crash 回复后退出，用它验证无须用户刷新或再次测试就能看见断线和恢复。
     await scaffold.ctx.tools.execute({
-      signal: AbortSignal.timeout(5_000), callId: CallId('mcp-settings-reconnect'), name: 'mcp__local__crash', arguments: {},
+      signal: AbortSignal.timeout(5_000), callId: CallId('mcp-settings-reconnect'), name: 'tool_call',
+      arguments: { name: 'mcp__local__crash', arguments: {} },
     })
     await local.getByText('重连中', { exact: true }).waitFor({ timeout: 5_000 })
     expect(await tools.count()).toBe(0)

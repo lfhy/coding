@@ -8,6 +8,7 @@ import type { TrajectoryTurnModel } from '../src/client/layout.ts'
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
 })
@@ -671,6 +672,39 @@ describe('TrajectoryTable', () => {
     })
     expect(view.container.querySelector('tr[data-virtual-spacer="top"]')).toBeTruthy()
     expect(screen.queryByText('Context 1')).toBeNull()
+  })
+
+  it('分帧追加技能上下文时只跟随一次，用户上滚后取消待执行的定位', () => {
+    // 只推进批次计时，虚拟列表在后续动画帧上的高度校正不属于这次滚动请求。
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    const scrollTo = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: scrollTo })
+    const table = (count: number) => {
+      const cells = Array.from({ length: count }, (_, index) => ({
+        index: index + 1, kind: 'context' as const, text: `Context ${index}`, timeSeconds: 0,
+      }))
+      return <TrajectoryTable turns={[{ turn: 1, groups: [{ title: 'Step 1', cells }] }]} {...FOLD_PROPS} />
+    }
+    const view = render(table(120))
+    const pane = screen.getByRole('table').parentElement as HTMLElement
+    Object.defineProperty(pane, 'scrollHeight', { configurable: true, value: 5000 })
+    pane.scrollTop = 4200
+    scrollTo.mockClear()
+    view.rerender(table(121))
+    // 前一次跟随的延迟事件抵达时，滚动位置未变，但列表已经增高。
+    fireEvent.scroll(pane)
+    view.rerender(table(122))
+    view.rerender(table(123))
+    expect(scrollTo).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(100)
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    scrollTo.mockClear()
+    view.rerender(table(124))
+    pane.scrollTop -= 100
+    fireEvent.scroll(pane)
+    vi.advanceTimersByTime(100)
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 
   it('does not re-scroll a virtual ledger when streaming only changes row content', async () => {

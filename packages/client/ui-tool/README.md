@@ -2,6 +2,8 @@
 
 Client 工具展示插件。`ui-conversation` 通过 `conversation.chat.node` 的匹配 key 分发每个已排序的 `tool-call` Conversation Node；本包渲染其中的 root 及其 Code Dispatch 子调用，并把每个原子调用通过 keyed slot `tool.call.toolview` 分发。没有注册的工具名称使用通用卡片。
 
+[按需工具](../../core/tools/README.md#按需工具)的搜索行显示查询和匹配总数，参数定义保留在展开详情中。纯原生的 `tool_call` 显示目标工具名，Code Mode 子调用按实际操作显示。
+
 业务 UI 包只注册 wire 工具名称和原子视图，不配对会话事件、不重建 transcript（文本记录），也不拥有 root/subcall 拓扑。运行时仍对 call/result 配对、生命周期和递归 `subCalls` 投影拥有最终决定权；conversation view 仍对 ChatFlow 位置拥有最终决定权。
 
 ## 渲染约定

@@ -12,7 +12,7 @@ import * as SkillBrowserUse from 'coding-skill-browser-use'
 
 const bodyUrl = new URL('../assets/browser-use.md', import.meta.url)
 const resourcePrefix = '${INTERNAL_SKILL_DIR}/coding-skill-browser-use'
-const description = 'Use when a task requires reading, reproducing, verifying, or driving a rendered page, including your own app on localhost or a dev server, and any UI check or visual confirmation. Prefer registered browser_* tools over headless-browser scripts or the browser CLI. Load this skill before browser_navigate, browser_snapshot, browser_page_info, browser_tabs, browser_click, browser_fill, browser_scroll, browser_wait, browser_key, browser_read_element, or browser_screenshot.'
+const description = 'Use for reading, driving or visually verifying rendered pages, including localhost. Load before any browser action. Search the browser group with tool_search when available.'
 
 let root: string | undefined
 let ctx: Context | undefined
@@ -60,6 +60,7 @@ describe('bundled browser-use skill', () => {
     const context = await boot()
     expect(await context.skills.list()).toEqual([{
       name: 'browser-use', description,
+      whenToUse: '浏览器、网页交互、页面操作、界面验收、检查页面、截图、录制动效',
       invocation: { modelInvocable: true, userInvocable: true },
       provider: 'browser-use', source: 'bundled',
       resourceBase: { kind: 'alias', path: resourcePrefix },
@@ -72,7 +73,7 @@ describe('bundled browser-use skill', () => {
     expect(renderSkillContent(loaded)).toContain('browser_snapshot({})')
     expect(loaded.content).toContain('Use the `browser_*` tools only')
     expect(loaded.content).toContain('Each call takes one argument object')
-    expect(loaded.content).toContain('In Codex mode call the tools directly')
+    expect(loaded.content).toContain('tool_search({query: "browser_navigate"})')
     expect(loaded.content).toContain('when `run_code` is registered')
     expect(loaded.content).toContain('Only registered tools exist')
     // 选择表回答“做什么用哪个工具”，示例回答“具体怎么调”。

@@ -55,7 +55,7 @@
 
       # 工具策略
 
-      - REA 以 `mcp__rea__*` 提供反汇编、反编译、包与固件拆解、JavaScript／Electron、Android 与运行时观测。工具名、参数与可用 provider 以本次会话实际注册的列表为准。
+      - REA 以 `mcp__rea__*` 提供反汇编、反编译、包与固件拆解、JavaScript／Electron、Android 与运行时观测。先加载 `rea-tool-workflow`，用 `tool_search` 按名称或关键词查询实际可用的工具与参数，在 `run_code` 内用 `await tools[name](args)` 调用命中项。
       - 调查开始前加载 `reverse-engineering` 技能确定方法与台账写法，再按目标类型加载专题技能；目录里有对应技能时按技能的步骤做，不凭记忆自创流程。
       - 大目标摘要优先：先要 `detail: "summary"`，再用 `inspect_analysis_view` 取需要的节或页。不重复同一个失败调用或超大调用；超时、结果被截断时用证据 ID 或 `get_evidence_bundle` 取回，而不是重放。
       - 同一次调查复用同一个 REA 会话与已有证据；调查结束时关闭打开的原生会话，把需要长期留存的证据导出到用户项目里。
@@ -142,6 +142,8 @@
 
 - id: tool-skill
   name: 'coding-tool-skill'
+  config:
+    turnReminder: true
 
 # ── 目标 ────────────────────────────────────────────────────────────────────
 
@@ -298,6 +300,12 @@
 # 图片工具注册在会话预设层，不让逆向分析产物依赖其它模式的工具面。
 - id: tool-image-gen
   name: 'coding-tool-image-gen'
+
+# 复用标准模式的 Code Mode，MCP 与浏览器按需搜索，基础工具仍可直接调用。
+- id: tool-presentation
+  name: 'coding-agent-tool-presentation'
+  config:
+    mode: both
 
 # ── REA MCP 服务器 ──────────────────────────────────────────────────────────
 

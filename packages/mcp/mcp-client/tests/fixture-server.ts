@@ -72,5 +72,15 @@ server.registerTool('admin.reset', {
   content: [{ type: 'text', text: 'reset done' }],
 }))
 
+// 只在大目录回放中提供体积超过上下文窗口的外部定义，普通连接测试仍使用六个工具。
+if (process.argv.includes('--large-catalog')) {
+  for (let i = 0; i < 400; i++) {
+    server.registerTool(`sample_${i}`, {
+      description: 'unused fixture description '.repeat(128),
+      inputSchema: { text: z.string().describe('unused parameter '.repeat(80)) },
+    }, async () => ({ content: [{ type: 'text', text: 'unused' }] }))
+  }
+}
+
 const transport = new StdioServerTransport()
 await server.connect(transport)

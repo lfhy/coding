@@ -139,11 +139,11 @@ workspace 共 300 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/core/agent` — Agent 接口、注册表、进程本地发起方作用域，以及 `agent/*` 事件词汇 入口 `src/index.ts`（tests 10）
 - `packages/core/agent-default-model` — 该部署默认值供入口在创建尚无会话级模型选择的 Agent 时使用 入口 `src/index.ts`（tests 1）
 - `packages/core/agent-loop` — agent（智能体）的唯一具体实现插件和循环驱动器 入口 `src/index.ts`（tests 23）
-- `packages/core/agent-tool-presentation` — agent preset 用来声明「模型看到的工具是哪一种形态」的那一行：`native`（全部 schema）、`code`… 入口 `src/index.ts`（tests 1）
+- `packages/core/agent-tool-presentation` — Agent 预设用本插件选择工具的呈现方式 入口 `src/index.ts`（tests 1）
 - `packages/core/scope` — 带作用域的注册原语 入口 `src/index.ts`（tests 3）
 - `packages/core/session` — 事件溯源的会话日志和内存存储 入口 `src/index.ts`（tests 13）
 - `packages/core/system-prompt` — 系统提示词组装注册表 入口 `src/index.ts`（tests 4）
-- `packages/core/tools` — 工具注册表与执行流水线 入口 `src/index.ts`（tests 13）
+- `packages/core/tools` — 工具注册表与执行流水线 入口 `src/index.ts`（tests 14）
 
 ## packages/credentials
 
@@ -274,7 +274,7 @@ workspace 共 300 个包，按 group 分节。每行给出包目录、职责（R
 
 ## packages/mcp
 
-- `packages/mcp/mcp-client` — MCP 客户端桥接插件：连接外部 Model Context Protocol 服务器，把它们的工具注册到 `ctx.tools`… 入口 `src/index.ts`（tests 4）
+- `packages/mcp/mcp-client` — 本插件连接外部 Model Context Protocol 服务器，按服务器名称分组，将工具注册到 `ctx.tools`… 入口 `src/index.ts`（tests 4）
 - `packages/mcp/mcp-config` — Host 与 Client 共用的 MCP 连接配置、JSON 导入器和运行状态类型 入口 `src/index.ts`（tests 1）
 - `packages/mcp/mcp-manager` — Host 侧的用户 MCP 连接管理器 入口 `src/index.ts`（tests 2）
 - `packages/mcp/tool-mcp-config` — （README 缺首段） 入口 `src/index.ts`
@@ -382,7 +382,7 @@ workspace 共 300 个包，按 group 分节。每行给出包目录、职责（R
 - `packages/skill/skill-filesystem` — 该包实现一个 skill（技能）来源 入口 `src/index.ts`（tests 2）
 - `packages/skill/skill-frontend-development` — 前端开发技能提供方，向 `ctx.skills` 登记 `frontend-development` 入口 `src/index.ts`（tests 1）
 - `packages/skill/skill-go-backend` — 随包分发 `go-backend` 技能：写 Go 服务端时的默认约定 入口 `src/index.ts`（tests 1）
-- `packages/skill/skill-mcp` — （README 缺首段） 入口 `src/index.ts`
+- `packages/skill/skill-mcp` — 随包提供 `mcp` 技能，指导助手配置、排查和验证 MCP 连接 入口 `src/index.ts`
 - `packages/skill/skill-note-export` — 随包分发 `note-export` 技能：把笔记导出成 Word（`.docx`）、PDF 或图片（`.png`） 入口 `src/index.ts`（tests 1）
 - `packages/skill/skill-project-init` — 随包分发 `project-init` 技能：在改动业务代码之前先定地基与可回滚的版本基线 入口 `src/index.ts`（tests 1）
 - `packages/skill/tool-skill` — 面向模型的 skill（技能）目录、`skill` 加载工具与 `skill_read` 资源读取工具 入口 `src/index.ts`（tests 1）

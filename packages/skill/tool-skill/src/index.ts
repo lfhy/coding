@@ -119,6 +119,32 @@ export const inject = ['agents', 'tools', 'skills', 'systemPrompt']
 
 const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 500
 const catalogToolDefinitions = new WeakSet<ToolDefinition>()
+
+/** 只补充与本技能相关的可见名称。正文保持原样，详细参数由 tool_search 返回。 */
+function searchGuide(ctx: Context, agent: Agent | undefined, content: string) {
+  const groups = ctx.tools.searchGroups(agent)
+  if (!groups.size) return []
+  // 只匹配完整标识符及组前缀，避免别的工具名中间的同名单词误选整组。
+  const mentions = new Set(content.match(/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*/gu))
+  const exact: string[] = []
+  const others: string[] = []
+  for (const [group, tools] of groups) {
+    const related = mentions.has(group) || mentions.has(`${group}_`) || mentions.has(`${group}__`)
+    for (const name of tools) {
+      if (mentions.has(name)) exact.push(name)
+      else if (related) others.push(name)
+    }
+  }
+  if (!exact.length && !others.length) return []
+  const names = [...exact.sort(), ...others.sort()]
+  const sample = names.slice(0, 12).map(escapeText).join(', ')
+  const route = ctx.tools.get('run_code', agent)
+    ? 'Call them in run_code with await tools[name](args).'
+    : 'Use tool_call with the exact name and an arguments object.'
+  const text = `<system-reminder>Available on demand: ${sample}${names.length > 12 ? ', …' : ''}. Use tool_search for parameters and other matches. ${route}</system-reminder>`
+  return [{ type: 'text' as const, text }]
+}
+
 /**
  * Durable provider and item records for one published session skill catalog. The catalog is a
  * `catalog`-form context, so it records the entries it published beside the
@@ -274,6 +300,13 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (!isModelInvocable(skill)) {
         throw new Error(`skill "${args.name}" is not available for model invocation`)
       }
+      // Code Mode 只把规范值交给程序，额外提示随外层调用落盘，避免程序只返回正文时丢失入口。
+      if (exec.parent !== undefined) {
+        const guide = searchGuide(ctx, exec.agent, skill.content)
+        if (guide.length) exec.deferContext(createUserMessage({
+          content: guide, source: { kind: 'plugin', plugin: 'coding-tool-skill' },
+        }))
+      }
       return {
         name: skill.name,
         provider: skill.provider,
@@ -282,6 +315,13 @@ export function apply(ctx: Context, config: Config = {}): void {
         } : {},
         content: skill.content,
       }
+    },
+    finalizeContent(exec, result) {
+      if (result.isError || exec.parent !== undefined) return
+      const [body] = result.content
+      if (body?.type !== 'text' || !body.text.startsWith('<skill_content ')) return
+      const guide = searchGuide(ctx, exec.agent, body.text)
+      return guide.length ? [...result.content, ...guide] : undefined
     },
     presentCall(args) {
       return { card: 'generic', title: `Load skill ${args.name}`, kind: 'read', rawInput: args.name }
@@ -344,7 +384,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     next,
   ): Promise<PreStepDecision> => {
     const decision = await next()
-    if (decision.kind === 'reject' || !turnReminder || step !== 0) return decision
+    if (decision.kind === 'reject' || !turnReminder || step !== 1) return decision
     // 子代理拿到的任务提示由派发方写好，不需要每轮再劝它找技能。
     if (agent.session.header.origin === 'subagent') return decision
     // 已点名技能、或本步骤已发过提醒时不重复。
@@ -387,7 +427,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (skill === undefined || !isUserInvocable(skill)) continue
       const source: SkillInvocationSource = { kind: 'skill-invocation', name, form: 'instructions' }
       injections.push(createUserMessage({
-        content: [{ type: 'text', text: renderSkillContent(skill) }],
+        content: [{ type: 'text', text: renderSkillContent(skill) }, ...searchGuide(ctx, agent, skill.content)],
         source,
       }))
     }
