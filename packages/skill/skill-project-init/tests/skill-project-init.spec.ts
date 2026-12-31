@@ -87,6 +87,15 @@ describe('bundled project-init skill', () => {
       // 陌生领域迁入项目级 skill；分层 AGENTS.md 与代码地图机制必须保留。
       expect(loaded.content).toContain('.agents/skills/<kebab-name>/SKILL.md')
       expect(loaded.content).toContain('每个服务层／子系统目录有自己的 `AGENTS.md`')
+      // 单独检查要交给下一次会话的根文件片段，避免只在初始化过程里要求逐步提交。
+      const guide = loaded.content.split('## 分层的 AGENTS.md 与代码地图')[1]?.split('## 建立基线')[0]
+      const snippet = guide?.split('```markdown\n')[1]?.split('\n```')[0]
+      expect(snippet, '根 AGENTS.md 应有可直接写入的提交约定').toBeDefined()
+      expect(snippet).toContain('一步一 commit')
+      expect(snippet).toContain('验证通过后立即创建一个本地提交')
+      expect(snippet).toContain('只暂存本步相关改动')
+      expect(snippet).toContain('用户明确要求不提交')
+      expect(loaded.content.split('## 验收')[1]).toContain('根 `AGENTS.md` 中的「一步一 commit」')
       expect(loaded.content).toContain('docs/codemap/README.md')
       expect(loaded.content).toContain('npx degit')
       // 前端进 Go 工程的 web/ 并由 go:embed 提供；后端不用模板定型，按分层技能搭。
