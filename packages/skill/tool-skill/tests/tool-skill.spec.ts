@@ -1227,6 +1227,40 @@ describe('turn-opening skill reminder', () => {
     return decision.messages.filter(message => (message.source as { kind?: string }).kind === 'skill-reminder')
   }
 
+  it('重试只替换原提问，即使旧目录已被压缩也不再注入列表或候选提醒', async () => {
+    const { ctx, agent } = await reminderHarness()
+    const original = request('写一个 Go 服务')
+    const first = await proposeStep(ctx, agent, [original])
+    if (first.kind !== 'enter') throw new Error('首轮没有接纳输入')
+    for (const message of first.messages) agent.session.append('user/message', message, { surfaceOp: 'append' })
+    const [replaceSeq, start, end] = agent.session.surface.nodes
+    const retry = createUserMessage({ content: original.content, source: { kind: 'user', retry: { turn: 1, replaceSeq: replaceSeq! } } })
+    expect(await proposeStep(ctx, agent, [retry])).toEqual({ kind: 'enter', messages: [retry] })
+
+    agent.session.append('user/message', createUserMessage({
+      source: { kind: 'plugin', plugin: 'test' }, content: [{ type: 'text', text: 'checkpoint' }],
+    }), { surfaceOp: { op: 'replace', start: start!, end: end! }, sourceEventSeqs: [start!, end!] })
+    expect(await proposeStep(ctx, agent, [retry])).toEqual({ kind: 'enter', messages: [retry] })
+    const fresh = await proposeStep(ctx, agent, [request('写一个页面')])
+    expect(catalogDecisions(fresh)).toHaveLength(1)
+    expect(reminders(fresh)).toHaveLength(1)
+  })
+
+  it('重试与新输入同批时只按新输入匹配技能', async () => {
+    const { ctx, agent } = await reminderHarness()
+    const retry = createUserMessage({
+      content: request('先用 /go-backend 编写 Go 服务').content,
+      source: { kind: 'user', retry: { turn: 1, replaceSeq: 1 } },
+    })
+    const fresh = request('帮我写一个前端页面')
+    const decision = await proposeStep(ctx, agent, [retry, fresh])
+    expect(catalogDecisions(decision)).toHaveLength(1)
+    expect(reminders(decision)).toHaveLength(1)
+    expect(JSON.stringify(reminders(decision))).not.toContain('先用 /go-backend')
+    if (decision.kind !== 'enter') throw new Error('未接纳新输入')
+    expect(decision.messages.some(message => message.source.kind === 'skill-invocation')).toBe(false)
+  })
+
   it('opens every turn with one reminder that names the skills matching the request', async () => {
     const { ctx, agent } = await reminderHarness()
     const signal = new AbortController().signal

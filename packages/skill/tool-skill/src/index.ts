@@ -444,6 +444,9 @@ export function apply(ctx: Context, config: Config = {}): void {
     const decision = await next()
     if (decision.kind === 'reject') return decision
     signal.throwIfAborted()
+    // 重试副本只替换之前的用户消息。即使原目录刚被压缩，也不要把重试当成新一轮提问。
+    const fresh = messages.some(isNewUserInput)
+    if (!fresh && messages.some(({ source }) => source.kind === 'user' && 'retry' in source)) return decision
     const visibleTool = ctx.tools.get(skillTool.name, agent)
     // 其他预设的同类工具负责自己的目录；普通遮蔽项或隐藏仍要停用旧目录。
     if (visibleTool !== skillTool && visibleTool !== undefined && catalogToolDefinitions.has(visibleTool)) {
@@ -464,9 +467,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     // 轮次首步（`step === 1`）由真人开启时重发一次完整目录：目录是持久用户角色消息，
     // 长对话里模型会把它当背景跳过。中途插话（steering）与工具循环都落在同轮的后续步骤，
     // 不重发；子代理的任务提示由派发方写好，也不按轮次刷新。
-    const userSpoke = step === 1
-      && agent.session.header.origin !== 'subagent'
-      && messages.some(message => message.source.kind === 'user')
+    const userSpoke = step === 1 && agent.session.header.origin !== 'subagent' && fresh
     // 空目录没有可加载的技能，只在新变空时发一次失效指引，不按轮次重复刷屏。
     const refreshTurn = userSpoke && entries.length > 0
     if (!refreshTurn && history.visibleDigest === digest) {
@@ -573,15 +574,20 @@ const REMINDER_STOPWORDS = new Set([
   'sure', 'test', 'tests', 'code', 'file', 'files', 'add', 'fix', 'run', 'new', 'get', 'set',
 ])
 
+/** 重试沿用原请求已经加载的技能，只有同批中的新输入能触发匹配和显式调用。 */
+function isNewUserInput({ source }: UserMessage): boolean {
+  return source.kind === 'user' && !('retry' in source)
+}
+
 /**
- * 本轮第一步直接由用户发出的正文；注入、目录与技能正文都不参与匹配。
+ * 只用本轮第一步直接由用户发出的正文匹配技能。
  * @param messages - 本步骤认领的用户消息。
  * @returns 拼接后的用户原文；没有真实用户输入时为空串。
  */
 function claimedRequestText(messages: readonly UserMessage[]): string {
   const blocks: string[] = []
   for (const message of messages) {
-    if ((message.source as { kind?: unknown }).kind !== 'user') continue
+    if (!isNewUserInput(message)) continue
     for (const block of message.content) {
       if (block.type === 'text' && block.text.trim() !== '') blocks.push(block.text)
     }
@@ -783,16 +789,14 @@ function assertPositiveInteger(name: string, value: number, minimum = 1): void {
 const SKILL_GESTURE = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g
 
 /**
- * `/name` gesture tokens from the claimed user messages, deduplicated in
- * first-seen order. Every text block of direct user input is scanned; no
- * other source can forge a gesture.
- * @param messages - the step's claimed batch.
- * @returns candidate skill names, unvalidated against the registry.
+ * 从用户新提交的文本中提取 `/name`，按首次出现的顺序去重。
+ * @param messages - 本步骤认领的消息。
+ * @returns 尚未向注册表校验的候选技能名。
  */
 function invokedSkillNames(messages: readonly UserMessage[]): string[] {
   const names: string[] = []
   for (const message of messages) {
-    if ((message.source as { kind?: unknown }).kind !== 'user') continue
+    if (!isNewUserInput(message)) continue
     for (const block of message.content) {
       if (block.type !== 'text') continue
       for (const match of block.text.matchAll(SKILL_GESTURE)) {
