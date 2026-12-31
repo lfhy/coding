@@ -1,6 +1,4 @@
-/* GoalBar: the second standalone card in the composer context stack (Figma
-   1236:32276). Its dock column (card cap minus four insets) matches Todo and
-   the Queue panel. */
+/* 目标栏与待办、排队消息共用输入区的列宽和左右缩进。 */
 
 .dock {
   box-sizing: border-box;
@@ -19,8 +17,9 @@
 .bar {
   box-sizing: border-box;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
   width: 100%;
   max-width: calc(var(--dsh-composer-card-max-width) - 4 * var(--dsh-composer-dock-inset));
   min-height: 36px;
@@ -47,8 +46,7 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* Matches the Todo/Queue panel titles (13/24 medium, primary) so the three
-   composer-stack cards read as one family. */
+/* 标题排版与相邻的待办和排队消息一致。 */
 .label {
   flex: none;
   font-size: 13px;
@@ -57,24 +55,23 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.objective {
-  flex: 1;
+/* 换行时为目标摘要预留文字宽度，让操作组整体移到下一行。 */
+.objective,
+.objectiveExpanded {
+  flex: 1 1 3em;
   min-width: 0;
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 20px;
+  font: var(--dsw-font-xs-13);
   color: var(--dsw-alias-label-primary-dimmed);
+}
+
+.objective {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .objectiveExpanded {
-  flex: 1;
-  min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-primary-dimmed);
 }
 
 .error {
@@ -116,13 +113,15 @@
   color: var(--dsw-alias-label-caption);
 }
 
-/* ---- Icon actions ---- */
-
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 10px;
   flex: none;
+  max-width: 100%;
+  margin-inline-start: auto;
 }
 
 .iconBtn {

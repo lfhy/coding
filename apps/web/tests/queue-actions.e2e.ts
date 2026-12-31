@@ -16,7 +16,7 @@ import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, saveFailureShot, setMeasuredViewport } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/queue-actions', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('./snapshots/live-interactions/session.jsonl', import.meta.url))
@@ -238,6 +238,8 @@ describe('web e2e: queue row actions', () => {
     await compareOrRefreshGolden(LAYOUT_EXPECTED, layoutSnapshot, MODE)
 
     const expectAlignedContextPanels = async () => {
+      // 验证窄栏最右侧的操作仍可点击，不实际清除目标。
+      await page.getByRole('button', { name: 'Clear goal' }).click({ trial: true, timeout: 5000 })
       const queuePanelBox = await page.locator('[data-queue-dock] > div').boundingBox()
       const todoBox = await page.locator('[data-testid="todo-panel"]').boundingBox()
       const goalBox = await page.locator('[data-goal-bar] > div').boundingBox()
@@ -250,11 +252,15 @@ describe('web e2e: queue row actions', () => {
       expect(todoBox!.x).toBeCloseTo(queuePanelBox!.x, 1)
       expect(todoBox!.width).toBeCloseTo(goalBox!.width, 1)
       expect(todoBox!.width).toBeCloseTo(queuePanelBox!.width, 1)
+      const overflow = await page.locator('[data-goal-bar] > div').evaluate(bar => bar.scrollWidth - bar.clientWidth)
+      expect(overflow).toBe(0)
     }
     await expectAlignedContextPanels()
-    await page.setViewportSize({ width: 640, height: 1000 })
+    await setMeasuredViewport(page, { width: 640, height: 1000 }, true)
     await expectAlignedContextPanels()
-    await page.setViewportSize({ width: 1680, height: 1000 })
+    await setMeasuredViewport(page, { width: 375, height: 812 }, true)
+    await expectAlignedContextPanels()
+    await setMeasuredViewport(page, { width: 1680, height: 1000 }, false)
 
     await queueHeader.click()
     const removeButtons = page.getByRole('button', { name: 'Remove queued message' })

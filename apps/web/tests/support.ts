@@ -25,6 +25,38 @@ export async function newEnglishPage(browser: Browser, height = 1000): Promise<P
 }
 
 /**
+ * 切换视口后等待侧栏和对话列的宽度过渡结束，避免跨帧测到不同的面板位置。
+ * @param page 待测页面。
+ * @param viewport 目标视口尺寸。
+ * @param sidebarCollapsed 该尺寸下侧栏是否应收起。
+ * @returns 对话列宽度稳定后完成，超时则报告布局未稳定。
+ */
+export async function setMeasuredViewport(
+  page: Page,
+  viewport: { width: number; height: number },
+  sidebarCollapsed: boolean,
+): Promise<void> {
+  await page.setViewportSize(viewport)
+  await page.locator('[data-sidebar-collapsed="true"]').waitFor({
+    state: sidebarCollapsed ? 'attached' : 'detached',
+    timeout: 10_000,
+  })
+  await page.locator('[data-conversation-scroll]').evaluate(async (host) => {
+    const deadline = performance.now() + 5_000
+    let previous = host.getBoundingClientRect().width
+    let stableFrames = 0
+    while (performance.now() < deadline) {
+      await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
+      const current = host.getBoundingClientRect().width
+      stableFrames = Math.abs(current - previous) < 0.01 ? stableFrames + 1 : 0
+      if (stableFrames >= 3) return
+      previous = current
+    }
+    throw new Error('调整视口后对话列宽度未稳定')
+  })
+}
+
+/**
  * 侧栏里的会话行。一个工作区都没有时侧栏默认停在「对话」范围，会话直接平铺成
  * treeitem；出现工作区后回到带分组的工作范围，此时分组标题行同样是 treeitem，
  * 未归组的会话在默认折叠的 Ungrouped 分组下。只打开一条种子会话的场景应取

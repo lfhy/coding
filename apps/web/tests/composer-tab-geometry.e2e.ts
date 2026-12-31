@@ -52,7 +52,7 @@ import {
   assertFixtureInventory, compareOrRefreshGolden, launchWebScaffold, seedSession, watchConsole,
   webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { newEnglishPage, saveFailureShot, setMeasuredViewport } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/composer-tab-geometry', import.meta.url))
 /**
@@ -80,38 +80,6 @@ const SEED_ID = 'composer-tab-geometry-web-e2e'
 /** Viewport widths the scenario measures at: the card capped, and the card shrinking with the column. */
 const WIDE_VIEWPORT = { width: 1680, height: 1000 }
 const NARROW_VIEWPORT = { width: 800, height: 1000 }
-
-/**
- * Resize to one measurement viewport after the responsive sidebar and center
- * column finish their track transition.
- * @param page - the page under test.
- * @param viewport - the viewport dimensions to apply.
- * @param sidebarCollapsed - the sidebar state expected at this width.
- */
-async function setMeasuredViewport(
-  page: Page,
-  viewport: { width: number; height: number },
-  sidebarCollapsed: boolean,
-): Promise<void> {
-  await page.setViewportSize(viewport)
-  await page.locator('[data-sidebar-collapsed="true"]').waitFor({
-    state: sidebarCollapsed ? 'attached' : 'detached',
-    timeout: 10_000,
-  })
-  await page.locator('[data-conversation-scroll]').evaluate(async (host) => {
-    const deadline = performance.now() + 5_000
-    let previous = host.getBoundingClientRect().width
-    let stableFrames = 0
-    while (performance.now() < deadline) {
-      await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
-      const current = host.getBoundingClientRect().width
-      stableFrames = Math.abs(current - previous) < 0.01 ? stableFrames + 1 : 0
-      if (stableFrames >= 3) return
-      previous = current
-    }
-    throw new Error('conversation width did not settle after the viewport changed')
-  })
-}
 
 /**
  * The uncompensated cascade, injected into the page: the overlay seat's `right`
