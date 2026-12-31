@@ -104,6 +104,25 @@ describe('Coding 会话与 dsh 内核', () => {
     expect([...types].sort()).toEqual([...CODING_EVENTS].sort())
   })
 
+  it('重跑标记只允许引用此前的用户消息，其他未知来源字段仍交由内核拒绝', () => {
+    const history = (source: unknown) => log('retry', [
+      ['turn/start', turn], ['step/start', step],
+      ['user/message', message, { surfaceOp: 'append' }],
+      ['user/message', { ...message, source }, { surfaceOp: { op: 'replace', start: 2, end: 2 }, sourceEventSeqs: [2] }],
+      ['request/header', { header: { config: model }, reason: 'initial' }],
+      ['step/end', step], ['turn/end', result],
+    ])
+    for (const retry of [
+      null, { turn: 0, replaceSeq: 2 }, { turn: 1, replaceSeq: 3 }, { turn: 1, replaceSeq: 1 },
+      { turn: 1, replaceSeq: 2, unexpected: true },
+    ]) {
+      const session = history({ kind: 'user', retry })
+      expect(() => restoreKernelHistory(session.header, session.events)).toThrow(/重跑标记|重跑目标/)
+    }
+    const extra = history({ kind: 'user', retry: { turn: 1, replaceSeq: 2 }, unknown: 'value' })
+    expect(() => restoreKernelHistory(extra.header, extra.events)).toThrow(/unknown/)
+  })
+
   it('工具的原生语法与 JSON 参数随请求头一同保留，其他语法和额外字段仍会被拒绝', () => {
     const inputFormat = { type: 'grammar', syntax: 'lark', definition: 'start: /.+/', description: '原生参数' }
     const tool = { name: 'edit', description: '修改文件', parameters: { type: 'object' }, inputFormat }

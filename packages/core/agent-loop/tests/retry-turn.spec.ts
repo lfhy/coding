@@ -13,6 +13,7 @@ import ToolRuntime from 'coding-tools'
 import AgentRegistry, { type Agent } from 'coding-agent'
 
 import AgentLoop from 'coding-agent-loop'
+import { readKernelArtifact, restoreKernelHistory } from '../src/kernel-history.ts'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 
 async function harness(adapter: MockAdapter) {
@@ -60,7 +61,7 @@ function modelFace(messages: readonly Message[]) {
 
 describe('retrying a failed turn', () => {
   it('replaces the node the model already saw instead of appending a second prompt', async () => {
-    const adapter = new MockAdapter([failureResponse('upstream boom'), textResponse('retried answer')])
+    const adapter = new MockAdapter([failureResponse('upstream boom'), textResponse('retried answer'), textResponse('continued')])
     const ctx = await harness(adapter)
     const agent = ctx.agentLoop.create(SessionId('r1'), { provider: 'mock', model: 'mock' })
 
@@ -92,6 +93,23 @@ describe('retrying a failed turn', () => {
     const messages = agent.session.deriveMessages()
     expect(messages).toHaveLength(failedMessages.length + 1)
     expect(modelFace(messages.slice(0, failedMessages.length))).toEqual(modelFace(failedMessages))
+
+    // 重开同一条历史后，重试标记仍归 Coding 所有，内核只按替换关系恢复一份输入。
+    const original = agent.session.events
+    const artifact = restoreKernelHistory(agent.session.header, original)
+    expect(readKernelArtifact(artifact)).toEqual(artifact)
+    const { agent: resumed } = await ctx.agentLoop.createAgent(ctx, {
+      sessionId: SessionId('resumed-retry'),
+      seed: original,
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    expect(resumed.session.events[retried!.seq]?.data).toMatchObject({
+      source: { kind: 'user', retry: { turn: 1, replaceSeq: prompt.seq } },
+    })
+    resumed.followup(createUserMessage({ content: [{ type: 'text', text: '继续' }], source: { kind: 'user' } }))
+    await resumed.whenIdle()
+    expect(resumed.session.events.at(-1)).toMatchObject({ type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } })
+    expect(modelFace(adapter.requests[2]!.messages.slice(0, messages.length))).toEqual(modelFace(messages))
 
     await ctx.fiber.dispose()
   })

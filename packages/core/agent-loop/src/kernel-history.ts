@@ -24,13 +24,44 @@ function isRecord(value: SessionFormatJsonValue | undefined): value is SessionFo
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** 重跑标记供 Coding 认领输入时定位替换目标。内核只接收原生消息来源，替换关系由 surfaceOp 保留。 */
+function kernelMessage(input: SessionFormatJsonValue, seq: number, events: readonly SessionEvent[]): SessionFormatJsonValue {
+  if (!isRecord(input) || !isRecord(input.source) || input.source.kind !== 'user' || input.source.retry === undefined) {
+    return input
+  }
+  const { retry, ...source } = input.source
+  if (!isRecord(retry) || Object.keys(retry).length !== 2
+    || typeof retry.turn !== 'number' || !Number.isSafeInteger(retry.turn) || retry.turn < 1
+    || typeof retry.replaceSeq !== 'number' || !Number.isSafeInteger(retry.replaceSeq)
+    || retry.replaceSeq < 0 || retry.replaceSeq >= seq) {
+    throw new TypeError(`用户消息（seq ${seq}）的重跑标记无效`)
+  }
+  const previous = events[retry.replaceSeq]
+  if (previous?.type !== 'user/message' || previous.data.source.kind !== 'user') {
+    throw new TypeError(`用户消息（seq ${seq}）的重跑目标无效`)
+  }
+  return { ...input, source }
+}
+
+/** 队列和已写入历史的消息共享来源投影，原始会话仍供驱动器和界面使用。 */
+function kernelRow(event: SessionEvent, events: readonly SessionEvent[]): SessionFormatEvent {
+  const row = event as unknown as SessionFormatEvent
+  const { data, seq } = row
+  if (row.type === 'user/message') return { ...row, data: kernelMessage(data, seq, events) }
+  if (row.type === 'agent/inbox/spliced' && isRecord(data) && Array.isArray(data.inserted)) {
+    const inserted = data.inserted.map((message: SessionFormatJsonValue) => kernelMessage(message, seq, events))
+    return { ...row, data: { ...data, inserted } }
+  }
+  return row
+}
+
 /** ACP 没有本地模型步骤。v4 允许独立的用户输入，不能在旧格式迁移中伪造 step/start。 */
-function externalEvent(event: SessionEvent): SessionFormatEvent {
+function externalEvent(event: SessionEvent, events: readonly SessionEvent[]): SessionFormatEvent {
   const extra = codingRecord(event)
   if (extra !== undefined) {
     return { type: 'plugin:coding/record', seq: event.seq, time: event.time, data: extra, ignorable: true }
   }
-  const raw = event as unknown as SessionFormatEvent
+  const raw = kernelRow(event, events)
   let data = raw.data
   if (raw.type === 'user/message') data = currentSource(data)
   if (raw.type === 'agent/inbox/spliced' && isRecord(data) && Array.isArray(data.inserted)) {
@@ -63,7 +94,7 @@ export function readKernelArtifact(artifact: SessionFormatArtifact): SessionForm
 function legacyRows(events: readonly SessionEvent[], cut: number | undefined): readonly SessionFormatEvent[] {
   const rows = events.map((event): SessionFormatEvent => {
     const data = codingRecord(event)
-    if (data === undefined) return event as unknown as SessionFormatEvent
+    if (data === undefined) return kernelRow(event, events)
     return { type: 'coding/record', time: event.time, seq: event.seq, data, ignorable: true }
   })
   const step = rows.findIndex(row => row.type === 'step/start')
@@ -126,7 +157,7 @@ export function restoreKernelHistory(header: SessionHeader, events: readonly Ses
     const current: SessionFormatHeader = {
       ...metadata, version: sessionFormatCatalog.currentVersion, delegationDepth, isSeeded: seedLength !== undefined,
     }
-    const rows = events.map(externalEvent)
+    const rows = events.map(event => externalEvent(event, events))
     if (seedLength !== undefined) {
       const cut = rows[seedLength]
       if (cut?.type !== 'session/end-seed') throw new TypeError('会话继承边界缺少结束标记')
