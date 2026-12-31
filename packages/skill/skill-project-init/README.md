@@ -14,7 +14,11 @@
 
 遇到陌生领域时正文要求先去 GitHub 搜该领域的 skill／AGENTS 规范，把能用的迁成项目级 skill（`.agents/skills/<kebab-name>/SKILL.md`，记录来源与许可证），而不是凭印象现编。文档结构按层拆分：根 `AGENTS.md` 只放每次会话都要用的内容，每个服务层／子系统各有一份自己的 `AGENTS.md`，改到那层才加载；代码地图 `docs/codemap/README.md` 必须保留并随模块同步，由根 `AGENTS.md` 链接，用了模板也要补上。
 
-正文同时给出新项目的最小文件集（`README.md` 说明做什么与怎么运行，`AGENTS.md` 说明结构、命令、约定与安全边界并按层拆分，`docs/codemap/README.md` 作代码地图入口），并明确三条禁止：不在工作目录之外初始化仓库、不在已有仓库里建嵌套仓库、不提交凭据与构建产物。用户明确不要 Git 时正文要求照办并说明代价。
+新项目用 `README.md` 说明用途与运行方式，用分层的 `AGENTS.md` 说明结构、命令、约定与安全边界，用 `docs/codemap/README.md` 作为代码地图入口。
+
+项目根目录还要交付四个可执行脚本 `start.sh`、`status.sh`、`restart.sh`、`stop.sh` 和一份 `Makefile`。脚本沿用项目已有命令，`Makefile` 保留原有目标，让 `make start`、`make status`、`make restart`、`make stop` 分别调用对应脚本。在隔离环境中验证两种调用方式后，把用法写入 `README.md` 和根 `AGENTS.md`。
+
+不在工作目录之外初始化仓库，不在已有仓库里建嵌套仓库，不提交凭据与构建产物。用户明确不要 Git 时照办并说明代价。
 
 它不做别的事：不删除或覆盖用户已有文件，不改 `.gitignore` 之外的配置，不代替用户决定推送与分支策略，也不替用户挑选与需求不符的技术栈；这些判断留给会话里的用户指令与项目约定。
 
@@ -26,7 +30,7 @@
 
 目录贡献的名称为 `project-init`，描述为：
 
-> 在新建项目（含 AI 对话／Agent 页面）、空目录或需要让改动可回滚时使用：已在 Git 工作区就不重复初始化；新项目且有联网时先在 GitHub 按优先级找 template 或同类开源仓库（如 vben、shadcn-admin、assistant-ui、Cherry Studio）当地基，对话页面直接接成熟实现不重写；前端进 Go 工程的 web 目录并由 go:embed 提供、后端按分层技能自己搭，Go 项目的业务常量集中到 core/consts 并统一布尔表示；未初始化就 git init、写 .gitignore、逐条确认后建基线提交，并给出新项目最小的 README／AGENTS；之后每一步改动都小步验证并本地提交。
+> 在新建项目（含 AI 对话／Agent 页面）、空目录或需要让改动可回滚时使用：已在 Git 工作区就不重复初始化；新项目且有联网时先在 GitHub 按优先级找 template 或同类开源仓库（如 vben、shadcn-admin、assistant-ui、Cherry Studio）当地基，对话页面直接接成熟实现不重写；前端进 Go 工程的 web 目录并由 go:embed 提供、后端按分层技能自己搭，Go 项目的业务常量集中到 core/consts 并统一布尔表示；未初始化就 git init、写 .gitignore、逐条确认后建基线提交，新项目还要编写 README、AGENTS.md、启停脚本和 Makefile。之后每一步改动都小步验证并本地提交。
 
 被选择时加载的固定正文见 [`assets/project-init.md`](assets/project-init.md)。技能允许模型从目录加载，也允许用户显式调用。
 
