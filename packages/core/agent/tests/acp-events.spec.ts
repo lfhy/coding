@@ -71,10 +71,11 @@ function reservedOutputBytes(owner: AcpMessageIdentity): number {
 
 describe('ACP 事件数据边界', () => {
   it('保留文本与图片引用的顺序，分离并冻结输入', () => {
+    const firstText = { type: 'text', text: '' }
     const input = {
       ...promptData(),
       content: [
-        { type: 'text', text: '' },
+        firstText,
         { type: 'image', attachment: {
           attachmentId: 'sha256:sample', mediaType: 'image/png', bytes: 12, width: 2, height: 3, name: '图.png',
         } },
@@ -86,7 +87,7 @@ describe('ACP 事件数据边界', () => {
     expect(Object.isFrozen(result)).toBe(true)
     expect(Object.isFrozen(result.content)).toBe(true)
     expect(Object.isFrozen(result.content[1])).toBe(true)
-    input.content[0]!.text = '更改后'
+    firstText.text = '更改后'
     expect(result.content[0]).toEqual({ type: 'text', text: '' })
   })
 
