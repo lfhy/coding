@@ -18,11 +18,11 @@ export interface CompactionPolicyConfig {
   summarizationProvider?: string
   /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
   summarizationModel?: string
-  /** Provider generation cap for summarization. Defaults to `8192`. */
+  /** 摘要输出上限，含推理 token。默认 `8192`。 */
   maxTokens?: number
-  /** Extra attempts after the first compaction when pressure remains above threshold. Defaults to `1`. */
+  /** 每次自动压力检查的额外摘要次数，截断后缩短前缀和成功后继续压缩共用。默认 `1`。 */
   compactionRetries?: number
-  /** Maximum retries after canonical context overflow; `0` disables recovery. Defaults to `1`. */
+  /** 提供方确认上下文溢出后的最大重试次数。默认 `1`，设为 `0` 时关闭溢出恢复。 */
   maxOverflowRetries?: number
 }
 

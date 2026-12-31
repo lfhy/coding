@@ -1225,6 +1225,37 @@ describe('默认摘要器', () => {
     expect(session.surface.nodes.slice(1)).toEqual(kept.map(node => node.seq))
   })
 
+  it.each([0, 1])('截断时按已发送前缀减半重试，遵守额外次数 %i 和工具配对边界', async (compactionRetries) => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'incomplete' }], { kind: 'max-tokens' }, MODEL, {
+      auto: false, maxTokens: 700, compactionRetries,
+    })
+    vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
+      provider: MODEL, id: MODEL, name: MODEL, context: { contextWindow: 5200 },
+    })
+    const stream = vi.spyOn(adapter, 'stream')
+    const session = toolConversation()
+    const history = session.deriveMessages()
+    await expect(compactIfNeeded(compact, session, 'pressure')).rejects.toMatchObject({ code: 'MAX_TOKENS' })
+    expect(stream.mock.calls.map(([call]) => call.messages.slice(0, -1))).toEqual(
+      [history.slice(0, 4), history.slice(0, 1)].slice(0, compactionRetries + 1),
+    )
+    expect(session.deriveMessages()).toEqual(history)
+    expect(session.events.filter(event => event.type === 'compaction/end')).toHaveLength(compactionRetries + 1)
+  })
+
+  it('没有更短的完整前缀时不把相同历史再发一次', async () => {
+    const { adapter, compact } = await summarizerHarness([], { kind: 'max-tokens' }, MODEL, {
+      auto: false, maxTokens: 100, retainTokens: 0, compactionRetries: 3,
+    })
+    vi.spyOn(adapter, 'resolveModel').mockResolvedValue({
+      provider: MODEL, id: MODEL, name: MODEL, context: { contextWindow: 2100 },
+    })
+    const session = conversation(1, 'x'.repeat(4000))
+    const stream = vi.spyOn(adapter, 'stream')
+    await expect(compactIfNeeded(compact, session, 'pressure')).rejects.toMatchObject({ code: 'MAX_TOKENS' })
+    expect(stream).toHaveBeenCalledTimes(1)
+  })
+
   it('按单独指定的摘要模型计算预算，包含系统、工具、保留重点和实际生成上限', async () => {
     const { ctx, compact } = await summarizerHarness([], undefined, MODEL, {
       auto: false, summarizationProvider: 'small', summarizationModel: 'writer',

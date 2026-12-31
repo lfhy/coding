@@ -10,7 +10,7 @@ import { CompactionEngine, isCompactCheckpointSource, ManualCompactionError } fr
 import type { CompactionResult, CompactionTrigger, ContextCompactionRequest } from 'coding-compaction'
 import type { TokenMeter } from 'coding-token-meter'
 import type { Session } from 'coding-session'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, assertNever } from 'coding-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, assertNever } from 'coding-llm'
 import type { LlmCallConfig } from 'coding-llm'
 import type { Agent, PreStepDecision } from 'coding-agent'
 import type { CommandId } from 'coding-commands/brand'
@@ -26,6 +26,7 @@ import {
   assertNoActiveCompaction,
   compactSurfaceRegion,
   selectCompactableRange,
+  TruncatedSummaryError,
 } from './region.ts'
 import { summarizeWithLlm } from './summarizer.ts'
 import type { SummarizationInput, SummaryResult } from './summarizer.ts'
@@ -129,11 +130,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     if (this.config.auto) this._registerAutomaticCompaction()
   }
 
-  /**
-   * Register automatic between-step pressure and model-request overflow
-   * recovery. `compactIfNeeded` stays dynamically dispatched so subclass
-   * overrides are honored at event time.
-   */
+  /** 在步骤开始前压缩历史，或在提供方确认溢出后恢复。调用时仍使用子类覆盖的压缩方法。 */
   private _registerAutomaticCompaction(): void {
     const { ctx } = this
     const logResult = (result: CompactionResult, trigger: string): void => {
@@ -153,6 +150,15 @@ export class BasicCompactionEngine extends CompactionEngine {
           const result = await this.compactIfNeeded(agent, 'pressure', signal)
           if (result !== null) logResult(result, 'step pressure')
         } catch (error: unknown) {
+          // 抛错让驱动器归还尚未写入历史的输入。继续执行会把同一份超长历史发给每个工具步骤。
+          if (error instanceof TruncatedSummaryError) {
+            signal.throwIfAborted()
+            throw new LlmError(
+              '自动压缩的摘要达到输出上限，本轮已暂停。发送“继续”可重新尝试，已排队的输入无需重发。',
+              'COMPACTION_TRUNCATED',
+              { cause: error },
+            )
+          }
           if (error instanceof TargetPressureConfigError) {
             if (this.warnedPressureConfigTargets.has(error.targetKey)) return next()
             this.warnedPressureConfigTargets.add(error.targetKey)
@@ -305,8 +311,10 @@ export class BasicCompactionEngine extends CompactionEngine {
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
     let result: CompactionResult | null = null
+    let shorter: { start: number; end: number; failure: TruncatedSummaryError } | undefined
     for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
-      const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
+      signal.throwIfAborted()
+      const range = shorter ?? selectCompactableRange(agent.session, measurement, spec.retainTokens)
       if (range === null) {
         /* v8 ignore else -- concrete replacement preserves a compactable checkpoint; subclass hooks cannot mutate it. */
         if (result === null) return null
@@ -318,9 +326,21 @@ export class BasicCompactionEngine extends CompactionEngine {
       if (first && range.start === range.end && measurement.totalTokens < spec.contextWindow
         && measurement.totalTokens - first.tokens >= spec.thresholdTokens) {
         const head = agent.session.events[range.start]
-        if (head?.type === 'user/message' && isCompactCheckpointSource(head.data.source)) return result
+        if (head?.type === 'user/message' && isCompactCheckpointSource(head.data.source)) {
+          if (shorter !== undefined) throw shorter.failure
+          return result
+        }
       }
-      result = await this.compactTurnRegion(range, 'prefix', agent, signal)
+      try {
+        result = await this.compactTurnRegion(range, 'prefix', agent, signal)
+      } catch (error) {
+        if (!(error instanceof TruncatedSummaryError) || error.shorterEnd === undefined
+          || attempt >= spec.compactionRetries) throw error
+        // 截断重试和成功后继续缩减共用次数上限，每次只提交已经完整摘要的那段历史。
+        shorter = { start: range.start, end: error.shorterEnd, failure: error }
+        continue
+      }
+      shorter = undefined
       measurement = meter.measure(agent.session)
       if (measurement.totalTokens < spec.thresholdTokens) return result
     }

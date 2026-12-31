@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { toolPairingBalancedAfter, toolPairingBalancedBefore } from 'coding-compaction'
-import { createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, resolveRetryPolicy , createMessage } from 'coding-llm'
+import { CompactionId, toolPairingBalancedAfter, toolPairingBalancedBefore } from 'coding-compaction'
+import { createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, ReasoningEffortId, resolveRetryPolicy, createMessage } from 'coding-llm'
 import type { ContentBlock, GenerateOptions, LlmResolvedModelInfo, ResolvedRetryPolicy, StreamChunk } from 'coding-llm'
 import { CallId, LlmAdapter } from 'coding-llm'
 import { defineContentToolFixture } from 'coding-tools'
@@ -299,6 +299,127 @@ describe('CBR-001: a real-loop checkpoint is a valid boundary on both sides', ()
         expect(toolPairingBalancedAfter(agent.session, cp.seq),
           `checkpoint seq ${cp.seq} must be a balanced region END`).toBe(true)
       }
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})
+
+/** 前一轮因摘要达到输出上限而反复失败，在用户中止后从原会话继续。 */
+function interruptedPressureSeed(): readonly SessionEvent[] {
+  const session = Session.create(SessionId('prior-pressure'))
+  const config = { provider: 'mock', model: 'mock', reasoningEffort: ReasoningEffortId('max') }
+  for (let turn = 1; turn <= 6; turn++) {
+    const step = { turn, step: 1 }
+    session.append('turn/start', { turn })
+    session.append('step/start', step)
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: `input-${turn} ${'a'.repeat(32_000)}` }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    if (turn === 1) session.append('request/header', { header: { config }, reason: 'initial' })
+    session.append('assistant/message', {
+      ...step,
+      message: createMessage({
+        role: 'assistant', source: { kind: 'model', provider: 'mock', model: 'mock' },
+        content: [{ type: 'text', text: `reply-${turn} ${'b'.repeat(32_000)}` }],
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('step/end', step)
+    if (turn === 6) {
+      const owner = { turn, compactionId: CompactionId('old-truncation') }
+      session.append('compaction/start', owner)
+      session.append('compaction/end', { ...owner, error: 'summarization truncated at the token cap (incomplete checkpoint)' })
+      session.append('turn/end', { turn, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+    } else {
+      session.append('turn/end', { turn, reason: { kind: 'completed' } })
+    }
+  }
+  return session.events
+}
+
+class TruncatingAdapter extends LlmAdapter {
+  readonly calls: GenerateOptions[] = []
+
+  constructor(public truncations: number) {
+    super()
+  }
+
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    return Promise.resolve({
+      provider, id: model, name: model, context: { contextWindow: 100_000 },
+      reasoning: {
+        efforts: ['off', 'max'].map(id => ({ id: ReasoningEffortId(id), name: id })),
+        defaultEffort: ReasoningEffortId('max'),
+      },
+    })
+  }
+
+  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    this.calls.push(options)
+    const summary = options.purpose === 'compaction'
+    const truncated = summary && this.truncations-- > 0
+    const text = truncated ? 'INCOMPLETE' : summary ? 'CHECKPOINT' : 'continued'
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+    yield { type: 'finish', reason: { kind: truncated ? 'max-tokens' : 'stop' } }
+  }
+}
+
+describe('压缩截断后恢复原会话', () => {
+  it.each([0, 1, 2])('摘要连续截断 %i 次时只替换完整历史，主对话保留原档位', async (cuts) => {
+    const ctx = new Context()
+    const adapter = new TruncatingAdapter(cuts)
+    await mountAgentLoopTestDependencies(ctx)
+    await mountInvariants(ctx)
+    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(TokenMeter)
+    ctx.llm.registerAdapter(['mock'], adapter)
+    await ctx.plugin(BasicCompactionEngine)
+    try {
+      const { agent } = await ctx.agentLoop.createAgent(ctx, {
+        sessionId: SessionId('resume-pressure'), seed: interruptedPressureSeed(),
+        agentOptions: { provider: 'mock', model: 'mock' },
+      })
+      const { session } = agent
+      const before = ctx.tokenMeter.measure(session)
+      expect(before.totalTokens).toBeGreaterThan(95_000)
+      const send = async (text: string) => {
+        agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+        await agent.whenIdle()
+      }
+      await send('继续')
+      if (cuts === 2) {
+        expect(adapter.calls.map(call => call.purpose)).toEqual(['compaction', 'compaction'])
+        expect(session.events.at(-1)).toMatchObject({
+          type: 'turn/end', data: { reason: { kind: 'error', error: { code: 'COMPACTION_TRUNCATED' } } },
+        })
+        expect(session.surface.nodes).toEqual(before.nodes.map(node => node.seq))
+        expect(session.events.filter(event => event.type === 'compaction/summary')).toHaveLength(0)
+        await send('从原处恢复')
+      }
+      const summaries = adapter.calls.filter(call => call.purpose === 'compaction')
+      expect(summaries).toHaveLength(cuts + 1)
+      expect(summaries.every(call => call.reasoningEffort === 'off')).toBe(true)
+      if (cuts > 0) expect(summaries[1]!.messages.length).toBeLessThan(summaries[0]!.messages.length)
+      const committed = session.events.filter(event => event.type === 'compaction/summary')
+      expect(committed).toHaveLength(1)
+      expect(committed[0]!.data.shadowedSeqs).toEqual(before.nodes.slice(0, summaries.at(-1)!.messages.length - 1).map(node => node.seq))
+      const main = adapter.calls.filter(call => call.purpose === undefined)
+      // 失败时未进入步骤的输入会退回队首，下一次唤醒依次处理原输入和新增输入。
+      expect(main).toHaveLength(cuts === 2 ? 2 : 1)
+      expect(main.every(call => call.reasoningEffort === 'max')).toBe(true)
+      if (cuts === 2) {
+        expect(main[1]!.messages.filter(message => message.content.some(
+          block => block.type === 'text' && block.text === '从原处恢复',
+        ))).toHaveLength(1)
+      }
+      const text = main[0]!.messages.flatMap(message => message.content.map(block => block.type === 'text' ? block.text : ''))
+      expect(text).not.toContain('INCOMPLETE')
+      expect(text).toContain('CHECKPOINT')
+      expect(text.filter(value => value === '继续')).toHaveLength(1)
+      expect(text.some(value => value.startsWith('reply-6'))).toBe(true)
+      expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(80_000)
+      expect(session.events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
     } finally {
       await ctx.fiber.dispose()
     }

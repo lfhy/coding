@@ -79,6 +79,13 @@ interface CompactionEntryState {
  */
 class SurfaceChangedError extends Error {}
 
+/** 仅供自动压缩重试。切分点来自真正送给摘要模型的前缀，不能用窗口裁剪前的候选范围。 */
+export class TruncatedSummaryError extends LlmError {
+  constructor(error: LlmError, readonly shorterEnd: number | undefined) {
+    super(error.message, error.code, error.failure)
+  }
+}
+
 /** Whether the summary may still replace the span it was built from. */
 type StabilityCheck = (
   dependencies: RegionDependencies,
@@ -397,7 +404,18 @@ async function summarizeCompaction(
       return { messages: prepared.input.messages, maxTokens: output }
     },
   }
-  const summaryResult = await dependencies.summarize(input, agent, signal)
+  let summaryResult: SummaryResult
+  try {
+    summaryResult = await dependencies.summarize(input, agent, signal)
+  } catch (error) {
+    if (!(error instanceof LlmError) || error.code !== 'MAX_TOKENS'
+      || options.range !== 'prefix' || options.stability !== 'whole-surface') throw error
+    signal?.throwIfAborted()
+    assertWholeSurfaceUnchanged(dependencies, session, prepared)
+    const { selectedNodes, shadowedTokenCount } = prepared
+    const length = prefixLength(session, selectedNodes, Math.ceil(shadowedTokenCount / 2))
+    throw new TruncatedSummaryError(error, selectedNodes[length - 1]?.seq)
+  }
   const checkpointMessage = createUserMessage({
     content: frameSummary(summaryResult.summary),
     source: compactCheckpointSource(compactionId, options.sourceCommandId),
